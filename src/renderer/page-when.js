@@ -12,6 +12,7 @@
 //   [[2026-12-01]]{remind 1d}                          an all-day date: reminders count from 9:00 that day
 // Text in braces that does not read exactly like this is ordinary text, left alone. Folio writes `→`; `->` is read too.
 import { parseDay } from './page-dates.js';
+import { propReminders } from './page-props.js';
 
 /** the brace group right after `]]` */
 export const TAIL = /^\{([^{}\n]{1,60})\}/;
@@ -157,6 +158,21 @@ export function scanReminders(text) {
     const at = remindAt(w); if (!at) continue;
     const n = seen.get(w.src) || 0; seen.set(w.src, n + 1);
     out.push({ key: `${w.src}#${n}`, src: w.src, line: w.line, title: lineTitle(lines[w.line - 1] || '', w.src), at: at.getTime(), day: w.day, time: w.time, endDay: w.endDay, endTime: w.endTime, remind: w.remind });
+  }
+  // a date property with a `<name>-remind:` line; its key names the property, its date and the offset, so a new date is a new reminder
+  const fm = propReminders(text);
+  if (fm.length) {
+    // the page's first heading, found outside the front matter and code (a `#` comment in a fence is not a title), read as written
+    const at0 = /^#{1,6}[ \t]+\S/m.exec(visible(text)); const hl = at0 ? String(text).slice(at0.index).split(/\r?\n/, 1)[0] : '';
+    const head = /^#{1,6}[ \t]+(.+?)[ \t#]*$/.exec(hl); const page = head ? lineTitle(head[1], '') : '';
+    for (const p of fm) {
+      // the whole value, a real day and a real time: `2026-12-01T09:00garbage`, `25:00` or `:75` seconds remind of nothing
+      const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::[0-5]\d)?)?$/.exec(p.value.trim()); if (!m || !isDay(m[1]) || (m[2] && !TIME.test(m[2]))) continue;
+      const w = { day: m[1], time: m[2] || null, endDay: null, endTime: null, remind: p.remind === '0' ? '0' : p.remind };
+      const at = remindAt(w); if (!at) continue;
+      const src = `${p.key}: ${m[0]}`;
+      out.push({ key: `fm:${src} remind ${p.remind}`, src, line: p.line, title: page ? `${page} · ${p.key}` : p.key, at: at.getTime(), day: w.day, time: w.time, endDay: null, endTime: null, remind: w.remind, prop: p.key });
+    }
   }
   return out;
 }
