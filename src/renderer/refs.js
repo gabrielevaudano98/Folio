@@ -3,6 +3,7 @@ import { parseRef, resolveTarget, docKind } from './refs-syntax.js';
 import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } from './sheet-core.js';
 import { autoLayout, shapeSvg, edgePath, labelBox } from './board-core.js';
 import { loadBoard } from './board-doc.js';
+import { effectiveStyle } from './board-render.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export class RefError extends Error {}
@@ -57,8 +58,8 @@ export function boardSvg(text, part = '') {
   const by = Object.fromEntries(nodes.map((n) => [n.id, n]));
   const x0 = Math.min(...nodes.map((n) => n.x)) - 20, y0 = Math.min(...nodes.map((n) => n.y)) - 20;
   const x1 = Math.max(...nodes.map((n) => n.x + n.w)) + 20, y1 = Math.max(...nodes.map((n) => n.y + n.h)) + 40;
-  const shapes = nodes.map((n) => { const lb = labelBox(n); return `<g transform="translate(${n.x},${n.y})"${part === n.id ? ' class="ref-hit"' : ''}>${shapeSvg(n)}<text x="${lb.x + lb.w / 2}" y="${lb.y + (lb.valign === 'top' ? 16 : lb.h / 2 + 5)}" text-anchor="middle" class="ref-board-label">${esc(n.label)}</text></g>`; }).join('');
-  const lines = edges.filter((e) => by[e.from] && by[e.to]).map((e) => { try { return `<path class="b-edge" d="${edgePath(by[e.from], by[e.to], e).d}"/>`; } catch { return ''; } }).join('');
+  const shapes = nodes.map((n) => { const lb = labelBox(n); return `<g transform="translate(${n.x},${n.y})"${part === n.id ? ' class="ref-hit"' : ''}>${shapeSvg({ ...n, style: effectiveStyle(model, n) })}<text x="${lb.x + lb.w / 2}" y="${lb.y + (lb.valign === 'top' ? 16 : lb.h / 2 + 5)}" text-anchor="middle" class="ref-board-label">${esc(n.label)}</text></g>`; }).join('');
+  const lines = edges.filter((e) => by[e.from] && by[e.to]).map((e) => { try { return `<path class="b-edge" d="${edgePath(by[e.from], by[e.to], { ...e, style: effectiveStyle(model, e) }).d}"/>`; } catch { return ''; } }).join('');
   return `<svg class="ref-board" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board">${lines}${shapes}</svg>`;
 }
 

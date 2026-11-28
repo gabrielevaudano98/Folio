@@ -30,11 +30,30 @@ export function wrapText(text, width, size = 13, bold = false, measure = charWid
   return out;
 }
 
-/** style of a shape or connector: rules by tag first, then its own */
+// what a style value may be once it is drawn (in SVG attributes, inline styles and CSS custom properties): anything else
+// is not drawn, so a value from a file or an assistant can never close an attribute or carry markup
+const COLOR = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|rgba|hsl|hsla)\(\s*[\d.%\s,/]+\))$/;
+const NUMBER = /^\d{1,4}(\.\d{1,3})?$/;
+const FLAGS = ['bold', 'italic', 'dashed', 'dotted', 'rounded'];
+const CHOICES = { line: ['solid', 'dashed', 'dotted'], align: ['left', 'center', 'right'], valign: ['top', 'middle', 'bottom'], route: ['orthogonal', 'straight', 'curved'] };
+/** a style with only drawable values: colours, numbers, known words; `bold: false` (or no, 0) is off */
+export function cleanStyle(style) {
+  const out = {};
+  for (const [k, raw] of Object.entries(style || {})) {
+    const v = typeof raw === 'string' ? raw.trim() : raw;
+    if (FLAGS.includes(k)) { if (v === true || /^(true|yes|on|1)$/i.test(String(v))) out[k] = true; continue; }
+    if (['fill', 'stroke', 'color'].includes(k)) { if (COLOR.test(String(v))) out[k] = String(v); continue; }
+    if (['width', 'size'].includes(k)) { if (NUMBER.test(String(v)) && Number(v) > 0) out[k] = String(v); continue; }
+    if (k === 'opacity') { if (NUMBER.test(String(v)) && Number(v) <= 1) out[k] = String(v); continue; }
+    if (CHOICES[k]) { if (CHOICES[k].includes(String(v))) out[k] = String(v); continue; }
+  }
+  return out;
+}
+/** style of a shape or connector: rules by tag first, then its own; only drawable values (see cleanStyle) */
 export function effectiveStyle(model, el) {
   const out = {};
   for (const r of model.rules || []) if (r.match.startsWith('#') && (el.tags || []).includes(r.match.slice(1))) Object.assign(out, r.style);
-  return Object.assign(out, el.style || {});
+  return cleanStyle(Object.assign(out, el.style || {}));
 }
 
 /** the long description: every shape and connector with its label, readable by a screen reader */
@@ -104,7 +123,7 @@ export function nodeInner(n, style, measure = charWidth) {
   const anchor = al === 'left' ? 'start' : al === 'right' ? 'end' : 'middle';
   return inner + `<text class="b-text" font-size="${size}" text-anchor="${anchor}"${bold || lb.bold ? ' font-weight="600"' : ''}>${lines.map((l, i) => `<tspan x="${r2(x)}" y="${r2(y0 + i * lh)}">${esc(l)}</tspan>`).join('')}</text>`;
 }
-export function nodeVars(s) { return [s.stroke && `--b-stroke:${s.stroke}`, s.color && `--b-text:${s.color}`, s.width && `--b-sw:${s.width}`, s.opacity && `opacity:${s.opacity}`].filter(Boolean).join(';'); }
+export function nodeVars(s) { return esc([s.stroke && `--b-stroke:${s.stroke}`, s.color && `--b-text:${s.color}`, s.width && `--b-sw:${s.width}`, s.opacity && `opacity:${s.opacity}`].filter(Boolean).join(";")); } // values are already clean (cleanStyle); escaped as well
 export function nodeClass(n, s) { return ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : ''].filter(Boolean).join(' '); }
 
 /** the bounding box of the drawn shapes (and connector waypoints) */
@@ -116,6 +135,26 @@ export function boardBounds(model, pad = 50) {
   for (const e of model.edges) for (const [x, y] of e.via || []) { xs.push(x); ys.push(y); }
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
   return { x: x0, y: y0, w: Math.max(...xs) + pad - x0, h: Math.max(...ys) + pad + 20 - y0 };
+}
+
+/** the bounds grown to hold what is drawn past the shapes: connector labels, and a shape label wider than its shape */
+function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
+  let x0 = b.x, y0 = b.y, x1 = b.x + b.w, y1 = b.y + b.h;
+  const grow = (a, c, d, e) => { x0 = Math.min(x0, a - pad); y0 = Math.min(y0, c - pad); x1 = Math.max(x1, d + pad); y1 = Math.max(y1, e + pad); };
+  for (const n of nodes) {
+    if (!n.label || n.x == null || ['class', 'interface', 'table'].includes(n.shape)) continue;
+    const s = effectiveStyle(m, n), fs = Number(s.size) || 13;
+    const wide = Math.max(...wrapText(n.label, Math.max(20, n.w - 12), fs, !!s.bold, measure).map((l) => measure(l, fs, !!s.bold)));
+    if (wide > n.w) grow(n.x + n.w / 2 - wide / 2, n.y, n.x + n.w / 2 + wide / 2, n.y + n.h);
+  }
+  for (const e of edges) {
+    const a = by.get(e.from), c = by.get(e.to);
+    if (!e.label || !a || !c || a.x == null || c.x == null) continue;
+    const { mid } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) });
+    const lw = measure(e.label, 12) + 10;
+    grow(mid[0] - lw / 2, mid[1] - 10, mid[0] + lw / 2, mid[1] + 10);
+  }
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
 
 /**
@@ -130,11 +169,11 @@ export function renderBoardSvg(model, opts = {}) {
   if (opts.ids?.length) { const keep = new Set(opts.ids); nodes = nodes.filter((n) => keep.has(n.id) || (n.parent && keep.has(n.parent))); const ids = new Set(nodes.map((n) => n.id)); edges = edges.filter((e) => ids.has(e.from) && ids.has(e.to)); }
   const theme = THEMES[opts.theme] || THEMES.light;
   const by = new Map(nodes.map((n) => [n.id, n]));
-  const b = opts.region || boardBounds({ nodes, edges });
+  const measure = opts.measure || charWidth;
+  const b = opts.region || labelBounds(boardBounds({ nodes, edges }), nodes, edges, by, m, measure);
   const scale = opts.scale || 1;
   let W = b.w * scale, H = b.h * scale;
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }
-  const measure = opts.measure || charWidth;
   const title = opts.title ?? model.title ?? '';
   const desc = opts.description || describeForReaders({ nodes, edges });
   const drawNode = (n) => { const s = effectiveStyle(m, n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(n, s, measure)}</g>`; };
@@ -144,8 +183,8 @@ export function renderBoardSvg(model, opts = {}) {
     const { d, mid } = edgePath(a, c, { ...e, style: s });
     const lw = e.label ? measure(e.label, 12) + 10 : 0;
     const label = e.label ? `<rect class="b-elabel-bg" x="${r2(mid[0] - lw / 2)}" y="${r2(mid[1] - 10)}" width="${r2(lw)}" height="20" rx="4"/><text class="b-text" x="${r2(mid[0])}" y="${r2(mid[1] + 4)}" text-anchor="middle" font-size="12">${esc(e.label)}</text>` : '';
-    const vars = [s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';');
-    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}><path class="b-edge-line${e.line === 'dashed' ? ' b-dash' : e.line === 'dotted' ? ' b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${label}</g>`;
+    const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
+    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}><path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${label}</g>`;
   };
   const meta = opts.source != null ? `<metadata><folio:board xmlns:folio="${SOURCE_NS}" version="1"><![CDATA[${String(opts.source).replace(/]]>/g, ']]]]><![CDATA[>')}]]></folio:board></metadata>` : '';
   return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" role="img" aria-labelledby="board-title board-desc">`
@@ -159,9 +198,18 @@ export function renderBoardSvg(model, opts = {}) {
 
 /** the board source embedded in an exported SVG, or null */
 export function sourceFromSvg(svg) {
-  const m = String(svg).match(/<folio:board\b[^>]*>([\s\S]*?)<\/folio:board>/);
-  if (!m) return null;
-  return m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  // read the element's CDATA sections in order: a board text may itself hold "</folio:board>" or "]]>" (split across
+  // sections on export), and only a closing tag outside CDATA ends the element
+  const s = String(svg), open = /<folio:board\b[^>]*>/.exec(s);
+  if (!open) return null;
+  let i = open.index + open[0].length, out = '';
+  for (;;) {
+    if (s.startsWith('<![CDATA[', i)) { const end = s.indexOf(']]>', i + 9); if (end < 0) return null; out += s.slice(i + 9, end); i = end + 3; continue; }
+    if (s.startsWith('</folio:board>', i)) return out;
+    const next = s.indexOf('<', i); if (next < 0) return null;
+    out += s.slice(i, next).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'); i = next;
+    if (!s.startsWith('<![CDATA[', i) && !s.startsWith('</folio:board>', i)) return null;
+  }
 }
 
 /* ---------- PNG text chunks ---------- */

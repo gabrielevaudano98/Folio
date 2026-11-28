@@ -5,11 +5,11 @@
 import { z } from 'zod';
 import { createPatch } from 'diff';
 import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLayout } from '../renderer/board-core.js';
-import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf } from '../renderer/board-doc.js';
+import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest } from '../renderer/board-doc.js';
 import { applyOps, summarize, makeId, BoardOpError, OP_NAMES } from '../renderer/board-ops.js';
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
-import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid } from '../renderer/board-mermaid.js';
+import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseWorkbook, serializeWorkbook, parseAddr, addr } from '../renderer/sheet-core.js';
 
 const MAX_ROWS = 5000, MAX_COLS = 200; // a stray address like XFD1048576 must not allocate a million rows
@@ -18,6 +18,10 @@ const rw = { readOnlyHint: false, destructiveHint: false, idempotentHint: false,
 const bpath = z.string().describe('Path of a .board.md note');
 const spath = z.string().describe('Path of a .sheet.md note');
 const sid = z.string().regex(/^[A-Za-z_][\w-]*$/).describe('Shape id (letters, digits, _ and -; starts with a letter or _)');
+// a title becomes a Markdown heading above the board: one line, so it can never open a block of its own
+const oneLine = (s) => String(s ?? '').replace(/[\r\n]+/g, ' ').trim();
+const oneLineTitle = z.string().max(200).regex(/^[^\r\n]*$/, 'A title is one line').optional();
+const cid = z.string().regex(/^[A-Za-z_][\w-]*$/).describe('Connector id, written as =id after the connector (letters, digits, _ and -; starts with a letter or _); not a shape id');
 const style = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional();
 const data = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional().describe('Key/value data (owner, status, link…); null removes a key');
 const cellValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
@@ -110,12 +114,12 @@ export const BOARD_TOOLS = [
     input: { path: bpath, format: z.enum(['mermaid', 'svg']), theme: z.enum(['light', 'dark']).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
-    input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: z.string().max(200).optional().describe('Title for a new board') } },
+    input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
-    input: { path: bpath, title: z.string().max(200).optional(), direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
+    input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
   { name: 'import_diagram', title: 'Import diagram', write: true, annotations: rw,
-    description: 'Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes and connectors with the same ids and adds the rest, keeping positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
+    description: 'Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
     input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
   { name: 'add_shape', title: 'Add board shape', write: true, annotations: rw,
     description: `Add a shape to a board. shape: ${SHAPES.join(', ')}. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container.`,
@@ -128,7 +132,7 @@ export const BOARD_TOOLS = [
     input: { path: bpath, id: sid, base_revision: baseRev, force } },
   { name: 'connect', title: 'Connect board shapes', write: true, annotations: rw,
     description: `Add a connector between two shapes that exist on the board. op: ${Object.keys(ARROWS).join('  ')}. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).`,
-    input: { path: bpath, from: sid, to: sid, op: z.enum(Object.keys(ARROWS)).optional().describe('Defaults to ->'), label: z.string().optional(), id: sid.optional(), fromPort: port.optional(), toPort: port.optional(), style, base_revision: baseRev } },
+    input: { path: bpath, from: sid, to: sid, op: z.enum(Object.keys(ARROWS)).optional().describe('Defaults to ->'), label: z.string().optional(), id: cid.optional(), fromPort: port.optional(), toPort: port.optional(), style, base_revision: baseRev } },
   { name: 'update_connector', title: 'Update board connector', write: true, annotations: rw,
     description: 'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, reverse, or give it an id.',
     input: { path: bpath, id: z.string().optional(), from: z.string().optional(), to: z.string().optional(), index: z.number().int().min(0).optional(), label: z.string().optional(), op: z.enum(Object.keys(ARROWS)).optional(), fromPort: port.nullable().optional(), toPort: port.nullable().optional(), style, data, reverse: z.boolean().optional(), new_id: z.string().optional(), base_revision: baseRev } },
@@ -185,10 +189,10 @@ function hint(after, created, issues) {
  * Run a batch on a board and write it: transactional, line-preserving, guarded by base_revision.
  * `make(model, doc)` returns the ops (it may throw for input errors).
  */
-async function boardWrite(notes, a, wrote, verb, make, { create = false, title = '', dryRun = false, force: forceOps = false } = {}) {
+async function boardWriteNow(notes, a, wrote, verb, make, { create = false, title = '', dryRun = false, force: forceOps = false } = {}) {
   let text = await readBoard(notes, a.path, { create });
   const fresh = text == null;
-  if (fresh) text = `# ${title || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
+  if (fresh) text = `# ${oneLine(title) || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
   if (a.base_revision && !fresh) {
     const cur = revisionOf(text);
     if (cur !== a.base_revision) {
@@ -213,8 +217,25 @@ async function boardWrite(notes, a, wrote, verb, make, { create = false, title =
   if (doc.errors.some((e) => !e.soft)) result.kept = `${doc.errors.filter((e) => !e.soft).length} unreadable line(s) were kept as they are`;
   if (dryRun) return { dry_run: true, revision: revisionOf(text), wouldWrite: out !== text, diff: out === text ? '' : createPatch(a.path, text, out, 'now', 'after', { context: 2 }), ...result };
   if (out === text && !fresh) return { message: `Nothing changed in ${a.path}.`, revision: remember(text), ...result };
+  // compare and swap: the batch was computed from `text`; if the file changed meanwhile (the person saved, another
+  // client wrote), nothing is written. A new board is written with overwrite: false, which refuses one made meanwhile.
+  if (!fresh) {
+    const now = await readBoard(notes, a.path);
+    if (now !== text) { remember(now); throw new Error(`Conflict: ${a.path} changed while this change was being made (now revision ${revisionOf(now)}); nothing was written. Read the board again and retry.`); }
+  }
   const message = await wrote(await notes.write(a.path, out, fresh ? { overwrite: false } : undefined), verb);
   return { message, revision: remember(out), ...result };
+}
+const boardWrite = (notes, a, wrote, verb, make, opts = {}) => (opts.dryRun ? boardWriteNow(notes, a, wrote, verb, make, opts) : lockedWrite(a.path, () => boardWriteNow(notes, a, wrote, verb, make, opts)));
+// one board write at a time per file, so two calls cannot both pass the check above and then both write
+const boardLocks = new Map();
+function lockedWrite(path, fn) {
+  const prev = boardLocks.get(path) || Promise.resolve();
+  const run = prev.catch(() => {}).then(fn);
+  const tail = run.catch(() => {});
+  boardLocks.set(path, tail);
+  tail.then(() => { if (boardLocks.get(path) === tail) boardLocks.delete(path); });
+  return run;
 }
 const single = (fn) => async (...args) => { try { return await fn(...args); } catch (e) { throw new Error(String(e.message).replace(/^op \d+ \([\w_]+\): /, '')); } };
 function scopeModel(model, a) {
@@ -223,7 +244,14 @@ function scopeModel(model, a) {
   if (a.tag) { const t = a.tag.replace(/^#/, ''); keep = new Set(model.nodes.filter((n) => (n.tags || []).includes(t)).map((n) => n.id)); }
   if (a.around) {
     keep = new Set([a.around]);
-    for (let d = 0; d < (a.depth || 1); d++) for (const e of model.edges) { if (keep.has(e.from)) keep.add(e.to); else if (keep.has(e.to)) keep.add(e.from); }
+    // one hop per step of depth: the next ring is built from the previous one only
+    let ring = new Set([a.around]);
+    for (let d = 0; d < (a.depth || 1); d++) {
+      const next = new Set();
+      for (const e of model.edges) { if (ring.has(e.from) && !keep.has(e.to)) next.add(e.to); if (ring.has(e.to) && !keep.has(e.from)) next.add(e.from); }
+      for (const id of next) keep.add(id);
+      ring = next;
+    }
   }
   if (!keep) return model;
   return { ...model, nodes: model.nodes.filter((n) => keep.has(n.id)), edges: model.edges.filter((e) => keep.has(e.from) || keep.has(e.to)) };
@@ -236,12 +264,14 @@ function flowOps(a) {
   const ids = new Map();
   const steps = a.steps.map((s) => {
     const kind = KIND_ALIASES[s.kind] || s.kind || 'rect';
+    if (!SHAPES.includes(kind)) { const near = nearest(s.kind, [...Object.keys(KIND_ALIASES), ...SHAPES]); throw new Error(`Step "${s.label}" has an unknown kind "${s.kind}"${near.length ? `; did you mean ${near.join(', ')}?` : ''} (list_shape_kinds lists them)`); }
     const id = s.id || makeId(probe, s.label);
     if (ids.has(id)) throw new Error(`Two steps have the id ${id}`);
     ids.set(id, s); probe.nodes.push({ id });
     return { ...s, id, kind };
   });
   const lanes = [...(a.lanes || [])];
+  { const seenLane = new Set(); for (const l of lanes) { const k = l.trim().toLowerCase(); if (!k) throw new Error('A lane needs a name'); if (seenLane.has(k)) throw new Error(`Two lanes are named "${l}"; each lane needs its own name`); seenLane.add(k); } }
   for (const s of steps) if (s.lane && !lanes.includes(s.lane)) lanes.push(s.lane);
   const byLabel = new Map(steps.map((s) => [s.label.toLowerCase(), s.id]));
   const ref = (x) => { if (ids.has(x)) return x; const l = byLabel.get(String(x).toLowerCase()); if (l) return l; throw new Error(`A transition names "${x}", which is not a step id or label`); };
@@ -303,7 +333,7 @@ export async function runBoardSheetTool(notes, name, a, wrote) {
       }
       const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(drawn);
       if (name === 'render_board') {
-        if (a.format === 'text') return { revision, shapes: drawn.nodes.filter((n) => !a.ids || a.ids.includes(n.id)).map((n) => ({ id: n.id, kind: n.shape, label: n.label, box: [n.x, n.y, n.w, n.h], auto: !!n.auto, in: n.parent || null })), connectors: model.edges.map((e) => `${e.from} ${e.op} ${e.to}${e.label ? ` "${e.label}"` : ''}`) };
+        if (a.format === 'text') return { revision, shapes: drawn.nodes.filter((n) => !a.ids || a.ids.includes(n.id)).map((n) => ({ id: n.id, kind: n.shape, label: n.label, box: [n.x, n.y, n.w, n.h], auto: !!n.auto, in: n.parent || null })), connectors: model.edges.filter((e) => !a.ids || (a.ids.includes(e.from) && a.ids.includes(e.to))).map((e) => `${e.from} ${e.op} ${e.to}${e.label ? ` "${e.label}"` : ''}`) };
         return renderBoardSvg(drawn, { theme: a.theme, ids: a.ids, region: a.region, scale: a.scale, maxSize: a.maxSize || 2048, title: doc.title });
       }
       const scoped = scopeModel(drawn, a);
@@ -321,10 +351,13 @@ export async function runBoardSheetTool(notes, name, a, wrote) {
     case 'apply_board_ops': return boardWrite(notes, a, wrote, 'Changed', () => a.ops, { create: true, title: a.title, dryRun: !!a.dry_run });
     case 'create_flow': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
-      let exists = true; try { await notes.read(a.path); } catch { exists = false; }
+      let old = null; try { old = await notes.read(a.path); } catch { old = null; }
+      const exists = old != null;
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
+      // a board from a newer Folio is never replaced by an older format
+      if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
       const { ops, dir } = flowOps(a);
-      const fm = `---\nboard: { version: 1, direction: ${dir} }\n---\n\n# ${a.title || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
+      const fm = `---\nboard: { version: 1, direction: ${dir} }\n---\n\n# ${oneLine(a.title) || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
       const doc = parseBoardDoc(fm);
       const res = applyOps(boardModel(doc), ops);
       res.model.layout = { engine: LAYOUT_ENGINE.engine, version: LAYOUT_ENGINE.version, dir };
@@ -348,7 +381,7 @@ export async function runBoardSheetTool(notes, name, a, wrote) {
         const message = await wrote(await notes.write(a.path, text, { overwrite: false }), 'Imported');
         return { message, revision: remember(text), report, mode };
       }
-      const parsed = fmt === 'svg' ? (() => { const m = boardModel(parseBoardDoc(src)); return { nodes: m.nodes.map((n) => ({ id: n.id, shape: n.shape, label: n.label, parent: n.parent })), edges: m.edges.map((e) => ({ from: e.from, to: e.to, op: e.op, label: e.label })), report: [] }; })() : parseMermaid(src);
+      const parsed = fmt === 'svg' ? importFromBoard(boardModel(parseBoardDoc(src))) : parseMermaid(src);
       report = parsed.report;
       const r = await boardWrite(notes, a, wrote, 'Imported into', (model) => mergeOpsFromMermaid(model, parsed, { replace: mode === 'replace' }));
       return { ...r, report, mode };

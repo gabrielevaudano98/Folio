@@ -59,7 +59,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `export_board` | no | Export a board as text: "mermaid" (a flowchart; only the code, positions and styles are dropped and listed in warnings) or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). |
 | `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
 | `create_flow` | yes | Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one). |
-| `import_diagram` | yes | Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes and connectors with the same ids and adds the rest, keeping positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
+| `import_diagram` | yes | Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
 | `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
 | `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true. |
 | `remove_shape` | yes | Remove a shape and every connector attached to it. Shapes inside it stay, outside any container. |
@@ -596,7 +596,7 @@ Create a laid-out flowchart from steps, optional lanes and transitions; you give
 
 ## `import_diagram`
 
-Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes and connectors with the same ids and adds the rest, keeping positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.
+Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -672,7 +672,7 @@ Add a connector between two shapes that exist on the board. op: ->  -->  --  .. 
 | `to` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>` | no | Defaults to -> |
 | `label` | string | no |  |
-| `id` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `id` | string | no | Connector id, written as =id after the connector (letters, digits, _ and -; starts with a letter or _); not a shape id |
 | `fromPort` | `top`, `right`, `bottom`, `left` | no |  |
 | `toPort` | `top`, `right`, `bottom`, `left` | no |  |
 | `style` | object | no |  |

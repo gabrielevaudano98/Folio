@@ -160,14 +160,29 @@ export function applyEdgeStyle(e) {
 /* ---------- layout ---------- */
 export const LAYOUT_ENGINE = { engine: 'dagre', version: dagre.version || null };
 const isFree = (n) => n.auto || n.x == null || n.y == null;
-function dagreRun(nodes, edges, dir, compound) {
+/**
+ * The container each shape is drawn in: its `in`, unless that names no shape or the chain of containers comes back to
+ * the shape (a file can say `a in b` and `b in a`); then none. Every walk up the containers goes through this.
+ */
+export function containerMap(nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n])), out = new Map();
+  for (const n of nodes) {
+    let ok = !!(n.parent && byId.has(n.parent));
+    for (let q = n, seen = new Set(); ok && q.parent && byId.has(q.parent); q = byId.get(q.parent)) { if (seen.has(q.id)) { ok = false; break; } seen.add(q.id); }
+    out.set(n.id, ok ? n.parent : null);
+  }
+  return out;
+}
+function dagreRun(nodes, edges, dir, parentOf) {
+  const compound = !!parentOf;
   const g = new dagre.graphlib.Graph({ compound });
   g.setGraph({ rankdir: dir, nodesep: 50, ranksep: 80, marginx: 40, marginy: 40 });
   g.setDefaultEdgeLabel(() => ({}));
   const ids = new Set(nodes.map((n) => n.id));
-  const parents = new Set(compound ? nodes.filter((n) => n.parent && ids.has(n.parent)).map((n) => n.parent) : []);
+  const inSet = (n) => (compound && parentOf.get(n.id) && ids.has(parentOf.get(n.id)) ? parentOf.get(n.id) : null);
+  const parents = new Set(nodes.map(inSet).filter(Boolean));
   for (const n of nodes) g.setNode(n.id, parents.has(n.id) ? { paddingTop: 40 } : { width: n.w, height: n.h });
-  if (compound) for (const n of nodes) if (n.parent && ids.has(n.parent)) g.setParent(n.id, n.parent);
+  for (const n of nodes) if (inSet(n)) g.setParent(n.id, inSet(n));
   // dagre cannot route edges that touch a cluster; those are left out of the ranking
   for (const e of edges) if (ids.has(e.from) && ids.has(e.to) && e.from !== e.to && !parents.has(e.from) && !parents.has(e.to)) g.setEdge(e.from, e.to);
   dagre.layout(g);
@@ -176,37 +191,49 @@ function dagreRun(nodes, edges, dir, compound) {
 /**
  * Place shapes with dagre. By default only auto shapes (no stored position) are placed, to the right of the placed
  * ones, and stay auto (they are drawn there, never written). all: true lays out everything and pins the result.
- * Shapes `in` a container are laid out inside it.
+ * Shapes `in` a container are laid out inside it, at any depth. A placed container whose size is not stored grows to
+ * hold what is laid out in it; one with a stored size keeps it (get_board_issues reports what falls outside).
  */
 export function autoLayout(model, { dir = 'LR', all = false } = {}) {
   const need = all ? model.nodes : model.nodes.filter(isFree);
   if (!need.length) return false;
   const free = new Set(need.map((n) => n.id));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const parentOf = containerMap(model.nodes);
   const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
-  // children of a placed container: laid out inside it
+  const lay = (list, ox, oy) => {
+    const { g, parents } = dagreRun(list, model.edges, dir, parentOf);
+    for (const n of list) {
+      const q = g.node(n.id);
+      if (!q) continue;
+      if (parents.has(n.id)) { if (!n.sized) { n.w = Math.round(q.width); n.h = Math.round(q.height); } set(n, q.x - q.width / 2 + ox, q.y - q.height / 2 + oy); }
+      else set(n, q.x - n.w / 2 + ox, q.y - n.h / 2 + oy);
+    }
+  };
+  // the free shapes under a placed container (through free containers too) are laid out inside it
+  const placedHome = (n) => { for (let p = parentOf.get(n.id); p; p = parentOf.get(p)) { const c = byId.get(p); if (!free.has(p)) return CONTAINERS.includes(c.shape) ? c : null; } return null; };
   const inside = new Map();
-  for (const n of need) { const p = n.parent && byId.get(n.parent); if (p && !free.has(p.id) && CONTAINERS.includes(p.shape)) (inside.get(p.id) || inside.set(p.id, []).get(p.id)).push(n); }
+  for (const n of need) { const home = placedHome(n); if (home) (inside.get(home.id) || inside.set(home.id, []).get(home.id)).push(n); }
   for (const [pid, kids] of inside) {
-    const p = byId.get(pid), { g } = dagreRun(kids, model.edges, dir, false);
-    for (const n of kids) { const q = g.node(n.id); set(n, p.x + 20 + (q.x - n.w / 2 - 40), p.y + 40 + (q.y - n.h / 2 - 40)); free.delete(n.id); }
+    const p = byId.get(pid);
+    lay(kids, p.x - 20, p.y);
+    for (const n of kids) free.delete(n.id);
+    if (!p.sized) { // grow to hold them
+      p.w = Math.max(p.w, ...kids.map((n) => n.x + n.w + 20 - p.x));
+      p.h = Math.max(p.h, ...kids.map((n) => n.y + n.h + 20 - p.y));
+    }
   }
-  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => c.parent === n.id && free.has(c.id))));
+  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
   const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
-  const { g, parents } = dagreRun(rest, model.edges, dir, true);
   let ox = 0;
   if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
-  for (const n of rest) {
-    const q = g.node(n.id);
-    if (!q) continue;
-    if (parents.has(n.id)) { if (!n.sized) { n.w = Math.round(q.width); n.h = Math.round(q.height); } set(n, q.x - q.width / 2 + ox, q.y - q.height / 2); }
-    else set(n, q.x - n.w / 2 + ox, q.y - n.h / 2);
-  }
+  lay(rest, ox, 0);
   // empty containers (and anything dagre did not place) go in a row below
   let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));
   for (const n of lone) { set(n, lx, ly); lx += n.w + 40; }
   return true;
 }
+
 
 /* ---------- geometry ---------- */
 export function ports(n) {

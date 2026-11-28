@@ -5,6 +5,7 @@ import { SHAPES, ARROWS, CONTAINERS, defaultSize, fitAuto, autoLayout, LAYOUT_EN
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest } from './board-doc.js';
 
 export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'restore'];
+const MARKERS = ['arrow', 'open', 'triangle', 'diamond', 'diamondOpen', 'circle'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
@@ -36,8 +37,9 @@ export function applyOps(model, ops, opts = {}) {
   m.errors = model.errors; m.warnings = model.warnings;
   m.zTouched = [...(model.zTouched || [])];
   const snapN = new Map(), snapE = new Map(); // first-touch snapshots: id/key → { before, index }
-  const touchN = (id) => { if (!snapN.has(id)) { const i = m.nodes.findIndex((n) => n.id === id); snapN.set(id, { before: i < 0 ? null : clone(m.nodes[i]), index: i }); } };
-  const touchE = (key) => { if (!snapE.has(key)) { const i = m.edges.findIndex((e) => e.key === key); snapE.set(key, { before: i < 0 ? null : clone(m.edges[i]), index: i }); } };
+  // the state at first touch (unchanged until then), at its place in the board as it was before the batch
+  const touchN = (id) => { if (!snapN.has(id)) { const i = m.nodes.findIndex((n) => n.id === id); snapN.set(id, { before: i < 0 ? null : clone(m.nodes[i]), index: model.nodes.findIndex((n) => n.id === id) }); } };
+  const touchE = (key) => { if (!snapE.has(key)) { const i = m.edges.findIndex((e) => e.key === key); snapE.set(key, { before: i < 0 ? null : clone(m.edges[i]), index: model.edges.findIndex((e) => e.key === key) }); } };
   const layoutBefore = clone(model.layout || null), zBefore = [...(model.zTouched || [])];
   const created = [];
   ops.forEach((op, index) => {
@@ -81,7 +83,8 @@ export function applyOps(model, ops, opts = {}) {
     const parentOk = (id, parent) => {
       if (parent == null) return null;
       const p = nodeOf(parent, 'container');
-      for (let q = p; q; q = q.parent ? m.nodes.find((x) => x.id === q.parent) : null) if (q.id === id) fail(`${id} cannot be inside itself`);
+      // walk up from the new container; a cycle already in the file (b in c, c in b) ends the walk instead of looping
+      for (let q = p, seen = new Set(); q && !seen.has(q.id); seen.add(q.id), q = q.parent ? m.nodes.find((x) => x.id === q.parent) : null) if (q.id === id) fail(`${id} cannot be inside itself`);
       return p.id;
     };
     const style = (n, patch) => {
@@ -97,6 +100,7 @@ export function applyOps(model, ops, opts = {}) {
         if (op.id != null && !ID_RE.test(op.id)) fail('an id starts with a letter or _ and has letters, digits, - and _');
         const exists = op.id != null && m.nodes.find((n) => n.id === op.id);
         if (exists && !exists.implicit) fail(`A shape "${op.id}" already exists; use update`);
+        if (op.id != null && m.edges.some((e) => e.id === op.id)) fail(`the id "${op.id}" names a connector; pick another id`);
         if ((op.x == null) !== (op.y == null)) fail('give x and y together, or neither to let auto layout place the shape');
         const id = op.id ?? makeId(m, op.label || shape);
         touchN(id);
@@ -105,7 +109,7 @@ export function applyOps(model, ops, opts = {}) {
           x: coord(op.x) ?? null, y: coord(op.y) ?? null, w: size(op.w) ?? dw, h: size(op.h) ?? dh, sized: op.w != null || op.h != null, auto: op.x == null, style: {}, locked: !!op.locked, codeStyle: {}, codePos: null, codeSize: null, src: { code: null, view: null } };
         n.style = style(n, op.style);
         fitAuto(n);
-        if (exists) m.nodes[m.nodes.indexOf(exists)] = { ...n, src: exists.src };
+        if (exists) m.nodes[m.nodes.indexOf(exists)] = { ...n, implicit: false, src: exists.src }; // a name only connectors used becomes a shape of its own (written)
         else m.nodes.push(n);
         created.push(id);
         break;
@@ -132,6 +136,7 @@ export function applyOps(model, ops, opts = {}) {
         break;
       }
       case 'remove': {
+        if (!ids(op.id ?? op.ids).length) fail('name the shape to remove: id, or ids for several');
         for (const id of ids(op.id ?? op.ids)) {
           const n = nodeOf(id); lockedGuard(n, 'remove');
           touchN(id);
@@ -150,6 +155,8 @@ export function applyOps(model, ops, opts = {}) {
         touchE(key);
         const e = { key, id: op.id || null, from, fromPort: port(op.fromPort), to, toPort: port(op.toPort), op: kop, label: label(op.label) || '', tags: tagList(op.tags) || [], data: attrs(op.data, {}, 'data'), ...ARROWS[kop], start: ARROWS[kop].start || null, end: ARROWS[kop].end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } };
         e.style = style(e, op.style);
+        // ends other than the type's own (a Mermaid --o is a line ending in a circle)
+        for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; }
         m.edges.push(e);
         if (op.id) created.push(op.id);
         break;
@@ -188,7 +195,13 @@ export function applyOps(model, ops, opts = {}) {
           pin(n);
         } else {
           const dx = coord(op.dx ?? 0), dy = coord(op.dy ?? 0);
-          for (const n of list) { lockedGuard(n, 'move'); touchN(n.id); n.x = coord((n.x ?? 0) + dx); n.y = coord((n.y ?? 0) + dy); pin(n); }
+          if (!list.length) fail('name the shape to move: id, or ids for several');
+          for (const n of list) {
+            lockedGuard(n, 'move');
+            // an auto shape has no stored place to move from (where it is drawn depends on the rest of the board)
+            if (n.auto || n.x == null || n.y == null) fail(`${n.id} has no position yet; give x and y, or run layout first`);
+            touchN(n.id); n.x = coord(n.x + dx); n.y = coord(n.y + dy); pin(n);
+          }
         }
         break;
       }

@@ -1,6 +1,6 @@
 // Folio — board checks and compact views for assistants: lint (structure, layout, review basics), a short outline of
 // the graph without any styling, and shape search.
-import { CONTAINERS, autoLayout } from './board-core.js';
+import { CONTAINERS, autoLayout, containerMap } from './board-core.js';
 import { charWidth, wrapText } from './board-render.js';
 import { quote, attrsText } from './board-doc.js';
 
@@ -25,6 +25,8 @@ export function boardIssues(doc, model, opts = {}) {
   for (const e of doc.errors) add(e.soft && /Unknown kind/.test(e.msg) ? 'unknown-kind' : 'syntax', e.soft ? 'warning' : 'error', `Line ${e.line}${e.col ? `, column ${e.col}` : ''}: ${e.msg}${e.fix ? `. ${e.fix}` : ''}`, [], e.line);
   for (const w of doc.warnings) add(w.kind === 'orphan' ? 'orphan-view-line' : w.kind === 'version' ? 'newer-version' : w.kind === 'parent' ? 'missing-container' : 'warning', w.kind === 'version' ? 'error' : 'warning', `Line ${w.line}: ${w.msg}`, w.id ? [w.id] : [], w.line);
   const ids = new Map(model.nodes.map((n) => [n.id, n]));
+  const homes = containerMap(model.nodes);
+  for (const n of model.nodes) if (n.parent && ids.has(n.parent) && !homes.get(n.id)) add('parent-cycle', 'warning', `${n.id} is in ${n.parent}, which is (through its own containers) in ${n.id}; it is drawn outside them`, [n.id, n.parent]);
   for (const n of model.nodes) if (n.implicit) add('undeclared-shape', 'info', `${n.id} is only named by connectors; it is drawn as a rectangle labelled with its id`, [n.id]);
   const seen = new Map();
   for (const e of model.edges) {
@@ -48,7 +50,8 @@ export function boardIssues(doc, model, opts = {}) {
     const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })) };
     autoLayout(m);
     const by = new Map(m.nodes.map((n) => [n.id, n]));
-    const anc = (n, p) => { for (let q = n; q; q = q.parent ? by.get(q.parent) : null) if (q.id === p.id) return true; return false; };
+    const home = containerMap(m.nodes); // a cycle of `in` (a in b, b in a) counts as no container, so these walks end
+    const anc = (n, p) => { for (let q = n; q; q = home.get(q.id) ? by.get(home.get(q.id)) : null) if (q.id === p.id) return true; return false; };
     const plain = m.nodes.filter((n) => !CONTAINERS.includes(n.shape));
     for (let i = 0; i < plain.length; i++) for (let j = i + 1; j < plain.length; j++) {
       const a = plain[i], b = plain[j];
@@ -59,7 +62,7 @@ export function boardIssues(doc, model, opts = {}) {
       if (p && CONTAINERS.includes(p.shape) && !inside(box(n), box(p))) add('outside-container', 'warning', `${n.id} is in ${p.id} but drawn outside it`, [n.id, p.id]);
       if (!n.label || ['class', 'interface', 'table', 'text', 'actor', 'server', 'mobile', 'initial', 'final', 'fork', 'swimlane', 'group', 'frame', 'package'].includes(n.shape)) continue;
       const fs = Number(n.style?.size) || 13, lines = wrapText(n.label, Math.max(20, n.w - 12), fs, !!n.style?.bold);
-      const longest = Math.max(...lines.map((l) => charWidth(l, fs)));
+      const longest = Math.max(...lines.map((l) => charWidth(l, fs, !!n.style?.bold)));
       if (lines.length * fs * 1.3 > n.h - 4 || longest > n.w - 4) add('label-overflow', 'info', `The label of ${n.id} does not fit its shape (${n.w}x${n.h})`, [n.id]);
     }
     const segs = m.edges.filter((e) => by.has(e.from) && by.has(e.to) && e.from !== e.to).map((e) => [e, center(by.get(e.from)), center(by.get(e.to))]);
@@ -74,7 +77,7 @@ export function boardIssues(doc, model, opts = {}) {
     const starts = m.nodes.filter((n) => (n.shape === 'initial' || (n.shape === 'terminator' && !model.edges.some((e) => e.to === n.id))));
     if (starts.length && model.edges.length) {
       const reach = new Set(starts.map((n) => n.id)), q = [...reach];
-      while (q.length) { const id = q.shift(); for (const e of model.edges) { const nxt = e.from === id ? e.to : e.op === '<->' && e.to === id ? e.from : null; if (nxt && !reach.has(nxt)) { reach.add(nxt); q.push(nxt); } } }
+      while (q.length) { const id = q.shift(); for (const e of model.edges) { const nxt = e.from === id ? e.to : ['<->', '--', '..'].includes(e.op) && e.to === id ? e.from : null; /* a plain line has no direction */ if (nxt && !reach.has(nxt)) { reach.add(nxt); q.push(nxt); } } }
       const un = m.nodes.filter((n) => !reach.has(n.id) && !NO_EDGES_EXPECTED.has(n.shape) && !CONTAINERS.includes(n.shape));
       if (un.length) add('unreachable', 'warning', `No path from the start reaches ${un.map((n) => n.id).join(', ')}`, un.map((n) => n.id));
     }
@@ -86,7 +89,8 @@ export function boardIssues(doc, model, opts = {}) {
 /** a compact outline: ids, kinds, labels, containment, tags, data and connectors; no positions, no styles */
 export function describeBoard(model) {
   const kids = new Map();
-  for (const n of model.nodes) { const p = n.parent && model.nodes.some((q) => q.id === n.parent) ? n.parent : null; (kids.get(p) || kids.set(p, []).get(p)).push(n); }
+  const home = containerMap(model.nodes);
+  for (const n of model.nodes) { const p = home.get(n.id); (kids.get(p) || kids.set(p, []).get(p)).push(n); }
   const lines = [];
   if (model.title) lines.push(`# ${model.title}`);
   lines.push(`${model.nodes.length} shapes, ${model.edges.length} connectors${model.settings?.direction ? `, direction ${model.settings.direction}` : ''}`);

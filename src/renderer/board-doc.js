@@ -590,7 +590,7 @@ export function writeBoardDoc(doc, model) {
   }
   // z-order of an inline board is the order of its shape lines
   if (mode === 'inline' && !converting) reorder(code, nodesIn.map((n) => n.id), (x) => x.node, zt);
-  const needsLine = (n) => { const f = nodeCodeFields(n, mode); return !doc.nodes.has(n.id) || f.kind !== 'rect' || f.label !== n.id || !!f.parent || f.tags.length > 0 || filled(f.data) || f.body.length > 0 || filled(f.style) || !!f.pos || !!f.size; };
+  const needsLine = (n) => { const f = nodeCodeFields(n, mode); return !doc.nodes.has(n.id) || (doc.nodes.get(n.id).implicit && n.implicit === false) || f.kind !== 'rect' || f.label !== n.id || !!f.parent || f.tags.length > 0 || filled(f.data) || f.body.length > 0 || filled(f.style) || !!f.pos || !!f.size; };
   const addN = nodesIn.filter((n) => !doc.nodes.get(n.id)?.src.code && needsLine(n));
   if (addN.length) {
     const fresh = addN.map((n) => { const f = nodeCodeFields(n, mode); const lines = [T(nodeLine(n.id, null, '', f))]; if (f.body.length) lines.push(...f.body.map((b) => T('  ' + b)), T(']')); return { lines, node: n.id }; });
@@ -671,12 +671,20 @@ export function writeBoardDoc(doc, model) {
     return out.join('');
   }
   const res = [...L.slice(0, doc.bo + 1), ...codeLines];
-  if (doc.vo >= 0) {
+  if (doc.vo >= 0 && doc.vc === doc.vo) {
+    // a section opened and closed on one line (`<!-- board-view -->`): kept as it is while it stays empty; lines to add
+    // split it into an opening line, the lines, and the closing line with whatever followed it
+    const line = L[doc.vo], close = commentEnd(line.t, line.t.indexOf('<!--') + 4);
+    if (!viewLines.length) res.push(...L.slice(doc.bc));
+    else res.push(...L.slice(doc.bc, doc.vo), { t: line.t.slice(0, close).trimEnd(), e: eol }, ...viewLines, { t: line.t.slice(close), e: line.e }, ...L.slice(doc.vo + 1));
+  } else if (doc.vo >= 0) {
     res.push(...L.slice(doc.bc, doc.vo + 1), ...viewLines);
     if (doc.viewTruncated) {
-      // nothing changed: the file stays as it is; otherwise the section that was never closed is closed
-      const kept = [...res, ...L.slice(res.length)];
-      if (kept.length === L.length && kept.every((l, i) => l === L[i])) return doc.text;
+      // nothing changed: the file stays as it is (the empty line after a final newline is not a view line); otherwise
+      // the section that was never closed is closed
+      const tail = L.length && L.at(-1).t === '' && L.at(-1).e === '' ? [L.at(-1)] : [];
+      const kept = [...res, ...tail];
+      if (kept.length === L.length && kept.every((l, i) => l.t === L[i].t && l.e === L[i].e)) return doc.text;
       res.push({ t: '-->', e: /\n$/.test(doc.text) ? eol : '' });
     }
     else res.push(...L.slice(doc.vc));
@@ -741,6 +749,16 @@ export function commentEnd(t, from = 0) {
   const a = t.indexOf('-->', from), b = t.indexOf('--!>', from);
   return a < 0 ? b : b < 0 ? a : Math.min(a, b);
 }
+/** the lines of the block and view that are no element: comments, unreadable and orphan lines, `//` comments at line ends */
+function extrasOf(doc) {
+  const L = doc.lines.map((l) => l.t), out = [];
+  for (const it of doc.codeItems) {
+    if (it.type === 'other' && L[it.start].trim()) out.push(L[it.start].trim());
+    else if (it.type === 'node' || it.type === 'edges') { const c = L[it.start].match(/\s\/\/.*$/); if (c) out.push(c[0].trim()); }
+  }
+  for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'blank'].includes(it.type)) out.push(L[it.start].trim());
+  return out.sort().join('\n');
+}
 /** the lines outside the board block and its view section (title, prose, notes) */
 function proseOf(doc) {
   const L = doc.lines.map((l) => l.t);
@@ -761,6 +779,8 @@ export function mergeBoards(base, mine, theirs) {
   if (Th.doc.readOnly) return { text: theirs, conflicts: [], applied: 0, readOnly: true };
   // the merge works on the graph; local edits to the prose around it cannot be carried over, so the caller keeps both
   if (proseOf(B.doc) !== proseOf(M.doc)) return { text: null, conflicts: [], applied: 0, prose: true };
+  // nor can comments, unreadable lines or orphan view lines written locally (they are no element of the graph)
+  if (extrasOf(B.doc) !== extrasOf(M.doc)) return { text: null, conflicts: [], applied: 0, extras: true };
   const conflicts = []; let applied = 0;
   const out = Th.model;
   const bN = new Map(B.model.nodes.map((n) => [n.id, n])), mN = new Map(M.model.nodes.map((n) => [n.id, n])), tN = new Map(out.nodes.map((n) => [n.id, n]));
@@ -789,6 +809,6 @@ export function mergeBoards(base, mine, theirs) {
       if (eq(te[f], be[f])) { te[f] = clone(me[f]); applied++; } else if (!eq(te[f], me[f])) conflicts.push({ id: k, field: f, mine: me[f], theirs: te[f] });
     }
   }
-  for (const [k, be] of bE) if (!mE.has(k) && tE.has(k)) { const te = tE.get(k); if (EDGE_FIELDS.every((f) => eq(te[f], be[f]))) { out.edges = out.edges.filter((e) => e !== te); applied++; } }
+  for (const [k, be] of bE) if (!mE.has(k) && tE.has(k)) { const te = tE.get(k); if (EDGE_FIELDS.every((f) => eq(te[f], be[f]))) { out.edges = out.edges.filter((e) => e !== te); applied++; } else conflicts.push({ id: k, field: 'deleted-locally', mine: null, theirs: te }); }
   return { text: writeBoardDoc(Th.doc, out), conflicts, applied };
 }

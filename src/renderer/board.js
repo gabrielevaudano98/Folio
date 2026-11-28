@@ -6,7 +6,7 @@ import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, shapeSvg, labelBox, 
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars } from './board-render.js';
-import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid } from './board-mermaid.js';
+import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -208,10 +208,10 @@ export function mountBoard(host, ctx) {
       const w = measureCtx.measureText(e.label).width + 10;
       return `<rect class="b-elabel-bg" x="${mid[0] - w / 2}" y="${mid[1] - 10}" width="${w}" height="20" rx="4"/><text class="b-text" x="${mid[0]}" y="${mid[1] + 4}" text-anchor="middle" font-size="12">${esc(e.label)}</text>`;
     })() : '';
-    const vars = [s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';');
+    const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
     return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}"`} style="${vars}">
       <path class="b-edge-hit" d="${d}"/>
-      <path class="b-edge-line ${e.line === 'dashed' ? 'b-dash' : e.line === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
+      <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
       ${label}</g>`;
   }
   function render() {
@@ -221,7 +221,7 @@ export function mountBoard(host, ctx) {
     edgesG.innerHTML = [...model.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     applyView(); drawOverlay(); renderInspector(); renderBanner();
     host.querySelector('.bd-empty').hidden = model.nodes.length > 0;
-    const hard = doc.errors;
+    const hard = doc.errors.filter((e) => !e.soft); // an unknown kind is still drawn (as a rectangle): not an error here
     const errs = host.querySelector('.bd-errors');
     errs.hidden = !hard.length;
     errs.textContent = hard.length ? tr('board.lines-not-understood', { n: hard.length }) : '';
@@ -639,10 +639,10 @@ export function mountBoard(host, ctx) {
     ctx.toast(parsed.report.length ? tr('board.mermaid-imported-report', { n: parsed.nodes.length, skipped: parsed.report.length, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.mermaid-imported', { n: parsed.nodes.length }));
   }
   function importBoardText(src) {
-    if (!model.nodes.length) { const before = text, beforeModel = boardModel(doc); load(src, { keepGhosts: false }); pushHistory(undo, before, text, beforeModel, boardModel(doc)); redo.length = 0; render(); ctx.onChange(text, tabKey); fit(); return; }
-    const m = boardModel(parseBoardDoc(src));
-    const parsed = { nodes: m.nodes.map((n) => ({ id: n.id, shape: n.shape, label: n.label, parent: n.parent })), edges: m.edges.map((e) => ({ from: e.from, to: e.to, op: e.op, label: e.label })), report: [] };
-    run(mergeOpsFromMermaid(model, parsed));
+    const parsed = importFromBoard(boardModel(parseBoardDoc(src)));
+    // always merged by id into this file, never replacing it: its prose, comments and kept lines stay
+    const empty = !model.nodes.length;
+    if (run(mergeOpsFromMermaid(model, parsed)) && empty) fit();
   }
 
   host.querySelector('[data-b="undo"]').onclick = doUndo;

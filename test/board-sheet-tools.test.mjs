@@ -51,7 +51,7 @@ ok('add_sheet appends or creates; duplicate names and bad addresses are refused'
 await assert.rejects(run('set_cells', { path: 'x.md', cells: { A1: 1 } }), /\.sheet\.md/);
 const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board'];
 assert.deepEqual(BOARD_SHEET_TOOLS.filter((t) => !t.write).map((t) => t.name).sort(), [...readers].sort());
-assert(BOARD_SHEET_TOOLS.filter((t) => t.write).every((t) => !t.annotations.readOnlyHint));
+assert(BOARD_SHEET_TOOLS.filter((t) => t.write).every((t) => t.annotations.readOnlyHint === false));
 ok('the tools refuse other file types and every write tool is marked as writing');
 // CRLF files keep their endings; a board with unreadable lines is not rewritten
 files.set('c.board.md', '# A\r\n\r\n```board\r\napi: rect "A" @0,0\r\ndb: rect "B" @200,0\r\n```\r\n\r\nEnd\r\n');
@@ -100,8 +100,48 @@ assert.ok(files.get('o.board.md').includes('a: rect "A"'));
 const fresh = await run('get_board', { path: 'o.board.md', detail: 'concise' });
 res = await run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'move', id: 'a', x: 40, y: 40 }], base_revision: fresh.revision });
 assert.notEqual(res.revision, fresh.revision); assert.deepEqual(res.changes, { moved: ['a'] });
-assert.ok(files.get('o.board.md').endsWith('```\n\n<!-- board-view\na @40,40\n-->\n'), files.get('o.board.md'));
+assert.equal(files.get("o.board.md"), "# Ops\n\n```board\na: rect \"A\"\nb: rect \"Bee\"\nc: diamond \"C?\"\n\na -> b\nb -> c \"then\"\n```\n\n<!-- board-view\na @40,40\n-->\n");
 ok('a stale base_revision is refused with what changed; a move on a code-only board writes a view section, not the code');
+{
+  // a file changed between the read and the write is not overwritten
+  files.set('cas.board.md', '```board\na: rect "A"\n```\n');
+  const read0 = notes.read; let reads = 0;
+  notes.read = async (p) => { const t = await read0(p); if (p === 'cas.board.md' && ++reads === 2) files.set(p, t.replace('"A"', '"Theirs"')); return files.get(p); };
+  await assert.rejects(run('update_shape', { path: 'cas.board.md', id: 'a', label: 'Mine' }), /changed while this change was being made/);
+  notes.read = read0;
+  assert.equal(files.get('cas.board.md'), '```board\na: rect "Theirs"\n```\n');
+  // two writes at once with the same revision: one lands, the other is refused, no change is lost silently
+  const base = (await run('get_board', { path: 'cas.board.md', detail: 'concise' })).revision;
+  const both = await Promise.allSettled([
+    run('apply_board_ops', { path: 'cas.board.md', base_revision: base, ops: [{ op: 'add', id: 'x', kind: 'rect' }] }),
+    run('apply_board_ops', { path: 'cas.board.md', base_revision: base, ops: [{ op: 'add', id: 'y', kind: 'rect' }] })]);
+  assert.deepEqual(both.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+  assert.equal(['x:', 'y:'].filter((k) => files.get('cas.board.md').includes(k)).length, 1);
+  ok('a file changed while a change is computed, or by a concurrent call on the same revision, is never overwritten');
+  // a newer format version is read-only for create_flow too
+  files.set('ro.board.md', '---\nboard: { version: 2 }\n---\n```board\na: rect\n```\n');
+  await assert.rejects(run('create_flow', { path: 'ro.board.md', replace: true, steps: [{ label: 'Go' }] }), /read-only/);
+  assert.equal(files.get('ro.board.md'), '---\nboard: { version: 2 }\n---\n```board\na: rect\n```\n');
+  await assert.rejects(run('create_flow', { path: 'k.board.md', steps: [{ label: 'Go', kind: 'decisoin' }] }), /decisoin.*decision/s);
+  await assert.rejects(run('create_flow', { path: 'k.board.md', steps: [{ label: 'Go' }], lanes: ['Ops', 'ops '] }), /Two lanes/);
+  assert.ok(!files.has('k.board.md'));
+  await run('create_flow', { path: 'k.board.md', title: 'Line one\n```\nx: rect', steps: [{ label: 'Go' }] });
+  const kt = files.get('k.board.md');
+  assert.ok(kt.includes('\n# Line one ``` x: rect\n'), kt); assert.equal(kt.split('```board').length, 2, kt); assert.equal((await run('get_board', { path: 'k.board.md' })).shapes.length, 1);
+  ok('create_flow refuses read-only boards, unknown step kinds (naming the nearest) and duplicate lanes; a title stays one line');
+  // around/depth, render text with ids, an implicit shape promoted by add_shape
+  files.set('g.board.md', '```board\na -> b\nb -> c\nc -> d\nx: rect\n```\n');
+  const g1 = await run('get_board', { path: 'g.board.md', around: 'b', depth: 1 });
+  assert.deepEqual(g1.shapes.map((s) => s.id).sort(), ['a', 'b', 'c']);
+  const g2 = await run('get_board', { path: 'g.board.md', around: 'b', depth: 2 });
+  assert.deepEqual(g2.shapes.map((s) => s.id).sort(), ['a', 'b', 'c', 'd']);
+  const rt = await run('render_board', { path: 'g.board.md', format: 'text', ids: ['a', 'b'] });
+  assert.deepEqual(rt.shapes.map((s) => s.id), ['a', 'b']); assert.deepEqual(rt.connectors, ['a -> b']);
+  await run('add_shape', { path: 'g.board.md', id: 'b', shape: 'diamond', label: 'Bee' });
+  assert.ok(files.get('g.board.md').includes('b: diamond "Bee"'), files.get('g.board.md'));
+  assert.equal((await run('get_board', { path: 'g.board.md' })).shapes.find((s) => s.id === 'b').shape, 'diamond');
+  ok('around takes one ring per depth; a text render with ids keeps only their connectors; add_shape on an implicit shape writes its line');
+}
 // a big board: the outline is much smaller than the full read
 {
   const lines = ['```board'];
@@ -127,13 +167,16 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   const fi = await run('get_board_issues', { path: 'flow.board.md' });
   assert.deepEqual(fi.issues.filter((i) => ['overlap', 'outside-container', 'syntax'].includes(i.code)), []);
   const fb = await run('get_board', { path: 'flow.board.md' });
-  assert.equal(fb.shapes.filter((s) => s.shape === 'swimlane').length, 3); assert.equal(fb.shapes.filter((s) => s.in).length, 12);
+  assert.equal(fb.shapes.filter((s) => s.shape === 'swimlane').length, 3); const laneId = Object.fromEntries(fb.shapes.filter((s) => s.shape === 'swimlane').map((s) => [s.label, s.id]));
+  for (const s of steps) assert.equal(fb.shapes.find((x) => x.id === s.id).in, laneId[s.lane], `${s.id} is in lane ${s.lane}`);
   ok('create_flow lays out 12 steps in 3 swimlanes with no overlaps and every step inside its lane');
 }
 // Mermaid in and out through MCP
-await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
+const imp = await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
+assert.ok(imp.report.some((r) => /^click/.test(r.text) && /not imported/.test(r.reason)), JSON.stringify(imp.report));
 assert.equal((await run('get_board', { path: 'm.board.md' })).shapes.length, 3);
-assert.match((await run('export_board', { path: 'm.board.md', format: 'mermaid' })).text, /a\["Ask"\][\s\S]*\n  a --> b\n/);
+const mer = (await run('export_board', { path: 'm.board.md', format: 'mermaid' })).text;
+for (const part of ['  a["Ask"]\n', '  b{"Ok?"}\n', '  c["Ship"]\n', '  a --> b\n', '  b -->|"yes"| c\n']) assert.ok(mer.includes(part), `${part} in ${mer}`);
 ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Mermaid back');
 // a 20-shape architecture with containers in one batch: no issues, and the diff only adds lines
 {

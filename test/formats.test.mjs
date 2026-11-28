@@ -1316,5 +1316,69 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
     ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
   }
+  // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
+  {
+    const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');
+    const { cleanStyle } = await import('../src/renderer/board-render.js');
+    const { mergeOpsFromMermaid, importFromBoard } = await import('../src/renderer/board-mermaid.js');
+    // a shape named only by a connector, then declared, gets its own line
+    const prom = edit('```board\na -> b\n```\n', [{ op: 'add', id: 'b', kind: 'diamond', label: 'B' }]);
+    assert.ok(prom.includes('b: diamond "B"'), prom); assert.ok(!loadBoard(prom).model.nodes.find((x) => x.id === 'b').implicit);
+    // a view section without its closing --> loses a removed shape's line once, with no copy of the tail
+    const trunc = '```board\na: rect\nb: rect\n```\n\n<!-- board-view\na @10,20\nb @30,40\n';
+    const tr = edit(trunc, [{ op: 'remove', ids: ['b'] }]);
+    assert.equal(tr.split('a @10,20').length, 2, tr); assert.ok(!tr.includes('b @'), tr);
+    assert.equal(edit(trunc, []), trunc);
+    // a view comment opened and closed on one line
+    const one = '```board\na: rect\n```\n\n<!-- board-view --> after\n';
+    assert.equal(edit(one, []), one);
+    const om = edit(one, [{ op: 'move', id: 'a', x: 5, y: 6 }]);
+    assert.ok(om.includes('a @5,6') && om.includes('after'), om); assert.equal(loadBoard(om).model.nodes[0].x, 5);
+    // merge: local comments and unreadable lines are not dropped; a connector deleted here but edited there is a conflict
+    const mb = '```board\na: rect "A"\nb: rect\na -> b "x"\n```\n';
+    const ex = mergeBoards(mb, mb.replace('b: rect\n', 'b: rect // mine\n'), mb.replace('"A"', '"Theirs"'));
+    assert.equal(ex.text, null); assert.equal(ex.extras, true);
+    assert.equal(mergeBoards(mb, mb.replace('b: rect\n', 'b: rect\n???\n'), mb.replace('"A"', '"Theirs"')).extras, true);
+    const dc = mergeBoards(mb, mb.replace('a -> b "x"\n', ''), mb.replace('"x"', '"y"'));
+    assert.ok(dc.conflicts.some((c) => c.field === 'deleted-locally'), JSON.stringify(dc.conflicts));
+    // containers in a cycle: refused by ops, reported by lint, laid out without hanging, still listed
+    const cyc = '```board\ng1: group in g2\ng2: group in g1\nx: rect in g1\n```\n';
+    const cm = loadBoard('```board\ng1: group\ng2: group in g1\n```\n');
+    assert.throws(() => applyOps(cm.model, [{ op: 'set_parent', id: 'g1', parent: 'g2' }]), /cycle|inside|contain/i);
+    const cy = loadBoard(cyc);
+    assert.ok(boardIssues(cy.doc, cy.model).some((i) => i.code === 'parent-cycle'));
+    const d = describeBoard(cy.model); for (const id of ['g1:', 'g2:', 'x:']) assert.ok(d.includes(id), d);
+    // style values outside the whitelist never reach the SVG
+    assert.deepEqual(cleanStyle({ fill: '#fff" onload="x', bold: false, line: 'wavy', width: '2' }), { width: '2' });
+    const inj = loadBoard('```board\na: rect\n```\n'); inj.model.nodes[0].style = { fill: 'red"/><script>', stroke: '#123456' };
+    const svgI = renderBoardSvg(inj.model); assert.ok(!svgI.includes('<script>') && svgI.includes('#123456'));
+    // a shape in a group inside a placed container is laid out inside it, and the container grows
+    const nest = loadBoard('```board\nbox: frame @0,0\ng: group in box\nk1: rect in g\nk2: rect in g\nk1 -> k2\n```\n').model;
+    autoLayout(nest); const nb = (id) => nest.nodes.find((x) => x.id === id);
+    for (const id of ['k1', 'k2']) assert.ok(nb(id).x >= nb('box').x && nb(id).y >= nb('box').y && nb(id).x + nb(id).w <= nb('box').x + nb('box').w && nb(id).y + nb(id).h <= nb('box').y + nb('box').h, id);
+    // Mermaid: bare ::: reported, a failed statement leaves no half shapes, a-b and a_b stay apart, --o keeps its circle end
+    const bare = parseMermaid('flowchart LR\n  a[A]:::\n  b --> c\n');
+    assert.ok(bare.report.length >= 1, JSON.stringify(bare.report));
+    const bad = parseMermaid('flowchart LR\n  p[P] --> q[Q --> \n  z --> y\n');
+    assert.ok(!bad.nodes.some((x) => x.id === 'q'), JSON.stringify(bad.nodes));
+    const ids2 = boardToMermaid(loadBoard('```board\na-b: rect\na_b: rect\na-b -> a_b\n```\n').model).text;
+    const used = [...ids2.matchAll(/^\s+([\w]+)\[/gm)].map((x) => x[1]); assert.equal(new Set(used).size, 2, ids2); assert.ok(used.includes('a_b'), ids2);
+    const circ = loadBoard('```board\n```\n');
+    const co = applyOps(circ.model, mergeOpsFromMermaid(circ.model, parseMermaid('flowchart LR\n  a --o b\n'))).model;
+    assert.equal(co.edges[0].end, 'circle', JSON.stringify(co.edges[0]));
+    // the board source survives a literal </folio:board> in a label
+    const lit = loadBoard('```board\na: rect "x </folio:board> y"\n```\n');
+    assert.equal(sourceFromSvg(renderBoardSvg(lit.model, { source: lit.doc.text })), lit.doc.text);
+    // remove and move need ids; a shape without a position cannot be nudged
+    assert.throws(() => applyOps(sm.model, [{ op: 'remove' }]), /id/);
+    assert.throws(() => applyOps(loadBoard('```board\na: rect\n```\n').model, [{ op: 'move', id: 'a', dx: 5 }]), /no position yet/);
+    // a plain line has no direction for reachability
+    const rl = loadBoard('# R\n\n```board\ns: initial\nm: rect\nz: rect\ns -> m "go"\nz -- m "x"\n```\n');
+    assert.ok(!boardIssues(rl.doc, rl.model).some((i) => i.code === 'unreachable'));
+    // importing a board keeps placed positions
+    const ib = importFromBoard(loadBoard('```board\na: rect @100,200\nb: rect\na -> b\n```\n').model);
+    assert.equal(ib.nodes.find((x) => x.id === 'a').x, 100); assert.equal(ib.nodes.find((x) => x.id === 'b').x, undefined);
+    ok('board-md v1: declared implicit shapes, truncated and one-line view sections, merge extras and deletions, container cycles, style whitelist, nested layout, Mermaid edge cases, SVG source with a literal end tag');
+  }
 }
 console.log(`\n${n} format checks passed`);

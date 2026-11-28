@@ -1810,11 +1810,16 @@ function mergeBoardTab(t, theirs, who) {
   let r;
   try { r = mergeBoards(t.saved, t.text, theirs); } catch { return false; }
   if (r.text == null || r.readOnly) return false;
+  // a conflict keeps the file's value: the draft as it was goes into the version history first, so nothing typed is lost
+  if (r.conflicts.length) folio.historySnapshot(t.path, t.text, 'before-merge', true).catch(() => false);
   t.saved = theirs;
   if (t.path === S.active) { setActiveText(r.text); renderPreview(); renderOutline(); } else t.text = r.text;
   const name = stem(t.path);
   if (r.conflicts.length) toast(tr('app.board-merged-conflicts', { who, name, n: r.conflicts.length, list: r.conflicts.slice(0, 4).map((c) => `${c.id} (${c.field})`).join(', ') }), { kind: 'error' });
   else toast(tr('app.board-merged', { who, name }));
+  // the merge is written at once, behind any save still running (one that took the draft before the change on disk
+  // lands first, then this one writes the merge over it)
+  saveTab(t).then(() => renderTabs()).catch(() => {});
   renderTabs();
   return true;
 }
