@@ -5,12 +5,12 @@ import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 import { workspace, runApp } from './harness.mjs';
 import { createHistory } from '../src/main/history.js';
+// a value as a JavaScript string literal inside the scripts the app runs (escapes quotes, and <, >, / and line separators)
+const lit = (v) => JSON.stringify(String(v)).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
 const w = workspace('search-filters-ui', 47634);
 process.on('exit', () => fs.rmSync(w.tmp, { recursive: true, force: true })); // also when the run or an assertion fails
 for (const f of fs.readdirSync(w.ws)) fs.rmSync(path.join(w.ws, f), { recursive: true, force: true });
-// a run that would cross midnight waits for it, so "edited today" means the same day for the files and for the app
-{ const d = new Date(); const left = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime() - d.getTime(); if (left < 180e3) await new Promise((r) => setTimeout(r, left + 1000)); }
 const day = 864e5, now = Date.now();
 const files = { 'Alpha.md': '# Alpha\n\nzeta\n', 'Bravo.md': '# Bravo\n\nzeta\n', 'Charlie.md': '# Charlie\n\nzeta\n' };
 for (const [p, t] of Object.entries(files)) fs.writeFileSync(path.join(w.ws, p), t);
@@ -27,8 +27,8 @@ const before = Object.keys(files).map((p) => fs.readFileSync(path.join(w.ws, p),
 const mod = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey';
 const ctrlP = `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ${mod}: true, bubbles: true, cancelable: true })); true`;
 const titles = "[...document.querySelectorAll('#search-list .search-item[data-path] .search-title')].map((x) => x.textContent)";
-const choose = (id, v) => `(() => { const s = document.querySelector('#${id}'); s.value = ${JSON.stringify(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
-const type = (v) => `(() => { const i = document.querySelector('#search-input'); i.value = ${JSON.stringify(v)}; i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
+const choose = (id, v) => `(() => { const s = document.querySelector(${lit('#' + id)}); s.value = ${lit(v)}; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
+const type = (v) => `(() => { const i = document.querySelector('#search-input'); i.value = ${lit(v)}; i.setSelectionRange(i.value.length, i.value.length); i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
 const steps = [
   { size: [1400, 900], wait: 1200 },
   // 1. Mod+P from the page, then the same press through the menu: one open, the text typed in between stays as typed
@@ -43,7 +43,8 @@ const steps = [
   { js: choose('search-sort', 'created'), wait: 400 }, { js: titles, log: true, wait: 100 },
   // 3. Date: created in the past month, edited today
   { js: choose('search-date', 'created-month'), wait: 400 }, { js: titles, log: true, wait: 100 },
-  { js: choose('search-date', 'edited-today'), wait: 400 }, { js: titles, log: true, wait: 100 },
+  // (logged with the app's own start of today, so a run that crosses midnight is judged by the same day the app used)
+  { js: choose('search-date', 'edited-today'), wait: 400 }, { js: `[${titles}, new Date(new Date().setHours(0, 0, 0, 0)).getTime()]`, log: true, wait: 100 },
   { js: choose('search-date', ''), wait: 300 },
   // 4. Created by: the choices come from version history; each narrows the list (also while searching)
   { js: "[...document.querySelectorAll('#search-creator option')].map((o) => o.textContent)", log: true, wait: 100 },
@@ -64,7 +65,8 @@ console.log('  ✓ Mod+P through the page and the menu at once opens the search 
 assert.deepEqual(sorts, ['best', 'edited', 'created']);
 assert.deepEqual(byCreated, ['Charlie', 'Bravo', 'Alpha']);
 console.log('  ✓ Sort: Created lists the newest pages first');
-assert.deepEqual(createdMonth, ['Charlie', 'Bravo']); assert.deepEqual(editedToday, ['Charlie']);
+assert.deepEqual(createdMonth, ['Charlie', 'Bravo']);
+{ const [list, today] = editedToday; const charlie = fs.statSync(path.join(w.ws, 'Charlie.md')).mtimeMs; assert.deepEqual(list, charlie >= today ? ['Charlie'] : [], 'edited today: the page written at the start of the run (if the run crossed midnight, none)'); }
 console.log('  ✓ Date: created in the past month, edited today');
 assert.deepEqual(creators, ['Created by: anyone', 'Created by: you', 'Created by: Claude Desktop', 'Created by: not known']);
 assert.deepEqual(byClaude, ['Charlie']); assert.deepEqual(searchClaude, ['Charlie']); assert.deepEqual(unknown, ['Alpha']); assert.equal(anyone.length, 3);

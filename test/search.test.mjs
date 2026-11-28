@@ -91,7 +91,17 @@ assert.equal(hits.find((r) => r.path === 'proj/Plan.md').snippets[0].text, 'The 
 assert.deepEqual((await notes.find('beta', { folder: 'proj' })).map((r) => r.path), ['proj/Plan.md']);
 assert.deepEqual((await notes.find('"ships in march"')).map((r) => r.path), ['proj/Plan.md']);
 // #86: by name, for the notes a capped walk did not reach; nothing outside the folder or that is not a note
-assert.deepEqual((await notes.find('', { paths: ['proj/Plan.md', '../x.md', 'Diary.md', 'nope.md'] })).map((r) => r.path).sort(), ['Diary.md', 'proj/Plan.md']);
+fs.writeFileSync(path.join(ws, 'data.json'), '{}');
+assert.deepEqual((await notes.find('', { paths: ['proj/Plan.md', '../x.md', 'Diary.md', 'nope.md', 'data.json', '.folio/x.md'] })).map((r) => r.path).sort(), ['Diary.md', 'proj/Plan.md']);
+fs.rmSync(path.join(ws, 'data.json'));
+{ // a folder past the 5000-note listing: the notes it did not reach come back by name, with their dates
+  const big = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-find-cap-')); const made = [];
+  for (let d = 0; d < 52; d++) { fs.mkdirSync(path.join(big, `d${d}`)); for (let i = 0; i < 100; i++) { const p = `d${d}/n${i}.md`; fs.writeFileSync(path.join(big, p), `# ${i}\n`); made.push(p); } }
+  const nb = createNotes(() => big); const listed = new Set((await nb.find('')).map((r) => r.path));
+  const missing = made.filter((p) => !listed.has(p)); assert.equal(listed.size, 5000); assert.equal(missing.length, 200);
+  const back = await nb.find('', { paths: missing }); assert.deepEqual(back.map((r) => r.path).sort(), [...missing].sort()); assert(back.every((r) => r.modified > 0 && r.created > 0));
+  fs.rmSync(big, { recursive: true, force: true });
+}
 assert.deepEqual((await notes.find('beta', { paths: ['proj/Plan.md'] })).map((r) => r.path), ['proj/Plan.md']);
 assert.ok(warm < cold, `the second search must be served from memory: ${warm} ms vs the first ${cold} ms`);
 fs.writeFileSync(path.join(ws, 'Diary.md'), 'Nothing about the beta\n', { flag: 'w' });

@@ -226,10 +226,12 @@ const ownWrites = new Map(); // abs -> content we just wrote; suppresses our own
 async function setWorkspace(dir) {
   if (dir !== settings.workspace) chat?.reset(); // opening the same folder again must not cut a running answer
   requests.clear(); // a request belongs to the folder it was written in
-  await clearTrashed();
+  // the folder changes, and the reminders with it, before the first await: a scan of the old folder must not finish
+  // (announce, or mark seen) against the new one
   if (settings.workspace !== dir) reminders.leave(); // the folder being left saw its reminders up to now
   settings.workspace = dir;
-  pendingMissed = []; pendingReminderOpen = null; reminders.reset(); // before any await: a scan of the old folder must not finish against this one
+  pendingMissed = []; pendingReminderOpen = null; reminders.reset();
+  await clearTrashed();
   if (dir) settings.recent = [dir, ...settings.recent.filter((d) => d !== dir)].slice(0, 8);
   saveSettings();
   await watcher?.close();

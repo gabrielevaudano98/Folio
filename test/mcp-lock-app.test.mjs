@@ -7,6 +7,8 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { workspace, runApp } from './harness.mjs';
+// a value as a JavaScript string literal inside the scripts the app runs (escapes quotes, and <, >, / and line separators)
+const lit = (v) => JSON.stringify(String(v)).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
 const PORT = 47631;
 const w = workspace('mcp-lock-app', PORT);
@@ -19,7 +21,7 @@ const settingsFile = path.join(w.ud, 'settings.json');
 fs.writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')), lockedPages: { [w.ws]: { 'pages/a.md': true } } }));
 
 // the window waits for a file the test writes, so the test and the app take turns without sleeping on guesses
-const waitFor = (f) => `new Promise((r) => { const t = setInterval(() => folio.read(${JSON.stringify(f)}).then(() => { clearInterval(t); r(true); }, () => {}), 150); })`;
+const waitFor = (f) => `new Promise((r) => { const t = setInterval(() => folio.read(${lit(f)}).then(() => { clearInterval(t); r(true); }, () => {}), 150); })`;
 const steps = [
   { size: [1200, 800], wait: 500 },
   { js: waitFor('go-lock.md'), log: true, wait: 100 },
@@ -57,7 +59,7 @@ const result = await (async () => {
     ['move_note', { from: 'pages/b.md', to: 'pages/a.md' }],
   ]) {
     const r = await call(name, args);
-    assert(r.isError && /pages\/a\.md is locked in Folio\. The user can unlock it from the page menu/.test(text(r)), `${name} ${JSON.stringify(args)}: ${text(r)}`);
+    assert(r.isError && /pages\/a\.md is locked in Folio\. The user can unlock it from the page menu/.test(text(r)), `${name} ${lit(args)}: ${text(r)}`);
   }
   assert.equal(fs.readFileSync(path.join(w.ws, 'pages', 'a.md'), 'utf8'), A); assert(fs.existsSync(path.join(w.ws, 'pages', 'b.md')));
   ok('every write tool refuses a locked page (and moves of it, of its folder, or onto it) with an error that says how to unlock');

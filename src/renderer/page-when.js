@@ -166,8 +166,9 @@ export function scanReminders(text) {
     const at0 = /^#{1,6}[ \t]+\S/m.exec(visible(text)); const hl = at0 ? String(text).slice(at0.index).split(/\r?\n/, 1)[0] : '';
     const head = /^#{1,6}[ \t]+(.+?)[ \t#]*$/.exec(hl); const page = head ? lineTitle(head[1], '') : '';
     for (const p of fm) {
-      const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::\d{2})?)?$/.exec(p.value.trim()); if (!m || !isDay(m[1])) continue; // the whole value: `2026-12-01T09:00garbage` reminds of nothing
-      const w = { day: m[1], time: m[2] && TIME.test(m[2]) ? m[2] : null, endDay: null, endTime: null, remind: p.remind === '0' ? '0' : p.remind };
+      // the whole value, a real day and a real time: `2026-12-01T09:00garbage`, `25:00` or `:75` seconds remind of nothing
+      const m = /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}:\d{2})(?::[0-5]\d)?)?$/.exec(p.value.trim()); if (!m || !isDay(m[1]) || (m[2] && !TIME.test(m[2]))) continue;
+      const w = { day: m[1], time: m[2] || null, endDay: null, endTime: null, remind: p.remind === '0' ? '0' : p.remind };
       const at = remindAt(w); if (!at) continue;
       const src = `${p.key}: ${m[0]}`;
       out.push({ key: `fm:${src} remind ${p.remind}`, src, line: p.line, title: page ? `${page} · ${p.key}` : p.key, at: at.getTime(), day: w.day, time: w.time, endDay: null, endTime: null, remind: w.remind, prop: p.key });

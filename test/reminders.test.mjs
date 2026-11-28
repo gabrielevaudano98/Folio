@@ -172,11 +172,16 @@ ok('reminders due while Folio was closed are announced once at the next start (d
   assert.equal(removeProp(p1, 'end'), '---\ntitle: Trip\ntags: [a]\n---\n# Trip\n', 'removing the date removes its reminder');
   assert.equal(renameProp(p1, 'end', 'finish'), p1.replace('end:', 'finish:').replace('end-remind:', 'finish-remind:'), 'renaming the date renames its reminder');
   const crlf = p0.replace(/\n/g, '\r\n'); assert.equal(setPropRemind(crlf, 'end', '2h'), p1.replace('1d', '2h').replace(/\n/g, '\r\n'));
+  // a repeated key: the first of each name is the one paired and edited, as setProp, removeProp and renameProp do
+  const dup = '---\ndue: 2026-12-01\ndue: 2026-12-09\ndue-remind: 1d\nstart: nope\nstart: 2026-12-02\nstart-remind: 0\n---\n# T\n';
+  assert.deepEqual(propReminders(dup).map((r) => [r.key, r.value]), [['due', '2026-12-01']], 'not the second `due`, and not a `start` whose first line is no date');
+  assert.deepEqual([...remindKeys(dup)], ['due-remind']); assert.equal(removeProp(dup, 'start'), dup.replace('start: nope\n', ''), 'the other start keeps its reminder line');
   // the title is the first real heading (not a `#` in a code fence); a value with anything after the date or time reminds of nothing
   const fenced = '---\ndue: 2026-12-01\ndue-remind: 0\n---\n```sh\n# Fake\n```\n# Real `code` title\n';
   assert.deepEqual(scanReminders(fenced).map((r) => r.title), ['Real code title · due']);
-  for (const bad of ['2026-12-01T09:00garbage', '2026-12-01x', '2026-12-01 09:00 or later']) assert.deepEqual(scanReminders(`---\ndue: ${bad}\ndue-remind: 0\n---\n# T\n`), [], bad);
+  for (const bad of ['2026-12-01T09:00garbage', '2026-12-01x', '2026-12-01 09:00 or later', '2026-12-01 25:00', '2026-12-01 09:75', '2026-12-01T09:00:60', '2026-12-01T09:00:99', '2026-02-30']) assert.deepEqual(scanReminders(`---\ndue: ${bad}\ndue-remind: 0\n---\n# T\n`), [], bad);
   assert.equal(scanReminders('---\ndue: 2026-12-01T09:00\ndue-remind: 0\n---\n# T\n').length, 1, 'an ISO date and time still reminds');
+  assert.equal(scanReminders('---\ndue: 2026-12-01T09:00:59\ndue-remind: 0\n---\n# T\n').length, 1, 'with seconds too');
   // the engine fires it like a mention
   const c = fakeClock(new Date(2026, 11, 1, 8, 0).getTime()); const got = [];
   const e = createReminders({ notes: { allFiles: async () => ['t.md'], read: async () => pg }, clock: c, onFire: (r) => got.push(r.title) });

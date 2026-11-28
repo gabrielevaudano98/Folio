@@ -4,6 +4,8 @@
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 import { workspace, runApp } from './harness.mjs';
+// a value as a JavaScript string literal inside the scripts the app runs (escapes quotes, and <, >, / and line separators)
+const lit = (v) => JSON.stringify(String(v)).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
 const w = workspace('appearance-defaults-ui', 47636);
 process.on('exit', () => fs.rmSync(w.tmp, { recursive: true, force: true })); // also when the run or an assertion fails
@@ -11,12 +13,13 @@ fs.mkdirSync(path.join(w.ws, 'pages'), { recursive: true });
 const A = '---\nicon: 🚀\ncover: gradient-2\n---\n# Trip\n\nBody.\n';
 const B = '---\nfont: sans\n---\n# Own font\n\nBody.\n';
 fs.writeFileSync(path.join(w.ws, 'pages', 'a.md'), A); fs.writeFileSync(path.join(w.ws, 'pages', 'b.md'), B);
-const click = (sel) => `document.querySelector(${JSON.stringify(sel)}).click(); true`;
+const click = (sel) => `document.querySelector(${lit(sel)}).click(); true`;
+// (the selector is a CSS string; click() turns the whole of it into a safe JavaScript literal)
 const view = (v) => ({ js: click(`#view-switch [data-view="${v}"]`), wait: 900 });
 const open = (p) => ({ js: click(`[data-file="${p}"]`), wait: 1000 });
 // the icon's box against the cover's: it starts above the cover's bottom edge and ends below it
-const iconGeo = (cover, icon) => `(() => { const c = document.querySelector(${JSON.stringify(cover)}).getBoundingClientRect(), i = document.querySelector(${JSON.stringify(icon)}).getBoundingClientRect(); return [Math.round(i.top) < Math.round(c.bottom), Math.round(i.bottom) > Math.round(c.bottom), Math.round(i.left) >= Math.round(c.left)]; })()`;
-const setSetting = (id, v) => `(() => { const el = document.querySelector('${id}'); if (el.type === 'checkbox') el.checked = ${JSON.stringify(v)}; else el.value = ${JSON.stringify(v)}; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
+const iconGeo = (cover, icon) => `(() => { const c = document.querySelector(${lit(cover)}).getBoundingClientRect(), i = document.querySelector(${lit(icon)}).getBoundingClientRect(); return [Math.round(i.top) < Math.round(c.bottom), Math.round(i.bottom) > Math.round(c.bottom), Math.round(i.left) >= Math.round(c.left)]; })()`;
+const setSetting = (id, v) => `(() => { const el = document.querySelector(${lit(id)}); if (el.type === 'checkbox') el.checked = ${v === true}; else el.value = ${lit(v)}; el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`;
 const readState = "[document.querySelector('#preview').dataset.font || '', document.querySelector('#preview').dataset.smallText || '', document.querySelector('#preview').dataset.fullWidth || '']";
 const steps = [
   { size: [1400, 900], wait: 1500 },
@@ -35,7 +38,7 @@ const steps = [
   { js: click('#preview [data-cover-read="remove"]'), wait: 1500 },
   { js: "folio.read('pages/a.md')", log: true, wait: 100 }, // 6
   // 4. a locked page shows no cover buttons in Read
-  { js: "folio.write('pages/a.md', " + JSON.stringify(A) + "); true", wait: 1500 },
+  { js: "folio.write('pages/a.md', " + lit(A) + "); true", wait: 1500 },
   view('preview'), { js: "window.__folioRun('lock-page'); true", wait: 900 },
   { js: "[!!document.querySelector('#preview .page-cover-read'), document.querySelectorAll('#preview .page-cover-btn').length]", log: true, wait: 100 }, // 7
   { js: "window.__folioRun('lock-page'); true", wait: 900 },

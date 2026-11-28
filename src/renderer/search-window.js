@@ -106,7 +106,7 @@ export function createSearchWindow(deps) {
         if (!take(rows)) return;
         // the listing stops at 5000 notes: the dates of the rest are asked for by name, so Date filters and sorts see them too
         const rest = deps.files().filter((p) => NOTE_RE.test(p) && !st.meta.has(p));
-        if (rest.length) deps.find('', { paths: rest }).then(take, () => {});
+        (async () => { for (let i = 0; i < rest.length; i += 5000) { const rows = await deps.find('', { paths: rest.slice(i, i + 5000) }).catch(() => null); if (rows && !take(rows)) return; } })(); // 5000 a request (main's cap)
       }, () => {});
       // who created each page (version history), for the Created by chip
       Promise.resolve(deps.creators?.()).then((c) => { if (st !== mine || !isOpen() || !c) return; st.creators = c; drawCreators(); if (st.creator != null) update(); }, () => {});

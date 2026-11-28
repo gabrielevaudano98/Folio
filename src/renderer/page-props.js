@@ -150,16 +150,19 @@ export const isRemindValue = (v) => REMIND_VALUE.test(String(v ?? '').trim());
 /* a reminder line Folio may own, change or remove: writable, one line, a scalar that reads as a reminder. Anything else
    named `<key>-remind` (a list, a nested map, another word) is an ordinary property and is never touched */
 const isRemindLine = (r) => !!r && !r.readOnly && r.to - r.from === 1 && (typeof r.value === 'string' || typeof r.value === 'number') && isRemindValue(r.value);
+/* the first property of each name: what setProp, removeProp and renameProp act on, so a repeated key cannot pair a
+   reminder with one date while an edit touches another */
+const firstByKey = (props) => { const m = new Map(); for (const x of props) if (!m.has(x.key)) m.set(x.key, x); return m; };
 const isDateProp = (p) => !!p && !p.readOnly && (p.type === 'date' || p.type === 'datetime') && typeof p.value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(p.value);
 /** the date properties that carry a reminder: [{ key, value, remind, line (1-based, of the date) }] */
 export function propReminders(text) {
-  const p = parseProps(text); const byKey = new Map(p.props.map((x) => [x.key, x]));
-  return p.props.filter(isDateProp).map((d) => { const r = byKey.get(d.key + REMIND_SUFFIX); return isRemindLine(r) ? { key: d.key, value: d.value, remind: String(r.value).trim(), line: d.from + 2 } : null; }).filter(Boolean);
+  const p = parseProps(text); const byKey = firstByKey(p.props);
+  return p.props.filter((d) => byKey.get(d.key) === d && isDateProp(d)).map((d) => { const r = byKey.get(d.key + REMIND_SUFFIX); return isRemindLine(r) ? { key: d.key, value: d.value, remind: String(r.value).trim(), line: d.from + 2 } : null; }).filter(Boolean);
 }
 /** the `<key>-remind` lines that belong to a date property (shown as its bell, not as properties of their own) */
 export function remindKeys(text) {
-  const p = parseProps(text); const byKey = new Map(p.props.map((x) => [x.key, x]));
-  return new Set(p.props.filter((x) => x.key.endsWith(REMIND_SUFFIX) && isRemindLine(x) && isDateProp(byKey.get(x.key.slice(0, -REMIND_SUFFIX.length)))).map((x) => x.key));
+  const p = parseProps(text); const byKey = firstByKey(p.props);
+  return new Set(p.props.filter((x) => x.key.endsWith(REMIND_SUFFIX) && byKey.get(x.key) === x && isRemindLine(x) && isDateProp(byKey.get(x.key.slice(0, -REMIND_SUFFIX.length)))).map((x) => x.key));
 }
 /** set (or with '' / null, remove) the reminder of a date property; a new line goes right after the date's own lines */
 export function setPropRemind(text, key, remind) {

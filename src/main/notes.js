@@ -229,7 +229,13 @@ export function createNotes(getRoot) {
     if (textCache.root !== base) { textCache.root = base; textCache.map.clear(); textCache.bytes = 0; }
     const q = parseQuery(query);
     const files = [];
-    if (Array.isArray(paths)) { for (const p of paths.slice(0, MAX_FILES)) { try { files.push(resolve(p, { mustBeNote: true })); } catch { /* outside the folder or not a note */ } } }
+    if (Array.isArray(paths)) { // each is checked like any path (real path included), 100 at a time so the main process stays free
+      const list = paths.slice(0, MAX_FILES);
+      for (let i = 0; i < list.length; i += 100) {
+        for (const p of list.slice(i, i + 100)) { try { files.push(resolve(p, { mustBeNote: true })); } catch { /* outside the folder or not a note */ } }
+        if (i + 100 < list.length) await new Promise((r) => setImmediate(r));
+      }
+    }
     else await walk(folder ? resolve(folder) : base, files);
     if (!folder && !paths) { const seen = new Set(files); for (const [k, v] of textCache.map) if (!seen.has(k)) { textCache.bytes -= v.text.length * 4; textCache.map.delete(k); } }
     const out = [];

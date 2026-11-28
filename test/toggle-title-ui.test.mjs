@@ -3,6 +3,8 @@
 import fs from 'node:fs'; import path from 'node:path';
 import assert from 'node:assert/strict';
 import { workspace, runApp } from './harness.mjs';
+// a value as a JavaScript string literal inside the scripts the app runs (escapes quotes, and <, >, / and line separators)
+const lit = (v) => JSON.stringify(String(v)).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
 const w = workspace('toggle-title-ui', 47633);
 process.on('exit', () => fs.rmSync(w.tmp, { recursive: true, force: true })); // also when the run or an assertion fails
@@ -13,7 +15,7 @@ const SRC = `# Toggles\n\n<details open>\n<summary>${TITLE}</summary>\n\nBody li
 fs.writeFileSync(path.join(w.ws, 'pages', 't.md'), SRC);
 const disk = "folio.read('pages/t.md')";
 const S = "document.querySelector('.rich-prose summary')";
-const selectWord = (word) => `(() => { const s = ${S}; const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT); for (let n = walk.nextNode(); n; n = walk.nextNode()) { const i = n.data.indexOf(${JSON.stringify(word)}); if (i >= 0) { document.querySelector('.rich-prose').focus(); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${word.length}); getSelection().removeAllRanges(); getSelection().addRange(r); return true; } } return false; })()`;
+const selectWord = (word) => `(() => { const s = ${S}; const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT); for (let n = walk.nextNode(); n; n = walk.nextNode()) { const i = n.data.indexOf(${lit(word)}); if (i >= 0) { document.querySelector('.rich-prose').focus(); const r = document.createRange(); r.setStart(n, i); r.setEnd(n, i + ${word.length}); getSelection().removeAllRanges(); getSelection().addRange(r); return true; } } return false; })()`;
 const steps = [
   { size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-dir=\"pages\"]').click()", wait: 500 },
