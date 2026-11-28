@@ -657,7 +657,11 @@ export function writeBoardDoc(doc, model) {
     else res.push(...L.slice(doc.vc));
   } else if (viewLines.length) {
     const fence = L[doc.bc];
-    res.push({ t: fence.t, e: fence.e || eol }, T('<!-- board-view'), ...viewLines, { t: '-->', e: fence.e }, ...L.slice(doc.bc + 1));
+    // a blank line on each side, as Markdown around a comment reads best
+    const rest = L.slice(doc.bc + 1);
+    res.push({ t: fence.t, e: fence.e || eol }, T(''), T('<!-- board-view'), ...viewLines, { t: '-->', e: fence.e });
+    if (rest.length && rest[0].t.trim()) res.push(T(''));
+    res.push(...rest);
   } else res.push(...L.slice(doc.bc));
   // a line in the middle that had no terminator (the last line before new ones) gets one
   for (let i = 0; i < res.length - 1; i++) if (!res[i].e) res[i] = { ...res[i], e: eol };

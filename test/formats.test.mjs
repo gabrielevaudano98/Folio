@@ -1160,4 +1160,112 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   ok('app-wide appearance defaults: a page follows Settings for font, small text and full width, and writes `font: sans` or `small-text: false` only when it differs; back to the default restores the file byte for byte');
 }
 
+
+// board-md v1: code (meaning), board-view (layout), notes; the line-preserving writer
+{
+  const { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, mergeBoards, loadBoard } = await import('../src/renderer/board-doc.js');
+  const { applyOps, restoreOp, textHunk, revertHunk } = await import('../src/renderer/board-ops.js');
+  const { renderBoardSvg, sourceFromSvg, pngWithText, pngText } = await import('../src/renderer/board-render.js');
+  const { parseMermaid, boardFromMermaid, boardToMermaid } = await import('../src/renderer/board-mermaid.js');
+  const edit = (text, ops) => { const doc = parseBoardDoc(text); return writeBoardDoc(doc, applyOps(boardModel(doc), ops).model); };
+  const changed = (a, b) => { const A = a.split('\n'), B = b.split('\n'); const out = []; for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) out.push(i); return out; };
+  const split = '# Flow\n\nSome prose.\n\n```board\nstart: terminator "Start"\nidea: rect "Write   the idea"  #draft {owner: me}  // keep me\nok: diamond "Clear?"\n\nstart -> idea\nidea -> ok, start\nok -> idea "no" =retry\n```\n\n<!-- board-view\nstart @40,60\nidea @230,55 160x60\nok @430,45 {fill: #e3e3e3}\nretry {route: orthogonal} from=bottom to=bottom\n-->\n\n## Notes\n\n- [ok] Is this the right question? (question)\n';
+
+  // opening writes nothing: old inline boards, split boards, a board with no positions, a broken view section
+  for (const t of [boardText, split, split.replace(/\n<!-- board-view[\s\S]*?-->\n/, ''), split.replace('-->\n', ''), split.replace(/\n/g, '\r\n')]) {
+    const doc = parseBoardDoc(t); assert.equal(writeBoardDoc(doc, boardModel(doc)), t);
+  }
+  ok('board-md v1: opening a board (inline, split, unplaced, truncated view, CRLF) writes nothing back');
+  const sm = loadBoard(split);
+  assert.equal(sm.doc.mode, 'split'); assert.equal(loadBoard(boardText).doc.mode, 'inline');
+  assert.deepEqual(sm.model.nodes.find((n) => n.id === 'idea').data, { owner: 'me' }); assert.deepEqual(sm.model.nodes.find((n) => n.id === 'idea').tags, ['draft']);
+  assert.equal(sm.model.edges.length, 4); assert.equal(sm.model.edges.find((e) => e.id === 'retry').style.route, 'orthogonal');
+  assert.equal(sm.model.edges.find((e) => e.id === 'retry').fromPort, 'bottom');
+  assert.equal(sm.model.nodes.find((n) => n.id === 'ok').style.fill, '#e3e3e3');
+  assert.deepEqual(sm.model.notes.map((x) => [x.on, x.kind]), [[['ok'], 'question']]);
+  ok('board-md v1: code holds ids, kinds, labels, #tags, {data}, fan-out and =id; the view holds places and styles; notes are a Markdown list');
+
+  // the minimal diff
+  let out = edit(split, [{ op: 'update', id: 'ok', label: 'Clear enough?' }]);
+  assert.deepEqual(changed(split, out), [7]); assert.match(out.split('\n')[7], /^ok: diamond "Clear enough\?"$/);
+  out = edit(split, [{ op: 'update', id: 'idea', label: 'Idea' }]);
+  assert.equal(out.split('\n')[6], 'idea: rect "Idea"  #draft {owner: me}  // keep me');
+  ok('board-md v1: renaming a shape changes exactly its code line, keeping the spacing, tags, data and comment around the label');
+  out = edit(split, [{ op: 'move', id: 'idea', x: 300, y: 80 }]);
+  assert.deepEqual(changed(split, out), [16]); assert.equal(out.split('\n')[16], 'idea @300,80 160x60');
+  out = edit(split.replace(/\n<!-- board-view[\s\S]*?-->\n/, ''), [{ op: 'move', id: 'ok', x: 400, y: 100 }]);
+  assert.ok(out.includes('```\n\n<!-- board-view\nok @400,100\n-->\n\n## Notes'), 'a board with no places gets a view section with one line');
+  out = edit(boardText, [{ op: 'move', id: 'api', x: 410, y: 100 }]);
+  assert.deepEqual(changed(boardText, out), [9]); assert.equal(out.split('\n')[9], 'api: component "Orders API" @410,100');
+  ok('board-md v1: moving a shape touches only its board-view line (or, on an old inline board, only its position)');
+  out = edit(split, [{ op: 'update_connector', from: 'idea', to: 'start', label: 'back' }]);
+  assert.equal(out.replace('idea -> ok\nidea -> start "back"\n', 'idea -> ok, start\n'), split);
+  out = edit(split, [{ op: 'connect', from: 'ok', to: 'start', label: 'yes' }]);
+  assert.deepEqual(out.replace('ok -> start "yes"\n', ''), split);
+  ok('board-md v1: a fan-out keeps its other targets; a new connector adds one line and leaves the others alone');
+  out = edit(split, [{ op: 'front', ids: ['start'] }]);
+  assert.equal(changed(split, out).length, 3); assert.match(out, /ok @430,45 \{fill: #e3e3e3\}\nstart @40,60\n/);
+  ok('board-md v1: bring to front moves one view line');
+  // auto shapes are not pinned by an edit elsewhere
+  const unplaced = split.replace(/\n<!-- board-view[\s\S]*?-->\n/, '');
+  out = edit(unplaced, [{ op: 'update', id: 'start', label: 'Begin' }]);
+  assert.ok(!out.includes('board-view') && !/@\d/.test(out), 'auto-placed shapes stay unplaced');
+  out = edit(unplaced, [{ op: 'layout', dir: 'TB' }]);
+  assert.match(out, /<!-- board-view\nlayout dagre [\d.]+ TB\n/); assert.equal(loadBoard(out).model.nodes.filter((n) => n.auto).length, 0);
+  ok('board-md v1: an edit never pins auto-placed shapes; an explicit layout pins them and records the engine');
+  // locks
+  out = edit(split, [{ op: 'lock', ids: ['ok'], locked: true }]);
+  assert.match(out, /\nok @430,45 \{fill: #e3e3e3\} locked\n/);
+  assert.throws(() => edit(out, [{ op: 'move', id: 'ok', x: 0, y: 0 }]), /locked/);
+  assert.equal(edit(out, [{ op: 'lock', ids: ['ok'], locked: false }]), split);
+  ok('board-md v1: lock is a view word; a locked shape refuses to move; unlocking restores the bytes');
+  // versions and unknown lines
+  const v2 = '---\nboard: { version: 2 }\n---\n' + split;
+  assert.equal(parseBoardDoc(v2).readOnly, true); assert.throws(() => edit(v2, [{ op: 'update', id: 'ok', label: 'x' }]), /newer|read-only/i);
+  const orphan = split.replace('-->\n', 'gone @1,1\n-->\n');
+  assert.ok(parseBoardDoc(orphan).warnings.some((w) => w.kind === 'orphan'));
+  assert.match(edit(orphan, [{ op: 'move', id: 'start', x: 50, y: 60 }]), /\ngone @1,1\n/);
+  const bad = split.replace('ok: diamond "Clear?"', 'ok diamond "Clear?"');
+  assert.match(parseBoardDoc(bad).errors[0].fix || '', /ok: /);
+  assert.ok(edit(bad, [{ op: 'move', id: 'start', x: 50, y: 60 }]).includes('ok diamond "Clear?"'), 'an unreadable line is kept byte for byte');
+  ok('board-md v1: a newer version opens read-only; orphan view lines and unreadable lines are kept; errors say how to fix them');
+  // Separate layout
+  const sep = separateLayout(boardText);
+  assert.ok(!/@\d/.test(sep.split('<!-- board-view')[0])); assert.equal(separateLayout(sep), sep);
+  const pic = (t) => { const m = loadBoard(t).model; return JSON.stringify([m.nodes.map((n) => [n.id, n.label, n.x, n.y, n.w, n.h, n.style]), m.edges.map((e) => [e.from, e.to, e.label, e.line, e.start, e.end, e.style, e.fromPort, e.toPort])]); };
+  assert.equal(pic(sep), pic(boardText)); assert.equal(revertHunk(sep, textHunk(boardText, sep)), boardText);
+  ok('board-md v1: Separate layout moves places and styles under the block without changing the picture; undo restores the bytes');
+  // undo: exact by hunk, by inverse ops when the text moved on
+  let t = split; const hist = [];
+  for (let i = 0; i < 100; i++) { const next = edit(t, [{ op: 'move', id: 'idea', x: 230 + i * 10, y: 55 }]); hist.push(textHunk(t, next)); t = next; }
+  while (hist.length) t = revertHunk(t, hist.pop());
+  assert.equal(t, split);
+  const d0 = parseBoardDoc(split), m0 = boardModel(d0), t1 = edit(split, [{ op: 'remove', ids: ['ok'] }]), m1 = loadBoard(t1).model;
+  const back = loadBoard(writeBoardDoc(parseBoardDoc(t1), applyOps(m1, [restoreOp(m0, m1)]).model)).model;
+  assert.deepEqual(back.nodes.map((n) => [n.id, n.label, n.x, n.y]).sort(), m0.nodes.map((n) => [n.id, n.label, n.x, n.y]).sort());
+  assert.equal(back.edges.length, m0.edges.length);
+  ok('board-md v1: 100 moves undo to the original bytes; when the text moved on, the inverse ops bring the removed shape and its connectors back');
+  // merge
+  const mine = edit(split, [{ op: 'update', id: 'ok', label: 'Mine' }]), theirs = edit(split, [{ op: 'move', id: 'ok', x: 500, y: 45 }]);
+  let mg = mergeBoards(split, mine, theirs);
+  assert.deepEqual(mg.conflicts, []); assert.match(mg.text, /ok: diamond "Mine"/); assert.match(mg.text, /ok @500,45/);
+  mg = mergeBoards(split, mine, edit(split, [{ op: 'update', id: 'ok', label: 'Theirs' }]));
+  assert.equal(mg.conflicts.length, 1); assert.match(mg.text, /"Theirs"/);
+  assert.equal(mergeBoards(split, mine.replace('Some prose.', 'Edited prose.'), theirs).text, null);
+  ok('board-md v1: unsaved edits merge per field with a change on disk; the same field on both sides keeps the file and reports it');
+  // Mermaid
+  const mer = parseMermaid('flowchart TD\n  A[Start] --> B{Ok?}\n  B -->|yes| C(Done)\n  B -.-> A\n  subgraph S [Group]\n    C\n  end\n  classDef hot fill:#f00\n');
+  assert.deepEqual(mer.nodes.map((n) => [n.id, n.shape]), [['A', 'rect'], ['B', 'diamond'], ['C', 'rounded'], ['S', 'group']]);
+  assert.equal(mer.nodes.find((n) => n.id === 'C').parent, 'S'); assert.ok(mer.report.some((r) => /classDef/.test(r.text)));
+  const fromM = boardFromMermaid('flowchart LR\n  a --> b\n', { title: 'M' });
+  assert.equal(loadBoard(fromM.text).model.edges.length, 1);
+  assert.match(boardToMermaid(loadBoard(split).model).text, /^flowchart LR\n/);
+  ok('board-md v1: Mermaid flowcharts import (shapes, labels, subgraphs as groups, a report of what is skipped) and export');
+  // images carry their board
+  const svg1 = renderBoardSvg(sm.model, { title: 'Flow', source: split }), svg2 = renderBoardSvg(loadBoard(split).model, { title: 'Flow', source: split });
+  assert.equal(svg1, svg2); assert.match(svg1, /<title[^>]*>Flow<\/title>/); assert.match(svg1, /<desc[^>]*>3 shapes/); assert.equal(sourceFromSvg(svg1), split);
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
+  assert.equal(pngText(pngWithText(png, 'folio-board', split)), split);
+  ok('board-md v1: SVG export is byte-identical, accessible, and carries the board; a PNG carries it in an iTXt chunk');
+}
 console.log(`\n${n} format checks passed`);

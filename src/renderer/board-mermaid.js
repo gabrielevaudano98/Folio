@@ -79,6 +79,8 @@ export function parseMermaid(text) {
     if (/^(classDef|class|style|linkStyle|click|callback)\b/.test(s)) { report.push({ line, text: s, reason: `${s.split(/\s/)[0]} is styling or interaction; not imported` }); continue; }
     // a chain of node groups and links
     if (!chain(s, line)) report.push({ line, text: s, reason: 'not understood' });
+    // a node named on its own inside a subgraph belongs to it, even if it was first drawn outside (as in Mermaid)
+    else if (stack.length && /^[A-Za-z0-9_][\w-]*(\s*&\s*[A-Za-z0-9_][\w-]*)*$/.test(s)) for (const id of s.split(/\s*&\s*/)) { const n = nodes.get(id); if (n && !n.parent && n.id !== stack.at(-1).id) n.parent = stack.at(-1).id; }
   }
   if (stack.length) report.push({ line: sts.at(-1)?.line || 1, text: 'subgraph', reason: 'a subgraph was not closed with end' });
   return { direction, title, description, nodes: [...nodes.values()], edges, report };
