@@ -12,6 +12,8 @@ fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mk
 fs.copyFileSync(new URL('../src/templates/Swiss.slides.md', import.meta.url), path.join(ws, 'Swiss.slides.md'));
 // incremental lists and a Marp transition name (#9)
 fs.writeFileSync(path.join(ws, 'Steps.slides.md'), '---\nmarp: true\n---\n\n# Steps\n\n* First\n* Second **bold**\n\n- Stays\n\n::: box #note x=760 y=420 w=400 h=200\n1) One\n2) Two\n:::\n\n<!--\nanimate: #note pulse\n-->\n\n---\n\n<!-- _transition: push -->\n\n# The end\n');
+// per-word colour and size, WordArt-style effects and text columns (#93)
+fs.writeFileSync(path.join(ws, 'Words.slides.md'), '# A [big]{size=96 color=red} word and [glowing]{glow=#ffcc00,12} [shadowed]{text-shadow=hard} text\n\n::: box #art x=80 y=300 w=700 h=160 outline=#111111,2 gradient=#ff0000,#0000ff,90\nWordArt\n:::\n\n::: box #cols x=800 y=300 w=400 h=300 columns=2 gap=24\nOne two three four five six seven eight nine ten eleven twelve.\n\nThirteen fourteen fifteen.\n:::\n');
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47587 }));
 
 function run(steps, env = {}) {
@@ -35,6 +37,7 @@ const r1 = await run([
   open('Swiss.slides.md'), { js: "window.__folioRun('export-pptx');1", wait: 6000 },
   open('Motion.slides.md'), { js: "window.__folioRun('export-pptx');1", wait: 5000 },
   open('Steps.slides.md'), { js: "window.__folioRun('export-pptx');1", wait: 5000 },
+  open('Words.slides.md'), { js: "window.__folioRun('export-pptx');1", wait: 5000 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ]);
 assert.deepEqual(r1.js.at(-1), [], r1.log.slice(-2000));
@@ -59,6 +62,14 @@ const clicks = st1.match(/<p:timing>[\s\S]*<\/p:timing>/)[0].split('nodeType="cl
 assert.deepEqual(clicks, ['1-1', '2-2', '0-0', '1-1', 'pulse'], st1); assert.match(st1, /name="folio-body"[\s\S]*>First</);
 assert.match(st1, /<p:bldP spid="\d+" grpId="0" build="p"/); assert.match(st2, /<p:push dir="l"\/>/);
 console.log('  ✓ incremental list items are one PowerPoint click each, by paragraph, before the slide\'s animations; a Marp transition becomes the matching PowerPoint one');
+const wz = await (await JSZip.loadAsync(fs.readFileSync(path.join(out, 'Words.pptx')))).file('ppt/slides/slide1.xml').async('string');
+const runOf = (t) => (wz.match(new RegExp(`<a:r><a:rPr[^>]*>(?:(?!</a:r>)[\\s\\S])*?<a:t>${t}</a:t>`)) || [''])[0];
+assert.match(runOf('big'), /sz="7200"/); assert.match(runOf('big'), /<a:solidFill><a:srgbClr val="([0-9A-F]{6})"/); assert.notEqual(runOf('big').match(/srgbClr val="([0-9A-F]{6})"/)[1], runOf(' word and ').match(/srgbClr val="([0-9A-F]{6})"/)?.[1]);
+console.log('  ✓ a word\'s own colour and size are the run\'s colour and size in PowerPoint');
+assert.match(runOf('glowing'), /<a:effectLst><a:glow rad="\d+"><a:srgbClr val="FFCC00">/); assert.match(runOf('shadowed'), /<a:effectLst><a:outerShdw blurRad="0" dist="\d+" dir="2700000"/);
+assert.match(runOf('WordArt'), /<a:ln w="\d+"><a:solidFill><a:srgbClr val="111111"\/><\/a:solidFill><\/a:ln><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"\/><\/a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"\/><\/a:gs><\/a:gsLst><a:lin ang="0" scaled="0"\/><\/a:gradFill>/);
+assert(!/lang="x-fx-/.test(wz)); console.log('  ✓ WordArt effects are native: outline, glow, shadow and gradient fill on the runs');
+assert.match(wz, /name="!!cols"[\s\S]*?<a:bodyPr[^>]* numCol="2" spcCol="228600"/); console.log('  ✓ text columns in a box are PowerPoint text columns');
 const pages = (f) => (fs.readFileSync(path.join(out, f)).toString('latin1').match(/\/Type\s*\/Page\b/g) || []).length;
 assert.equal(pages('Pitch handouts.pdf'), 4); assert.equal(pages('Pitch notes.pdf'), 11); console.log('  ✓ handouts put three slides on a page; notes pages hold one slide each');
 

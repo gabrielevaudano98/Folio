@@ -33,7 +33,7 @@ copilot (area 28), streaming export of very large workbooks.
 
 ## Next: v1.2 Editors (open after 1.5; the name is historical)
 
-- Slides: per-word styling and WordArt [#93](https://github.com/gabrielevaudano98/folio/issues/93), screen recording,
+- Slides: screen recording,
   screenshots and 3D [#94](https://github.com/gabrielevaudano98/folio/issues/94), video/GIF/image export [#97](https://github.com/gabrielevaudano98/folio/issues/97).
 - Boards: connector waypoints [#11](https://github.com/gabrielevaudano98/folio/issues/11), sequence diagrams [#12](https://github.com/gabrielevaudano98/folio/issues/12), images and pen [#13](https://github.com/gabrielevaudano98/folio/issues/13).
 - Charts: more types and axis titles [#17](https://github.com/gabrielevaudano98/folio/issues/17) — done: donut, combo with a secondary axis, axis titles,

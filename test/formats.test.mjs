@@ -951,6 +951,41 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   assert.equal(placeFlowBlock(chunk, 9, { x: 0, y: 0, w: 1, h: 1 }), chunk); ok('a block that shares lines with a placed object (or does not exist) is left alone');
 }
 
+// per-word colour and size, WordArt-style effects and text columns (#93)
+{
+  const SP = await import('../src/renderer/slides-span.js');
+  assert.deepEqual(SP.parseSpanAttrs('color=red bg=yellow'), { color: 'red', bg: 'yellow' }); // the page syntax, unchanged
+  assert.deepEqual(SP.parseSpanAttrs('size=48 color=#0a5c36 outline=#111,2 glow=yellow,10 text-shadow=soft gradient=red,blue,45'), { size: '48', color: '#0a5c36', outline: '#111,2', glow: 'yellow,10', 'text-shadow': 'soft', gradient: 'red,blue,45' });
+  for (const bad of ['foo=1', 'color=rebeccapurple', 'size=big', 'size=1000', 'outline=#111,2,3', 'gradient=red', 'text-shadow=huge', 'color=red color=blue', 'color=red;x:1', '']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
+  ok('a styled word takes the page keys (color, bg) and more (size, outline, glow, text-shadow, gradient); anything unknown or malformed is plain text');
+  assert.deepEqual(SP.spanCss({ color: 'red', size: '48' }), ['color:var(--content-red)', 'font-size:48px']); assert.equal(SP.colorCss('blue', true), 'var(--content-blue-bg)');
+  const fx = SP.effectCss({ outline: '#111,3', glow: 'yellow', 'text-shadow': 'hard', gradient: 'red,#00f' });
+  assert.deepEqual(fx.css, ['-webkit-text-stroke:3px #111', 'paint-order:stroke fill', 'text-shadow:0 0 10px var(--content-yellow), 0 0 20px var(--content-yellow), 3px 3px 0 rgba(0,0,0,.85)']);
+  assert.equal(fx.grad, 'linear-gradient(90deg, var(--content-red), #00f)'); assert.equal(SP.columnsCss({ columns: '3', gap: '20' }), 'column-count:3;column-gap:20px'); assert.equal(SP.columnsCss({ columns: '1' }), null);
+  ok('author colours are --content-* tokens; effects become text-stroke, text-shadow and a clipped gradient; columns=N gap= become CSS columns');
+  const src = '---\nmarp: true\n---\n\n# A [big]{size=96 color=red} word, [this]{color=blue bg=yellow} and [x]{nope=1}\n\n::: box #art x=80 y=300 w=700 h=160 outline=#111,2 gradient=red,blue,90 columns=2 gap=24 text-shadow=soft glow=pink,8\nWord[Art]{gradient=green,purple}\n:::\n';
+  const fm = parseFrontmatter(src); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), src);
+  const art = parseDeck(src).slides[0].objects[0]; assert.deepEqual([art.attrs.outline, art.attrs.gradient, art.attrs.columns, art.attrs['text-shadow'], art.attrs.glow], ['#111,2', 'red,blue,90', '2', 'soft', 'pink,8']);
+  const moved = setObjectAttrs(splitSlides(fm.body)[0], 0, { x: 100 }); assert.match(moved, /^::: box #art x=100 y=300 w=700 h=160 outline=#111,2 gradient=red,blue,90 columns=2 gap=24 text-shadow=soft glow=pink,8$/m);
+  ok('a deck with styled words, box effects and columns round-trips byte for byte; moving the box keeps every attribute');
+  const { SlideSpan } = await import('../src/renderer/slides-text.js');
+  const StarterKit = (await import('@tiptap/starter-kit')).default; const Highlight = (await import('@tiptap/extension-highlight')).default;
+  const ext = [StarterKit.configure({ codeBlock: false }), Highlight, SlideSpan]; const mgr = new MarkdownManager({ extensions: ext, markedOptions: { gfm: true } });
+  const viaEditor = (m) => mgr.serialize(getSchema(ext).nodeFromJSON(mgr.parse(m)).toJSON());
+  for (const m of ['A [big **bold**]{size=72 color=red} word', '- [one]{gradient=red,blue,0 outline=#111,2}\n- two', '[a]{color=red} and [b]{glow=yellow,10 size=40}']) assert.equal(viaEditor(m), m);
+  ok('the on-canvas text editor keeps styled words exactly as written (keys in their order)');
+  const X = await import('../src/renderer/slides-pptx.js');
+  assert.deepEqual(X.parseTextShadow('rgb(255, 204, 0) 0px 0px 12px, rgba(0, 0, 0, 0.85) 3px 3px 0px'), [{ color: 'rgb(255, 204, 0)', x: 0, y: 0, blur: 12 }, { color: 'rgba(0, 0, 0, 0.85)', x: 3, y: 3, blur: 0 }]);
+  assert.deepEqual(X.parseLinearGradient('linear-gradient(45deg, oklch(0.5 0.17 25), rgb(0, 0, 255) 100%)'), { angle: 45, stops: ['oklch(0.5 0.17 25)', 'rgb(0, 0, 255)'] });
+  const rpr = '<a:r><a:rPr lang="x-fx-1" altLang="en-US" sz="2400" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:effectLst><a:glow rad="1"><a:srgbClr val="FFCC00"/></a:glow></a:effectLst><a:latin typeface="Inter"/></a:rPr><a:t>Hi</a:t></a:r><a:rPr lang="x-fx-2" altLang="en-US" dirty="0"/>';
+  const done = X.applyTextFx(rpr, { 1: { gradient: { angle: 180, stops: ['FF0000', '0000FF'] }, shadow: { color: '000000', alpha: 0.5, blur: 4, dist: 2, dir: 90 } } });
+  assert.equal(done, '<a:r><a:rPr lang="en-US" sz="2400" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill><a:effectLst><a:glow rad="1"><a:srgbClr val="FFCC00"/></a:glow><a:outerShdw blurRad="38100" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:outerShdw></a:effectLst><a:latin typeface="Inter"/></a:rPr><a:t>Hi</a:t></a:r><a:rPr lang="en-US" dirty="0"/>');
+  ok('PowerPoint export: a gradient fill replaces the run colour and a shadow joins the glow, in schema order; markers come off');
+  const sp = '<p:sp><p:nvSpPr><p:cNvPr id="4" name="!!cols"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"></a:bodyPr></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="other"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square"/></p:txBody></p:sp>';
+  assert.equal(X.applyColumns(sp, [{ name: '!!cols', n: 2, gap: 24 }]), sp.replace('<a:bodyPr wrap="square" rtlCol="0">', '<a:bodyPr wrap="square" rtlCol="0" numCol="2" spcCol="228600">'));
+  ok('PowerPoint export: text columns are numCol and spcCol on the box\'s text body');
+}
+
 // interactivity: links, zooms, custom shows, auto-advance
 {
   const lt = fx('Links.slides.md'); const ld = parseDeck(lt);

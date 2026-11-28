@@ -149,7 +149,78 @@ function runOptions(el, opacity) {
   if (cs.verticalAlign === 'super') o.superscript = true; else if (cs.verticalAlign === 'sub') o.subscript = true;
   const a = el.closest('a[href]'); if (a) { const href = a.getAttribute('href') || ''; if (/^(https?:|mailto:)/i.test(href)) o.hyperlink = { url: href }; }
   const bg = cssColor(cs.backgroundColor); if (bg && /^(mark|code|kbd)$/i.test(el.tagName)) o.highlight = bg.hex;
+  else if (bg && el.matches('.sl-span')) o.highlight = bg.hex; // [word]{bg=yellow}
+  Object.assign(o, textEffects(el, cs, o));
   return o;
+}
+/* ---------- WordArt-style text effects (#93): outline and glow are pptxgenjs run options; shadow and gradient fill are
+   written into the run's XML by the package pass, found by a marker in the run's lang attribute ---------- */
+let fxRuns = null; // { n: { shadow, gradient } } while a deck is exported
+/** split a CSS list at its top-level commas */
+export const splitTop = (v) => { const out = []; let d = 0, cur = ''; for (const ch of String(v)) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+/** a computed text-shadow → [{ color, x, y, blur }] */
+export function parseTextShadow(v) {
+  if (!v || v === 'none') return [];
+  return splitTop(v).map((one) => {
+    const lens = []; const color = one.replace(/(-?[\d.]+)px/g, (m, n) => { lens.push(parseFloat(n)); return ''; }).trim();
+    return { color, x: lens[0] || 0, y: lens[1] || 0, blur: lens[2] || 0 };
+  });
+}
+/** a computed linear-gradient → { angle (CSS degrees), stops: [css colour] } */
+export function parseLinearGradient(v) {
+  const m = /linear-gradient\((.*)\)\s*$/.exec(String(v || '')); if (!m) return null;
+  const parts = splitTop(m[1]); let angle = 180;
+  const dirs = { 'to right': 90, 'to left': 270, 'to bottom': 180, 'to top': 0 };
+  if (/^-?[\d.]+deg$/.test(parts[0])) angle = parseFloat(parts.shift()); else if (parts[0] in dirs) angle = dirs[parts.shift()];
+  const stops = parts.map((x) => x.replace(/\s+-?[\d.]+%$/, ''));
+  return stops.length >= 2 ? { angle, stops } : null;
+}
+function textEffects(el, cs, o) {
+  const fx = {}; const out = {};
+  const sw = parseFloat(cs.webkitTextStrokeWidth) || 0; const sc = sw && cssColor(cs.webkitTextStrokeColor);
+  if (sc) out.outline = { color: sc.hex, size: r2(sw * PT) };
+  for (const sh of parseTextShadow(cs.textShadow)) {
+    const c = cssColor(sh.color); if (!c) continue;
+    if (!sh.x && !sh.y && sh.blur) { if (!out.glow) out.glow = { size: r2(sh.blur * PT), color: c.hex, opacity: r2(c.alpha) }; }
+    else if (!fx.shadow) fx.shadow = { color: c.hex, alpha: c.alpha, blur: sh.blur, dist: Math.hypot(sh.x, sh.y), dir: (Math.atan2(sh.y, sh.x) * 180 / Math.PI + 360) % 360 };
+  }
+  // a gradient fill on the text: background-clip:text on the run's element or an element around it, inside the object
+  for (let e = el; e && !e.matches('section.slide'); e = e.parentElement) {
+    const ecs = e === el ? cs : getComputedStyle(e);
+    if ((ecs.webkitBackgroundClip === 'text' || ecs.backgroundClip === 'text') && /linear-gradient/.test(ecs.backgroundImage)) {
+      const g = parseLinearGradient(ecs.backgroundImage); const stops = g?.stops.map(cssColor).filter(Boolean);
+      if (stops?.length >= 2) { fx.gradient = { angle: g.angle, stops: stops.map((x) => x.hex) }; delete o.color; delete o.transparency; }
+      break;
+    }
+    if (e.matches('.sl-obj')) break;
+  }
+  if (fxRuns && (fx.shadow || fx.gradient)) { const n = Object.keys(fxRuns).length + 1; fxRuns[n] = fx; out.lang = `x-fx-${n}`; }
+  return out;
+}
+const EMU = 9525; // per CSS pixel
+/** the XML of a text shadow and a gradient text fill */
+export const shadowXml = (f) => `<a:outerShdw blurRad="${Math.round(f.blur * EMU)}" dist="${Math.round(f.dist * EMU)}" dir="${Math.round(f.dir * 60000)}" algn="ctr" rotWithShape="0"><a:srgbClr val="${f.color}"><a:alpha val="${Math.round(f.alpha * 100000)}"/></a:srgbClr></a:outerShdw>`;
+export const gradXml = (g) => `<a:gradFill rotWithShape="1"><a:gsLst>${g.stops.map((c, i) => `<a:gs pos="${Math.round((i / (g.stops.length - 1)) * 100000)}"><a:srgbClr val="${c}"/></a:gs>`).join('')}</a:gsLst><a:lin ang="${Math.round((((g.angle - 90) % 360) + 360) % 360 * 60000)}" scaled="0"/></a:gradFill>`;
+/** put the marked runs' shadows and gradient fills into a part's XML, and take the markers off */
+export function applyTextFx(xml, fx = {}) {
+  xml = xml.replace(/ lang="x-fx-\d+" altLang="en-US"([^>]*?)\/>/g, ' lang="en-US"$1/>');
+  return xml.replace(/<a:(rPr|defRPr|endParaRPr) lang="x-fx-(\d+)" altLang="en-US"([^>]*)>([\s\S]*?)<\/a:\1>/g, (m, tag, n, at, body) => {
+    const f = fx[n] || {}; let ln = '', fill = '', eff = '';
+    body = body.replace(/^<a:ln\b[\s\S]*?<\/a:ln>/, (x) => { ln = x; return ''; });
+    body = body.replace(/^<a:(solidFill|gradFill)\b[\s\S]*?<\/a:\1>|^<a:noFill\/>/, (x) => { fill = x; return ''; });
+    body = body.replace(/<a:effectLst>([\s\S]*?)<\/a:effectLst>/, (x, inner) => { eff = inner; return ''; });
+    if (f.gradient) fill = gradXml(f.gradient);
+    if (f.shadow) eff += shadowXml(f.shadow);
+    return `<a:${tag} lang="en-US"${at}>${ln}${fill}${eff ? `<a:effectLst>${eff}</a:effectLst>` : ''}${body}</a:${tag}>`;
+  });
+}
+/** text columns of the shapes named in a slide: <a:bodyPr numCol spcCol> */
+export function applyColumns(xml, cols = []) {
+  if (!cols.length) return xml;
+  return xml.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, (sp) => {
+    const name = (sp.match(/<p:cNvPr [^>]*name="([^"]*)"/) || [])[1]; const c = cols.find((x) => x.name === name); if (!c) return sp;
+    return sp.replace(/<a:bodyPr\b([^>]*?)(\/?)>/, (m0, at, close) => `<a:bodyPr${at.replace(/\s(numCol|spcCol)="[^"]*"/g, '')} numCol="${c.n}" spcCol="${Math.round(c.gap * EMU)}"${close}>`);
+  });
 }
 const SKIP = 'img, svg, video, audio, canvas, .chart-block, table, .sm-sr, .katex-mathml, input, script, style';
 /**
@@ -257,6 +328,7 @@ function sinkFor(target) {
       master: true,
       // layout objects take one plain string: keep the first run's look for the whole frame
       text: (t, o) => {
+        if (o?._cols) { o = { ...o }; delete o._cols; }
         if (!Array.isArray(t)) return target.objects.push({ text: { text: t, options: o } });
         unmark(t);
         const look = { ...(t[0]?.options || {}) }; delete look.breakLine; delete look.paraSpaceBefore;
@@ -274,6 +346,7 @@ function sinkFor(target) {
       // fragmented list items build one per click: the frame gets a name the timing pass can find
       const frags = Array.isArray(t) ? fragmentRanges(t) : [];
       if (frags.length) { o = { ...o, objectName: o.objectName || `folio-fragments-${++fragSeq}` }; (target._folioFragments ||= []).push({ name: o.objectName, ranges: frags }); }
+      if (o._cols) { const { _cols, ...rest } = o; o = { ...rest, objectName: rest.objectName || `folio-cols-${++fragSeq}` }; (target._folioCols ||= []).push({ name: o.objectName, ..._cols }); }
       if (!o.hyperlink || o.placeholder) return target.addText(t, o);
       const { hyperlink, ...rest } = o; target.addText(t, rest);
       target.addShape('rect', { x: o.x, y: o.y, w: o.w, h: o.h, ...(o.rotate ? { rotate: o.rotate } : {}), fill: { color: 'FFFFFF', transparency: 100 }, line: { type: 'none' }, hyperlink, objectName: `${o.objectName || 'Text'} link` });
@@ -314,6 +387,7 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
 
   const list = deck.slides.filter((s) => !s.master);
   let palette = null; const anchors = []; const slides = [];
+  fxRuns = {}; // text shadows and gradient fills, keyed by the marker on their runs
   // render every slide at 1:1, off-screen, with pictures, icons, charts and live values in place
   // prepare() mounts the slides off-screen, hydrated and fitted, and hands back the host
   const host = await prepare(list.map((s) => renderSlide(deck, s)).join(''));
@@ -353,8 +427,9 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
     }
   } finally { host.remove(); }
   const bytes = await pptx.write({ outputType: 'uint8array' });
+  const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []) }; fxRuns = null;
   const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations, fragments: slides[k]?._folioFragments || [] }));
-  return finishPackage(bytes, { palette, fonts: pptx.theme, anchors, motion, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
+  return finishPackage(bytes, { palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
 }
 
 /** the deck's tokens as a PowerPoint colour scheme, so theme colours in PowerPoint are the deck's */
@@ -366,10 +441,18 @@ function themePalette(sec) {
   return { dk1: ink, lt1: paper, dk2: v('--sl-muted') || '6B6B6B', lt2: v('--sl-card') || 'F0F0F0', accent1: accent, accent2: ch[0] || accent, accent3: ch[1] || accent, accent4: ch[2] || accent, accent5: ch[3] || accent, accent6: ch[4] || accent, hlink: accent, folHlink: v('--sl-muted') || accent };
 }
 /** what pptxgenjs cannot write: the deck's colour scheme and how layout placeholders anchor their text */
-export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], motion = [], W = 1280, H = 720, loop = false, kiosk = false } = {}) {
+export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], motion = [], textFx = null, W = 1280, H = 720, loop = false, kiosk = false } = {}) {
   const moving = motion.filter((m) => m.transition || m.advance || m.animations?.length || m.fragments?.length);
-  if (!palette && !anchors.length && !moving.length && !loop && !kiosk) return bytes;
+  const fx = textFx && (Object.keys(textFx.runs || {}).length || textFx.cols?.some((c) => c.length)) ? textFx : null;
+  if (!palette && !anchors.length && !moving.length && !loop && !kiosk && !fx) return bytes;
   const zip = await JSZip.loadAsync(bytes);
+  if (fx) { // text shadows, gradient text fills and text columns: what pptxgenjs cannot write
+    for (const name of Object.keys(zip.files).filter((n) => /^ppt\/(slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/.test(n))) {
+      const xml = await zip.file(name).async('string'); const n = +(name.match(/slides\/slide(\d+)\.xml$/) || [])[1];
+      const next = applyColumns(applyTextFx(xml, fx.runs), n ? fx.cols?.[n - 1] : []);
+      if (next !== xml) zip.file(name, next);
+    }
+  }
   if (loop || kiosk) {
     // how the show runs: looping, or browsed at a kiosk
     const f = zip.file('ppt/presProps.xml');
@@ -734,6 +817,8 @@ async function placed(ctx, el, out) {
   if (!shape) { if (paras.length) textFrame(ctx, [inner], out); return; }
   const opts = { ...base, ...geom, margin: pad, valign, wrap: true, fill: fillOpt, line: lineOpt, ...(shadow ? { shadow } : {}), ...(a.fit === 'shrink' ? { fit: 'shrink' } : {}) };
   const runs = paras.length ? textRuns(paras, paras[0].top) : null;
+  const colsEl = (inner || el).querySelector(':scope > .sl-cols'); const ccs = colsEl && getComputedStyle(colsEl);
+  if (ccs && parseInt(ccs.columnCount, 10) > 1) opts._cols = { n: Math.min(16, parseInt(ccs.columnCount, 10)), gap: parseFloat(ccs.columnGap) || 0 };
   if (runs) { delete runs[0].options.paraSpaceBefore; out.text(runs, { ...opts, shape }); }
   else if (fillOpt?.type !== 'none' || lineOpt?.type !== 'none') out.shape(shape, opts);
   // a box holding a table, a picture or a chart: those go on top, where they are drawn

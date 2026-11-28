@@ -20,6 +20,7 @@ export const LAYOUTS = [
 export const THEMES = [['folio', 'Folio'], ['graphite', 'Graphite'], ['paper', 'Paper']];
 /** slide sizes: name → [width, height] in px */
 import { parseAnim } from './slides-motion.js';
+import { spanPlugin, effectCss, columnsCss } from './slides-span.js';
 export const SIZES = { '16:9': [1280, 720], '4:3': [960, 720], '1:1': [1080, 1080], '9:16': [720, 1280], '16:10': [1280, 800], A4: [1123, 794], 'A4-portrait': [794, 1123] };
 /** theme tokens a deck (or its template) may set in front matter, and the CSS variable each one drives */
 // pictures in slide text keep their address in data-src, so nothing is requested until the view checks it (workspace boundary, web-image setting)
@@ -43,6 +44,7 @@ const md = new MarkdownIt({
   },
 }).use(taskLists).use(mark).use(katex.default || katex, { throwOnError: false });
 md.use(refsPlugin, { escape });
+md.use(spanPlugin); // [word]{color=red size=48 outline=#111 …}
 // URI schemes are case-insensitive: DATA:/HTTPS: become data:/https:, so the sanitizer and the image checks see one spelling
 { const base = md.normalizeLink.bind(md); md.normalizeLink = (url) => base(url.replace(/^([a-z][a-z0-9+.-]+):/i, (m) => m.toLowerCase())); }
 for (const name of ['left', 'right', 'columns', 'column', 'card', 'center', 'note', 'small', 'big', 'box', 'shape']) {
@@ -287,7 +289,11 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
     const ts = textStyle(a);
     if (a.fit === 'shrink') cls.push('is-fit');
     if (o.kind === 'box') st.push(...ts);
-    const inner = lazySrc(DOMPurify.sanitize(md.render(o.body || ''), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // text boxes too
+    // WordArt-style effects on the whole text (outline, glow, shadow, gradient fill), and text columns
+    const fx = effectCss(a); if (fx.css.length || fx.grad) { ts.push(...fx.css); if (o.kind === 'box') st.push(...fx.css); }
+    if (fx.grad) { cls.push('has-tgrad'); (o.kind === 'box' ? st : ts).push(`--tgrad:${fx.grad}`); }
+    let inner = lazySrc(DOMPurify.sanitize(md.render(o.body || ''), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // text boxes too
+    const cols = (o.kind === 'box' || o.kind === 'shape') && columnsCss(a); if (cols) inner = `<div class="sl-cols" style="${cols}">${inner}</div>`;
     if (o.kind === 'icon') {
       return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><span class="sl-icon-svg" data-icon="${escape(a.name || 'circle')}" data-sw="${escape(a.weight || '2')}"></span></div>`;
     }
