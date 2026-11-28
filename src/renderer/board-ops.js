@@ -257,3 +257,45 @@ export function summarize(before, after) {
   for (const [k, e] of bE) if (!aE.has(k)) s.disconnected.push(name(e));
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }
+
+/**
+ * The `restore` op that turns `after` back into `before` (both board models): what undo applies when the text it saved
+ * has changed since. Shapes are matched by id; connectors by id, ends and type (a connector without an id has no stable
+ * key across re-reads), and one that has to come back gets a fresh key.
+ */
+let RESTORE_KEYS = 0;
+export function restoreOp(before, after) {
+  const J = (v) => JSON.stringify(v ?? null);
+  const plain = (x) => ({ ...x, src: 0 });
+  const nodes = [];
+  const bN = new Map(before.nodes.map((n, i) => [n.id, [n, i]])), aN = new Map(after.nodes.map((n) => [n.id, n]));
+  for (const [id, [n, index]] of bN) { const a = aN.get(id); if (!a || J(plain(n)) !== J(plain(a))) nodes.push({ id, before: clone(n), index }); }
+  for (const id of aN.keys()) if (!bN.has(id)) nodes.push({ id, before: null, index: -1 });
+  const sig = (e) => `${e.id || ''} ${e.from} ${e.op} ${e.to}`;
+  const pool = new Map();
+  for (const e of after.edges) { const k = sig(e); if (!pool.has(k)) pool.set(k, []); pool.get(k).push(e); }
+  const edges = [], used = new Set();
+  before.edges.forEach((e, index) => {
+    const a = pool.get(sig(e))?.shift();
+    if (a) { used.add(a.key); if (J({ ...plain(e), key: 0 }) !== J({ ...plain(a), key: 0 })) edges.push({ key: a.key, before: { ...clone(e), key: a.key }, index }); }
+    else { const key = `#undo${++RESTORE_KEYS}`; edges.push({ key, before: { ...clone(e), key }, index }); }
+  });
+  for (const e of after.edges) if (!used.has(e.key)) edges.push({ key: e.key, before: null, index: -1 });
+  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])] };
+}
+
+const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];
+/** the lines that differ between two texts, as one hunk: { at, del, ins } (each line keeps its own line ending) */
+export function textHunk(a, b) {
+  const A = linesOf(a), B = linesOf(b);
+  let s = 0; while (s < A.length && s < B.length && A[s] === B[s]) s++;
+  let e = 0; while (e < A.length - s && e < B.length - s && A[A.length - 1 - e] === B[B.length - 1 - e]) e++;
+  return { at: s, del: A.slice(s, A.length - e), ins: B.slice(s, B.length - e) };
+}
+/** take a hunk back out of the text it produced: the exact text before it, or null when those lines have changed since */
+export function revertHunk(text, h) {
+  const L = linesOf(text);
+  if (L.length < h.at + h.ins.length || h.ins.some((l, i) => L[h.at + i] !== l)) return null;
+  L.splice(h.at, h.ins.length, ...h.del);
+  return L.join('');
+}
