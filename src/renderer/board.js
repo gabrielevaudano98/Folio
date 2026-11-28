@@ -575,7 +575,9 @@ export function mountBoard(host, ctx) {
     pushHistory(to, before, next, beforeModel, boardModel(doc));
     render(); ctx.onChange(text, tabKey);
   }
-  const doUndo = () => step(undo, redo), doRedo = () => step(redo, undo);
+  // typing still waiting is written first, as a step of its own: Undo takes it back, instead of the timer putting it
+  // back on the restored board a moment later
+  const doUndo = () => { flushPending({ keepEditing: true }); step(undo, redo); }, doRedo = () => { flushPending({ keepEditing: true }); step(redo, undo); };
   function selectAll() { sel = new Set(model.nodes.map((n) => n.id)); render(); }
   function remove() {
     const ids = selNodes().map((n) => n.id), keys = selEdges().map((e) => e.key);
@@ -668,7 +670,20 @@ export function mountBoard(host, ctx) {
     return `<div class="bd-swatches">${list.map((c) => `<button type="button" class="bd-sw ${c ? '' : 'bd-sw-none'}" data-${attr}="${c}" aria-pressed="${(cur || '') === c}" aria-label="${c || 'Default'}" style="${c ? `background:${c}` : ''}"></button>`).join('')}</div>`;
   }
   const dataText = (d) => Object.entries(d || {}).map(([k, v]) => (v === true ? k : `${k}: ${v}`)).join('\n');
+  /** redraw the format panel; the field being typed in stays: focus, caret and its text are carried over (a commit
+   *  redraws the panel, and keystrokes after it must still reach the field) */
+  let drawing = false; // the panel is being redrawn: a field leaving the page then is not the person leaving it
   function renderInspector() {
+    const f = document.activeElement;
+    const key = inspector.contains(f) && f.matches?.('input, textarea') ? (f.dataset.nLabel !== undefined ? '[data-n-label]' : f.dataset.eLabel !== undefined ? '[data-e-label]' : f.dataset.geo ? `[data-geo="${f.dataset.geo}"]` : null) : null;
+    const was = key && { sel: [...sel].join('\u0001'), value: f.value, a: f.selectionStart, b: f.selectionEnd, dir: f.selectionDirection };
+    drawing = true; try { drawInspector(); } finally { drawing = false; }
+    if (!was || was.sel !== [...sel].join('\u0001')) return;
+    const g = inspector.querySelector(key); if (!g) return;
+    g.value = was.value; g.focus({ preventScroll: true }); try { g.setSelectionRange(was.a, was.b, was.dir); } catch {}
+    const p = pendingFields.get(f); if (p) { pendingFields.delete(f); pendingFields.set(g, p); p.field = g; }
+  }
+  function drawInspector() {
     const ns = selNodes(), es = selEdges();
     if (!ns.length && !es.length) {
       inspector.innerHTML = `<h3 class="bd-ins-h">${tr('board.board')}</h3>
@@ -775,22 +790,25 @@ A o-- B   aggregation</pre>`;
   });
   // a label typed in the format panel is written after a pause, to the shape or connectors selected when typing began
   // (even if the selection or the tab changed since); flushFields() writes it at once
-  const pendingFields = new Map(); // field → { timer, apply }
+  const pendingFields = new Map(); // field → { field, timer, apply }
   function flushFields() { for (const [t, p] of [...pendingFields]) { clearTimeout(p.timer); pendingFields.delete(t); p.apply(); } }
   inspector.addEventListener('input', (e) => {
     const t = e.target;
     if (!t.matches('[data-n-label], [data-e-label]') || doc.readOnly) return;
     let p = pendingFields.get(t);
     if (!p) {
-      const sig = selSig();
-      const apply = t.matches('[data-n-label]')
-        ? () => { const n = node(sig.find((s) => typeof s === 'string')); if (!n) return; const v = t.value; const [first, ...rest] = v.split('\n'); if (n.body.length || ['class', 'interface', 'table'].includes(n.shape)) { n.label = first; n.body = rest; fitAuto(n); } else n.label = v; commit(); }
-        : () => { const keep = sel; restoreSel(sig.filter((s) => typeof s !== 'string')); const eds = selEdges(); sel = keep; if (!eds.length) return; for (const ed of eds) ed.label = t.value; commit(); };
-      p = { apply }; pendingFields.set(t, p);
+      const sig = selSig(); // what was selected when typing began, by identity (a shape's id, a connector's id or ends)
+      // p.field is the field now on screen: a redraw of the panel puts a new one in its place (see renderInspector)
+      p = { field: t };
+      p.apply = t.matches('[data-n-label]')
+        ? () => { const n = node(sig.find((s) => typeof s === 'string')); if (!n) return; const v = p.field.value; const [first, ...rest] = v.split('\n'); if (n.body.length || ['class', 'interface', 'table'].includes(n.shape)) { n.label = first; n.body = rest; fitAuto(n); } else n.label = v; commit(); }
+        : () => { const keep = sel; restoreSel(sig.filter((s) => typeof s !== 'string')); const eds = selEdges(); sel = keep; if (!eds.length) return; for (const ed of eds) ed.label = p.field.value; commit(); };
+      pendingFields.set(t, p);
     }
     clearTimeout(p.timer);
-    p.timer = setTimeout(() => { pendingFields.delete(t); p.apply(); }, 300);
+    p.timer = setTimeout(() => { pendingFields.delete(p.field); p.apply(); }, 300);
   });
+  inspector.addEventListener('focusout', (e) => { if (drawing) return; const p = pendingFields.get(e.target); if (p) { clearTimeout(p.timer); pendingFields.delete(e.target); p.apply(); } });
   /** everything typed and not written yet goes into the board now; `keepEditing` leaves the label being typed open */
   function flushPending({ keepEditing = false } = {}) {
     flushFields();
@@ -846,10 +864,15 @@ A o-- B   aggregation</pre>`;
       if (moved) autoPos.clear();
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
-      const first = !text && !had;
-      load(t, { keepGhosts: !moved && had });
-      if (!moved && had) { pushHistory(undo, before, t, beforeModel, boardModel(doc)); redo.length = 0; } // an outside change is its own undo step
+      const first = !text && !had, outside = !moved && had;
+      const kept = outside ? selSig() : null; // the selection, by identity
+      load(t, { keepGhosts: outside });
+      if (kept) restoreSel(kept);
+      if (outside) { pushHistory(undo, before, t, beforeModel, boardModel(doc)); redo.length = 0; } // an outside change is its own undo step
       render();
+      // the same board changed from outside (the code pane, an AI edit, the file on disk) while a label typed here still
+      // waits: the outside change is taken, then the label is put on its shape or connector, so neither is lost
+      if (outside) flushPending({ keepEditing: true });
       if (first || moved || !fitted) { fitted = false; requestAnimationFrame(() => { if (canvas.clientWidth) { fitted = true; fit(); } }); }
     },
     setMode(v) { host.classList.toggle('bd-compact', v === 'split'); requestAnimationFrame(() => { drawOverlay(); }); },
