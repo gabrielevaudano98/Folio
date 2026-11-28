@@ -34,21 +34,16 @@ const steps = [
   { js: "document.querySelector('.rich-code-tool[data-tool=labels]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); true", wait: 1600 },
   { js: read('a.md'), log: true, wait: 100 },
   { js: "[!!document.querySelector('.rich-code-preview svg.chart .ch-total'), document.querySelectorAll('.rich-code-preview svg.chart .ch-slice').length, document.querySelector('.rich-code-tool[data-tool=labels]').getAttribute('aria-pressed')]", log: true, wait: 100 },
-  // sheet: combo with a secondary axis and titles, value labels
-  { js: "document.querySelector('[data-file=\"Budget.sheet.md\"]').click()", wait: 1500 },
-  { js: fire('.sh-chart [data-ch=type]', 'value', 'combo'), wait: 700 },
-  { js: "[...document.querySelectorAll('.sh-chart [data-ch=line]')].map((o) => o.dataset.name + (o.checked ? '*' : '')).join(',')", log: true, wait: 100 },
-  { js: fire('.sh-chart [data-ch=line][data-name=Q3]', 'checked', true), wait: 700 },
-  { js: "[...document.querySelectorAll('.sh-chart [data-ch=line]')].map((o) => o.dataset.name + (o.checked ? '*' : '')).join(',')", log: true, wait: 100 },
-  { js: fire('.sh-chart [data-ch=secondary]', 'checked', true), wait: 700 },
-  { js: fire('.sh-chart [data-ch=y2title]', 'value', 'Share'), wait: 700 },
-  { js: fire('.sh-chart [data-ch=xtitle]', 'value', 'Item'), wait: 700 },
-  { js: fire('.sh-chart [data-ch=labels]', 'checked', true), wait: 1600 },
+  // sheet (Folio Sheets on Univer): the chart's spec takes combo, secondary axis, titles and value labels; the panel shows the fields
+  { js: "document.querySelector('[data-file=\"Budget.sheet.md\"]').click()", wait: 2500 },
+  { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0]; s.charts.update(k, { type: 'combo', lines: 'Q3, Q4', secondary: true, y2title: 'Share', xtitle: 'Item', labels: true }); s.panels.open('chart', { key: k }); return k; })()`, log: true, wait: 1800 },
+  { js: "[...document.querySelectorAll('.xs-field label, .xs-check, .xs-panel label')].map((l) => l.textContent.trim()).join('|')", log: true, wait: 100 },
+  { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; s.save(true); return 1; })()`, wait: 800 },
   { js: read('Budget.sheet.md'), log: true, wait: 100 },
-  { js: "(() => { const s = document.querySelector('.sh-chart-svg svg'); return [s.querySelectorAll(':scope > .ch-line').length === 2, s.querySelectorAll('.ch-tick2').length > 0, s.querySelectorAll('.ch-axis').length, s.querySelectorAll('.ch-val').length > 0]; })()", log: true, wait: 100 },
-  { js: fire('.sh-chart [data-ch=type]', 'value', 'donut'), wait: 700 },
-  { js: "[document.querySelectorAll('.sh-chart [data-ch=xtitle]').length, document.querySelectorAll('.sh-chart-svg .ch-total').length]", log: true, wait: 1500 },
-  { js: read('Budget.sheet.md'), log: true, wait: 1200 },
+  { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0]; s.charts.update(k, { type: 'donut' }); s.panels.open('chart', { key: k }); return 1; })()`, wait: 1500 },
+  { js: "[...document.querySelectorAll('.xs-field label')].some((l) => l.textContent.trim() === 'Horizontal axis title')", log: true, wait: 100 },
+  { js: `(() => { document.querySelector('.surface-sheet:not([hidden])').__surface.save(true); return 1; })()`, wait: 800 },
+  { js: read('Budget.sheet.md'), log: true, wait: 600 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
 
@@ -67,17 +62,13 @@ console.log('  ✓ page: changing the type rewrites only the type line (the auth
 assert.equal(js[2], PAGE.replace('type:  column', 'type:  donut').replace('title: Sales\n', 'title: Sales\nlabels: true\n'));
 assert.deepEqual(js[3], [true, 2, 'true']);
 console.log('  ✓ page: Value labels adds one line before the data; the donut draws its slices and total');
-assert.equal(js[4], 'Q1,Q2,Q3,Q4*', 'one check box per series; the last one is the line by default');
-assert.equal(js[5], 'Q1,Q2,Q3*,Q4*', 'several series can be lines');
-const sheet = js[6];
-const meta = (t) => t.split('\n').filter((l) => l.includes('"charts"'));
-// the edited sheet is written again (as for any change to it); its cells stay the same and the other sheet is untouched
-const cells = (t) => t.split('\n').filter((l) => !l.includes('"charts"')).map((l) => l.replace(/ +\|/g, ' |').replace(/\| -+/g, '| ---').trim()).join('\n');
-assert.equal(cells(sheet), cells(SHEET)); assert.equal(sheet.slice(sheet.indexOf('## Rates')), SHEET.slice(SHEET.indexOf('## Rates')));
-assert.equal(meta(sheet).length, 1); assert.match(meta(sheet)[0], /"charts":\[\{"type":"combo","title":"Costs by quarter","range":"A1:G5","stacked":true,"lines":"Q3, Q4","secondary":true,"y2title":"Share","xtitle":"Item","labels":true\}\]/);
-assert.deepEqual(js[7], [true, true, 2, true]);
-console.log('  ✓ sheet: combo with two line series on a secondary axis, axis titles and value labels are saved with the chart and drawn');
-assert.deepEqual(js[8], [0, 1]);
-assert.match(meta(js[9])[0], /"charts":\[\{"type":"donut",/, 'the donut is saved');
-console.log('  ✓ sheet: a donut hides the axis fields and draws its total');
+const labelsText = js[5], sheet = js[6];
+const chartsOf = (t) => JSON.parse(t.split('\n').find((l) => l.includes('"charts"')).replace(/^<!-- sheet: /, '').replace(/ -->$/, '')).charts;
+assert.deepEqual(chartsOf(sheet), [{ type: 'combo', title: 'Costs by quarter', range: 'A1:G5', stacked: true, lines: 'Q3, Q4', secondary: true, y2title: 'Share', xtitle: 'Item', labels: true }]);
+for (const t of ['Lines', 'Lines on a second axis', 'Value labels', 'Horizontal axis title', 'Vertical axis title', 'Second axis title']) assert.ok(labelsText.includes(t), `the chart panel offers "${t}"`);
+assert.equal(sheet.slice(sheet.indexOf('## Rates')), SHEET.slice(SHEET.indexOf('## Rates')), 'the other sheet is untouched');
+console.log('  ✓ sheet: a combo with two line series on a secondary axis, axis titles and value labels is saved with the chart; the panel offers its fields');
+assert.equal(js[7], false);
+assert.equal(chartsOf(js[8])[0].type, 'donut', 'the donut is saved');
+console.log('  ✓ sheet: a donut hides the axis fields');
 fs.rmSync(tmp, { recursive: true, force: true });

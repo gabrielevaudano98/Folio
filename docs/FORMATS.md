@@ -416,6 +416,7 @@ y2title: Margin (%)
 - Axis titles: `xtitle` (horizontal axis), `ytitle` (vertical axis), `y2title` (secondary axis of a combo). On a `bar` chart the horizontal axis holds the values, so `xtitle` names the values and `ytitle` the categories. Pies and donuts have no axes.
 - Lossless: a block is drawn, never rewritten. The page chart bar (type, value labels) rewrites only the line of the key it changes, and adds a new key just before `data:`. Copy from a sheet writes the keys in the order above.
 - Export to PowerPoint makes native charts: a donut is a doughnut chart, a combo is one chart with a bar group and a line group (the line group on a secondary axis when asked), and axis titles and value labels become PowerPoint's own. Blank cells stay gaps, and a pie or donut exports its first series, as Folio draws it. Importing a `.pptx` turns a doughnut chart into `type: donut`, and a scatter chart keeps its x values (first series column).
+- Folio Sheets (the Univer grid) draws every key above in a sheet's charts (`src/sheets/ui/charts.js`, panel `src/sheets/ui/panels/chart.js`); `type: doughnut`, as earlier sheet files spelled it, reads as `donut`. Radar and funnel are Sheets-only types.
 - Round-trip and drawing: `test/formats.test.mjs` (charts), `test/charts-ui.test.mjs`, `test/charts-pptx.test.mjs`.
 
 ## sheet-md
@@ -436,6 +437,32 @@ Each `## Heading` followed by a Markdown table is one sheet. Row 1 (the header r
 - A cell that starts with `=` is a formula, Excel syntax: `SUM`, `AVERAGE`, `IF`, `IFS`, `IFERROR`, `COUNTIF`, `SUMIF`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `INDEX`, `MATCH`, `ROUND`, `TEXTJOIN`, dates, finance and about 380 more. `$` locks a reference. Write a pipe inside a cell as `\|`.
 - The optional `<!-- sheet: {...} -->` comment right after a table holds formatting: `cols` and `cells` with `format` (`number`, `integer`, `currency`, `usd`, `percent`, `date`, `text`), `bold`, `italic`, `align`, `width`; `view: "kanban"` and `kanbanBy` (column index) for the Kanban view; `charts`, a list of the sheet's own charts. Each is an object with `range` (required, cells of this same sheet, e.g. `"A1:G5"`) and the display keys of [Charts](#charts): `type`, `title`, `by`, `stacked`, `lines`, `secondary`, `labels`, `xtitle`, `ytitle`, `y2title` (booleans as JSON `true`; a key that is off is left out). A sheet chart has no `source`, `sheet` or `data`: it always reads its own range. *Copy for slides or pages* turns it into a ` ```chart ` block with `source` and `sheet` filled in.
 - Values are not stored, only formulas. Through MCP, `get_sheet_values` returns the computed values.
+- Text that would otherwise read as something else keeps one apostrophe in front, as in Excel and Google Sheets:
+  `'42` is the text "42", `'TRUE` the text "TRUE", `'=A1` the text "=A1" (an apostrophe before plain text is just
+  text: `'hello`). A line break inside a cell is `<br>`; a literal `<br>` is written `&lt;br>`; blanks at either end of
+  a cell, which a Markdown table trims, are written as `&#32;` (or `&#9;` for a tab); `&lt;`, `&amp;` and `&#n;` are
+  read as their characters, so an `&` that would start one is written `&amp;`.
+
+#### sheet-md v2 (Folio Sheets)
+
+The same file carries everything Folio Sheets edits; a file written by hand in the v1 style stays valid, and opening
+it never rewrites it. Full reference: [docs/sheets/README.md](sheets/README.md).
+
+- In the sheet comment, besides `cols`, `cells` and `rows`: `merges` (`["A5:C5"]`), `freeze` (`{"rows":1,"cols":0}`),
+  `tab` (colour), `hidden`, `gridlines`, `zoom`, `validation` (`[{"range":"B2:B9","type":"list","formula1":"EU,US"}]`),
+  `cf` (conditional formatting rules), `notes` (`{"F5":"Grand total"}`), `filter` (`{"range":"A1:F9"}`), `charts`
+  (`[{"type":"column","range":"C1:D9","title":"…","at":{"x":420,"y":40,"w":480,"h":300}}]`), `slicers`, `buttons`,
+  `protect` (`{"allow":["B2:B9"],"password":{…}}`), `encrypted` (AES-GCM boxes of encrypted ranges).
+- Cell keys add `font`, `size`, `color`, `fill`, `underline`, `strike`, `valign`, `wrap`, `rotate`, `border`
+  (`{"top":"thin #1f1f1f"}`), `numfmt` (any Excel pattern) and `data` (a rich data type: `{"type":"place","name":"Turin"}`).
+- One `<!-- workbook: {…} -->` comment holds workbook settings: `names` (defined names), `scenarios`, `print`
+  (page setup), `loads` (where query and pivot results were written), `scripts` (`{"hooks":true}`), `source` (the
+  original .xlsx/.xlsm kept as an asset for export).
+- Fenced blocks are part of the workbook: ```` ```fql Name ```` (queries and data models, [FQL](sheets/FQL.md)),
+  ```` ```pivot Name ```` (`source:`, `rows:`, `columns:`, `values: sum(Total)`, `filter:`, `place:`),
+  ```` ```script Name ```` ([Folio Script](sheets/SCRIPT.md)) and ```` ```python Name ````.
+- A signed workbook ends with `<!-- signature: {…} -->`: RSA-SHA256 over the rest of the file, with the public key.
+- Unknown keys and blocks are kept as written.
 
 ### Templates
 
