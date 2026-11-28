@@ -27,6 +27,7 @@ import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
 import { createUpdater } from './updater.js';
 import { createChat } from './chat/service.js';
+import { createLocal } from './chat/local/service.js';
 import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew } from './atomic.js';
@@ -642,9 +643,11 @@ const appBackend = {
   },
 };
 
+// local models for the chat: download with consent and a llama.cpp server on this computer (shares the notes feature's installer)
+const chatLocal = createLocal({ installer: features.installer, h, settings, saveSettings, dir: () => app.getPath('userData') });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
-  h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
+  local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'),
   mkdir: async (rel) => { guardAsset(rel); await fs.mkdir(notes.resolve(rel, { notRoot: true }), { recursive: true }); },
   trash: async (rel) => { // the chat deletes notes and folders, never other kinds of file
@@ -892,6 +895,7 @@ app.on('window-all-closed', () => { if (!isMac) app.quit(); });
 app.on('before-quit', (e) => { if (quitAgreed()) return; e.preventDefault(); quitPending = true; win.webContents.send('app:before-close'); });
 app.on('before-quit', (e) => { // a recording is saved before the app quits; a notes engine still running is stopped
   if (!quitAgreed()) return;
+  chatLocal.stop().catch(() => {}); // the model server never outlives the app
   if (!features.active()) { features.abortNotes(); return; }
   e.preventDefault(); features.stop().finally(() => app.quit());
 });

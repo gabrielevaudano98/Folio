@@ -23,7 +23,8 @@ const exists = async (p) => !!(await fs.stat(p).catch(() => null));
 /**
  * @param {{ root: string, platformKey: string, fetch: typeof fetch, onProgress?: (s: object) => void, freeBytes?: (dir: string) => Promise<number>, components?: object }} o
  */
-export function createInstaller({ root, platformKey, fetch, onProgress = () => {}, freeBytes, components = COMPONENTS }) {
+export function createInstaller({ root, platformKey, fetch, onProgress = () => {}, freeBytes, components: given = COMPONENTS }) {
+  const components = given === COMPONENTS ? { ...COMPONENTS } : given; // components added later never change the shared catalogue
   const filesOf = (id) => components[id]?.files || components[id]?.platforms?.[platformKey] || null;
   const dl = path.join(root, '.downloads'), staging = path.join(root, '.staging');
   const live = new Map(); // id -> { state, done, total, error }
@@ -177,6 +178,8 @@ export function createInstaller({ root, platformKey, fetch, onProgress = () => {
       live.delete(id);
     },
     pathOf: dirOf,
+    /** adds components that are not in the static catalogue (the chat's local models); a known id is never replaced */
+    register(more) { for (const [id, c] of Object.entries(more)) if (!components[id]) components[id] = c; },
     /** leftovers of an install that was interrupted while placing files; partial downloads are kept to resume */
     cleanup() { return (cleaning ||= cleanupNow()); },
   };
