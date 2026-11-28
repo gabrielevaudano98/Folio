@@ -45,6 +45,14 @@ const md = new MarkdownIt({
 }).use(taskLists).use(mark).use(katex.default || katex, { throwOnError: false });
 md.use(refsPlugin, { escape });
 md.use(spanPlugin); // [word]{color=red size=48 outline=#111 …}
+// code blocks render through highlight(), which writes its own <pre>: the block's number for Place goes onto that <pre>
+for (const rule of ['fence', 'code_block']) {
+  const base = md.renderer.rules[rule];
+  md.renderer.rules[rule] = (tokens, i, opts, env, self) => {
+    const html = base(tokens, i, opts, env, self); const k = tokens[i].attrGet('data-flow');
+    return k == null ? html : html.replace(/^<pre(?![^>]*\sdata-flow=)/, `<pre data-flow="${k}"`);
+  };
+}
 // URI schemes are case-insensitive: DATA:/HTTPS: become data:/https:, so the sanitizer and the image checks see one spelling
 { const base = md.normalizeLink.bind(md); md.normalizeLink = (url) => base(url.replace(/^([a-z][a-z0-9+.-]+):/i, (m) => m.toLowerCase())); }
 for (const name of ['left', 'right', 'columns', 'column', 'card', 'center', 'note', 'small', 'big', 'box', 'shape']) {
@@ -59,13 +67,19 @@ const FLOW_BLOCK = /^(paragraph|heading|bullet_list|ordered_list|blockquote|tabl
 const TOP = (t) => t.level === 0 && (t.nesting === 1 || t.nesting === 0) && t.type !== 'inline';
 md.core.ruler.push('folio_flow_index', (state) => {
   if (!state.env?.flow) return;
-  let k = 0; for (const t of state.tokens) if (TOP(t)) { if (FLOW_BLOCK.test(t.type)) t.attrSet('data-flow', String(k)); k++; }
+  // env.flow: true numbers the blocks from 0; an array maps each local block to its number in the whole slide text
+  const map = Array.isArray(state.env.flow) ? state.env.flow : null;
+  let k = 0; for (const t of state.tokens) if (TOP(t)) { const n = map ? map[k] : k; if (FLOW_BLOCK.test(t.type) && n != null) t.attrSet('data-flow', String(n)); k++; }
 });
 /** how many list items of a slide build one by one: its flow text and its own boxes and shapes (masters never build) */
+/** ids of the objects whose first animation is an entrance: their incremental items appear with them, not one per click */
+export function enteringIds(anims = []) { const first = new Map(); for (const a of anims || []) if (!first.has(a.target)) first.set(a.target, a); return new Set([...first].filter(([t, a]) => t !== 'body' && a.kind === 'entrance').map(([t]) => t)); }
 export function fragmentCount(s) {
   if (!s || s.master) return 0;
-  const texts = [s.content || '', ...(s.objects || []).filter((o) => o.kind === 'box' || o.kind === 'shape').map((o) => o.body || '')];
-  return texts.reduce((n, t) => n + (/^\s*(\*|\d{1,9}\))\s/m.test(t) ? md.parse(t, {}).filter(FRAGMENT).length : 0), 0);
+  const enters = enteringIds(s.animations);
+  const texts = [s.content || '', ...(s.objects || []).filter((o) => (o.kind === 'box' || o.kind === 'shape') && !enters.has(o.id)).map((o) => o.body || '')];
+  // a quick look first (a * or 1) item, in a quote too), then the parse decides
+  return texts.reduce((n, t) => n + (/^[ \t>]*(\*|\d{1,9}\))[ \t]/m.test(t) ? md.parse(t, {}).filter(FRAGMENT).length : 0), 0);
 }
 
 /* ---------- parse ---------- */
@@ -215,14 +229,16 @@ export function renderSlide(deck, s, { number = true } = {}) {
     const { title, rest } = splitTitle(s.content);
     const parts = { title: ph.title ? title : '', body: ph.body ? rest : '', subtitle: !ph.body && ph.subtitle ? rest : '' };
     const flow = [ph.title ? '' : title, ph.body || ph.subtitle ? '' : rest].filter(Boolean).join('\n\n');
-    html = clean(flow);
+    // number the blocks as the whole slide text numbers them, so Place finds them in placeholders too
+    const fm = phFlowMap(s.content, title, rest); const envOf = (r) => ({ flow: r === 'title' ? fm.title : fm.rest });
+    html = clean(flow, flow === title ? envOf('title') : flow === rest ? envOf('rest') : {});
     phHtml = ROLES.filter((r) => ph[r] && parts[r]).map((r) => {
       const o = ph[r], g = geometry(o), a = o.attrs;
       const st = [`left:${g.x}px`, `top:${g.y}px`, `width:${g.w}px`, `height:${g.h}px`, ...textStyle(a)];
       if (safeColor(a.color)) st.push(`color:${safeColor(a.color)}`);
       const bg = fillCss(a.fill); if (bg) st.push(`background:${bg}`);
       if (a.radius) st.push(`border-radius:${parseFloat(a.radius) || 0}px`);
-      return `<div class="sl-ph sl-ph-${r}${a.fit === 'shrink' ? ' sl-obj is-fit' : ''}" style="${st.join(';')}">${clean(parts[r])}</div>`;
+      return `<div class="sl-ph sl-ph-${r}${a.fit === 'shrink' ? ' sl-obj is-fit' : ''}" style="${st.join(';')}">${clean(parts[r], envOf(r === 'title' ? 'title' : 'rest'))}</div>`;
     }).join('');
   } else html = clean(s.content, { flow: true });
   const placed = placedHtml(deck, s, zoomDepth ? { inert: true } : undefined);
@@ -346,6 +362,17 @@ export function placeholdersFor(deck, s) {
   return out;
 }
 /** split a slide's flow text into title (first heading) and the rest */
+/**
+ * the block numbers (as flowBlocks counts them in the whole slide text) of the title splitTitle takes out and of the rest,
+ * or nulls (no numbering) where taking the title out changes how the rest parses
+ */
+export function phFlowMap(content, title, rest) {
+  const tops = (src) => md.parse(src, {}).filter(TOP);
+  const all = tops(content.trim()); const lines = content.trim().split('\n'); const ti = title ? lines.indexOf(title) : -1;
+  const tk = ti < 0 ? -1 : all.findIndex((t) => t.map && t.map[0] <= ti && ti < t.map[1]);
+  const others = all.map((_, k) => k).filter((k) => k !== tk);
+  return { title: tk >= 0 && all[tk].map[1] - all[tk].map[0] === 1 ? [tk] : null, rest: tops(rest).length === others.length ? others : null };
+}
 export function splitTitle(content) {
   const lines = content.split('\n'); let fence = false;
   for (let i = 0; i < lines.length; i++) {
@@ -442,7 +469,12 @@ export function flowBlocks(chunk) {
  * own leaves the chunk as it was.
  */
 export function placeFlowBlock(chunk, k, geom, attrs = {}) {
-  const b = flowBlocks(chunk).find((x) => x.k === k); if (!b || !b.clean) return chunk;
+  // a slide written with CRLF: work on LF, give the result back with CRLF, so no line gets the other ending
+  if (chunk.includes('\r\n') && !/(^|[^\r])\n/.test(chunk)) { const out = placeFlowBlockLF(chunk.replace(/\r\n/g, '\n'), k, geom, attrs); return out == null ? chunk : out.replace(/\n/g, '\r\n'); }
+  return placeFlowBlockLF(chunk, k, geom, attrs) ?? chunk;
+}
+function placeFlowBlockLF(chunk, k, geom, attrs) {
+  const b = flowBlocks(chunk).find((x) => x.k === k); if (!b || !b.clean) return null;
   const lines = chunk.split('\n'); const body = lines.slice(b.from, b.to + 1);
   lines.splice(b.from, b.to - b.from + 1);
   // the gap the block leaves: never two blank lines in a row where it was

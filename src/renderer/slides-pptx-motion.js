@@ -124,7 +124,8 @@ export function shapesByName(xml) {
  */
 export function fragmentTargets(xml, fragments) {
   const byName = shapesByName(xml); const seen = {}; const out = [];
-  for (const f of fragments || []) { const k = (seen[f.name] = (seen[f.name] ?? -1) + 1); const sh = byName[f.name]?.[k]; if (sh && f.ranges.length) out.push({ spid: sh.spid, paras: sh.paras, pick: f.ranges.filter(([a, b]) => a <= b && b < sh.paras) }); }
+  // nth: the frame's place among the slide's shapes of that name (counted at export); without it, among the fragment frames
+  for (const f of fragments || []) { const k = f.nth ?? (seen[f.name] = (seen[f.name] ?? -1) + 1); const sh = byName[f.name]?.[k]; if (sh && f.ranges.length) out.push({ spid: sh.spid, paras: sh.paras, pick: f.ranges.filter(([a, b]) => a <= b && b < sh.paras) }); }
   return out.filter((t) => t.pick.length);
 }
 

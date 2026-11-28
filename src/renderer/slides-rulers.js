@@ -19,8 +19,10 @@ export const guideAt = (c, start, k, size) => { const v = Math.round((c - start)
  */
 export function mountRulers(o) {
   const { stage, frame } = o;
-  const top = document.createElement('div'); top.className = 'sl-ruler is-top'; top.setAttribute('aria-hidden', 'true');
-  const left = document.createElement('div'); left.className = 'sl-ruler is-left'; left.setAttribute('aria-hidden', 'true');
+  // the rulers are buttons too: Enter or Space adds a guide across the middle of the slide, focused to move with the arrows
+  const ruler = (cls, key) => { const el = document.createElement('div'); el.className = `sl-ruler ${cls}`; el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', o.label(key)); return el; };
+  const top = ruler('is-top', 'slides.add-guide-horizontal');
+  const left = ruler('is-left', 'slides.add-guide-vertical');
   const corner = document.createElement('div'); corner.className = 'sl-ruler-corner'; corner.setAttribute('aria-hidden', 'true');
   stage.append(top, left, corner);
   let visible = false;
@@ -37,8 +39,8 @@ export function mountRulers(o) {
     left.style.cssText = `left:${fx - 20}px;top:${fy}px;height:${fh}px;--tick:${tick * k}px;--major:${label * k}px`;
     corner.style.cssText = `left:${fx - 20}px;top:${fy - 20}px`;
     const marks = (n) => Array.from({ length: Math.floor(n / label) + 1 }, (_, i) => i * label);
-    top.innerHTML = marks(W).map((v) => `<span style="left:${v * k}px">${v}</span>`).join('');
-    left.innerHTML = marks(H).map((v) => `<span style="top:${v * k}px">${v}</span>`).join('');
+    top.innerHTML = marks(W).map((v) => `<span aria-hidden="true" style="left:${v * k}px">${v}</span>`).join('');
+    left.innerHTML = marks(H).map((v) => `<span aria-hidden="true" style="top:${v * k}px">${v}</span>`).join('');
   }
 
   /* guides: lines over the slide, each draggable; the layer is put back after every render of the frame */
@@ -46,10 +48,11 @@ export function mountRulers(o) {
     frame.querySelector(':scope > .sl-guides')?.remove();
     if (!visible) return; // guides show, and objects snap to them, while the rulers are on
     const g = o.guides();
-    const layer = document.createElement('div'); layer.className = 'sl-guides'; layer.setAttribute('aria-hidden', 'true');
+    const layer = document.createElement('div'); layer.className = 'sl-guides'; layer.setAttribute('role', 'group'); layer.setAttribute('aria-label', o.label('slides.guides'));
     const k = o.k();
-    layer.innerHTML = g.x.map((v, i) => `<div class="sl-guide is-v" data-guide="x" data-gi="${i}" style="left:${v * k}px" title="${v}"></div>`).join('')
-      + g.y.map((v, i) => `<div class="sl-guide is-h" data-guide="y" data-gi="${i}" style="top:${v * k}px" title="${v}"></div>`).join('');
+    // each guide is a focusable slider: arrows move it (Shift: 10 px), Delete removes it
+    const one = (axis, v, i) => `<div class="sl-guide is-${axis === 'x' ? 'v' : 'h'}" data-guide="${axis}" data-gi="${i}" style="${axis === 'x' ? 'left' : 'top'}:${v * k}px" title="${v}" tabindex="0" role="slider" aria-orientation="${axis === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="0" aria-valuemax="${axis === 'x' ? W : H}" aria-valuenow="${v}" aria-label="${o.label(axis === 'x' ? 'slides.guide-vertical' : 'slides.guide-horizontal', { n: v })}"></div>`;
+    layer.innerHTML = g.x.map((v, i) => one('x', v, i)).join('') + g.y.map((v, i) => one('y', v, i)).join('');
     frame.appendChild(layer);
   }
 
@@ -67,14 +70,18 @@ export function mountRulers(o) {
       list[at] = v ?? NaN; line.hidden = v == null; line.title = v ?? '';
       if (v != null) line.style[axis === 'x' ? 'left' : 'top'] = `${v * k}px`;
     };
-    const up = (ev) => {
-      move(ev);
-      removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true);
-      o.onChange({ ...g, [axis]: [...new Set(list.filter(Number.isFinite))] });
-    };
-    addEventListener('pointermove', move, true); addEventListener('pointerup', up, true);
+    const stop = () => { removeEventListener('pointermove', move, true); removeEventListener('pointerup', up, true); removeEventListener('pointercancel', cancel, true); };
+    const up = (ev) => { move(ev); stop(); o.onChange({ ...g, [axis]: [...new Set(list.filter(Number.isFinite))] }); };
+    // a cancelled gesture (touch taken by the system, capture lost) leaves the guides as they were
+    const cancel = () => { stop(); o.onChange(g); };
+    addEventListener('pointermove', move, true); addEventListener('pointerup', up, true); addEventListener('pointercancel', cancel, true);
     move(e);
   }
+  const addMiddle = (axis) => {
+    const g = o.guides(); const v = Math.round((axis === 'x' ? W : H) / 2); const list = [...g[axis].filter((x) => x !== v), v];
+    o.onChange({ ...g, [axis]: list }); frame.querySelector(`.sl-guide[data-guide="${axis}"][data-gi="${list.length - 1}"]`)?.focus();
+  };
+  for (const [el, axis] of [[top, 'y'], [left, 'x']]) el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); addMiddle(axis); } });
   top.addEventListener('pointerdown', (e) => { if (e.button === 0) drag(e, 'y'); });
   left.addEventListener('pointerdown', (e) => { if (e.button === 0) drag(e, 'x'); });
   const onGuide = (e) => {
@@ -83,6 +90,18 @@ export function mountRulers(o) {
   };
   // guides sit over the objects: catch the press before the canvas selection sees it
   frame.addEventListener('pointerdown', onGuide, true);
+  const onKey = (e) => {
+    const el = e.target.closest?.('.sl-guide[data-guide]'); if (!el || !frame.contains(el)) return;
+    const axis = el.dataset.guide, i = Number(el.dataset.gi); const g = o.guides(); const list = [...g[axis]];
+    const step = e.shiftKey ? 10 : 1; const back = axis === 'x' ? 'ArrowLeft' : 'ArrowUp', fwd = axis === 'x' ? 'ArrowRight' : 'ArrowDown';
+    if (e.key === back || e.key === fwd) list[i] = Math.max(0, Math.min(axis === 'x' ? W : H, list[i] + (e.key === fwd ? step : -step)));
+    else if (e.key === 'Delete' || e.key === 'Backspace') list.splice(i, 1);
+    else return;
+    e.preventDefault(); e.stopPropagation();
+    o.onChange({ ...g, [axis]: list });
+    if (list.length > i && (e.key !== 'Delete' && e.key !== 'Backspace')) frame.querySelector(`.sl-guide[data-guide="${axis}"][data-gi="${i}"]`)?.focus();
+  };
+  frame.addEventListener('keydown', onKey, true);
   const stopMouse = (e) => { if (e.target.closest?.('.sl-guide[data-guide]')) e.stopPropagation(); };
   frame.addEventListener('mousedown', stopMouse, true);
   const clearMenu = (e) => {

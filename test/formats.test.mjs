@@ -963,7 +963,7 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   assert.deepEqual(SP.parseSpanAttrs('size=48 color=#0a5c36 outline=#111,2 glow=yellow,10 text-shadow=soft gradient=red,blue,45'), { size: '48', color: '#0a5c36', outline: '#111,2', glow: 'yellow,10', 'text-shadow': 'soft', gradient: 'red,blue,45' });
   for (const bad of ['foo=1', 'color=rebeccapurple', 'size=big', 'size=1000', 'outline=#111,2,3', 'gradient=red', 'text-shadow=huge', 'color=red color=blue', 'color=red;x:1', '']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
   ok('a styled word takes the page keys (color, bg) and more (size, outline, glow, text-shadow, gradient); anything unknown or malformed is plain text');
-  assert.deepEqual(SP.spanCss({ color: 'red', size: '48' }), ['color:var(--content-red)', 'font-size:48px']); assert.equal(SP.colorCss('blue', true), 'var(--content-blue-bg)');
+  assert.deepEqual(SP.spanCss({ color: 'red', size: '48' }), ['color:var(--content-red)', '-webkit-text-fill-color:currentColor', 'font-size:48px']); assert.equal(SP.colorCss('blue', true), 'var(--content-blue-bg)');
   const fx = SP.effectCss({ outline: '#111,3', glow: 'yellow', 'text-shadow': 'hard', gradient: 'red,#00f' });
   assert.deepEqual(fx.css, ['-webkit-text-stroke:3px #111', 'paint-order:stroke fill', 'text-shadow:0 0 10px var(--content-yellow), 0 0 20px var(--content-yellow), 3px 3px 0 rgba(0,0,0,.85)']);
   assert.equal(fx.grad, 'linear-gradient(90deg, var(--content-red), #00f)'); assert.equal(SP.columnsCss({ columns: '3', gap: '20' }), 'column-count:3;column-gap:20px'); assert.equal(SP.columnsCss({ columns: '1' }), null);
@@ -989,6 +989,41 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   const sp = '<p:sp><p:nvSpPr><p:cNvPr id="4" name="!!cols"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"></a:bodyPr></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="other"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square"/></p:txBody></p:sp>';
   assert.equal(X.applyColumns(sp, [{ name: '!!cols', n: 2, gap: 24 }]), sp.replace('<a:bodyPr wrap="square" rtlCol="0">', '<a:bodyPr wrap="square" rtlCol="0" numCol="2" spcCol="228600">'));
   ok('PowerPoint export: text columns are numCol and spcCol on the box\'s text body');
+}
+
+// review fixes on the slides leftovers (#9, #92, #93)
+{
+  const O = await import('../src/renderer/slides-objects.js'); const M = await import('../src/renderer/slides-motion.js'); const PM = await import('../src/renderer/slides-pptx-motion.js');
+  const C = await import('../src/renderer/slides-core.js'); const SP = await import('../src/renderer/slides-span.js'); const X = await import('../src/renderer/slides-pptx.js');
+  assert.deepEqual(O.listMarkers('* one\n* two\n\n- - -\n\n***\n'), { bullet: '*', ordered: null }); assert.deepEqual(O.listMarkers('> * quoted\n> - other'), { bullet: 'mixed', ordered: null });
+  ok('list markers: rules (- - -, ***) are not items; lists in quotes count');
+  assert.equal(C.fragmentCount(C.parseDeck('> * a\n> * b\n').slides[0]), 2); ok('incremental items in a quote are counted');
+  for (const bad of ['text-shadow=constructor', 'text-shadow=toString', 'gradient=red,,blue', 'gradient=,red,blue']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
+  assert.deepEqual(SP.effectCss({ 'text-shadow': 'constructor' }).css, []); ok('only real effect names and complete gradients make a styled word');
+  const { SlideSpan, patchSpanAttrs } = await import('../src/renderer/slides-text.js');
+  const StarterKit = (await import('@tiptap/starter-kit')).default; const ext = [StarterKit.configure({ codeBlock: false }), SlideSpan]; const mgr = new MarkdownManager({ extensions: ext, markedOptions: { gfm: true } });
+  const viaEditor = (m) => mgr.serialize(getSchema(ext).nodeFromJSON(mgr.parse(m)).toJSON());
+  assert.equal(viaEditor('[word]{ color=red  size=40 }'), '[word]{ color=red  size=40 }'); assert.match(viaEditor('x [a\\]b]{color=red} y'), /\]\{color=red\}/);
+  assert.equal(patchSpanAttrs('color=red size=40', 'glow', 'yellow,10'), 'color=red size=40 glow=yellow,10'); assert.equal(patchSpanAttrs('size=40', 'color', 'blue'), 'size=40 color=blue'); assert.equal(patchSpanAttrs('color=red', 'color', null), '');
+  ok('the editor keeps a span\'s attribute text as written (spaces too) and finds spans with escaped brackets; a style patch keeps each run\'s other keys');
+  const one = M.withFragments([M.parseAnim('#b fade-in')], 1);
+  const tx = PM.timingXml(one, { ...PM.shapeIndex('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="!!b"/></p:nvSpPr></p:sp>'), [M.FRAGMENTS]: [{ spid: '2', paras: 2, pick: [[1, 1]] }] });
+  assert.match(tx, /<p:pRg st="1" end="1"\/>/); ok('PowerPoint export: a lone incremental item builds its own paragraph, not the whole text box');
+  const lead = M.withFragments([M.parseAnim('#a fade-in after'), M.parseAnim('#b fade-in')], 2);
+  assert.deepEqual(lead.map((a) => a.target), ['a', M.FRAGMENTS, 'b']); ok('lines that start with the slide still do; the incremental items take the clicks after them');
+  const ft = PM.fragmentTargets('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp>', [{ name: 'folio-body', nth: 1, ranges: [[0, 0], [1, 1]] }]);
+  assert.deepEqual(ft, [{ spid: '3', paras: 2, pick: [[0, 0], [1, 1]] }]); ok('PowerPoint export: an incremental list after another frame of the same name is found by its place');
+  const ent = C.parseDeck('* one\n\n::: box #n x=0 y=0 w=10 h=10\n* a\n* b\n:::\n\n<!--\nanimate: #n fade-in\n-->\n').slides[0];
+  assert.deepEqual([...C.enteringIds(ent.animations)], ['n']); assert.equal(C.fragmentCount(ent), 1); ok('items inside an object that enters by animation appear with it, not one per click');
+  const crlf = '\r\n## Head\r\n\r\nText\r\n'; const placed = C.placeFlowBlock(crlf, 0, { x: 1, y: 2, w: 3, h: 4 });
+  assert.notEqual(placed, crlf); assert(!/(^|[^\r])\n/.test(placed), JSON.stringify(placed)); assert.match(placed, /::: box #box-1 x=1 y=2 w=3 h=4\r\n## Head\r\n:::/); ok('Place on a CRLF slide writes CRLF lines only');
+  assert.deepEqual(C.phFlowMap('Intro\n\n# Title\n\n- a\n- b', '# Title', 'Intro\n\n- a\n- b'), { title: [1], rest: [0, 2] }); assert.equal(C.phFlowMap('a\n# T\nb', '# T', 'a\nb').rest, null);
+  ok('placeholder text is numbered as the whole slide text is, so Place finds it; where taking the title out changes the rest, it is not offered');
+  const { showSteps } = await import('../src/renderer/slides-anim-pane.js');
+  const st = showSteps(C.parseDeck('* a\n* b\n\n::: box #x x=0 y=0 w=1 h=1\nX\n:::\n\n<!--\nanimate: #x pulse\n-->\n').slides[0]);
+  assert.equal(st.length, 3); assert.equal(st[2][0].anim.target, 'x'); ok('the Animations pane numbers clicks as the show plays them, incremental items first');
+  const faded = X.applyTextFx('<a:rPr lang="x-fx-1" altLang="en-US" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln></a:rPr>', { 1: { lineAlpha: 0.5 } });
+  assert.equal(faded, '<a:rPr lang="en-US" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln></a:rPr>'); ok('PowerPoint export: a faded box fades its text outline too');
 }
 
 // interactivity: links, zooms, custom shows, auto-advance

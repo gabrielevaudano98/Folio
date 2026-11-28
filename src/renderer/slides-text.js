@@ -17,20 +17,31 @@ export const SlideSpan = Mark.create({
   parseHTML() { return [{ tag: 'span[data-sl-span]', getAttrs: (el) => ({ attrs: el.getAttribute('data-sl-span') || '' }) }]; },
   renderHTML({ mark }) { return ['span', { 'data-sl-span': mark.attrs.attrs, class: 'sl-span', style: spanCss(parseSpanAttrs(mark.attrs.attrs) || {}).join(';') }, 0]; },
   parseMarkdown: (token, h) => h.applyMark('slideSpan', h.parseInline(token.tokens || []), { attrs: token.attrs }),
-  renderMarkdown: (node, h) => { const inner = h.renderChildren(node); const a = String(node.attrs?.attrs || '').trim(); return a ? `[${inner}]{${a}}` : inner; },
+  renderMarkdown: (node, h) => { const inner = h.renderChildren(node); const a = String(node.attrs?.attrs || ''); return a.trim() ? `[${inner}]{${a}}` : inner; }, // the attribute text as written, spaces too
   markdownTokenizer: {
     name: 'slideSpan', level: 'inline',
-    start: (src) => src.search(/\[[^\]\n]+\]\{/),
-    tokenize(src, _t, lexer) { const m = SPAN_MD.exec(src); return m && parseSpanAttrs(m[2]) ? { type: 'slideSpan', raw: m[0], text: m[1], attrs: m[2].trim(), tokens: lexer.inlineTokens(m[1]) } : undefined; },
+    start: (src) => src.search(/\[(?:\\.|[^[\]\\\n])+\]\{/), // the same text as SPAN_MD, escaped brackets included
+    tokenize(src, _t, lexer) { const m = SPAN_MD.exec(src); return m && parseSpanAttrs(m[2]) ? { type: 'slideSpan', raw: m[0], text: m[1], attrs: m[2], tokens: lexer.inlineTokens(m[1]) } : undefined; },
   },
 });
-/** set (or with null, clear) one key of the styled span over the selection, keeping its other keys */
-function styleSelection(editor, key, value) {
-  const cur = parseSpanAttrs(editor.getAttributes('slideSpan').attrs || '') || {};
+/** the attribute text of a run after setting (or with null, clearing) one key; the run's other keys stay */
+export function patchSpanAttrs(attrs, key, value) {
+  const cur = parseSpanAttrs(attrs || '') || {};
   if (value == null || value === '') delete cur[key]; else cur[key] = String(value);
-  const text = spanAttrsText(cur);
-  const c = editor.chain().focus().extendMarkRange('slideSpan');
-  return text ? c.setMark('slideSpan', { attrs: text }).run() : c.unsetMark('slideSpan').run();
+  return spanAttrsText(cur);
+}
+/** set or clear one key over the selected words, run by run: words already styled keep their own other keys */
+function styleSelection(editor, key, value) {
+  const { state } = editor; const type = state.schema.marks.slideSpan; const { from, to } = state.selection;
+  const tr = state.tr;
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isText) return;
+    const a = Math.max(from, pos), b = Math.min(to, pos + node.nodeSize); if (a >= b) return;
+    const next = patchSpanAttrs(type.isInSet(node.marks)?.attrs.attrs, key, value);
+    tr.removeMark(a, b, type); if (next) tr.addMark(a, b, type.create({ attrs: next }));
+  });
+  editor.view.dispatch(tr); editor.commands.focus();
+  return true;
 }
 
 export function startTextEdit({ el, body, onChange, onEnd, onLink, barSelector = '.sl-fmtbar' }) {

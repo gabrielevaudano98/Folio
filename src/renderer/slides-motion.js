@@ -109,7 +109,8 @@ export function buildSteps(anims, parts = () => 1) {
   for (const a of anims) {
     const n = a.by === 'paragraph' ? Math.max(1, parts(a)) : 1;
     for (let p = 0; p < n; p++) {
-      const one = n > 1 ? { ...a, part: p, trigger: p === 0 ? a.trigger : 'click' } : a;
+      // a build by paragraph targets one part even when there is only one (a lone incremental item, not its whole text box)
+      const one = n > 1 || a.target === FRAGMENTS ? { ...a, part: p, trigger: p === 0 ? a.trigger : 'click' } : a;
       const dur = one.duration * (one.repeat === Infinity ? 1 : one.repeat);
       if (one.trigger === 'click' || !cur) { cur = []; steps.push(cur); const start = one.delay; cur.push({ anim: one, start }); lastEnd = start + dur; }
       else if (one.trigger === 'with') { const prev = cur[cur.length - 1]; const start = (prev?.start ?? 0) + one.delay; cur.push({ anim: one, start }); lastEnd = Math.max(lastEnd, start + dur); }
@@ -122,7 +123,12 @@ export function buildSteps(anims, parts = () => 1) {
 export const FRAGMENTS = '*fragments'; // not a valid #id, so it never meets an object
 export function fragmentAnim() { return { ...parseAnim('body appear by=paragraph'), target: FRAGMENTS }; }
 /** a slide's builds when it has `n` fragmented items: the items first, in reading order, then its own animation lines */
-export const withFragments = (anims, n) => (n > 0 ? [fragmentAnim(), ...(anims || [])] : anims || []);
+// lines that start with the slide (with/after before any click) still do; the items take the clicks after them
+export function withFragments(anims, n) {
+  const list = anims || []; if (!(n > 0)) return list;
+  const lead = list.findIndex((a) => a.trigger === 'click'); const k = lead < 0 ? list.length : lead;
+  return [...list.slice(0, k), fragmentAnim(), ...list.slice(k)];
+}
 
 /** targets that start hidden: the ones whose first animation is an entrance */
 export function hiddenAtStart(anims) {

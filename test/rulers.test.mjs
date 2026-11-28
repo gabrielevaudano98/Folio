@@ -5,6 +5,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import { workspace, runApp, open, fire, errors, log, step } from './harness.mjs';
 
 const w = workspace('rulers', 47642);
+process.on('exit', () => fs.rmSync(w.tmp, { recursive: true, force: true })); // however the run ends
 const deck = `---
 marp: true
 ---
@@ -28,6 +29,14 @@ Subtitle line
 <!--
 Say hello.
 -->
+
+---
+
+Before the code
+
+\`\`\`js
+const a = 1;
+\`\`\`
 `;
 fs.writeFileSync(path.join(w.ws, 'Guides.slides.md'), deck);
 const k = "parseFloat(document.querySelector('.sl-frame').style.getPropertyValue('--k'))";
@@ -63,11 +72,26 @@ const r = await runApp(w, [
   step("document.querySelectorAll('.sl-thumb')[1].click()", 900),
   step("const e=document.querySelector('.sl-frame .sl-body > [data-flow=\"0\"]');const b=e.getBoundingClientRect();e.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:b.x+5,clientY:b.y+5}))", 400),
   step("[...document.querySelectorAll('.menu button')].find(b=>/Place as free box/.test(b.textContent)).click()", 1300),
+  // from the keyboard: a ruler adds a guide with Enter, arrows move it, Delete removes it
+  step("document.querySelector('[data-sl-rulers]').click()", 400),
+  step("const r=document.querySelector('.sl-ruler.is-left');r.focus();r.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))", 400),
+  log("[document.activeElement?.dataset.guide, document.activeElement?.getAttribute('aria-valuenow'), document.activeElement?.getAttribute('role'), !!document.activeElement?.getAttribute('aria-label')]"),
+  step("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',shiftKey:true,bubbles:true,cancelable:true}))", 300),
+  log("document.activeElement?.getAttribute('aria-valuenow')"),
+  step("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}))", 300),
+  log("document.querySelectorAll('.sl-guide').length"),
+  step("document.querySelector('[data-sl-rulers]').click()", 300),
+  // slide 3: a code block is a block too; with nothing picked the Arrange menu lists the blocks
+  step("document.querySelectorAll('.sl-thumb')[2].click()", 900),
+  log("[...document.querySelectorAll('.sl-frame .sl-body > [data-flow]')].map(e=>e.tagName+e.dataset.flow)"),
+  step("document.querySelector('[data-sl=arrange]').click()", 400),
+  log("[...document.querySelectorAll('.menu button')].map(b=>b.textContent.trim()).filter(t=>/^Place as free box/.test(t))"),
+  step("[...document.querySelectorAll('.menu button')].find(b=>/Place as free box: const a/.test(b.textContent)).click()", 1300),
   errors,
 ]);
 console.log('\nrulers'); if (process.env.DEBUG) console.log(JSON.stringify(r.js));
 assert.deepEqual(r.js.at(-1), [], r.log.slice(-2500));
-const [shown, guide, moved, kept, removed, hidden, before, picked, after, sel] = r.js;
+const [shown, guide, moved, kept, removed, hidden, before, picked, after, sel, kbGuide, kbMoved, kbGone, blocks, choices] = r.js;
 assert.equal(shown[0], true); assert.deepEqual(shown[1], ['0', '100', '200']); assert.equal(shown[2], true); console.log('  ✓ Rulers shows a ruler along the top and the left of the slide, in slide pixels');
 assert.equal(guide.length, 1); assert(Math.abs(guide[0] - 400) <= 1, String(guide)); console.log('  ✓ dragging from a ruler adds a guide where it is dropped');
 assert.equal(moved, guide[0]); console.log('  ✓ a dragged object snaps to the guide');
@@ -83,3 +107,7 @@ console.log('  ✓ the block\'s lines move unchanged into the box; nothing else 
 const s2 = parts[2];
 assert.equal(s2.replace(/\n\n::: box #box-1 x=\d+ y=\d+ w=\d+ h=\d+ align=center\n# Big title\n:::\n$/, '\n'), '\n<!-- layout: title -->\n\nSubtitle line\n\n<!--\nSay hello.\n-->\n');
 console.log('  ✓ from the context menu too; a centred title keeps align=center, the notes stay');
+assert.deepEqual(kbGuide, ['x', '640', 'slider', true]); assert.equal(kbMoved, '650'); assert.equal(kbGone, 0); console.log('  ✓ from the keyboard: Enter on a ruler adds a labelled guide, arrows move it, Delete removes it');
+assert.deepEqual(blocks, ['P0', 'PRE1']); assert.deepEqual(choices, ['Place as free box: Before the code', 'Place as free box: const a = 1;']);
+assert.match(parts[3], /\n::: box #box-1 x=\d+ y=\d+ w=\d+ h=\d+\n```js\nconst a = 1;\n```\n:::\n$/); assert.match(parts[3], /^\nBefore the code\n/);
+console.log('  ✓ a code block can be placed too, and with nothing picked the Arrange menu offers each block (a keyboard route)');

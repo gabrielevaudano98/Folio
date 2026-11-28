@@ -5,7 +5,7 @@
 import PptxGenJS from 'pptxgenjs';
 import JSZip from 'jszip';
 import { parseChartSpec, resolveChart, toSeries, comboLines } from './chart.js';
-import { mastersFor, placeholdersFor } from './slides-core.js';
+import { mastersFor, placeholdersFor, enteringIds } from './slides-core.js';
 import { geometry, linePoints, linePath, parsePoints, pointsPath } from './slides-objects.js';
 
 const IN = 1 / 96; // inches per CSS pixel
@@ -149,13 +149,14 @@ function runOptions(el, opacity) {
   if (cs.verticalAlign === 'super') o.superscript = true; else if (cs.verticalAlign === 'sub') o.subscript = true;
   const a = el.closest('a[href]'); if (a) { const href = a.getAttribute('href') || ''; if (/^(https?:|mailto:)/i.test(href)) o.hyperlink = { url: href }; }
   const bg = cssColor(cs.backgroundColor); if (bg && /^(mark|code|kbd)$/i.test(el.tagName)) o.highlight = bg.hex;
-  else if (bg && el.matches('.sl-span')) o.highlight = bg.hex; // [word]{bg=yellow}
-  Object.assign(o, textEffects(el, cs, o));
+  else { const sp = el.closest('.sl-span'); const hb = sp && (sp === el ? bg : cssColor(getComputedStyle(sp).backgroundColor)); if (hb) o.highlight = hb.hex; } // [word]{bg=yellow}, bold words inside it too
+  Object.assign(o, textEffects(el, cs, o, opacity));
   return o;
 }
 /* ---------- WordArt-style text effects (#93): outline and glow are pptxgenjs run options; shadow and gradient fill are
    written into the run's XML by the package pass, found by a marker in the run's lang attribute ---------- */
 let fxRuns = null; // { n: { shadow, gradient } } while a deck is exported
+let layoutCols = null; // text columns of master shapes, by shape name, while a deck is exported
 /** split a CSS list at its top-level commas */
 export const splitTop = (v) => { const out = []; let d = 0, cur = ''; for (const ch of String(v)) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
 /** a computed text-shadow → [{ color, x, y, blur }] */
@@ -175,14 +176,15 @@ export function parseLinearGradient(v) {
   const stops = parts.map((x) => x.replace(/\s+-?[\d.]+%$/, ''));
   return stops.length >= 2 ? { angle, stops } : null;
 }
-function textEffects(el, cs, o) {
+function textEffects(el, cs, o, opacity = 1) {
   const fx = {}; const out = {};
   const sw = parseFloat(cs.webkitTextStrokeWidth) || 0; const sc = sw && cssColor(cs.webkitTextStrokeColor);
-  if (sc) out.outline = { color: sc.hex, size: r2(sw * PT) };
+  // the frame's opacity fades the effects too, as on the slide
+  if (sc) out.outline = { color: sc.hex, size: r2(sw * PT) }; // pptxgenjs writes an outline without transparency
   for (const sh of parseTextShadow(cs.textShadow)) {
     const c = cssColor(sh.color); if (!c) continue;
-    if (!sh.x && !sh.y && sh.blur) { if (!out.glow) out.glow = { size: r2(sh.blur * PT), color: c.hex, opacity: r2(c.alpha) }; }
-    else if (!fx.shadow) fx.shadow = { color: c.hex, alpha: c.alpha, blur: sh.blur, dist: Math.hypot(sh.x, sh.y), dir: (Math.atan2(sh.y, sh.x) * 180 / Math.PI + 360) % 360 };
+    if (!sh.x && !sh.y && sh.blur) { if (!out.glow) out.glow = { size: r2(sh.blur * PT), color: c.hex, opacity: r2(c.alpha * opacity) }; }
+    else if (!fx.shadow) fx.shadow = { color: c.hex, alpha: c.alpha * opacity, blur: sh.blur, dist: Math.hypot(sh.x, sh.y), dir: (Math.atan2(sh.y, sh.x) * 180 / Math.PI + 360) % 360 };
   }
   // a gradient fill on the text: background-clip:text on the run's element or an element around it, inside the object
   for (let e = el; e && !e.matches('section.slide'); e = e.parentElement) {
@@ -194,7 +196,8 @@ function textEffects(el, cs, o) {
     }
     if (e.matches('.sl-obj')) break;
   }
-  if (fxRuns && (fx.shadow || fx.gradient)) { const n = Object.keys(fxRuns).length + 1; fxRuns[n] = fx; out.lang = `x-fx-${n}`; }
+  if (sc && opacity * sc.alpha < 1) fx.lineAlpha = sc.alpha * opacity;
+  if (fxRuns && (fx.shadow || fx.gradient || fx.lineAlpha)) { const n = Object.keys(fxRuns).length + 1; fxRuns[n] = fx; out.lang = `x-fx-${n}`; }
   return out;
 }
 const EMU = 9525; // per CSS pixel
@@ -207,6 +210,7 @@ export function applyTextFx(xml, fx = {}) {
   return xml.replace(/<a:(rPr|defRPr|endParaRPr) lang="x-fx-(\d+)" altLang="en-US"([^>]*)>([\s\S]*?)<\/a:\1>/g, (m, tag, n, at, body) => {
     const f = fx[n] || {}; let ln = '', fill = '', eff = '';
     body = body.replace(/^<a:ln\b[\s\S]*?<\/a:ln>/, (x) => { ln = x; return ''; });
+    if (f.lineAlpha != null) ln = ln.replace(/<a:srgbClr val="([0-9A-F]{6})"\/>/, `<a:srgbClr val="$1"><a:alpha val="${Math.round(f.lineAlpha * 100000)}"/></a:srgbClr>`);
     body = body.replace(/^<a:(solidFill|gradFill)\b[\s\S]*?<\/a:\1>|^<a:noFill\/>/, (x) => { fill = x; return ''; });
     body = body.replace(/<a:effectLst>([\s\S]*?)<\/a:effectLst>/, (x, inner) => { eff = inner; return ''; });
     if (f.gradient) fill = gradXml(f.gradient);
@@ -237,7 +241,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
     if (!pre) t = t.replace(/\s+/g, ' ');
     if (cs.textTransform === 'uppercase') t = t.toUpperCase(); else if (cs.textTransform === 'lowercase') t = t.toLowerCase();
     if (!t) return;
-    if (!cur) open(root.contains(el) ? el.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption,div,header,footer,span') || root : root);
+    if (!cur) { const li = root.contains(el) ? el.closest('li') : null; open(root.contains(el) ? el.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption,div,header,footer,span') || root : root, li?.hasAttribute('data-fragment') && root.contains(li) ? { fragment: li } : {}); }
     const o = runOptions(el, opacity);
     if (pre && t.includes('\n')) t.split('\n').forEach((line, k, all) => { cur.runs.push({ text: line || ' ', options: { ...o, breakLine: k < all.length - 1 } }); });
     else cur.runs.push({ text: t, options: o });
@@ -257,7 +261,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
         close(); const box = n.querySelector(':scope > input[type=checkbox]');
         const type = getComputedStyle(n).listStyleType;
         const pad = parseFloat(getComputedStyle(n.parentElement).paddingLeft) || 0;
-        open(n, { level, fragment: n.hasAttribute('data-fragment'), bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT) } : { indent: r2(pad * PT) } });
+        open(n, { level, fragment: n.hasAttribute('data-fragment') ? n : null, bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT) } : { indent: r2(pad * PT) } });
         if (box) cur.runs.push({ text: box.checked ? '☑ ' : '☐ ', options: runOptions(n, opacity) });
         walk(n, level, list); close(); continue;
       }
@@ -267,7 +271,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
   };
   walk(root, 0, null);
   // measure each paragraph: line boxes from a range, grown to the line height the browser used
-  const res = [];
+  const res = []; const fid = new Map(); // one build per fragmented item, however many paragraphs it has
   for (const p of out) {
     while (p.runs.length && !p.runs[0].text.trim() && !p.runs[0].options.breakLine) { p.runs.shift(); }
     if (!p.runs.length) continue;
@@ -281,7 +285,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
     if (!Number.isFinite(top)) continue;
     const align = { start: 'left', left: 'left', center: 'center', right: 'right', end: 'right', justify: 'justify' }[ocs.textAlign] || 'left';
     const lines = new Set(rects.map((r) => Math.round(r.bottom / 4))).size;
-    res.push({ lines, runs: p.runs, top, bottom, left, right, lineSpacing: r2(lh * PT), align, bullet: p.bullet, level: p.level || 0, ...(p.fragment ? { fragment: ++fragSeq } : {}) });
+    res.push({ lines, runs: p.runs, top, bottom, left, right, lineSpacing: r2(lh * PT), align, bullet: p.bullet, level: p.level || 0, ...(p.fragment ? { fragment: fid.get(p.fragment) ?? fid.set(p.fragment, ++fragSeq).get(p.fragment) } : {}) });
   }
   return res;
 }
@@ -328,7 +332,8 @@ function sinkFor(target) {
       master: true,
       // layout objects take one plain string: keep the first run's look for the whole frame
       text: (t, o) => {
-        if (o?._cols) { o = { ...o }; delete o._cols; }
+        // text columns on a master: the layout shape is named, and the package pass gives it numCol/spcCol
+        if (o?._cols) { const { _cols, ...rest } = o; o = { ...rest, objectName: rest.objectName || `folio-cols-${++fragSeq}` }; layoutCols?.push({ name: o.objectName, ..._cols }); }
         if (!Array.isArray(t)) return target.objects.push({ text: { text: t, options: o } });
         unmark(t);
         const look = { ...(t[0]?.options || {}) }; delete look.breakLine; delete look.paraSpaceBefore;
@@ -339,23 +344,27 @@ function sinkFor(target) {
       table: () => {}, chart: () => {}, media: () => {},
     };
   }
+  // how many shapes of each name the slide already has: the k-th one of a name is the k-th in the slide XML
+  const counts = (target._folioNames ||= new Map()); const named = (name) => { const k = counts.get(name) ?? 0; counts.set(name, k + 1); return k; };
   return {
     master: false,
     // pptxgenjs links runs, not text boxes: a clear shape on top carries the object's link
     text: (t, o) => {
       // fragmented list items build one per click: the frame gets a name the timing pass can find
-      const frags = Array.isArray(t) ? fragmentRanges(t) : [];
-      if (frags.length) { o = { ...o, objectName: o.objectName || `folio-fragments-${++fragSeq}` }; (target._folioFragments ||= []).push({ name: o.objectName, ranges: frags }); }
+      let frags = Array.isArray(t) ? fragmentRanges(t) : [];
+      if (frags.length && target._folioEnter?.has(String(o.objectName || '').replace(/^!!/, ''))) frags = []; // they enter with their object
+      if (frags.length) { o = { ...o, objectName: o.objectName || `folio-fragments-${++fragSeq}` }; (target._folioFragments ||= []).push({ name: o.objectName, nth: named(o.objectName), ranges: frags }); }
+      else if (o.objectName) named(o.objectName);
       if (o._cols) { const { _cols, ...rest } = o; o = { ...rest, objectName: rest.objectName || `folio-cols-${++fragSeq}` }; (target._folioCols ||= []).push({ name: o.objectName, ..._cols }); }
       if (!o.hyperlink || o.placeholder) return target.addText(t, o);
       const { hyperlink, ...rest } = o; target.addText(t, rest);
       target.addShape('rect', { x: o.x, y: o.y, w: o.w, h: o.h, ...(o.rotate ? { rotate: o.rotate } : {}), fill: { color: 'FFFFFF', transparency: 100 }, line: { type: 'none' }, hyperlink, objectName: `${o.objectName || 'Text'} link` });
     },
-    shape: (type, o) => target.addShape(type, o),
-    image: (o) => target.addImage(o),
-    table: (rows, o) => target.addTable(rows, o),
-    chart: (type, data, o) => target.addChart(type, data, o),
-    media: (o) => target.addMedia(o),
+    shape: (type, o) => { if (o?.objectName) named(o.objectName); return target.addShape(type, o); },
+    image: (o) => { if (o?.objectName) named(o.objectName); return target.addImage(o); },
+    table: (rows, o) => { if (o?.objectName) named(o.objectName); return target.addTable(rows, o); },
+    chart: (type, data, o) => { if (o?.objectName) named(o.objectName); return target.addChart(type, data, o); },
+    media: (o) => { if (o?.objectName) named(o.objectName); return target.addMedia(o); },
   };
 }
 
@@ -375,7 +384,14 @@ function decor(el) {
 }
 const roundOf = (rad, w, h) => (rad > 0 ? { shape: 'roundRect', rectRadius: r2(Math.min(0.5, rad / Math.max(1, Math.min(w, h)))) } : { shape: 'rect' });
 
-export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare }) {
+let exportChain = Promise.resolve();
+/** a deck as a .pptx; exports run one after another, since the text effect registries belong to the running one */
+export function buildPptx(deck, opts) {
+  const run = exportChain.then(() => buildPptxNow(deck, opts));
+  exportChain = run.catch(() => {});
+  return run;
+}
+async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare }) {
   const pptx = new PptxGenJS();
   const W = deck.width * IN, H = deck.height * IN;
   pptx.defineLayout({ name: 'FOLIO', width: r2(W), height: r2(H) });
@@ -387,7 +403,7 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
 
   const list = deck.slides.filter((s) => !s.master);
   let palette = null; const anchors = []; const slides = [];
-  fxRuns = {}; // text shadows and gradient fills, keyed by the marker on their runs
+  fxRuns = {}; layoutCols = []; // text shadows and gradient fills, keyed by the marker on their runs; master columns
   // render every slide at 1:1, off-screen, with pictures, icons, charts and live values in place
   // prepare() mounts the slides off-screen, hydrated and fitted, and hands back the host
   const host = await prepare(list.map((s) => renderSlide(deck, s)).join(''));
@@ -416,6 +432,7 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
       if (s.section) section = s.section;
       if (section && !usedSections.has(section)) { pptx.addSection({ title: section }); usedSections.add(section); }
       const slide = pptx.addSlide({ ...(masterName ? { masterName } : {}), ...(section ? { sectionTitle: section } : {}) }); slides[k] = slide;
+      slide._folioEnter = enteringIds(s.animations);
       if (s.hidden) slide.hidden = true;
       await background(ctx, sec, slide);
       const out = sinkFor(slide);
@@ -427,7 +444,7 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
     }
   } finally { host.remove(); }
   const bytes = await pptx.write({ outputType: 'uint8array' });
-  const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []) }; fxRuns = null;
+  const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []), layoutCols }; fxRuns = null; layoutCols = null;
   const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations, fragments: slides[k]?._folioFragments || [] }));
   return finishPackage(bytes, { palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
 }
@@ -443,13 +460,13 @@ function themePalette(sec) {
 /** what pptxgenjs cannot write: the deck's colour scheme and how layout placeholders anchor their text */
 export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], motion = [], textFx = null, W = 1280, H = 720, loop = false, kiosk = false } = {}) {
   const moving = motion.filter((m) => m.transition || m.advance || m.animations?.length || m.fragments?.length);
-  const fx = textFx && (Object.keys(textFx.runs || {}).length || textFx.cols?.some((c) => c.length)) ? textFx : null;
+  const fx = textFx && (Object.keys(textFx.runs || {}).length || textFx.cols?.some((c) => c.length) || textFx.layoutCols?.length) ? textFx : null;
   if (!palette && !anchors.length && !moving.length && !loop && !kiosk && !fx) return bytes;
   const zip = await JSZip.loadAsync(bytes);
   if (fx) { // text shadows, gradient text fills and text columns: what pptxgenjs cannot write
     for (const name of Object.keys(zip.files).filter((n) => /^ppt\/(slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/.test(n))) {
       const xml = await zip.file(name).async('string'); const n = +(name.match(/slides\/slide(\d+)\.xml$/) || [])[1];
-      const next = applyColumns(applyTextFx(xml, fx.runs), n ? fx.cols?.[n - 1] : []);
+      const next = applyColumns(applyTextFx(xml, fx.runs), n ? fx.cols?.[n - 1] || [] : fx.layoutCols || []);
       if (next !== xml) zip.file(name, next);
     }
   }

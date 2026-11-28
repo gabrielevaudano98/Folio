@@ -19,7 +19,7 @@ export function colorCss(v, bg = false) {
 const colorAnd = (v, lo, hi) => { const [c, n, ...rest] = String(v).split(','); if (rest.length || !colorCss(c)) return null; if (n == null) return { color: colorCss(c) }; const w = num(n, lo, hi); return w == null ? null : { color: colorCss(c), n: w }; };
 /** gradient=a,b[,c…][,angle] → { stops, angle } */
 export function parseGradient(v) {
-  const parts = String(v ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const parts = String(v ?? '').split(',').map((x) => x.trim()); if (parts.some((x) => !x)) return null; // red,,blue is a typo, not a gradient
   const angle = parts.length > 2 && /^-?\d+(\.\d+)?$/.test(parts.at(-1)) ? parseFloat(parts.pop()) : 90;
   const stops = parts.map((c) => colorCss(c));
   return stops.length >= 2 && stops.length <= 6 && stops.every(Boolean) ? { stops, angle } : null;
@@ -28,7 +28,7 @@ export function parseGradient(v) {
 /* each key: is the value valid? */
 const KEYS = {
   color: (v) => !!colorCss(v), bg: (v) => !!colorCss(v), size: (v) => num(v, 4, 400) != null,
-  outline: (v) => !!colorAnd(v, 0.5, 20), glow: (v) => !!colorAnd(v, 1, 60), 'text-shadow': (v) => v in SHADOWS, gradient: (v) => !!parseGradient(v),
+  outline: (v) => !!colorAnd(v, 0.5, 20), glow: (v) => !!colorAnd(v, 1, 60), 'text-shadow': (v) => Object.hasOwn(SHADOWS, v), gradient: (v) => !!parseGradient(v),
 };
 export const SPAN_KEYS = Object.keys(KEYS);
 export const EFFECT_KEYS = ['outline', 'glow', 'text-shadow', 'gradient'];
@@ -52,7 +52,7 @@ export function effectCss(a = {}) {
   if (ol) css.push(`-webkit-text-stroke:${ol.n ?? 2}px ${ol.color}`, 'paint-order:stroke fill');
   const gl = a.glow && colorAnd(a.glow, 1, 60);
   if (gl) { const r = gl.n ?? 10; shadows.push(`0 0 ${r}px ${gl.color}`, `0 0 ${r * 2}px ${gl.color}`); }
-  if (SHADOWS[a['text-shadow']]) shadows.push(SHADOWS[a['text-shadow']]);
+  if (Object.hasOwn(SHADOWS, a['text-shadow'] ?? '')) shadows.push(SHADOWS[a['text-shadow']]);
   if (shadows.length) css.push(`text-shadow:${shadows.join(', ')}`);
   const g = a.gradient && parseGradient(a.gradient);
   return { css, grad: g ? `linear-gradient(${g.angle}deg, ${g.stops.join(', ')})` : null };
@@ -60,7 +60,8 @@ export function effectCss(a = {}) {
 /** a span's whole style: colour, highlight, size and effects */
 export function spanCss(a = {}) {
   const css = [];
-  if (colorCss(a.color)) css.push(`color:${colorCss(a.color)}`);
+  // an explicit colour also resets the fill, so a word keeps its colour inside a box with a gradient fill
+  if (colorCss(a.color)) css.push(`color:${colorCss(a.color)}`, '-webkit-text-fill-color:currentColor');
   if (colorCss(a.bg, true)) css.push(`background-color:${colorCss(a.bg, true)}`, 'border-radius:.12em', 'padding:0 .08em');
   if (num(a.size, 4, 400) != null) css.push(`font-size:${num(a.size, 4, 400)}px`);
   const fx = effectCss(a); css.push(...fx.css);

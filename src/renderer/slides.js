@@ -4,6 +4,7 @@ import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideC
 import { createEditor } from './editor.js';
 import { perDoc } from './history.js';
 import slidesCss from './slides.css';
+import tokensCss from './tokens.css'; // PDF and handouts: the slide palette tokens travel with the slide styles
 import { hydrateCharts } from './markdown.js';
 import { mountCanvas } from './slides-canvas.js';
 import { PALETTE, EFFECT_KEYS, effectCss, parseGradient } from './slides-span.js';
@@ -362,7 +363,8 @@ export function mountSlides(host, ctx) {
       item(tl('slides', 'Group'), many, () => { const g = nextGroup(objs); patchSel(selected.map((i) => [i, { group: g }])); }),
       item(tl('slides', 'Ungroup'), grouped, () => patchSel(selected.map((i) => [i, { group: null }]))),
       item(tl('slides', 'Lock'), one, () => patchSel(selected.map((i) => [i, { lock: 'true' }]))), '-',
-      { label: tr('slides.place-as-box'), run: () => placeFlow(pickedFlow), disabled: pickedFlow == null }, '-',
+      // the picked block, or (from the keyboard, nothing picked) one entry per block of the slide text
+      ...(pickedFlow != null ? [{ label: tr('slides.place-as-box'), run: () => placeFlow(pickedFlow) }] : flowChoices()), '-',
       ...(() => { const ok = many && selected.every((i) => ['shape', 'box', 'path', 'image'].includes(objs[i]?.kind)); return [
         item(tl('slides', 'Merge shapes: union'), ok, () => mergeSel('union')), item(tl('slides', 'Merge shapes: intersect'), ok, () => mergeSel('intersection')),
         item(tl('slides', 'Merge shapes: subtract'), ok, () => mergeSel('difference')), item(tl('slides', 'Merge shapes: combine'), ok, () => mergeSel('xor')), '-']; })(),
@@ -424,6 +426,7 @@ export function mountSlides(host, ctx) {
     { // word colour and text effect: the selected words while editing, else the whole box (effects)
       const words = live && !textEdit.editor.state.selection.empty; const sa = words ? textEdit.spanAt() : a;
       const wc = fmt.querySelector('[data-tx-span="color"]'); wc.disabled = !words; wc.value = words && PALETTE.includes(sa.color) ? sa.color : '';
+      if (words) fmt.querySelector('[data-at="size"]').value = sa.size ?? ''; // the selected words' own size (empty: the box's)
       const fx = fmt.querySelector('[data-tx-span="fx"]'); const preset = fxPresetOf(sa);
       fx.value = preset ?? ''; fx.dataset.custom = preset == null ? '1' : '';
     }
@@ -507,7 +510,13 @@ export function mountSlides(host, ctx) {
   frame.addEventListener('dblclick', (e) => { const el = e.target.closest('.sl-obj'); if (el) startEdit(Number(el.dataset.obj)); });
 
   /* place a block of the slide text (laid out by the layout) as a free box at the same spot (P2) */
-  const flowEl = (target) => (target.closest?.('.sl-obj, .sl-guide') ? null : target.closest?.('.sl-frame .sl-body > [data-flow]'));
+  /** Arrange menu entries that place each block of the slide text, named by its first words */
+  function flowChoices() {
+    const els = [...frame.querySelectorAll('.sl-body > [data-flow], .sl-ph > [data-flow]')];
+    if (!els.length) return [{ label: tr('slides.place-as-box'), disabled: true, run: () => {} }];
+    return els.slice(0, 8).map((el) => { const t = el.textContent.trim().replace(/\s+/g, ' '); return { label: tr('slides.place-block-as-box', { text: t.length > 32 ? t.slice(0, 31) + '…' : t }), run: () => placeFlow(Number(el.dataset.flow)) }; });
+  }
+  const flowEl = (target) => (target.closest?.('.sl-obj:not(.sl-ph), .sl-guide') ? null : target.closest?.('.sl-frame .sl-body > [data-flow], .sl-frame .sl-ph > [data-flow]'));
   function pickFlow(el) {
     frame.querySelectorAll('.is-flow-picked').forEach((x) => x.classList.remove('is-flow-picked'));
     pickedFlow = el ? Number(el.dataset.flow) : null; el?.classList.add('is-flow-picked');
@@ -520,7 +529,7 @@ export function mountSlides(host, ctx) {
   // a box pads its text (.slide .sl-box: 12px 16px): the box grows by that much so the text stays where it was
   const BOX_PAD = { x: 16, y: 12 };
   function placeFlow(k) {
-    const el = k == null ? null : frame.querySelector(`.sl-body > [data-flow="${k}"]`); const sec = frame.querySelector('section.slide');
+    const el = k == null ? null : frame.querySelector(`.sl-body > [data-flow="${k}"], .sl-ph > [data-flow="${k}"]`); const sec = frame.querySelector('section.slide');
     if (!el || !sec) return;
     const kk = parseFloat(frame.style.getPropertyValue('--k')) || 1; const r = el.getBoundingClientRect(), s0 = sec.getBoundingClientRect();
     const geom = { x: (r.left - s0.left) / kk - BOX_PAD.x, y: (r.top - s0.top) / kk - BOX_PAD.y, w: Math.ceil(r.width / kk) + BOX_PAD.x * 2 + 2, h: Math.ceil(r.height / kk) + BOX_PAD.y * 2 };
@@ -868,7 +877,8 @@ export function mountSlides(host, ctx) {
     if ([...kinds].some((k) => ['image', 'icon', 'shape', 'path'].includes(k))) h += `<div class="fp-btns"><button class="btn" type="button" data-fa="flip-h">${tr('slides.flip-horizontal')}</button><button class="btn" type="button" data-fa="flip-v">${tr('slides.flip-vertical')}</button></div>`;
     h += '</section>';
     if (kinds.size && [...kinds].every((k) => k === 'box' || k === 'shape')) { // WordArt-style effects and columns for the whole text (#93)
-      const pal = (k, v) => sel(k, v, [['', tr('slides.word-colour-none')], ...PALETTE.map((c) => [c, palName(c)]), ...(v && !PALETTE.includes(v) ? [[v, v]] : [])]);
+      // a hand-written #hex shows as its own entry; anything else in the file is not offered (and never reaches the HTML)
+      const pal = (k, v) => { const hexv = /^#[0-9a-f]{3,8}$/i.test(v || '') ? v : ''; return sel(k, PALETTE.includes(v) || hexv ? v : '', [['', tr('slides.word-colour-none')], ...PALETTE.map((c) => [c, palName(c)]), ...(hexv ? [[esc(hexv), esc(hexv)]] : [])]); };
       const [olC, olW] = String(a.outline || '').split(','); const [glC, glR] = String(a.glow || '').split(',');
       const gr = String(a.gradient || '').split(','); const grA = gr.length > 2 && /^-?\d+(\.\d+)?$/.test(gr.at(-1)) ? gr.pop() : '';
       h += `<section class="fp-sec"><h3>${tr('slides.text-effects')}</h3><div class="fp-grid">${fRow(tr('slides.fx-outline'), pal('tfx-ol-c', olC))}${fRow(tr('slides.width'), num('tfx-ol-w', olW ?? '', 0.5, 0.5, 20))}${fRow(tr('slides.fx-glow'), pal('tfx-gl-c', glC))}${fRow(tr('slides.size'), num('tfx-gl-r', glR ?? '', 1, 1, 60))}</div>`
@@ -939,7 +949,10 @@ export function mountSlides(host, ctx) {
       const val = (n) => (fpane.querySelector(`[data-fk="${n}"]`)?.value || '').trim();
       const pair = (c, n) => (c ? (n ? `${c},${n}` : c) : null);
       const g1 = val('tfx-gr-1'), g2 = val('tfx-gr-2'), ga = val('tfx-gr-a');
-      const gradient = g1 ? `${g1},${g2 || (g1 === 'blue' ? 'purple' : 'blue')}${ga ? ',' + ga : ''}` : null; // From alone picks a To, so the choice shows at once
+      // the stops between From and To stay as written; From alone picks a To, so the choice shows at once
+      const cur = String(objs[selected[0]]?.attrs.gradient || '').split(',').map((x) => x.trim()); if (/^-?\d+(\.\d+)?$/.test(cur.at(-1) || '') && cur.length > 2) cur.pop();
+      const mid = cur.length > 2 ? cur.slice(1, -1) : [];
+      const gradient = g1 ? [g1, ...mid, g2 || (g1 === 'blue' ? 'purple' : 'blue')].join(',') + (ga ? ',' + ga : '') : null;
       const patch = k.startsWith('tfx-ol') ? { outline: pair(val('tfx-ol-c'), val('tfx-ol-w')) } : k.startsWith('tfx-gl') ? { glow: pair(val('tfx-gl-c'), val('tfx-gl-r')) } : { gradient: gradient && parseGradient(gradient) ? gradient : null };
       return each((o) => (o.kind === 'box' || o.kind === 'shape' ? patch : null));
     }
@@ -1439,7 +1452,7 @@ export function mountSlides(host, ctx) {
   async function exportPdf() {
     try {
       const body = await resolvedHtml();
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}@page{size:${deck.width}px ${deck.height}px;margin:0}html,body{margin:0}${slidesCss}.slide{page-break-after:always;break-after:page}</style></head><body>${body}</body></html>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}@page{size:${deck.width}px ${deck.height}px;margin:0}html,body{margin:0}${tokensCss}${slidesCss}.slide{page-break-after:always;break-after:page}</style></head><body>${body}</body></html>`;
       const out = await ctx.exportPdf(html);
       if (out) ctx.toast(tr('slides.slides-exported-to-pdf'));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
@@ -1450,7 +1463,7 @@ export function mountSlides(host, ctx) {
       const { handoutHtml } = await import('./slides-handouts.js');
       const box = await resolvedBox(deck.shown.map((s) => renderSlide(deck, s)).join(''));
       const slidesHtml = [...box.querySelectorAll(':scope > section.slide')].map((el) => el.outerHTML);
-      const html = handoutHtml({ deck, slides: deck.shown, slidesHtml, perPage, notes, css: slidesCss, fonts: await fontFaces({ inline: true }), title: deck.global.title || deck.shown[0]?.title || '' });
+      const html = handoutHtml({ deck, slides: deck.shown, slidesHtml, perPage, notes, css: tokensCss + slidesCss, fonts: await fontFaces({ inline: true }), title: deck.global.title || deck.shown[0]?.title || '' });
       const out = await ctx.exportPdf(html, { suffix: notes ? 'notes' : 'handouts' });
       if (out) ctx.toast(notes ? 'Notes pages exported to PDF.' : 'Handouts exported to PDF.');
     } catch (e) { ctx.toast(`Export failed. ${e.message}`, { kind: 'error' }); }

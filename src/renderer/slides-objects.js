@@ -247,7 +247,9 @@ export function inlineSafe(body) {
  */
 export function listMarkers(body) {
   const seen = { bullet: new Set(), ordered: new Set() };
-  for (const m of String(body).matchAll(/^[ \t]*(?:([-*+])|\d{1,9}([.)]))[ \t]+\S/gm)) { if (m[1]) seen.bullet.add(m[1]); else seen.ordered.add(m[2]); }
+  // lists in quotes count too (> * item); - - - and *** are rules, not items
+  const lines = String(body).split('\n').map((l) => l.replace(/^(?:[ \t]*>)+[ \t]?/, '')).filter((l) => !/^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(l));
+  for (const m of lines.join('\n').matchAll(/^[ \t]*(?:([-*+])|\d{1,9}([.)]))[ \t]+\S/gm)) { if (m[1]) seen.bullet.add(m[1]); else seen.ordered.add(m[2]); }
   const one = (set) => (set.size > 1 ? 'mixed' : [...set][0] || null);
   return { bullet: one(seen.bullet), ordered: one(seen.ordered) };
 }

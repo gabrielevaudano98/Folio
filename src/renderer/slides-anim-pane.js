@@ -1,5 +1,7 @@
 // Folio — the Animations pane: the slide's transition and the build order of its animations.
-import { EFFECTS, TRANSITIONS, DEFAULT_DUR, parseAnim, animText, setAnimations, buildSteps, parseTransition, transitionText } from './slides-motion.js';
+import { EFFECTS, TRANSITIONS, DEFAULT_DUR, parseAnim, animText, setAnimations, buildSteps, parseTransition, transitionText, withFragments, FRAGMENTS } from './slides-motion.js';
+/** the clicks of a slide as the show plays them: its incremental items first, one click each, then its own lines */
+export const showSteps = (s, frags = fragmentCount(s)) => buildSteps(withFragments(s.animations, frags), (a) => (a.target === FRAGMENTS ? frags : 1));
 import { scanObjects, setObjectAttrs, nextId } from './slides-objects.js';
 import { setDirective, fragmentCount } from './slides-core.js';
 import { t as tr } from './i18n.js';
@@ -23,9 +25,9 @@ export function createAnimPane(el, api) {
     if (s.master) { el.innerHTML = '<div class="fp-head"><b>Animations</b><button type="button" class="dp-x" data-an="close" aria-label="Close">×</button></div><p class="fp-note">Masters do not animate. Pick a slide.</p>'; return; }
     const t = parseTransition(s.transition ?? d.global.transition ?? 'none');
     const own = s.transition != null;
-    const steps = buildSteps(s.animations, () => 1);
-    const stepOf = new Map(); steps.forEach((st, k) => st.forEach(({ anim }) => stepOf.set(anim, k + 1)));
     const sel = api.selection(); const frags = fragmentCount(s);
+    const steps = showSteps(s, frags);
+    const stepOf = new Map(); steps.forEach((st, k) => st.forEach(({ anim }) => { if (anim.target !== FRAGMENTS && !stepOf.has(anim)) stepOf.set(anim, k + 1); }));
     el.innerHTML = `<div class="fp-head"><b>Animations</b><button type="button" class="dp-x" data-an="close" aria-label="Close">×</button></div>
       <section class="fp-sec"><h4>Transition to this slide</h4>
         <div class="fp-row"><select class="rb-select" data-an="t-name" aria-label="Transition">${Object.entries(TRANSITIONS).map(([n, [l]]) => `<option value="${n}"${n === t.name ? ' selected' : ''}>${l}</option>`).join('')}</select>
@@ -108,7 +110,7 @@ export function createAnimPane(el, api) {
 /** order badges on the canvas: the click number of each animated object */
 export function badges(sec, s) {
   if (!sec || !s?.animations?.length) return;
-  const steps = buildSteps(s.animations, () => 1); const seen = new Map();
+  const steps = showSteps(s); const seen = new Map();
   steps.forEach((st, k) => st.forEach(({ anim }) => { if (anim.target !== 'body' && !seen.has(anim.target)) seen.set(anim.target, k + 1); }));
   // badges sit on their own layer, so a box that clips its content cannot hide them
   const layer = sec.querySelector('.sl-placed') || sec;
