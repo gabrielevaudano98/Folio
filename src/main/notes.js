@@ -233,7 +233,7 @@ export function createNotes(getRoot) {
       const list = paths.slice(0, MAX_FILES);
       for (let i = 0; i < list.length; i += 100) {
         for (const p of list.slice(i, i + 100)) { try { files.push(resolve(p, { mustBeNote: true })); } catch { /* outside the folder or not a note */ } }
-        if (i + 100 < list.length) await new Promise((r) => setImmediate(r));
+        if (i + 100 < list.length) { await new Promise((r) => setImmediate(r)); if (root() !== base) return []; } // another folder opened meanwhile: these paths were its predecessor's
       }
     }
     else await walk(folder ? resolve(folder) : base, files);
@@ -242,6 +242,7 @@ export function createNotes(getRoot) {
     for (let i = 0; i < files.length; i += 48) {
       const batch = files.slice(i, i + 48);
       const notes = await Promise.all(batch.map(loadNote));
+      if (root() !== base) return []; // the folder changed while reading: paths relative to the new one would be wrong
       batch.forEach((abs, k) => {
         const n = notes[k]; if (!n) return;
         const row = { path: relOf(abs), modified: Math.round(n.m), created: Math.round(n.c || n.m), icon: n.icon };

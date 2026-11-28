@@ -763,7 +763,7 @@ function openPageAppearance(anchor) {
 function previewExportHtml() { return $('#preview').innerHTML; }
 /* what an export leaves out of the page's HTML: the cover band (its picture is an address of this app and its gradients
    are app styles, so the export would show an empty band) and its buttons */
-function exportBody(html) { const tpl = document.createElement('template'); tpl.innerHTML = html; tpl.content.querySelectorAll('.page-cover-read, .page-cover-actions').forEach((x) => x.remove()); return tpl.innerHTML; }
+function exportBody(html) { const tpl = document.createElement('template'); tpl.innerHTML = html; tpl.content.querySelectorAll('.page-cover-read[data-folio-cover], .page-cover-actions').forEach((x) => x.remove()); /* only the band Folio drew, never the page's own HTML */ return tpl.innerHTML; }
 /* the cover's Change and Remove in the Read and Split views (applyPreviewAppearance draws them) */
 function previewCoverAction(btn) {
   const t = activeTab(); if (!t || isLocked(S.active)) return;
@@ -2532,7 +2532,7 @@ async function exportAs(kind, o = null) {
   const page = o && curType() === 'md' ? pageCss(o) : '';
   // the page's appearance (its own lines over the Settings defaults) styles the exported article as it does the Read view
   const ap = curType() === 'md' ? readAppearance(t.text, pageDefaults()) : {}; const apAttrs = `${ap.font ? ` data-font="${ap.font}"` : ''}${ap.small ? ' data-small-text' : ''}${ap.full ? ' data-full-width' : ''}`;
-  const apCss = '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
+  const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
   const html = exportDocument(stem(t.path), exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), css + apCss + page, apAttrs);
   try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) toast(tr('app.exported-to-out', { out: base(out) })); }
   catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }

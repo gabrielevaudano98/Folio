@@ -27,7 +27,7 @@ const steps = [
   // 1. Write: the icon sits on the cover's lower edge
   view('edit'), { js: iconGeo('.props .page-cover', '.props .page-icon'), log: true, wait: 100 }, // 0
   // 2. Read: the same, and the cover has Change and Remove
-  view('preview'), { js: iconGeo('#preview .page-cover-read', '#preview .page-icon-read'), log: true, wait: 100 }, // 1
+  view('preview'), { js: iconGeo('#preview .page-cover-read[data-folio-cover]', '#preview .page-icon-read'), log: true, wait: 100 }, // 1
   { js: "[...document.querySelectorAll('#preview .page-cover-read .page-cover-btn')].map((b) => b.textContent)", log: true, wait: 100 }, // 2
   { js: click('#preview [data-cover-read="change"]'), wait: 400 },
   { js: click('.ap-cover-pop [data-grad="5"]'), wait: 1500 },

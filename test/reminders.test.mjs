@@ -139,6 +139,11 @@ ok('a far reminder is re-armed at least hourly and fires on time; a new workspac
     const before = seen2; await r.scanAll(); assert.deepEqual(got2, [['One']]); assert.equal(seen2, before, 'not moved after a failed read');
     r.leave(); assert.equal(seen2, before, 'leaving after an incomplete scan does not move it either');
     fail = false; await r.scanAll(); assert.deepEqual(got2, [['One'], ['Two']], 'the next scan announces what it could not read, once'); assert.equal(seen2, start);
+    // a scan of the old folder that finishes after reset() (another folder opened) announces nothing and marks nothing seen
+    { let release; const gate = new Promise((r) => { release = r; }); let seen4 = before; const got4 = [];
+      const r4 = createReminders({ notes: { notePaths: async () => ({ paths: ['a.md'], capped: false }), read: async (p) => { await gate; return pages[p]; } }, clock: fakeClock(start), seen: () => seen4, setSeen: (t) => { seen4 = t; }, onMissed: (l) => got4.push(l) });
+      const old = r4.scanAll(); await new Promise((r) => setImmediate(r)); r4.reset(); release(); await old;
+      assert.deepEqual([got4, seen4], [[], before], 'the old scan is dropped'); }
     // the listing cap does not hold it back: notes past it are never read, listed or fired
     const c3 = fakeClock(start); let seen3 = before;
     await createReminders({ notes: { notePaths: async () => ({ paths: ['a.md'], capped: true }), read: async (p) => pages[p] }, clock: c3, seen: () => seen3, setSeen: (t) => { seen3 = t; } }).scanAll();

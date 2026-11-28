@@ -100,6 +100,9 @@ fs.rmSync(path.join(ws, 'data.json'));
   const nb = createNotes(() => big); const listed = new Set((await nb.find('')).map((r) => r.path));
   const missing = made.filter((p) => !listed.has(p)); assert.equal(listed.size, 5000); assert.equal(missing.length, 200);
   const back = await nb.find('', { paths: missing }); assert.deepEqual(back.map((r) => r.path).sort(), [...missing].sort()); assert(back.every((r) => r.modified > 0 && r.created > 0));
+  // another folder opened while the names are checked: nothing from the old one comes back under the new root
+  let rootNow = big; const nc = createNotes(() => rootNow); const pending = nc.find('', { paths: made.slice(0, 1000) });
+  rootNow = os.tmpdir(); assert.deepEqual(await pending, [], 'dropped when the folder changes mid-way');
   fs.rmSync(big, { recursive: true, force: true });
 }
 assert.deepEqual((await notes.find('beta', { paths: ['proj/Plan.md'] })).map((r) => r.path), ['proj/Plan.md']);
