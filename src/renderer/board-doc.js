@@ -74,7 +74,10 @@ export function distance(a, b) {
 }
 export function nearest(word, list, max = 3) {
   const w = String(word).toLowerCase();
-  return [...new Set(list)].map((x) => [x, distance(w, String(x).toLowerCase())]).filter(([x, d]) => d <= Math.max(2, Math.floor(w.length / 3)) || String(x).toLowerCase().startsWith(w)).sort((a, b) => a[1] - b[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, max).map(([x]) => x);
+  const near = [...new Set(list)].map((x) => [x, distance(w, String(x).toLowerCase()), String(x).toLowerCase().startsWith(w)]).filter(([x, d, pre]) => pre || (d <= Math.max(2, Math.floor(w.length / 3)) && d < Math.max(w.length, String(x).length)));
+  // only the closest ones (and names that start with the word): "bb" suggests b, not every one-letter id
+  const best = Math.min(...near.filter(([, , pre]) => !pre).map(([, d]) => d));
+  return near.filter(([, d, pre]) => pre || d === best).sort((a, b) => a[1] - b[1] || String(a[0]).localeCompare(String(b[0]))).slice(0, max).map(([x]) => x);
 }
 const byId = (a, b) => a.localeCompare(b, 'en', { numeric: true });
 

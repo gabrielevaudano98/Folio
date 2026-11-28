@@ -79,4 +79,59 @@ await assert.rejects(run('add_sheet', { path: 's.sheet.md', name: 'Wide', rows: 
 await assert.rejects(run('update_shape', { path: 'b.board.md', id: 'api', body: new Array(201).fill('x') }), /200 lines/);
 await assert.rejects(run('update_shape', { path: 'b.board.md', id: 'api', label: 'a\rb' }), /carriage return/);
 ok('huge addresses, backslash labels and a body line that would close the block are refused');
+
+// apply_board_ops: one batch, all or nothing, guarded by base_revision
+files.set('o.board.md', '# Ops\n\n```board\na: rect "A"\nb: rect "B"\n\na -> b\n```\n');
+const before = files.get('o.board.md');
+await assert.rejects(run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'add', id: 'c', label: 'C' }, { op: 'connect', from: 'a', to: 'c' }, { op: 'connect', from: 'a', to: 'bb' }] }), /op 3 \(connect\): No shape "bb"; did you mean b\?/);
+assert.equal(files.get('o.board.md'), before);
+ok('apply_board_ops is all or nothing: a third op that fails writes nothing and names the op and the nearest id');
+let res = await run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'add', id: 'c', kind: 'diamond', label: 'C?' }, { op: 'connect', from: 'b', to: 'c', label: 'then' }] });
+assert.deepEqual(res.created, ['c']);
+assert.equal(files.get('o.board.md'), '# Ops\n\n```board\na: rect "A"\nb: rect "B"\nc: diamond "C?"\n\na -> b\nb -> c "then"\n```\n');
+ok('a batch connects a shape it has just created; new lines go after their kind, nothing else moves; auto shapes get no position');
+const rev = res.revision;
+const dry = await run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'update', id: 'a', label: 'Start' }], dry_run: true, base_revision: rev });
+assert.equal(dry.dry_run, true); assert.match(dry.diff, /-a: rect "A"\n\+a: rect "Start"/); assert.ok(files.get('o.board.md').includes('a: rect "A"'));
+ok('dry_run returns the diff and writes nothing');
+files.set('o.board.md', files.get('o.board.md').replace('"B"', '"Bee"')); // someone else edits the file
+await assert.rejects(run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'update', id: 'a', label: 'Start' }], base_revision: rev }), /Conflict: o\.board\.md changed since revision/);
+assert.ok(files.get('o.board.md').includes('a: rect "A"'));
+const fresh = await run('get_board', { path: 'o.board.md', detail: 'concise' });
+res = await run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'move', id: 'a', x: 40, y: 40 }], base_revision: fresh.revision });
+assert.ok(files.get('o.board.md').endsWith('```\n\n<!-- board-view\na @40,40\n-->\n'), files.get('o.board.md'));
+ok('a stale base_revision is refused with what changed; a move on a code-only board writes a view section, not the code');
+// a big board: the outline is much smaller than the full read
+{
+  const lines = ['```board'];
+  for (let i = 0; i < 200; i++) lines.push(`n${i}: rect "Step ${i}" #t${i % 5} {owner: team${i % 7}}`);
+  for (let i = 1; i < 200; i++) lines.push(`n${i - 1} -> n${i}`);
+  lines.push('```', '', '<!-- board-view', ...Array.from({ length: 200 }, (_, i) => `n${i} @${(i % 20) * 200},${Math.floor(i / 20) * 120} 160x60 {fill: #f2f2f2}`), '-->', '');
+  files.set('big.board.md', lines.join('\n'));
+  const full = JSON.stringify(await run('get_board', { path: 'big.board.md' })), outline = await run('describe_board', { path: 'big.board.md' });
+  assert.ok(full.length >= 5 * outline.length, `${full.length} vs ${outline.length}`);
+  assert.match(outline, /^200 shapes, 199 connectors/);
+  ok(`describe_board is ${Math.round(full.length / outline.length)}x smaller than get_board on 200 shapes`);
+}
+// issues: exactly the overlaps seeded
+files.set('ov.board.md', '```board\na: rect "A"\nb: rect "B"\nc: rect "C"\nd: rect "D"\ne: rect "E"\nf: rect "F"\n\na -> b "x"\nc -> d "x"\ne -> f "x"\n```\n\n<!-- board-view\na @0,0 100x60\nb @50,20 100x60\nc @400,0 100x60\nd @420,30 100x60\ne @800,0 100x60\nf @810,10 100x60\n-->\n');
+const iss = await run('get_board_issues', { path: 'ov.board.md' });
+assert.deepEqual(iss.issues.filter((i) => i.code === 'overlap').map((i) => i.ids), [['a', 'b'], ['c', 'd'], ['e', 'f']]);
+ok('get_board_issues reports exactly the three overlaps seeded');
+// create_flow: 12 steps over 3 lanes, laid out without overlaps
+{
+  const steps = Array.from({ length: 12 }, (_, i) => ({ id: `s${i}`, label: `Step ${i}`, kind: i === 0 ? 'start' : i === 11 ? 'end' : i === 5 ? 'decision' : 'process', lane: ['Sales', 'Ops', 'Finance'][i % 3] }));
+  const transitions = steps.slice(1).map((s, i) => ({ from: `s${i}`, to: s.id })).concat([{ from: 's5', to: 's2', label: 'no' }]);
+  await run('create_flow', { path: 'flow.board.md', title: 'Order flow', steps, lanes: ['Sales', 'Ops', 'Finance'], transitions });
+  const fi = await run('get_board_issues', { path: 'flow.board.md' });
+  assert.deepEqual(fi.issues.filter((i) => ['overlap', 'outside-container', 'syntax'].includes(i.code)), []);
+  const fb = await run('get_board', { path: 'flow.board.md' });
+  assert.equal(fb.shapes.filter((s) => s.shape === 'swimlane').length, 3); assert.equal(fb.shapes.filter((s) => s.in).length, 12);
+  ok('create_flow lays out 12 steps in 3 swimlanes with no overlaps and every step inside its lane');
+}
+// Mermaid in and out through MCP
+await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
+assert.equal((await run('get_board', { path: 'm.board.md' })).shapes.length, 3);
+assert.match((await run('export_board', { path: 'm.board.md', format: 'mermaid' })).text, /a\["Ask"\][\s\S]*\n  a --> b\n/);
+ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Mermaid back');
 console.log(`\n${n} board and sheet tool checks passed`);
