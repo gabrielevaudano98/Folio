@@ -1,7 +1,8 @@
 // Folio references — resolve a reference to a value or an embed, and fill placeholders in rendered HTML.
 import { parseRef, resolveTarget, docKind } from './refs-syntax.js';
 import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } from './sheet-core.js';
-import { splitBoardDoc, parseBoard, autoLayout, shapeSvg, edgePath, labelBox } from './board-core.js';
+import { autoLayout, shapeSvg, edgePath, labelBox } from './board-core.js';
+import { loadBoard } from './board-doc.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 export class RefError extends Error {}
@@ -48,9 +49,9 @@ const firstLine = (md) => (md.split('\n').map((l) => l.replace(/^#+\s+|^[-*>]\s+
 
 /* ---------- boards ---------- */
 export function boardSvg(text, part = '') {
-  const { code } = splitBoardDoc(text);
-  const model = parseBoard(code);
-  if (model.nodes.some((n) => n.x == null)) autoLayout(model);
+  const { model } = loadBoard(text); // positions come from the code line or the board-view section
+  if (!model.nodes.length) throw new RefError('the board is empty');
+  if (model.nodes.some((n) => n.auto || n.x == null)) autoLayout(model, { dir: model.settings.direction || 'LR' });
   let nodes = model.nodes, edges = model.edges;
   if (part) { const n = nodes.find((x) => x.id === part); if (!n) throw new RefError(`no shape ${part}`); }
   const by = Object.fromEntries(nodes.map((n) => [n.id, n]));
@@ -88,7 +89,7 @@ export async function resolveRef(raw, env) {
   }
   if (kind === 'board') {
     const svg = boardSvg(text, part);
-    const label = part ? (parseBoard(splitBoardDoc(text).code).nodes.find((x) => x.id === part)?.label || part) : path.split('/').pop();
+    const label = part ? (loadBoard(text).model.nodes.find((x) => x.id === part)?.label || part) : path.split('/').pop();
     return { path, kind, value: label, html: svg, open };
   }
   const md = section(text, part);

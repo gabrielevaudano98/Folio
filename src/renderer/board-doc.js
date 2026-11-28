@@ -707,6 +707,14 @@ export function separateLayout(text) {
 const NODE_FIELDS = ['shape', 'label', 'parent', 'tags', 'data', 'body', 'x', 'y', 'w', 'h', 'sized', 'auto', 'style', 'locked'];
 const EDGE_FIELDS = ['from', 'fromPort', 'to', 'toPort', 'op', 'label', 'tags', 'data', 'line', 'start', 'end', 'style', 'via', 'id'];
 const eq = (a, b) => J(a ?? null) === J(b ?? null);
+/** the lines outside the board block and its view section (title, prose, notes) */
+function proseOf(doc) {
+  const L = doc.lines.map((l) => l.t);
+  if (doc.bo < 0) return L.join('\n');
+  const end = doc.hasBlock ? doc.bc : L.length - 1;
+  const keep = L.filter((_, i) => !(i >= doc.bo && i <= end) && !(doc.vo >= 0 && i >= doc.vo && i <= doc.vc));
+  return keep.join('\n').replace(/\n{2,}/g, '\n\n').trim();
+}
 const edgeKeys = (list) => { const seen = {}; return new Map(list.map((e) => { const k = e.id ? '=' + e.id : `${e.from} ${e.op} ${e.to}`; seen[k] = (seen[k] || 0) + 1; return [e.id ? k : `${k} #${seen[k]}`, e]; })); };
 /**
  * mergeBoards(base, mine, theirs): apply the per-element changes from base → mine onto theirs (the file as it is now on
@@ -717,6 +725,8 @@ const edgeKeys = (list) => { const seen = {}; return new Map(list.map((e) => { c
 export function mergeBoards(base, mine, theirs) {
   const B = loadBoard(base), M = loadBoard(mine), Th = loadBoard(theirs);
   if (Th.doc.readOnly) return { text: theirs, conflicts: [], applied: 0, readOnly: true };
+  // the merge works on the graph; local edits to the prose around it cannot be carried over, so the caller keeps both
+  if (proseOf(B.doc) !== proseOf(M.doc)) return { text: null, conflicts: [], applied: 0, prose: true };
   const conflicts = []; let applied = 0;
   const out = Th.model;
   const bN = new Map(B.model.nodes.map((n) => [n.id, n])), mN = new Map(M.model.nodes.map((n) => [n.id, n])), tN = new Map(out.nodes.map((n) => [n.id, n]));
