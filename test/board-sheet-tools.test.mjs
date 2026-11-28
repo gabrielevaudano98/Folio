@@ -134,4 +134,18 @@ await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask
 assert.equal((await run('get_board', { path: 'm.board.md' })).shapes.length, 3);
 assert.match((await run('export_board', { path: 'm.board.md', format: 'mermaid' })).text, /a\["Ask"\][\s\S]*\n  a --> b\n/);
 ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Mermaid back');
+// a 20-shape architecture with containers in one batch: no issues, and the diff only adds lines
+{
+  files.set('arch.board.md', '# Architecture\n\n```board\n```\n');
+  const ops = [];
+  for (const g of ['edge', 'app', 'data', 'ops']) ops.push({ op: 'add', id: g, kind: 'group', label: g.toUpperCase() });
+  for (let i = 0; i < 16; i++) ops.push({ op: 'add', id: `s${i}`, kind: ['browser', 'component', 'cylinder', 'server'][i % 4], label: `Service ${i}`, in: ['edge', 'app', 'data', 'ops'][i % 4] });
+  for (let i = 1; i < 16; i++) ops.push({ op: 'connect', from: `s${i - 1}`, to: `s${i}`, label: 'calls' });
+  const dry = await run('apply_board_ops', { path: 'arch.board.md', ops, dry_run: true });
+  assert.ok(dry.diff.split('\n').filter((l) => /^-[^-]/.test(l)).length === 0, dry.diff);
+  await run('apply_board_ops', { path: 'arch.board.md', ops });
+  const ai = await run('get_board_issues', { path: 'arch.board.md' });
+  assert.deepEqual(ai.issues.filter((i) => i.severity !== 'info'), []);
+  ok('a 20-shape architecture with containers built in one batch has no issues, and its diff only adds lines');
+}
 console.log(`\n${n} board and sheet tool checks passed`);
