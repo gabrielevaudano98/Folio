@@ -2072,7 +2072,7 @@ export default {
   "slides.to": "A",
   "slides.columns": "Colonne",
   "slides.column-gap": "Spaziatura",
-  "slides.text-effects-note": "Per tutto il testo della casella. Per alcune parole, selezionale mentre modifichi e usa Colore parole, Dimensione ed Effetto nella barra di formato. Tutti vengono esportati in PowerPoint.",
+  "slides.text-effects-note": "Per tutto il testo della casella o della forma. Per alcune parole, selezionale mentre modifichi e usa Colore parole, Dimensione ed Effetto nella barra di formato. Tutti vengono esportati in PowerPoint.",
   "slides.guides": "Guide",
   "slides.guide-vertical": "Guida verticale a {n} px. Le frecce la spostano, Canc la toglie.",
   "slides.guide-horizontal": "Guida orizzontale a {n} px. Le frecce la spostano, Canc la toglie.",

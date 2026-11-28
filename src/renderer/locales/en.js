@@ -2076,7 +2076,7 @@ export default {
   "slides.to": "To",
   "slides.columns": "Columns",
   "slides.column-gap": "Gap",
-  "slides.text-effects-note": "For the whole text of the box. To style some words, select them while editing and use Word colour, Size and Effect in the format bar. All of these export to PowerPoint.",
+  "slides.text-effects-note": "For the whole text of the box or shape. To style some words, select them while editing and use Word colour, Size and Effect in the format bar. All of these export to PowerPoint.",
   "slides.guides": "Guides",
   "slides.guide-vertical": "Vertical guide at {n} px. Arrows move it, Delete removes it.",
   "slides.guide-horizontal": "Horizontal guide at {n} px. Arrows move it, Delete removes it.",

@@ -352,7 +352,7 @@ function sinkFor(target) {
     text: (t, o) => {
       // fragmented list items build one per click: the frame gets a name the timing pass can find
       let frags = Array.isArray(t) ? fragmentRanges(t) : [];
-      if (frags.length && target._folioEnter?.has(String(o.objectName || '').replace(/^!!/, ''))) frags = []; // they enter with their object
+      if (frags.length && target._folioEnter?.has(o.objectName === 'folio-body' ? 'body' : String(o.objectName || '').replace(/^!!/, ''))) frags = []; // they enter with their object (or with the slide text)
       if (frags.length) { o = { ...o, objectName: o.objectName || `folio-fragments-${++fragSeq}` }; (target._folioFragments ||= []).push({ name: o.objectName, nth: named(o.objectName), ranges: frags }); }
       else if (o.objectName) named(o.objectName);
       if (o._cols) { const { _cols, ...rest } = o; o = { ...rest, objectName: rest.objectName || `folio-cols-${++fragSeq}` }; (target._folioCols ||= []).push({ name: o.objectName, ..._cols }); }

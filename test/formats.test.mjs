@@ -1014,7 +1014,8 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   const ft = PM.fragmentTargets('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp>', [{ name: 'folio-body', nth: 1, ranges: [[0, 0], [1, 1]] }]);
   assert.deepEqual(ft, [{ spid: '3', paras: 2, pick: [[0, 0], [1, 1]] }]); ok('PowerPoint export: an incremental list after another frame of the same name is found by its place');
   const ent = C.parseDeck('* one\n\n::: box #n x=0 y=0 w=10 h=10\n* a\n* b\n:::\n\n<!--\nanimate: #n fade-in\n-->\n').slides[0];
-  assert.deepEqual([...C.enteringIds(ent.animations)], ['n']); assert.equal(C.fragmentCount(ent), 1); ok('items inside an object that enters by animation appear with it, not one per click');
+  assert.deepEqual([...C.enteringIds(ent.animations)], ['n']); assert.equal(C.fragmentCount(ent), 1);
+  assert.equal(C.fragmentCount(C.parseDeck('* one\n* two\n\n<!--\nanimate: body fade-in\n-->\n').slides[0]), 0); ok('items inside an object that enters by animation appear with it, not one per click');
   const crlf = '\r\n## Head\r\n\r\nText\r\n'; const placed = C.placeFlowBlock(crlf, 0, { x: 1, y: 2, w: 3, h: 4 });
   assert.notEqual(placed, crlf); assert(!/(^|[^\r])\n/.test(placed), JSON.stringify(placed)); assert.match(placed, /::: box #box-1 x=1 y=2 w=3 h=4\r\n## Head\r\n:::/); ok('Place on a CRLF slide writes CRLF lines only');
   assert.deepEqual(C.phFlowMap('Intro\n\n# Title\n\n- a\n- b', '# Title', 'Intro\n\n- a\n- b'), { title: [1], rest: [0, 2] }); assert.equal(C.phFlowMap('a\n# T\nb', '# T', 'a\nb').rest, null);

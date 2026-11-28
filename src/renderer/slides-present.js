@@ -6,7 +6,7 @@ const EASE = 'cubic-bezier(.2,.7,.2,1)';
 
 /** the elements an animation moves on a rendered slide */
 // items inside an object that enters by animation appear with it (enteringIds), not one per click
-const fragmentsIn = (sec, slide) => { const enters = enteringIds(slide?.animations); return [...sec.querySelectorAll('[data-fragment]')].filter((el) => !el.closest('.sl-master, .sl-zoom-view') && !enters.has(el.closest('.sl-obj[data-id]')?.dataset.id)); };
+const fragmentsIn = (sec, slide) => { const enters = enteringIds(slide?.animations); return [...sec.querySelectorAll('[data-fragment]')].filter((el) => !el.closest('.sl-master, .sl-zoom-view') && !enters.has(el.closest('.sl-obj[data-id]')?.dataset.id) && !(enters.has('body') && el.closest('.sl-body, .sl-phs'))); };
 export function targetsOf(sec, slide, a) {
   if (a.target === FRAGMENTS) return fragmentsIn(sec, slide);
   if (a.target === 'body') {

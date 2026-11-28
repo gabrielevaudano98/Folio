@@ -72,12 +72,12 @@ md.core.ruler.push('folio_flow_index', (state) => {
   let k = 0; for (const t of state.tokens) if (TOP(t)) { const n = map ? map[k] : k; if (FLOW_BLOCK.test(t.type) && n != null) t.attrSet('data-flow', String(n)); k++; }
 });
 /** how many list items of a slide build one by one: its flow text and its own boxes and shapes (masters never build) */
-/** ids of the objects whose first animation is an entrance: their incremental items appear with them, not one per click */
-export function enteringIds(anims = []) { const first = new Map(); for (const a of anims || []) if (!first.has(a.target)) first.set(a.target, a); return new Set([...first].filter(([t, a]) => t !== 'body' && a.kind === 'entrance').map(([t]) => t)); }
+/** ids of the objects (and 'body', the slide text) whose first animation is an entrance: their incremental items appear with them, not one per click */
+export function enteringIds(anims = []) { const first = new Map(); for (const a of anims || []) if (!first.has(a.target)) first.set(a.target, a); return new Set([...first].filter(([, a]) => a.kind === 'entrance').map(([t]) => t)); }
 export function fragmentCount(s) {
   if (!s || s.master) return 0;
   const enters = enteringIds(s.animations);
-  const texts = [s.content || '', ...(s.objects || []).filter((o) => (o.kind === 'box' || o.kind === 'shape') && !enters.has(o.id)).map((o) => o.body || '')];
+  const texts = [enters.has('body') ? '' : s.content || '', ...(s.objects || []).filter((o) => (o.kind === 'box' || o.kind === 'shape') && !enters.has(o.id)).map((o) => o.body || '')];
   // a quick look first (a * or 1) item, in a quote too), then the parse decides
   return texts.reduce((n, t) => n + (/^[ \t>]*(\*|\d{1,9}\))[ \t]/m.test(t) ? md.parse(t, {}).filter(FRAGMENT).length : 0), 0);
 }
