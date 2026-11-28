@@ -18,8 +18,11 @@ function modeFor(prev, mode) {
   return { mode: mode ?? (prev ? prev.mode & 0o7777 : undefined) };
 }
 
-/** writes data to file atomically; a symbolic link keeps pointing at its target, which receives the text */
-export async function writeAtomic(file, data, { mode } = {}) {
+/** writes data to file atomically; a symbolic link keeps pointing at its target, which receives the text.
+ *  `expect` (a string): replace the file only if it still holds exactly that text. The check is the last step before the
+ *  rename, after the new text is written and synced, so the only window left is between that read and the rename; a
+ *  mismatch removes the temporary file and throws an error with code CHANGED_ON_DISK. */
+export async function writeAtomic(file, data, { mode, expect } = {}) {
   const target = await fs.realpath(file).catch(async () => { // a link whose target does not exist yet still writes through to it
     const l = await fs.lstat(file).catch(() => null);
     return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
@@ -32,6 +35,10 @@ export async function writeAtomic(file, data, { mode } = {}) {
   catch (e) { await fh.close().catch(() => {}); await fs.rm(tmp, { force: true }); throw e; }
   await fh.close();
   if (m.mode !== undefined) await fs.chmod(tmp, m.mode).catch(() => {}); // open() applies the umask
+  if (typeof expect === 'string' && (await fs.readFile(target, 'utf8').catch(() => null)) !== expect) {
+    await fs.rm(tmp, { force: true });
+    throw Object.assign(new Error('CHANGED_ON_DISK: the file changed since it was read'), { code: 'CHANGED_ON_DISK' });
+  }
   for (let i = 0; ; i++) {
     try { await fs.rename(tmp, target); return; }
     catch (e) {

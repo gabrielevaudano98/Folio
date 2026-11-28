@@ -24,6 +24,13 @@ await t('a failed write leaves the old text and no temporary file', async () => 
   assert.throws(() => writeAtomicSync(f, Symbol('not text')));
   assert.equal(fs.readFileSync(f, 'utf8'), 'old'); assert.deepEqual(leftovers(), []);
 });
+await t('expect: replaces only a file that still holds the expected text', async () => {
+  const f = path.join(dir, 'e.md'); fs.writeFileSync(f, 'seen');
+  await writeAtomic(f, 'next', { expect: 'seen' }); assert.equal(fs.readFileSync(f, 'utf8'), 'next');
+  fs.writeFileSync(f, 'changed outside');
+  await assert.rejects(writeAtomic(f, 'mine', { expect: 'next' }), (e) => e.code === 'CHANGED_ON_DISK');
+  assert.equal(fs.readFileSync(f, 'utf8'), 'changed outside'); assert.deepEqual(leftovers(), []);
+});
 if (process.platform !== 'win32') await t('the file keeps its mode; a read-only file is refused', async () => {
   const f = path.join(dir, 'private.md'); fs.writeFileSync(f, 'a'); fs.chmodSync(f, 0o600);
   await writeAtomic(f, 'b'); assert.equal(fs.statSync(f).mode & 0o777, 0o600);

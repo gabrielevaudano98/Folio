@@ -23,17 +23,16 @@ Notion-grade page editing in plain Markdown. Built as three stacked pull request
 [#79](https://github.com/gabrielevaudano98/folio/pull/79) (search window, reminders, page appearance).
 Then wave 2 batch 2 [#85](https://github.com/gabrielevaudano98/folio/issues/85), the follow-ups [#86](https://github.com/gabrielevaudano98/folio/issues/86) and wave 3 [#87](https://github.com/gabrielevaudano98/folio/issues/87).
 
-## Now: Sheets on Univer
+## Done: Sheets on Univer (1.8)
 
-Folio Sheets on [Univer](https://github.com/dream-num/univer), built on the branch `feat/sheets-univer`: Excel-grade grid,
-pivots, charts, queries, scripts, Python, what-if, `.xlsx`/`.xlsm` round trip, a data engine process and new MCP tools.
-Merge checklist in [#84](https://github.com/gabrielevaudano98/folio/issues/84); on merge it closes [#7](https://github.com/gabrielevaudano98/folio/issues/7) (virtual grid), [#14](https://github.com/gabrielevaudano98/folio/issues/14) (cross-sheet references), [#15](https://github.com/gabrielevaudano98/folio/issues/15) (field
-types, validation, conditional formatting) and [#16](https://github.com/gabrielevaudano98/folio/issues/16) (import Excel and CSV). Afterwards: live sync and presence, an AI
-copilot (area 28), streaming export of very large workbooks.
+Folio Sheets on [Univer](https://github.com/dream-num/univer): Excel-grade grid, pivots, charts, queries, scripts,
+Python, what-if, `.xlsx`/`.xlsm` round trip, a data engine process and new MCP tools; big workbooks recalculate in under
+a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14](https://github.com/gabrielevaudano98/folio/issues/14), [#15](https://github.com/gabrielevaudano98/folio/issues/15), [#16](https://github.com/gabrielevaudano98/folio/issues/16) and [#84](https://github.com/gabrielevaudano98/folio/issues/84). Afterwards: live sync and presence, an AI copilot
+(area 28), streaming export of very large workbooks.
 
 ## Next: v1.2 Editors (open after 1.5; the name is historical)
 
-- Slides: incremental lists [#9](https://github.com/gabrielevaudano98/folio/issues/9), rulers and guides [#92](https://github.com/gabrielevaudano98/folio/issues/92), per-word styling and WordArt [#93](https://github.com/gabrielevaudano98/folio/issues/93), screen recording,
+- Slides: screen recording,
   screenshots and 3D [#94](https://github.com/gabrielevaudano98/folio/issues/94), video/GIF/image export [#97](https://github.com/gabrielevaudano98/folio/issues/97).
 - Boards: connector waypoints [#11](https://github.com/gabrielevaudano98/folio/issues/11), sequence diagrams [#12](https://github.com/gabrielevaudano98/folio/issues/12), images and pen [#13](https://github.com/gabrielevaudano98/folio/issues/13).
 - Charts: more types and axis titles [#17](https://github.com/gabrielevaudano98/folio/issues/17) — done: donut, combo with a secondary axis, axis titles,
@@ -41,7 +40,7 @@ copilot (area 28), streaming export of very large workbooks.
 
 ## Next: v1.3 AI-native
 
-- Structured MCP tools for boards (slides done, sheets on the Univer branch) [#19](https://github.com/gabrielevaudano98/folio/issues/19).
+- Structured MCP tools for boards (slides and sheets done) [#19](https://github.com/gabrielevaudano98/folio/issues/19).
 - Ask your AI from inside Folio [#20](https://github.com/gabrielevaudano98/folio/issues/20).
 
 ## Later
@@ -53,7 +52,8 @@ branch clean-up [#91](https://github.com/gabrielevaudano98/folio/issues/91).
 
 Releases are on [GitHub Releases](https://github.com/gabrielevaudano98/folio/releases); all are pre-alpha and unsigned.
 
-- **Next release**: accept, reject or **edit** each AI change in the Review sheet [#18](https://github.com/gabrielevaudano98/folio/issues/18) (edit the proposed text of a change, then accept it).
+- **1.8.0** (next, milestone 1.8, branch `feat/slides-leftovers`): **slides leftovers**: incremental lists (Marp `*` and `1)` items, built in the show and in PowerPoint) and Marp transition names ([#9](https://github.com/gabrielevaudano98/folio/issues/9)); rulers, guides and Place as free box ([#92](https://github.com/gabrielevaudano98/folio/issues/92)); per-word colour and size, WordArt effects and text columns, all exported to PowerPoint ([#93](https://github.com/gabrielevaudano98/folio/issues/93)); accept, reject or **edit** each AI change in the Review sheet ([#18](https://github.com/gabrielevaudano98/folio/issues/18)).
+- **1.7.0** (28 Nov): no data lost on a fast tab switch for slides, boards and sheets ([#82](https://github.com/gabrielevaudano98/folio/issues/82)); Notion follow-ups: MCP lock, toggle titles, search filters, reminders, appearance ([#86](https://github.com/gabrielevaudano98/folio/issues/86)).
 - **1.6.0** (28 Nov 2026): **Notion-parity pass on pages** (reminders, search window, page appearance, locks, page dates and icon, duplicate and move, `+name` links, reopen closed tab, light/dark command, favourites and recent, turn blocks into a page, drop files on a page, page info); **AI**: review each change with Accept/Reject, 9 board and sheet MCP tools, "Ask AI about this note"; **Linux AppImage**; opt-in automatic update checks from GitHub Releases ([#2](https://github.com/gabrielevaudano98/folio/issues/2)); security pass (CodeQL findings, safer Open on attached files, template fetch redirects, Dependabot).
 - **1.5.1** (27 Nov): the speech model uses more threads on bigger processors, at most 5.
 - **1.5.0** (27 Nov): one-click meeting recording from the sidebar; on Windows, an offer to record when another app starts

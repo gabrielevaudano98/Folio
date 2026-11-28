@@ -46,7 +46,7 @@ const stem = (p) => base(p).replace(/(\.(slides|board|sheet))?\.(md|markdown|mdx
 
 /* ---------- document types: every type has a visual view and a code view ---------- */
 // the visual editors are loaded the first time a document of their type is opened, so startup parses only what pages need
-const SURFACES = { slides: () => import('./slides.js').then((m) => m.mountSlides), board: () => import('./board.js').then((m) => m.mountBoard), sheet: () => import('./sheet.js').then((m) => m.mountSheet) };
+const SURFACES = { slides: () => import('./slides.js').then((m) => m.mountSlides), board: () => import('./board.js').then((m) => m.mountBoard), sheet: () => import('../sheets/ui/surface.js').then((m) => m.mountSheet) }; // Folio Sheets (src/sheets, docs/sheets)
 const surfaceMods = {};
 const loadSurface = (type) => (surfaceMods[type] ||= SURFACES[type]().then((mount) => { surfaceMods[type].mount = mount; return mount; }, (e) => { delete surfaceMods[type]; throw e; }));
 const NEW_BOARD = (t) => `# ${t}\n\nA board in board-md. Shapes: \`id: shape "Label" @x,y\`. Connectors: \`a -> b "label"\`.\n\n\`\`\`board\nstart: terminator "Start" @40,60\nidea: rect "Write the idea" @230,55\nok: diamond "Clear?" @430,45\ndone: terminator "Share" @620,60\nnote: note "Double-click to edit, drag from the dots to connect" @220,190 200x80\n\nstart -> idea\nidea -> ok\nok -> done "yes"\nok.bottom -> idea.bottom "no" {route: orthogonal}\n\`\`\`\n`;
@@ -110,6 +110,8 @@ function surfaceCtx(type) {
     userName: () => folio.userName(),
     pickImage: () => folio.pickImage(S.active),
     pickMedia: (kind) => folio.pickMedia(S.active, kind),
+    createDoc: createDocHere,
+    openFile: (p) => openFile(p),
   };
 }
 const curType = () => app.dataset.doc || 'md';
@@ -548,7 +550,10 @@ function activate(p, { line } = {}) {
   app.dataset.modeView = v;
   $$('#view-switch button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.view === v)));
   layoutPanes();
-  if (t.cm && t.cm.doc.toString() === t.text) editor.restore(t.cm); else editor.setDoc(t.text);
+  // a document shown only in its visual view (a sheet, deck, board) is not loaded into the hidden text editor: parsing
+  // a 3.6 MB workbook there cost ~1.4 s of the window's time; setView hands the text over when split or code is shown
+  if (type !== 'md' && v === 'visual') { if (editor.view.state.doc.length) editor.setDoc(''); t.cm = null; }
+  else if (t.cm && t.cm.doc.toString() === t.text) editor.restore(t.cm); else editor.setDoc(t.text);
   if (type === 'md') { if (isRich()) { if (t.rich && t.rich.md === t.text) richShow().restore(t.rich); else richShow().setMarkdown(t.text); } }
   else {
     const s = surfaceFor(type);
@@ -579,6 +584,7 @@ async function closeTab(p = S.active) {
   folio.historySnapshot(t.path, t.text, 'close', false).catch(() => {});
   const i = S.tabs.indexOf(t);
   S.tabs.splice(i, 1);
+  setTimeout(() => forgetTab(t), 0); // after the next tab is shown, so a surface lets go of the closed one
   { const k = closedTabs.indexOf(p); if (k >= 0) closedTabs.splice(k, 1); closedTabs.unshift(p); closedTabs.length = Math.min(closedTabs.length, 20); } // N5: Mod+Shift+T opens it again
   if (S.active === p) {
     const next = S.tabs[i] || S.tabs[i - 1];
@@ -605,6 +611,8 @@ const previewSoon = debounce(() => { renderPreview(); renderOutline(); }, 110);
 let richTab = null; // the tab whose page the page editor holds
 /** the page editor, about to be given the active tab's page */
 function richShow() { richTab = activeTab(); return rich; }
+/** a surface that keeps documents of hidden tabs (sheets do) lets go of a closed tab's */
+function forgetTab(t) { for (const sf of Object.values(surfaces)) { try { sf.forget?.(t); } catch (e) { console.error('[surface] forget', e); } } }
 /** a change the page editor or a surface reports for a tab that is not the active one (see surfaceCtx onChange) */
 function backgroundChange(t, text) {
   if (!S.tabs.includes(t) || t.dead || text === t.text) return; // a closed tab was flushed and saved before it closed
@@ -1423,7 +1431,7 @@ function renderStatus() {
 function showEmpty(html) { const e = $('#empty-state'); e.innerHTML = `<div class="empty-inner">${html}</div>`; e.hidden = false; }
 function hideEmpty() { $('#empty-state').hidden = true; }
 function showWelcome() {
-  S.workspace = null; S.tabs = []; S.active = null; applyAppMode();
+  S.workspace = null; S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; applyAppMode();
   $('#workspace-name').textContent = tr('ui.no-folder');
   $('#tree').innerHTML = '<div class="side-empty">' + tr('app.open-a-folder-to-see-its-notes-here') + '</div>';
   renderTabs(); renderStatus(); hideAiBanner();
@@ -1750,7 +1758,7 @@ async function chooseFolder() {
 async function switchWorkspace(dir, { saved = false } = {}) {
   if (!saved) { await actions.idle(); if (!(await saveAllOrAsk())) return false; } // let a file action still running finish in the folder it started in
   for (const t of S.tabs) t.dead = true; // the old tabs go now: nothing of theirs is written any more (not even a pending Retry)
-  S.tabs = []; S.active = null; S.aiEdits.clear(); S.expanded.clear(); resetRemote();
+  S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; S.aiEdits.clear(); S.expanded.clear(); resetRemote();
   S.writesFrozen = false;
   renderTabs();
   await folio.openWorkspace(dir);
@@ -2077,6 +2085,7 @@ function openSettings(which) {
       </div></section>
       <section class="group" id="set-chat" aria-busy="true"></section>
       <section class="group" id="set-features" aria-busy="true"><h3>${tr('app.optional-features')}</h3></section>
+      <section class="group" id="set-sheets-components" aria-busy="true"><h3>${tr('sc.title')}</h3></section>
       <section class="group"><h3>${tr('app.about')}</h3><div class="rows">
         <div class="row"><div class="row-main"><span class="row-title">Folio ${esc(S.version || '')}</span><span class="row-sub">${tr('app.based-on-folio-by-gabriele-vaudano-fre')}</span></div>
           <button class="btn" type="button" data-open-url="https://github.com/gabrielevaudano98/folio">${tr('app.source-code')}</button></div>
@@ -2093,6 +2102,7 @@ function openSettings(which) {
   paintUpdates();
   chatMod().then(({ m }) => m.renderSettings($('#set-chat', d), { folio, toast })).then(() => { $('#set-chat', d).removeAttribute('aria-busy'); if (which === 'chat') $('#set-chat', d).scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
   meeting().then((m) => m.renderSettings($('#set-features', d))).catch((e) => toast(e.message, { kind: 'error' }));
+  import('./sheets-components.js').then((m) => m.renderSheetsComponents($('#set-sheets-components', d), { esc, toast, confirm: confirmSheet })).catch((e) => toast(e.message, { kind: 'error' }));
 }
 
 /* ============ updates (GitHub releases, see docs/explanation/updates.md) ============ */
@@ -3162,7 +3172,7 @@ function bindIpc() {
   folio.onTheme(({ dark, accent }) => applyTheme(dark, accent));
   folio.onSwitched(async ({ file }) => {
     const ws = (await folio.init()).settings.workspace;
-    if (ws !== S.workspace) { S.tabs = []; S.active = null; renderTabs(); await loadWorkspace(ws); }
+    if (ws !== S.workspace) { S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; renderTabs(); await loadWorkspace(ws); }
     if (file) { await refreshTree(); openFile(file); }
   });
   folio.onBeforeClose(async () => { if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
@@ -3173,6 +3183,7 @@ window.__folioErrors = [];
 window.__folioRun = (id) => (id === 'palette' ? openPalette('commands') : COMMANDS.find((x) => x.id === id)?.run()); // the palette is opened by the menu, not a command
 Object.defineProperty(window, '__folioSurface', { get: () => curSurface() });
 Object.defineProperty(window, '__folioEditor', { get: () => editor });
+Object.defineProperty(window, '__folioTabText', { get: () => activeTab()?.text ?? '' }); // tests: the active document's text in any view
 addEventListener('error', (e) => { window.__folioErrors.push(String(e.message)); console.error('[folio-error]', e.message); });
 addEventListener('unhandledrejection', (e) => { window.__folioErrors.push(String(e.reason?.message || e.reason)); if (e.reason?.stack) console.error('[folio-error-stack]', e.reason.stack.split('\n').slice(0, 4).join(' | ')); console.error('[folio-error]', e.reason?.message || e.reason); });
 boot().catch((e) => { document.body.insertAdjacentHTML('beforeend', `<div class="toasts"><div class="toast" data-kind="error" role="alert"><p>${esc(tr('app.could-not-start', { message: e.message }))}</p></div></div>`); console.error(e); });
