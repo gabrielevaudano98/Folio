@@ -30,6 +30,7 @@ import CodeBlock from '@tiptap/extension-code-block';
 import { Plugin, PluginKey, NodeSelection, TextSelection, EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { renderMermaid, hydrateCharts, render } from './markdown.js';
+import { parseChartSpec, setSpecKey, CHART_TYPES } from './chart.js';
 import hljs from 'highlight.js/lib/common';
 import { pageExtensions, FolioRaw } from './page-schema.js';
 import { InlineMath, BlockMath, FootnoteRef, FootnoteInline, FootnoteDef, COLORS, Align, PageImage, mediaKind, webProvider } from './page-syntax.js';
@@ -123,17 +124,30 @@ const FolioCodeBlock = CodeBlock.extend({
         const select = `<select class="rich-code-lang" aria-label="${tr('rich.code-language')}">${(known ? LANGS : [[lang, lang], ...LANGS]).map(([v, l]) => `<option value="${v}"${v === lang ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
         const tools = `<span class="rich-code-tools"><button type="button" class="rich-code-tool" data-tool="copy" aria-label="${tr('rich.copy-code')}">${tr('rich.copy-code')}</button><button type="button" class="rich-code-tool" data-tool="wrap" aria-pressed="${wrapped}" aria-label="${tr('rich.wrap-code')}">${tr('rich.wrap-code')}</button></span>`;
         dom.classList.toggle('is-wrapped', wrapped);
-        bar.innerHTML = visual ? `<span>${lang === 'chart' ? 'Chart' : lang === 'template-button' ? 'Template button' : 'Diagram'}</span><button type="button" class="btn btn-quiet">${editing ? 'Done' : 'Edit source'}</button>` : select + tools;
+        // a chart's bar also changes its type and value labels; each rewrites one line of the block (setSpecKey)
+        let chartTools = '';
+        if (lang === 'chart') {
+          const spec = parseChartSpec(n.textContent);
+          chartTools = `<span class="rich-code-tools"><select class="rich-chart-type" aria-label="${tr('rich.chart-type')}">${CHART_TYPES.map(([v, l]) => `<option value="${v}"${spec.type === v ? ' selected' : ''}>${tl('chart', l)}</option>`).join('')}</select><button type="button" class="rich-code-tool" data-tool="labels" aria-pressed="${!!spec.labels}">${tr('rich.value-labels')}</button></span>`;
+        }
+        bar.innerHTML = visual ? `<span>${lang === 'chart' ? 'Chart' : lang === 'template-button' ? 'Template button' : 'Diagram'}</span>${chartTools}<button type="button" class="btn btn-quiet">${editing ? 'Done' : 'Edit source'}</button>` : select + tools;
         if (visual) draw(n.textContent); else preview.innerHTML = '';
       };
+      const setChartKey = (key, value) => {
+        if (typeof getPos !== 'function') return;
+        const text = setSpecKey(node.textContent, key, value); if (text === node.textContent) return;
+        const pos = getPos(); editor.view.dispatch(editor.state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, editor.schema.text(text)));
+      };
       bar.addEventListener('change', (e) => {
+        if (e.target.closest('.rich-chart-type')) { setChartKey('type', e.target.value); return; }
         const sel = e.target.closest('select'); if (!sel || typeof getPos !== 'function') return;
         editor.view.dispatch(editor.state.tr.setNodeMarkup(getPos(), undefined, { ...node.attrs, language: sel.value || null }));
         editor.commands.focus();
       });
       bar.addEventListener('click', (e) => { // Copy puts the code on the clipboard; Wrap only changes how it is drawn (never saved)
         const tool = e.target.closest('.rich-code-tool'); if (!tool) return;
-        if (tool.dataset.tool === 'copy') opts.onCopy?.(node.textContent); else { wrapped = !wrapped; dom.classList.toggle('is-wrapped', wrapped); tool.setAttribute('aria-pressed', String(wrapped)); }
+        if (tool.dataset.tool === 'labels') setChartKey('labels', tool.getAttribute('aria-pressed') !== 'true');
+        else if (tool.dataset.tool === 'copy') opts.onCopy?.(node.textContent); else { wrapped = !wrapped; dom.classList.toggle('is-wrapped', wrapped); tool.setAttribute('aria-pressed', String(wrapped)); }
       });
       bar.addEventListener('mousedown', (e) => {
         const tool = e.target.closest('.rich-code-tool');
@@ -874,7 +888,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null }) {
+export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, appearanceDefaults = () => ({}) }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -1222,7 +1236,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   function setFm(fm) { if (editor.storage.pageLock?.on) return; if (!model) model = codec.load(''); const old = model.fm; if (!old && /\r\n/.test(model.text.split('\n', 1)[0] + '\n')) fm = fm.replace(/\r?\n/g, '\r\n'); model.fm = fm; model.text = fm + model.text.slice(old.length); emit(); applyAppearance(); }
   const toc = mountToc(host.querySelector('.rich-scroll'), { root: () => editor.view.dom });
   function applyAppearance() {
-    const a = readAppearance(model?.fm || '');
+    const a = readAppearance(model?.fm || '', appearanceDefaults());
     for (const [k, v] of [['font', a.font], ['small-text', a.small], ['full-width', a.full]]) { if (v) page.dataset[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = v === true ? 'true' : v; else delete page.dataset[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())]; }
     toc.refresh(a.toc);
   }
@@ -1360,6 +1374,8 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     },
     /** how many toggles are open and closed: the toggle-all command opens them all unless they all are */
     toggleCount() { let open = 0, closed = 0; editor.state.doc.descendants((node) => { if (node.type.name === 'details') (node.attrs.open ? open++ : closed++); }); return { open, closed }; },
+    /** the app-wide appearance defaults (Settings) changed */
+    refreshAppearance() { applyAppearance(); },
     refreshDecorations() { editor.view.dispatch(editor.state.tr.setMeta('folioRedecorate', true).setMeta('addToHistory', false)); },
     /** load text into the editor; `keepHistory` is for an outside update of the same document (an AI edit, a change on disk) */
     setMarkdown(md, { keepHistory = false } = {}) {

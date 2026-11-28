@@ -3,7 +3,8 @@
 // process's cached full-text search over a folder (changed notes are read again, deleted ones dropped).
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { parseQuery, matchContent, snippetOf, titleMatch, rankResults, recencyGroups, iconOf, termMarks } from '../src/renderer/search-core.js';
+import { parseQuery, matchContent, snippetOf, titleMatch, rankResults, recencyGroups, iconOf, termMarks, inDateRange, creatorOf, creatorChoices } from '../src/renderer/search-core.js';
+import { createRecents, RECENT_KEY } from '../src/renderer/recents.js';
 import { createNotes } from '../src/main/notes.js';
 
 const ok = (m) => console.log('  ✓ ' + m);
@@ -89,6 +90,22 @@ assert.deepEqual(hits.map((r) => r.path).sort(), ['n0.md', 'n1000.md', 'n500.md'
 assert.equal(hits.find((r) => r.path === 'proj/Plan.md').snippets[0].text, 'The beta ships in March.');
 assert.deepEqual((await notes.find('beta', { folder: 'proj' })).map((r) => r.path), ['proj/Plan.md']);
 assert.deepEqual((await notes.find('"ships in march"')).map((r) => r.path), ['proj/Plan.md']);
+// #86: by name, for the notes a capped walk did not reach; nothing outside the folder or that is not a note
+fs.writeFileSync(path.join(ws, 'data.json'), '{}');
+assert.deepEqual((await notes.find('', { paths: ['proj/Plan.md', '../x.md', 'Diary.md', 'nope.md', 'data.json', '.folio/x.md'] })).map((r) => r.path).sort(), ['Diary.md', 'proj/Plan.md']);
+fs.rmSync(path.join(ws, 'data.json'));
+{ // a folder past the 5000-note listing: the notes it did not reach come back by name, with their dates
+  const big = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-find-cap-')); const made = [];
+  for (let d = 0; d < 52; d++) { fs.mkdirSync(path.join(big, `d${d}`)); for (let i = 0; i < 100; i++) { const p = `d${d}/n${i}.md`; fs.writeFileSync(path.join(big, p), `# ${i}\n`); made.push(p); } }
+  const nb = createNotes(() => big); const listed = new Set((await nb.find('')).map((r) => r.path));
+  const missing = made.filter((p) => !listed.has(p)); assert.equal(listed.size, 5000); assert.equal(missing.length, 200);
+  const back = await nb.find('', { paths: missing }); assert.deepEqual(back.map((r) => r.path).sort(), [...missing].sort()); assert(back.every((r) => r.modified > 0 && r.created > 0));
+  // another folder opened while the names are checked: nothing from the old one comes back under the new root
+  let rootNow = big; const nc = createNotes(() => rootNow); const pending = nc.find('', { paths: made.slice(0, 1000) });
+  rootNow = os.tmpdir(); assert.deepEqual(await pending, [], 'dropped when the folder changes mid-way');
+  fs.rmSync(big, { recursive: true, force: true });
+}
+assert.deepEqual((await notes.find('beta', { paths: ['proj/Plan.md'] })).map((r) => r.path), ['proj/Plan.md']);
 assert.ok(warm < cold, `the second search must be served from memory: ${warm} ms vs the first ${cold} ms`);
 fs.writeFileSync(path.join(ws, 'Diary.md'), 'Nothing about the beta\n', { flag: 'w' });
 fs.utimesSync(path.join(ws, 'Diary.md'), new Date(), new Date(Date.now() + 5000));
@@ -96,3 +113,70 @@ fs.rmSync(path.join(ws, 'n0.md'));
 assert.deepEqual((await notes.find('beta')).map((r) => r.path).sort(), ['Diary.md', 'n1000.md', 'n500.md', 'proj/Plan.md']);
 fs.rmSync(ws, { recursive: true, force: true });
 ok(`main: 1,502 notes searched by content (first pass ${cold} ms, then ${warm} ms from memory); folder scope, phrase, changed and deleted notes`);
+
+// #86: the Created sort, the Date and Created by filters, and the recents store shared with the sidebar
+{
+  const rows = [{ path: 'a.md', title: 'A', modified: now - 3600e3, created: now - 40 * 864e5 }, { path: 'b.md', title: 'B', modified: now - 20 * 864e5, created: now - 2 * 864e5 }, { path: 'c.md', title: 'C', modified: now - 864e5 }];
+  assert.deepEqual(rankResults(rows, parseQuery('a b c'), new Map(rows.map((r) => [r.path, { total: 1, line: 1, snippets: [] }])), { now, sort: 'created' }).map((r) => r.path), ['b.md', 'a.md', 'c.md'], 'newest page first; a page with no known creation time last');
+  const local = new Date(2026, 10, 27, 15).getTime(); const midnight = new Date(2026, 10, 27).getTime();
+  const pick = (f) => [{ path: 'today', modified: midnight + 60e3, created: midnight - 60e3 }, { path: 'week', modified: local - 6 * 864e5, created: local - 6 * 864e5 }, { path: 'month', modified: local - 29 * 864e5, created: 0 }, { path: 'old', modified: local - 40 * 864e5, created: local - 40 * 864e5 }].filter((r) => inDateRange(r, f, local)).map((r) => r.path);
+  assert.deepEqual(pick(''), ['today', 'week', 'month', 'old']);
+  assert.deepEqual(pick('edited-today'), ['today']); assert.deepEqual(pick('edited-week'), ['today', 'week']); assert.deepEqual(pick('edited-month'), ['today', 'week', 'month']);
+  assert.deepEqual(pick('created-today'), [], 'created a minute before midnight is not today'); assert.deepEqual(pick('created-week'), ['today', 'week']); assert.deepEqual(pick('created-month'), ['today', 'week'], 'no known creation time: left out');
+  assert.equal(inDateRange({ modified: local + 864e5 }, 'edited-today', local), false, 'a date in the future is not today'); assert.equal(inDateRange({ created: local + 60e3 }, 'created-month', local), false);
+  const creators = { 'a.md': { by: 'you' }, 'b.md': { by: 'Claude Desktop' }, 'd.md': { by: 'Cursor' }, 'e.md': { by: 'you' } };
+  assert.equal(creatorOf(creators, 'b.md'), 'Claude Desktop'); assert.equal(creatorOf(creators, 'c.md'), ''); assert.equal(creatorOf(creators, 'constructor'), '');
+  assert.deepEqual(creatorChoices(creators, ['c.md', 'b.md', 'a.md', 'd.md', 'e.md', 'f.md']), [{ value: 'you', count: 2 }, { value: 'Claude Desktop', count: 1 }, { value: 'Cursor', count: 1 }, { value: '', count: 2 }]);
+  ok('Created sort (newest first); Date: edited or created today (since midnight), past week, past month; Created by: you, each assistant, not known');
+
+  const mem = () => { const m = new Map(); return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, String(v)), m }; };
+  let ws = '/w1', clock = 1000; const st = mem();
+  const r = createRecents({ workspace: () => ws, storage: st, now: () => clock++, max: 3 }); let changes = 0; const off = r.onChange(() => changes++);
+  for (const p of ['a.md', 'b.md', 'dir/c.md', 'a.md']) r.opened(p);
+  assert.deepEqual(r.list(5), ['a.md', 'dir/c.md', 'b.md']); assert.equal(changes, 4);
+  r.opened('d.md'); assert.deepEqual(r.list(5), ['d.md', 'a.md', 'dir/c.md'], 'at most max pages a folder');
+  r.moved('dir', 'moved'); assert.deepEqual(r.list(5), ['d.md', 'a.md', 'moved/c.md'], 'a renamed folder takes its pages along');
+  r.moved('a.md', null); assert.deepEqual(r.list(5), ['d.md', 'moved/c.md'], 'a deleted page leaves');
+  ws = '/w2'; assert.deepEqual(r.list(5), [], 'per folder'); r.opened('x.md'); ws = '/w1'; assert.deepEqual(r.list(1), ['d.md']);
+  const other = createRecents({ workspace: () => '/w1', storage: st }); assert.deepEqual(other.list(5), ['d.md', 'moved/c.md'], 'a second reader (the sidebar) sees the same store');
+  off(); r.opened('z.md'); assert.equal(changes, 8);
+  st.setItem(RECENT_KEY, '{ broken'); assert.deepEqual(r.list(5), []); r.opened('a.md'); assert.deepEqual(r.list(5), ['a.md'], 'corrupt storage reads as empty and is replaced');
+  const throwing = createRecents({ workspace: () => '/w', storage: { getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); } } });
+  throwing.opened('a.md'); assert.deepEqual(throwing.list(), []);
+  // a trashed folder leaves, and Undo puts its pages back where they were
+  const t2 = createRecents({ workspace: () => '/t', storage: mem(), now: () => clock++ });
+  for (const p of ['a.md', 'dir/b.md', 'dir/c.md', 'e.md']) t2.opened(p);
+  const gone = t2.forget('dir'); assert.deepEqual(Object.keys(gone).sort(), ['dir/b.md', 'dir/c.md']); assert.deepEqual(t2.list(5), ['e.md', 'a.md']);
+  t2.restore(gone); assert.deepEqual(t2.list(5), ['e.md', 'dir/c.md', 'dir/b.md', 'a.md']);
+  // malformed maps read as nothing, broken entries are dropped
+  const st3 = mem(); st3.setItem(RECENT_KEY, JSON.stringify({ '/a': ['x.md'], '/b': { 'ok.md': 5, 'bad.md': 'soon', 'nan.md': null } }));
+  assert.deepEqual(createRecents({ workspace: () => '/a', storage: st3 }).list(5), []);
+  assert.deepEqual([createRecents({ workspace: () => '/b', storage: st3 }).list(5), createRecents({ workspace: () => '/b', storage: st3 }).times()], [['ok.md'], { 'ok.md': 5 }]);
+  // a denied localStorage getter does not stop the window
+  const desc = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new Error('denied'); } });
+  try { const d = createRecents({ workspace: () => '/d' }); d.opened('a.md'); assert.deepEqual(d.list(), []); } finally { if (desc) Object.defineProperty(globalThis, 'localStorage', desc); else delete globalThis.localStorage; }
+  ok('recents: one store per folder, newest first, capped, follows renames and deletes, read by the search window and the sidebar alike; broken storage is harmless');
+
+  // main: a note's creation time, and who created it from version history
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-created-'));
+  fs.writeFileSync(path.join(dir, 'Copied.md'), '# Copied\n'); const past = new Date(now - 90 * 864e5); fs.utimesSync(path.join(dir, 'Copied.md'), past, past);
+  fs.writeFileSync(path.join(dir, 'New.md'), '# New\n'); fs.writeFileSync(path.join(dir, 'Found.md'), '# Found\n'); fs.writeFileSync(path.join(dir, 'ByAi.md'), '# By AI\n');
+  const rowsMain = await createNotes(() => dir).find('');
+  const c = rowsMain.find((x) => x.path === 'Copied.md'); assert.ok(c.created <= c.modified && c.created === past.getTime(), 'a copy that kept an old modification time counts as created then');
+  const { createHistory } = await import('../src/main/history.js'); const h = createHistory(() => dir);
+  await h.snapshot('New.md', '# New\n', { reason: 'created', force: true }); await h.snapshot('New.md', '# New\n\nmore\n', { reason: 'edit' });
+  await h.snapshot('Found.md', '# Found\n', { reason: 'open', force: true });
+  await h.snapshot('ByAi.md', '# By AI\n', { by: 'Claude Desktop', reason: 'ai', force: true });
+  const cr = await h.creators();
+  assert.deepEqual(Object.fromEntries(Object.entries(cr).map(([k, v]) => [k, v.by])), { 'New.md': 'you', 'ByAi.md': 'Claude Desktop' }, 'a file Folio found already there has no known creator');
+  assert.equal(await h.creators(), cr, 'cached while the history does not change');
+  await h.rename('ByAi.md', 'Moved.md'); assert.equal((await h.creators())['Moved.md']?.by, 'Claude Desktop', 'the creator follows a rename');
+  // the creator outlives the versions thinning drops (here: at most 2 kept), and one corrupt index is skipped, not fatal
+  const h2 = createHistory(() => dir, { policy: { everything: 30 * 864e5, hourly: 183 * 864e5, minGap: 0, maxVersions: 2 } });
+  await h2.snapshot('Long.md', 'v0', { by: 'Cursor', reason: 'ai', force: true }); for (let i = 1; i <= 4; i++) await h2.snapshot('Long.md', `v${i}`, { reason: 'edit', force: true });
+  assert.equal((await h2.list('Long.md')).length, 2); fs.writeFileSync(path.join(dir, '.folio', 'history', 'files', 'broken.json'), '{ not json');
+  const cr2 = await h2.creators(); assert.equal(cr2['Long.md']?.by, 'Cursor', 'still the assistant that created it'); assert.equal(cr2['New.md']?.by, 'you');
+  fs.rmSync(dir, { recursive: true, force: true });
+  ok('main: a note’s creation time (birth time, or its modification time when that is older); its creator from version history, cached, following renames');
+}

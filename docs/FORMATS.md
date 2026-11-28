@@ -48,6 +48,7 @@ A page is plain Markdown (CommonMark, GFM, Obsidian syntax) plus a few extension
 | Toggle | `<details>`, `<summary>Title</summary>`, a blank line, the content, `</details>` | `<details open>` starts open. Toggles can nest. |
 | Toggle heading | `<summary><h2>Title</h2></summary>` inside a toggle | h1 to h3. |
 | Formatting in a toggle title | `<summary><strong>Bold</strong> and <a href="https://…">link</a></summary>` | `<summary>` is HTML, so a title's formatting uses inline tags: `<a href="…">`, `<strong>`, `<em>`, `<s>`, `<u>`, `<mark>`, `<sup>`, `<sub>`, `<code>`, nested in that order (a link outside, code inside). In a formatted title every `<` in the text is written `&lt;` and `&` before an entity `&amp;`. Any other text in a title, `**Bold**` included, is kept literally as written. |
+| Colour and comments in a toggle title | `<summary>Plan [urgent]{color=red} {==check==}{>>Ann, 2026-11-20 10:00: why?<<}</summary>` | The page's own syntax, as in a paragraph: `[text]{color=… bg=…}` and CriticMarkup (`{==…==}{>>…<<}`, `{++…++}`, `{--…--}`, `{~~old~>new~~}`). Nesting, outermost first: suggestions and highlights, colour, then the inline tags above. Text that would read as this syntax is escaped: `{` as `&#123;` where it would open CriticMarkup or follow `]`, `}` as `&#125;` after `==` `++` `--` `~~`, and `[` `]` as `&#91;` `&#93;` inside a colour span. A title is only read as formatted when writing it back gives the same characters; otherwise it stays literal text. Space at either end of a title is not kept. |
 | Columns | `:::: columns`, then two to five `::: column` … `:::`, then `::::` | The outer fence has four colons so it can hold the inner ones. |
 | Table of contents | `[TOC]` on its own line | Live list of the page's headings. |
 | Breadcrumb | `[BREADCRUMB]` on its own line | Where the page sits in the workspace. Folio only. |
@@ -67,13 +68,13 @@ A page is plain Markdown (CommonMark, GFM, Obsidian syntax) plus a few extension
 | Status chip, inline field | `[status:: In progress]`, `[owner:: Ada]` | Dataview inline field. `status` is a coloured chip (Not started, In progress, Blocked, Done; other words are grey). Click the chip to change it. A page can offer its own words in the front matter: `folio:` then `  status: [Idea, Design, Shipped]` (or a `- Idea` list); the `@` picker offers the same words. |
 | Emoji | `😄` | The character itself. `:smile` in the Write view looks it up. |
 | Table column alignment | `\| :--- \| :---: \| ---: \|` | GFM. Set from a column's menu or the Table tab; sorting, moving rows and columns (menu or dragging a grip) rewrite only the table. **Header row** off leaves the header cells empty (`\|  \|  \|`, valid GFM, hidden in Folio); on removes an empty header again. |
-| Properties | YAML front matter: `title: Text`, `count: 3`, `done: true`, `due: 2026-12-01`, `tags: [a, b/c]`, `owner: "[[Ada]]"` | Edited as fields above the title (a type chosen from a field's menu is remembered per property name in `.folio/property-types.json`; it only applies when the value fits); only the changed property's lines are rewritten. Nested maps are kept and shown read-only. |
+| Properties | YAML front matter: `title: Text`, `count: 3`, `done: true`, `due: 2026-12-01`, `tags: [a, b/c]`, `owner: "[[Ada]]"` | Edited as fields above the title (a type chosen from a field's menu is remembered per property name in `.folio/property-types.json`; it only applies when the value fits); only the changed property's lines are rewritten. Nested maps are kept and shown read-only. A date's `<name>-remind: 1d` sibling is its reminder (see *Reminders*). |
 | Page icon | front matter `icon: 🚀` | One emoji shown large above the title (Notion). Not listed with the properties; other editors see an ordinary property. |
-| Page appearance (Notion's Appearance & layout) | front matter `font: serif` (or `mono`), `small-text: true`, `full-width: true`, `toc: true`, `cover: .asset/<file>` (or `gradient-1` to `gradient-6`), `cover-y: 30` | Per page, written only when not the default, so a default page has none of these lines (the app-wide text size, width and the docked outline stay in Settings). `font` absent = the sans-serif of the interface; `small-text` makes the page text 87.5 % of the Text size setting; `full-width` overrides the page width setting; `toc: true` shows a floating table of contents on the right edge when the page has two or more headings (thin lines that open to the list on hover or focus; the current section is marked; a click scrolls). `cover` is a picture copied into the page's `.asset/` folder or a built-in gradient; any other value (a web address, a path elsewhere) is not drawn, is never requested and stays an ordinary property. `cover-y` is the picture's vertical position, 0 (top) to 100 (bottom), absent = 50; removing the cover removes it. These keys are not listed with the properties. Changing one rewrites only its own line (CRLF files stay CRLF), except that choosing a different cover also removes `cover-y`, so a new picture starts centred. Other editors see ordinary properties. |
+| Page appearance (Notion's Appearance & layout) | front matter `font: serif` (or `mono`, `sans`), `small-text: true` (or `false`), `full-width: true` (or `false`), `toc: true`, `cover: .asset/<file>` (or `gradient-1` to `gradient-6`), `cover-y: 30` | Per page, written only when not the default, so a default page has none of these lines. The default for font, small text and full width is the app-wide one in Settings (Page font, Small text on every page, Full width on every page; sans, off, off when unset): a page writes `font: sans`, `small-text: false` or `full-width: false` only to differ from a Settings default that is otherwise, and choosing the default again removes the line. The text size, the line length and the docked outline are Settings only. Exports (HTML, PDF) carry the Text size setting and the font, small text and full width the page shows (its own lines over the Settings defaults); the cover band Folio draws is not exported (nor the floating contents). `font` absent = the Page font of Settings (the sans-serif of the interface when that is unset), and likewise `small-text` and `full-width` absent follow Settings; `small-text` makes the page text 87.5 % of the Text size setting; `full-width` overrides the page width setting; `toc: true` shows a floating table of contents on the right edge when the page has two or more headings (thin lines that open to the list on hover or focus; the current section is marked; a click scrolls). `cover` is a picture copied into the page's `.asset/` folder or a built-in gradient; any other value (a web address, a path elsewhere) is not drawn, is never requested and stays an ordinary property. Its Change and Remove are on the cover in the Write view (with Reposition) and also in the Read and Split views (not on a locked page). With a cover, the page icon sits on the cover's lower edge, half over it. `cover-y` is the picture's vertical position, 0 (top) to 100 (bottom), absent = 50; removing the cover removes it. These keys are not listed with the properties. Changing one rewrites only its own line (CRLF files stay CRLF), except that choosing a different cover also removes `cover-y`, so a new picture starts centred. Other editors see ordinary properties. |
 | Template button (Folio) | ```` ```template-button ```` with `label: New meeting`, `template: Meeting notes`, optional `where: above` | Drawn as a button; inserts the template from `Templates/` (or a starter). Other editors show a code block. |
 | Suggested insertion, deletion, replacement | `{++new text++}`, `{--old text--}`, `{~~old~>new~~}` | CriticMarkup. Accept or reject in the review pane; Suggesting mode writes them as you type. |
 | Comment | `{==quoted text==}{>>Ada, 2026-11-20 14:05: Comment<<}` | CriticMarkup. The `Author, date time:` prefix is optional; comments that follow each other are replies. |
-| Resolved comment | `{==quoted text==}{>>Ada, …: Comment<<}{>>Bob, 2026-11-27 10:05: [resolved]<<}` | Resolve adds a reply whose text is exactly `[resolved]`; the comments and the highlight stay in the file. A thread is resolved while that reply is its last one (one-emoji reactions aside), so a later reply reopens it; Reopen removes the marker. Resolved threads are hidden in the review pane until Show resolved. Delete thread removes the comments and keeps the text. |
+| Resolved comment | `{==quoted text==}{>>Ada, …: Comment<<}{>>Bob, 2026-11-27 10:05: [resolved]<<}` | Resolve adds a reply whose text is exactly `[resolved]`; the comments and the highlight stay in the file. A thread is resolved while that reply is its last one (one-emoji reactions aside), so a later reply reopens it; Reopen removes the marker. Resolved threads are hidden in the review pane until Show resolved. Delete thread removes the comments and keeps the text. Word export makes it a resolved Word comment, without the marker as a reply. |
 | Text colour, background (Folio) | `[text]{color=red}`, `[text]{bg=yellow}`, `[text]{color=blue bg=yellow}` | Colours: gray, brown, orange, yellow, green, blue, purple, pink, red. |
 | Alignment (Folio) | a paragraph, then `{align=center}` on the next line; a heading: `## Title {align=right}` | left, center, right, justify. |
 
@@ -337,6 +338,39 @@ Order *-- Line "1..*"
 - Connector style: `route: orthogonal|straight|curved`, `stroke`, `width`, `line`, `start`, `end` (arrow, open, triangle, diamond, diamondOpen, circle, none).
 - Class and table bodies go between `[` and `]`; `--` separates class compartments; table rows are `name type KEY`.
 
+## Charts
+
+A chart is a fenced block named `chart`, the same in pages and slides (inside a box or as slide content). A sheet keeps
+its own charts in its `<!-- sheet: {...} -->` comment instead (see sheet-md). Each line is
+`key: value`; in a block, keys are case-insensitive (`xTitle` reads as `xtitle`) and unknown keys are ignored and kept.
+In a sheet's JSON the keys are lowercase, exactly as listed here.
+
+````markdown
+```chart
+type: combo
+title: Revenue and margin
+source: Budget.sheet.md
+sheet: Costs
+range: A1:E5
+lines: Margin
+secondary: true
+labels: true
+xtitle: Month
+ytitle: Euro
+y2title: Margin (%)
+```
+````
+
+- `type`: `column` (default), `bar` (horizontal), `line`, `area`, `pie`, `donut`, `combo` (bars and lines in one chart), `scatter` (first series is x, second is y).
+- Data: `source` (a sheet, written as in references), optional `sheet` and `range`; or `data:` followed by a Markdown table (always the last key). The first row names the series, the first column holds the categories; `by: rows` reads series from rows instead.
+- `stacked: true` stacks bars (in a combo, the bar series): positive values pile up from zero, negative ones down from zero.
+- `combo`: `lines:` names the series drawn as lines, comma-separated (default: the last series; names that match no series fall back to that default; a series whose name contains a comma cannot be named). `secondary: true` puts the line series on a second value axis on the right.
+- `labels: true` writes each value on its bar or point; on a pie or donut the slice labels show values instead of percentages; on a scatter each point shows its category. A label is drawn only where it fits: beside a bar or point when there is room for it, inside a stacked segment only when the segment is large enough, and on a pie or donut only for slices above 4% of the total (as the percentages). In PowerPoint the labels are PowerPoint's own, placed by PowerPoint.
+- Axis titles: `xtitle` (horizontal axis), `ytitle` (vertical axis), `y2title` (secondary axis of a combo). On a `bar` chart the horizontal axis holds the values, so `xtitle` names the values and `ytitle` the categories. Pies and donuts have no axes.
+- Lossless: a block is drawn, never rewritten. The page chart bar (type, value labels) rewrites only the line of the key it changes, and adds a new key just before `data:`. Copy from a sheet writes the keys in the order above.
+- Export to PowerPoint makes native charts: a donut is a doughnut chart, a combo is one chart with a bar group and a line group (the line group on a secondary axis when asked), and axis titles and value labels become PowerPoint's own. Blank cells stay gaps, and a pie or donut exports its first series, as Folio draws it. Importing a `.pptx` turns a doughnut chart into `type: donut`, and a scatter chart keeps its x values (first series column).
+- Round-trip and drawing: `test/formats.test.mjs` (charts), `test/charts-ui.test.mjs`, `test/charts-pptx.test.mjs`.
+
 ## sheet-md
 
 Each `## Heading` followed by a Markdown table is one sheet. Row 1 (the header row) is row 1, so `A1` is the first header cell.
@@ -353,7 +387,7 @@ Each `## Heading` followed by a Markdown table is one sheet. Row 1 (the header r
 ```
 
 - A cell that starts with `=` is a formula, Excel syntax: `SUM`, `AVERAGE`, `IF`, `IFS`, `IFERROR`, `COUNTIF`, `SUMIF`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `INDEX`, `MATCH`, `ROUND`, `TEXTJOIN`, dates, finance and about 380 more. `$` locks a reference. Write a pipe inside a cell as `\|`.
-- The optional `<!-- sheet: {...} -->` comment right after a table holds formatting: `cols` and `cells` with `format` (`number`, `integer`, `currency`, `usd`, `percent`, `date`, `text`), `bold`, `italic`, `align`, `width`; `view: "kanban"` and `kanbanBy` (column index) for the Kanban view.
+- The optional `<!-- sheet: {...} -->` comment right after a table holds formatting: `cols` and `cells` with `format` (`number`, `integer`, `currency`, `usd`, `percent`, `date`, `text`), `bold`, `italic`, `align`, `width`; `view: "kanban"` and `kanbanBy` (column index) for the Kanban view; `charts`, a list of the sheet's own charts. Each is an object with `range` (required, cells of this same sheet, e.g. `"A1:G5"`) and the display keys of [Charts](#charts): `type`, `title`, `by`, `stacked`, `lines`, `secondary`, `labels`, `xtitle`, `ytitle`, `y2title` (booleans as JSON `true`; a key that is off is left out). A sheet chart has no `source`, `sheet` or `data`: it always reads its own range. *Copy for slides or pages* turns it into a ` ```chart ` block with `source` and `sheet` filled in.
 - Values are not stored, only formulas. Through MCP, `get_sheet_values` returns the computed values.
 
 ### Templates
@@ -362,7 +396,7 @@ A template is a page in `Templates/` (folders are categories). It can describe i
 
 ## Version history
 
-Not a document format: versions live beside the documents in `<workspace>/.folio/history/` — `objects/ab/cdef….gz` (SHA-256 of the text, gzip) and `files/<sha1(path), 20 chars>.json` (`{path, versions:[{id,t,size,words,delta,by,reason,name?,note?}]}`). Dot folders are ignored by the tree, search, tags and backlinks. Round-trip: `test/history.test.mjs` (snapshot, rename, retention, diff and revert) and the UI test (edit → version → name → restore).
+Not a document format: versions live beside the documents in `<workspace>/.folio/history/` — `objects/ab/cdef….gz` (SHA-256 of the text, gzip) and `files/<sha1(path), 20 chars>.json` (`{path, origin?:{by,reason,t}, versions:[{id,t,size,words,delta,by,reason,name?,note?}]}`; `origin` is the oldest version's author and reason, kept when thinning drops that version, for the search window's Created by). Dot folders are ignored by the tree, search, tags and backlinks. Round-trip: `test/history.test.mjs` (snapshot, rename, retention, diff and revert) and the UI test (edit → version → name → restore).
 
 ### Template questions
 
@@ -408,8 +442,25 @@ transcription_speed: 0.21       # seconds of work per second of audio
 
 A reminder is a date mention with `remind` in its brace group (see *Date with time, end, reminder* above). While Folio is open
 it fires once at its time: a system notification (click it to open the page at that line) and a toast with **Open**.
-Nothing is sent when Folio is closed; a reminder whose time passed meanwhile is listed as overdue, not announced.
+Nothing can be sent while Folio is closed. At the next start, once the folder has been read, the reminders that came due
+while it was closed (since the folder was last open, at most once each) are announced together: one system notification
+(click it to open the first one) and a toast (**Open** for one, **Show** for several, which opens the sidebar section); they
+stay listed as overdue. The moment up to which a folder's reminders were announced is kept in the settings file per folder
+(`remindersSeen`); a folder opened for the first time announces nothing from the past.
 The **Reminders** section of the sidebar lists every reminder of the folder, soonest first, with **Done** and **Dismiss**.
 Done and Dismiss are kept in the app's settings file per folder, never in the page: the page keeps the reminder as written.
 A reminder is known by its own text and its place among identical ones on the page, so editing the words around it keeps
-its state, and changing its date, time or offset makes it a new reminder. Front matter dates have no reminder.
+its state, and changing its date, time or offset makes it a new reminder.
+
+A front matter date (or date and time) gets a reminder from a sibling line named after it with `-remind`:
+
+```yaml
+due: 2026-12-05
+due-remind: 1d
+```
+
+The value is `0` (at the date's time) or `N` (1 to 3 digits) followed by `m`, `h`, `d` or `w` (before it); a date without time reminds from
+9:00 on its day, as in the page. The bell next to the date in the Properties panel writes the line right under the date
+(None removes it); it is not listed as a property of its own, renaming or removing the date renames or removes it, and any
+other value is an ordinary property. The sidebar lists it as “first heading · property”, opening the page at the front
+matter. Other editors see an ordinary property.
