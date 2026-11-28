@@ -1,19 +1,28 @@
 // Folio — slides surface: thumbnails, stage, per-slide Markdown, presenter, PDF and PowerPoint export.
 import { t as tr, tl } from './i18n.js';
-import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideChunk, syncedCopy, parseDeck, renderSlide, joinDeck, setDirective, setNotes, setGlobal, splitSlides, parseFrontmatter, LAYOUTS, THEMES, TEMPLATES, relocateSlide } from './slides-core.js';
+import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideChunk, syncedCopy, parseDeck, renderSlide, joinDeck, setDirective, setNotes, setGlobal, splitSlides, parseFrontmatter, LAYOUTS, THEMES, TEMPLATES, relocateSlide, placeFlowBlock } from './slides-core.js';
 import { createEditor } from './editor.js';
 import { perDoc } from './history.js';
 import slidesCss from './slides.css';
+import tokensCss from './tokens.css'; // PDF and handouts: the slide palette tokens travel with the slide styles
 import { hydrateCharts } from './markdown.js';
 import { mountCanvas } from './slides-canvas.js';
+import { PALETTE, EFFECT_KEYS, effectCss, parseGradient } from './slides-span.js';
 import { SMART_TYPES, smartArt } from './slides-smartart.js';
 import { designIdeas, BLOCKS } from './slides-designer.js';
 import { SCHEMES, FONT_PAIRS, templateInfo, applyTemplate, templateFromDeck } from './slides-templates.js';
 import { LIBRARY, shapeSvg, defaultSize } from './board-core.js';
 import { startTextEdit } from './slides-text.js';
-import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
+import { mountRulers } from './slides-rulers.js';
+import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, listMarkers, keepMarkers, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+/* WordArt-style presets of the format bar: one effect each, in author palette colours (#93) */
+const FX_PRESETS = { '': {}, outline: { outline: 'gray,2' }, glow: { glow: 'yellow,10' }, shadow: { 'text-shadow': 'medium' }, gradient: { gradient: 'blue,purple,90' } };
+const palName = (c) => ({ gray: tr('slides.palette-gray'), brown: tr('slides.palette-brown'), orange: tr('slides.palette-orange'), yellow: tr('slides.palette-yellow'), green: tr('slides.palette-green'), blue: tr('slides.palette-blue'), purple: tr('slides.palette-purple'), pink: tr('slides.palette-pink'), red: tr('slides.palette-red') })[c] || c;
+const fxName = (k) => ({ '': tr('slides.fx-none'), outline: tr('slides.fx-outline'), glow: tr('slides.fx-glow'), shadow: tr('slides.fx-shadow'), gradient: tr('slides.fx-gradient') })[k];
+const fxPresetOf = (a = {}) => Object.keys(FX_PRESETS).find((k) => k && Object.entries(FX_PRESETS[k]).every(([x, v]) => a[x] === v) && EFFECT_KEYS.filter((x) => !(x in FX_PRESETS[k])).every((x) => !a[x])) ?? (EFFECT_KEYS.some((x) => a[x]) ? null : '');
 
 export function mountSlides(host, ctx) {
   const { icons } = ctx;
@@ -33,6 +42,7 @@ export function mountSlides(host, ctx) {
       <label class="sf-check"><input type="checkbox" data-sl-format> Format</label>
       <label class="sf-check"><input type="checkbox" data-sl-layers> Layers</label>
       <label class="sf-check"><input type="checkbox" data-sl-grid> Grid</label>
+      <label class="sf-check" title="${tr('slides.rulers-hint')}"><input type="checkbox" data-sl-rulers> ${tr('slides.rulers')}</label>
       <div class="sf-sep"></div>
       <label class="sf-field"><span>${tr('slides.layout')}</span><select class="rb-select" data-sl-layout>${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="sf-field"><span>${tr('slides.theme')}</span><select class="rb-select sf-narrow" data-sl-theme>${THEMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
@@ -53,6 +63,8 @@ export function mountSlides(host, ctx) {
       <label class="sf-field"><span>${tr('slides.size')}</span><input class="input sf-num" type="number" min="8" max="400" step="1" data-at="size" placeholder="${tr('slides.auto')}"></label>
       <label class="sf-field"><span>${tr('slides.text')}</span><input class="sf-color" type="color" data-at="color" value="#1a1a1a" aria-label="${tr('slides.text-colour')}"></label>
       <label class="sf-field"><span>${tr('slides.fill')}</span><input class="sf-color" type="color" data-at="fill" value="#f2f2f2" aria-label="${tr('slides.fill-colour')}"></label>
+      <label class="sf-field" title="${tr('slides.word-colour-hint')}"><span>${tr('slides.word-colour')}</span><select class="rb-select sf-narrow" data-tx-span="color"><option value="">${tr('slides.word-colour-none')}</option>${PALETTE.map((c) => `<option value="${c}">${palName(c)}</option>`).join('')}</select></label>
+      <label class="sf-field" title="${tr('slides.text-effect-hint')}"><span>${tr('slides.text-effect')}</span><select class="rb-select sf-narrow" data-tx-span="fx">${Object.keys(FX_PRESETS).map((k) => `<option value="${k}">${fxName(k)}</option>`).join('')}</select></label>
       <div class="sf-sep"></div>
       <button class="rb" type="button" data-al="left" aria-label="${tr('slides.align-left')}" title="${tr('slides.align-left')}">${icons.alignLeft}</button><button class="rb" type="button" data-al="center" aria-label="${tr('slides.align-centre')}" title="${tr('slides.align-centre')}">${icons.alignCenter}</button><button class="rb" type="button" data-al="right" aria-label="${tr('slides.align-right')}" title="${tr('slides.align-right')}">${icons.alignRight}</button>
       <label class="sf-field"><span>${tr('slides.vertical')}</span><select class="rb-select sf-narrow" data-at="valign"><option value="">${tr('slides.top')}</option><option value="middle">${tr('slides.middle')}</option><option value="bottom">${tr('slides.bottom')}</option></select></label>
@@ -74,7 +86,7 @@ export function mountSlides(host, ctx) {
       </div>
     </div>`;
 
-  let text = '', deck = null, cur = 0, silent = false, canvas = null, selected = [];
+  let text = '', deck = null, cur = 0, silent = false, canvas = null, selected = [], pickedFlow = null;
   let tplText = null, tplRef = null, tplSeq = 0;
   const parse = (t) => parseDeck(t, { template: tplText });
   const undo = []; const redo = []; let lastPush = 0, restoring = false;
@@ -199,7 +211,18 @@ export function mountSlides(host, ctx) {
     frame.style.width = `${deck.width * k}px`; frame.style.height = `${deck.height * k}px`;
     frame.style.setProperty('--k', k);
     canvas?.update();
+    rulers?.update({ width: deck.width, height: deck.height });
   }
+  /* rulers and guides: view state per open deck, never written to the file */
+  const guideStore = new Map();
+  const guides = () => { const key = ctx.docKey?.() || ''; if (!guideStore.has(key)) guideStore.set(key, { x: [], y: [] }); return guideStore.get(key); };
+  const rulers = mountRulers({
+    stage, frame, width: 1280, height: 720, k: () => parseFloat(frame.style.getPropertyValue('--k')) || 1, guides,
+    onChange: (g) => { guideStore.set(ctx.docKey?.() || '', g); rulers.update(); canvas?.setGuides(g); },
+    label: tr, menu: (items, at) => ctx.showMenu(null, items, at),
+  });
+  const snapLines = () => (rulers.visible ? guides() : { x: [], y: [] });
+  host.querySelector('[data-sl-rulers]').addEventListener('change', (e) => { rulers.setVisible(e.target.checked); canvas?.setGuides(snapLines()); });
   new ResizeObserver(fit).observe(stage);
 
   /* thumbnails: rendered when they scroll into view, and cached until their slide (or the deck's look) changes */
@@ -249,11 +272,14 @@ export function mountSlides(host, ctx) {
     hydrate(frame); fit(); shrinkFit(frame);
     canvas?.destroy();
     canvas = mountCanvas({
-      frame, stage, width: deck.width, height: deck.height, selected,
+      frame, stage, width: deck.width, height: deck.height, selected, guides: snapLines,
       getChunk: () => chunks().list[cur],
       edit(fn) { const { fm, list } = chunks(); list[cur] = fn(list[cur]); commit(joinDeck(fm, list)); },
       onSelect(sel) { selected = sel; canvas?.select(sel, { notify: false }); renderLayers(); syncFmt(); renderFormat(); drawVertices(); animPane?.render(); },
     });
+    // the grid keeps snapping after the canvas is rebuilt (every edit rebuilds it)
+    if (host.querySelector('[data-sl-grid]').checked) canvas.setGrid(40);
+    pickedFlow = null;
     }
     host.querySelector('[data-sl-layout]').value = s.layout;
     host.querySelector('[data-sl-theme]').value = deck.theme;
@@ -337,6 +363,8 @@ export function mountSlides(host, ctx) {
       item(tl('slides', 'Group'), many, () => { const g = nextGroup(objs); patchSel(selected.map((i) => [i, { group: g }])); }),
       item(tl('slides', 'Ungroup'), grouped, () => patchSel(selected.map((i) => [i, { group: null }]))),
       item(tl('slides', 'Lock'), one, () => patchSel(selected.map((i) => [i, { lock: 'true' }]))), '-',
+      // the picked block, or (from the keyboard, nothing picked) one entry per block of the slide text
+      ...(pickedFlow != null ? [{ label: tr('slides.place-as-box'), run: () => placeFlow(pickedFlow) }] : flowChoices()), '-',
       ...(() => { const ok = many && selected.every((i) => ['shape', 'box', 'path', 'image'].includes(objs[i]?.kind)); return [
         item(tl('slides', 'Merge shapes: union'), ok, () => mergeSel('union')), item(tl('slides', 'Merge shapes: intersect'), ok, () => mergeSel('intersection')),
         item(tl('slides', 'Merge shapes: subtract'), ok, () => mergeSel('difference')), item(tl('slides', 'Merge shapes: combine'), ok, () => mergeSel('xor')), '-']; })(),
@@ -395,6 +423,13 @@ export function mountSlides(host, ctx) {
     fmt.querySelector('[data-at-fit]').checked = a.fit === 'shrink';
     for (const b of fmt.querySelectorAll('[data-al]')) b.setAttribute('aria-pressed', String(a.align === b.dataset.al));
     const live = !!textEdit;
+    { // word colour and text effect: the selected words while editing, else the whole box (effects)
+      const words = live && !textEdit.editor.state.selection.empty; const sa = words ? textEdit.spanAt() : a;
+      const wc = fmt.querySelector('[data-tx-span="color"]'); wc.disabled = !words; wc.value = words && PALETTE.includes(sa.color) ? sa.color : '';
+      if (words) fmt.querySelector('[data-at="size"]').value = sa.size ?? ''; // the selected words' own size (empty: the box's)
+      const fx = fmt.querySelector('[data-tx-span="fx"]'); const preset = fxPresetOf(sa);
+      fx.value = preset ?? ''; fx.dataset.custom = preset == null ? '1' : '';
+    }
     for (const b of fmt.querySelectorAll('[data-tx]')) {
       const k = b.dataset.tx; b.disabled = !live;
       if (k === 'style') { b.value = !live ? 'p' : textEdit.active('heading', { level: 1 }) ? 'h1' : textEdit.active('heading', { level: 2 }) ? 'h2' : textEdit.active('heading', { level: 3 }) ? 'h3' : 'p'; continue; }
@@ -410,7 +445,18 @@ export function mountSlides(host, ctx) {
     const al = e.target.closest('[data-al]'); if (al) setAttrs({ align: al.dataset.al });
   });
   fmt.querySelector('[data-tx="style"]').addEventListener('change', (e) => textEdit?.run(e.target.value));
+  /** words selected in the box being edited: per-word colour, size and effects go to a [span]{...} around them */
+  const wordsPicked = () => !!textEdit && !textEdit.editor.state.selection.empty;
   fmt.addEventListener('change', (e) => {
+    const sp = e.target.closest('[data-tx-span]');
+    if (sp) {
+      const preset = sp.dataset.txSpan === 'fx' ? FX_PRESETS[sp.value] || {} : null;
+      if (wordsPicked()) {
+        if (preset) for (const k of EFFECT_KEYS) textEdit.style(k, preset[k] ?? null); else textEdit.style('color', sp.value || null);
+      } else if (preset) setAttrs(Object.fromEntries(EFFECT_KEYS.map((k) => [k, preset[k] ?? null])));
+      syncFmt(); return;
+    }
+    if (e.target.matches('[data-at="size"]') && wordsPicked()) { textEdit.style('size', e.target.value === '' ? null : String(Math.round(parseFloat(e.target.value)))); return; }
     const el = e.target.closest('[data-at]'); if (el) { setAttrs({ [el.dataset.at]: el.value === '' ? null : el.value }); return; }
     if (e.target.matches('[data-at-fit]')) setAttrs({ fit: e.target.checked ? 'shrink' : null });
   });
@@ -428,6 +474,10 @@ export function mountSlides(host, ctx) {
     if (o.attrs.color) el.style.color = o.attrs.color; else el.style.color = '';
     if (o.kind === 'box') el.style.background = o.attrs.fill || '';
     el.classList.toggle('is-fit', o.attrs.fit === 'shrink');
+    // text effects, live while typing
+    for (const prop of ['-webkit-text-stroke', 'paint-order', 'text-shadow', '--tgrad']) { t.style.removeProperty(prop); el.style.removeProperty(prop); }
+    const fx = effectCss(o.attrs); for (const d of fx.css) { const [k, ...v] = d.split(':'); t.style.setProperty(k, v.join(':')); }
+    el.classList.toggle('has-tgrad', !!fx.grad); if (fx.grad) t.style.setProperty('--tgrad', fx.grad);
   }
   function editChunk2k(fn) {
     const { fm: f, list } = chunks(); const before = scanObjects(list[cur]);
@@ -441,12 +491,15 @@ export function mountSlides(host, ctx) {
     const o = objsNow()[i]; if (!isText(o) || locked(o) || textEdit) return;
     const el = frame.querySelector(`.sl-obj[data-obj="${i}"]`); if (!el) return;
     if (!inlineSafe(o.body)) { ctx.toast(tr('slides.this-box-has-blocks-the-text-editor-ca')); return; }
+    // the editor writes - and 1.: a body that builds its list (* or 1), Marp's incremental lists) keeps its markers, a mixed one goes to the code view
+    const marks = listMarkers(o.body);
+    if (marks.bullet === 'mixed' || marks.ordered === 'mixed') { ctx.toast(tr('slides.mixed-list-markers')); return; }
     const target = o.kind === 'shape' ? el.querySelector('.sl-obj-text') : el;
     if (o.kind === 'smartart') el.classList.add('is-sm-editing');
     selected = [i]; canvas?.select([], { notify: false }); editing = i; renderLayers();
     textEdit = startTextEdit({
       el: target, body: o.body.replace(/^\n+/, ''),
-      onChange: (md) => editChunk2k((c) => setObjectBody(c, i, o.kind === 'shape' ? '\n' + md : md)),
+      onChange: (md) => editChunk2k((c) => setObjectBody(c, i, o.kind === 'shape' ? '\n' + keepMarkers(md, marks) : keepMarkers(md, marks))),
       onLink: (prev) => ctx.prompt({ title: prev ? tl('slides', 'Edit link') : tl('slides', 'Add link'), label: tr('slides.address'), value: prev || 'https://', hint: tr('slides.leave-empty-to-remove-the-link'), action: tr('slides.apply'), allowEmpty: true, validate: false }),
       onEnd: () => { textEdit = null; const was = editing; editing = -1; selected = [was]; render({ keepEditor: false }); syncFmt(); stage.focus(); },
     });
@@ -455,6 +508,36 @@ export function mountSlides(host, ctx) {
     syncFmt();
   }
   frame.addEventListener('dblclick', (e) => { const el = e.target.closest('.sl-obj'); if (el) startEdit(Number(el.dataset.obj)); });
+
+  /* place a block of the slide text (laid out by the layout) as a free box at the same spot (P2) */
+  /** Arrange menu entries that place each block of the slide text, named by its first words */
+  function flowChoices() {
+    const els = [...frame.querySelectorAll('.sl-body > [data-flow], .sl-ph > [data-flow]')];
+    if (!els.length) return [{ label: tr('slides.place-as-box'), disabled: true, run: () => {} }];
+    return els.slice(0, 8).map((el) => { const t = el.textContent.trim().replace(/\s+/g, ' '); return { label: tr('slides.place-block-as-box', { text: t.length > 32 ? t.slice(0, 31) + '…' : t }), run: () => placeFlow(Number(el.dataset.flow)) }; });
+  }
+  const flowEl = (target) => (target.closest?.('.sl-obj:not(.sl-ph), .sl-guide') ? null : target.closest?.('.sl-frame .sl-body > [data-flow], .sl-frame .sl-ph > [data-flow]'));
+  function pickFlow(el) {
+    frame.querySelectorAll('.is-flow-picked').forEach((x) => x.classList.remove('is-flow-picked'));
+    pickedFlow = el ? Number(el.dataset.flow) : null; el?.classList.add('is-flow-picked');
+  }
+  frame.addEventListener('click', (e) => pickFlow(flowEl(e.target)));
+  frame.addEventListener('contextmenu', (e) => {
+    const el = flowEl(e.target); if (!el) return; e.preventDefault(); pickFlow(el);
+    ctx.showMenu(null, [{ label: tr('slides.place-as-box'), run: () => placeFlow(Number(el.dataset.flow)) }], { x: e.clientX, y: e.clientY });
+  });
+  // a box pads its text (.slide .sl-box: 12px 16px): the box grows by that much so the text stays where it was
+  const BOX_PAD = { x: 16, y: 12 };
+  function placeFlow(k) {
+    const el = k == null ? null : frame.querySelector(`.sl-body > [data-flow="${k}"], .sl-ph > [data-flow="${k}"]`); const sec = frame.querySelector('section.slide');
+    if (!el || !sec) return;
+    const kk = parseFloat(frame.style.getPropertyValue('--k')) || 1; const r = el.getBoundingClientRect(), s0 = sec.getBoundingClientRect();
+    const geom = { x: (r.left - s0.left) / kk - BOX_PAD.x, y: (r.top - s0.top) / kk - BOX_PAD.y, w: Math.ceil(r.width / kk) + BOX_PAD.x * 2 + 2, h: Math.ceil(r.height / kk) + BOX_PAD.y * 2 };
+    const al = getComputedStyle(el).textAlign; const align = ['center', 'right', 'justify'].includes(al) ? al : null;
+    let placed = false;
+    editChunk2((c) => { const next = placeFlowBlock(c, k, geom, { align }); placed = next !== c; if (placed) selected = [scanObjects(next).length - 1]; return next; });
+    if (!placed) ctx.toast(tr('slides.place-not-possible'), { kind: 'error' });
+  }
 
   /* synced copies of slides from this or another deck */
   const syncBar = host.querySelector('.sl-sync'); let syncSeq = 0;
@@ -667,16 +750,16 @@ export function mountSlides(host, ctx) {
     const gm = String(bgi || '').match(/^linear-gradient\((-?\d+)deg,\s*([^,]+),\s*([^)]+)\)$/);
     const bt = gm ? 'gradient' : s0.bgs.some((b) => !b.side) ? 'image' : bgc ? 'colour' : '';
     const ms = deck.masters;
-    dpane.innerHTML = `<div class="fp-head">${tr('slides.design')}div>
-      <section class="fp-sec"><h3>${tr('slides.theme')}h3>
+    dpane.innerHTML = `<div class="fp-head">${tr('slides.design')}</div>
+      <section class="fp-sec"><h3>${tr('slides.theme')}</h3>
         ${fRow(tl('slides', 'Theme'), `<select class="rb-select fp-sel" data-dk="theme">${THEMES.map(([v, l]) => `<option value="${v}"${deck.theme === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`)}
-        <div class="fp-row"><span>${tr('slides.template')}span><span class="dp-tpl">${g.template ? `<b>${esc(g.template)}</b>` : 'None'}</span></div>
+        <div class="fp-row"><span>${tr('slides.template')}</span><span class="dp-tpl">${g.template ? `<b>${esc(g.template)}</b>` : 'None'}</span></div>
         <div class="fp-btns"><button class="btn btn-primary" type="button" data-da="gallery">Browse templates…</button>${g.template ? '<button class="btn" type="button" data-da="untemplate">Remove</button>' : ''}<button class="btn" type="button" data-da="template">Use a deck…</button><button class="btn" type="button" data-da="save-template">Save as template…</button></div>
         <p class="fp-note">A template gives this deck its colours, fonts, backgrounds and slide layouts. ${g.template ? 'Edit the template file to change every deck that uses it.' : ''}</p></section>
       <section class="fp-sec"><h3>Colour schemes</h3><div class="dp-schemes">${[...(tplText ? templateInfo(tplText).variants : []), ...SCHEMES.map(([name, tokens]) => ({ name, tokens }))].map((v, n) => `<button type="button" class="dp-scheme" data-scheme="${n}" title="${esc(v.name)}" aria-label="Colour scheme ${esc(v.name)}"><i style="background:${v.tokens.paper}"></i><i style="background:${v.tokens.ink}"></i><i style="background:${v.tokens.accent}"></i><span>${esc(v.name)}</span></button>`).join('')}</div></section>
       <section class="fp-sec"><h3>Font pairs</h3><div class="dp-fonts">${FONT_PAIRS.map(([h, b], n) => `<button type="button" class="dp-font" data-fpair="${n}"><b style="font-family:'${h}'">${esc(h)}</b><span style="font-family:'${b}'">${h === b ? 'Body too' : esc(b)}</span></button>`).join('')}</div></section>
-      <section class="fp-sec"><h3>${tr('slides.colours')}h3>${colour('paper', 'Background', '#fcfcfc')}${colour('ink', tl('slides', 'Text'), '#1f1f1f')}${colour('muted', tl('slides', 'Secondary text'), '#666666')}${colour('accent', tl('slides', 'Accent and links'), '#1f1f1f')}${colour('card', 'Cards', '#f2f2f2')}</section>
-      <section class="fp-sec"><h3>${tr('slides.fonts')}h3>${fRow(tl('slides', 'Headings'), fontSel('heading-font'))}${fRow(tl('slides', 'Body'), fontSel('body-font'))}
+      <section class="fp-sec"><h3>${tr('slides.colours')}</h3>${colour('paper', 'Background', '#fcfcfc')}${colour('ink', tl('slides', 'Text'), '#1f1f1f')}${colour('muted', tl('slides', 'Secondary text'), '#666666')}${colour('accent', tl('slides', 'Accent and links'), '#1f1f1f')}${colour('card', 'Cards', '#f2f2f2')}</section>
+      <section class="fp-sec"><h3>${tr('slides.fonts')}</h3>${fRow(tl('slides', 'Headings'), fontSel('heading-font'))}${fRow(tl('slides', 'Body'), fontSel('body-font'))}
         ${fileFonts.length ? `<p class="fp-note">Font files: ${fileFonts.map((f) => esc(f.split('/').pop())).join(', ')}</p>` : ''}
         <div class="fp-btns"><button class="btn" type="button" data-da="font">${tr('slides.add-font-file')}</button></div></section>
       <section class="fp-sec"><h3>Background${s0.master ? ' of this master' : ' of this slide'}</h3>
@@ -793,6 +876,17 @@ export function mountSlides(host, ctx) {
     h += `<section class="fp-sec"><h3>${tr('slides.effects')}</h3>${fRow(tl('slides', 'Shadow'), sel('shadow', a.shadow || '', [['', tl('slides', 'None')], ...Object.keys(SHADOWS).map((k) => [k, k[0].toUpperCase() + k.slice(1)])]))}${fRow(tl('slides', 'Opacity'), range('opacity', g.opacity ?? 1, 0, 1, 0.05))}`;
     if ([...kinds].some((k) => ['image', 'icon', 'shape', 'path'].includes(k))) h += `<div class="fp-btns"><button class="btn" type="button" data-fa="flip-h">${tr('slides.flip-horizontal')}</button><button class="btn" type="button" data-fa="flip-v">${tr('slides.flip-vertical')}</button></div>`;
     h += '</section>';
+    if (kinds.size && [...kinds].every((k) => k === 'box' || k === 'shape')) { // WordArt-style effects and columns for the whole text (#93)
+      // a hand-written #hex shows as its own entry; anything else in the file is not offered (and never reaches the HTML)
+      const pal = (k, v) => { const hexv = /^#[0-9a-f]{3,8}$/i.test(v || '') ? v : ''; return sel(k, PALETTE.includes(v) || hexv ? v : '', [['', tr('slides.word-colour-none')], ...PALETTE.map((c) => [c, palName(c)]), ...(hexv ? [[esc(hexv), esc(hexv)]] : [])]); };
+      const [olC, olW] = String(a.outline || '').split(','); const [glC, glR] = String(a.glow || '').split(',');
+      const gr = String(a.gradient || '').split(','); const grA = gr.length > 2 && /^-?\d+(\.\d+)?$/.test(gr.at(-1)) ? gr.pop() : '';
+      h += `<section class="fp-sec"><h3>${tr('slides.text-effects')}</h3><div class="fp-grid">${fRow(tr('slides.fx-outline'), pal('tfx-ol-c', olC))}${fRow(tr('slides.width'), num('tfx-ol-w', olW ?? '', 0.5, 0.5, 20))}${fRow(tr('slides.fx-glow'), pal('tfx-gl-c', glC))}${fRow(tr('slides.size'), num('tfx-gl-r', glR ?? '', 1, 1, 60))}</div>`
+        + fRow(tr('slides.fx-shadow'), sel('text-shadow', a['text-shadow'] || '', [['', tr('slides.word-colour-none')], ['soft', tr('slides.shadow-soft')], ['medium', tr('slides.shadow-medium')], ['hard', tr('slides.shadow-hard')]]))
+        + `<div class="fp-grid">${fRow(tr('slides.fx-gradient'), pal('tfx-gr-1', gr[0] || ''))}${fRow(tr('slides.to'), pal('tfx-gr-2', gr.at(-1) && gr.length > 1 ? gr.at(-1) : ''))}${fRow(tr('slides.angle'), num('tfx-gr-a', grA, 15, -360, 360))}</div>`
+        + `<div class="fp-grid">${fRow(tr('slides.columns'), num('columns', a.columns ?? '', 1, 1, 6))}${fRow(tr('slides.column-gap'), num('gap', a.gap ?? '', 4, 0, 400))}</div>`
+        + `<p class="fp-note">${tr('slides.text-effects-note')}</p></section>`;
+    }
     if (only('image')) {
       h += `<section class="fp-sec"><h3>${tr('slides.picture')}</h3>${fRow(tl('slides', 'Crop to shape'), sel('mask', a.mask || '', [['', tl('slides', 'None')], ...Object.keys(MASKS).map((k) => [k, k[0].toUpperCase() + k.slice(1)])]))}
         <div class="fp-grid">${fRow(tl('slides', 'Crop left %'), num('crop-l', Math.round(crop[0] * 100), 1, 0, 95))}${fRow(tl('slides', 'Crop top %'), num('crop-t', Math.round(crop[1] * 100), 1, 0, 95))}${fRow(tl('slides', 'Crop right %'), num('crop-r', Math.round((1 - crop[0] - crop[2]) * 100), 1, 0, 95))}${fRow(tl('slides', 'Crop bottom %'), num('crop-b', Math.round((1 - crop[1] - crop[3]) * 100), 1, 0, 95))}</div>
@@ -801,20 +895,20 @@ export function mountSlides(host, ctx) {
         <label class="fp-row fp-wide"><span>${tr('slides.alt-text')}</span><input class="input" type="text" data-fk="alt" value="${esc(a.alt ?? o.alt ?? '')}" placeholder="${tr('slides.describe-the-picture-for-screen-reader')}"></label>
         <div class="fp-btns"><button class="btn" type="button" data-fa="replace">${tr('slides.replace')}</button><button class="btn" type="button" data-fa="natural">${tr('slides.reset-size')}</button><button class="btn" type="button" data-fa="reset-adjust">${tr('slides.reset-adjustments')}</button></div></section>`;
     }
-    if (only('path') && a.points) h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
-    if (only('icon')) h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
+    if (only('path') && a.points) h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}</h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
+    if (only('icon')) h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}</h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
     if (only('smartart')) h += `<section class="fp-sec"><h3>Diagram</h3>${fRow(tl('slides', 'Type'), sel('type', a.type || 'process', SMART_TYPES))}${fRow(tl('slides', 'Colour'), col('fill', a.fill, '#1f1f1f'))}<p class="fp-note">Double-click the diagram to edit its list. Indent an item to make a sub-item.</p><div class="fp-btns"><button class="btn" type="button" data-fa="explode">Convert to shapes</button><button class="btn" type="button" data-fa="sm-box">Convert to text box</button></div></section>`;
     if (only('box') && /^\s*[-*+]\s/m.test(o.body || '')) h += `<section class="fp-sec"><h3>List</h3><div class="fp-btns"><button class="btn" type="button" data-fa="to-smartart">Convert to diagram…</button></div></section>`;
     { // link: where a click goes when presenting
       const L = String(a.link || ''); const kind = !L ? '' : ['next', 'prev', 'first', 'last', 'end', 'back'].includes(L) ? L : /^slide:/.test(L) ? 'slide' : /^\[\[/.test(L) ? 'doc' : 'url';
       const val = kind === 'slide' ? L.slice(6) : kind === 'doc' ? L.replace(/^\[\[|\]\]$/g, '') : kind === 'url' ? L : '';
-      h += `<section class="fp-sec"><h3>${tr('slides.link')}h3>${fRow('Goes to', sel('link-kind', kind, [['', 'Nothing'], ['next', 'Next slide'], ['prev', 'Previous slide'], ['first', 'First slide'], ['last', 'Last slide'], ['slide', 'Slide number…'], ['back', 'Last slide viewed'], ['end', 'End of show'], ['url', 'Web address…'], ['doc', 'Folio document…']]))}${['slide', 'url', 'doc'].includes(kind) ? fRow(kind === 'slide' ? 'Slide' : kind === 'url' ? 'Address' : 'Document', `<input class="input" data-fk="link-value" value="${esc(val)}" placeholder="${kind === 'slide' ? '3' : kind === 'url' ? 'https://…' : 'Budget or Budget#Totals'}">`) : ''}<p class="fp-note">Links work when presenting and in PowerPoint.</p></section>`;
+      h += `<section class="fp-sec"><h3>${tr('slides.link')}</h3>${fRow('Goes to', sel('link-kind', kind, [['', 'Nothing'], ['next', 'Next slide'], ['prev', 'Previous slide'], ['first', 'First slide'], ['last', 'Last slide'], ['slide', 'Slide number…'], ['back', 'Last slide viewed'], ['end', 'End of show'], ['url', 'Web address…'], ['doc', 'Folio document…']]))}${['slide', 'url', 'doc'].includes(kind) ? fRow(kind === 'slide' ? 'Slide' : kind === 'url' ? 'Address' : 'Document', `<input class="input" data-fk="link-value" value="${esc(val)}" placeholder="${kind === 'slide' ? '3' : kind === 'url' ? 'https://…' : 'Budget or Budget#Totals'}">`) : ''}<p class="fp-note">Links work when presenting and in PowerPoint.</p></section>`;
     }
     if (only('zoom')) {
       const list = deck.slides.filter((x) => !x.master); const secs = [...new Set(list.map((x) => x.section).filter(Boolean))];
       h += `<section class="fp-sec"><h3>Zoom</h3>${fRow('Shows', sel('zoom-to', a.section ? 'section:' + a.section : 'slide:' + (a.slide || ''), [...list.map((x) => ['slide:' + x.number, `Slide ${x.number}${x.title ? ' · ' + x.title.slice(0, 30) : ''}`]), ...secs.map((n) => ['section:' + n, `Section ${n}`])]))}${fRow('Return here', `<input type="checkbox" data-fk="return"${a.return === 'false' ? '' : ' checked'}>`)}<p class="fp-note">When presenting, a click on the zoom opens the slide or section, then comes back.</p></section>`;
     }
-    if (only('media')) h += `<section class="fp-sec"><h3>${tr('slides.playback')}h3>${fRow(tl('slides', 'Loop'), `<input type="checkbox" data-fk="loop"${a.loop === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Muted'), `<input type="checkbox" data-fk="muted"${a.muted === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Start when the slide shows'), `<input type="checkbox" data-fk="autoplay"${a.autoplay === 'true' ? ' checked' : ''}>`)}</section>`;
+    if (only('media')) h += `<section class="fp-sec"><h3>${tr('slides.playback')}</h3>${fRow(tl('slides', 'Loop'), `<input type="checkbox" data-fk="loop"${a.loop === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Muted'), `<input type="checkbox" data-fk="muted"${a.muted === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Start when the slide shows'), `<input type="checkbox" data-fk="autoplay"${a.autoplay === 'true' ? ' checked' : ''}>`)}</section>`;
     const focusKey = document.activeElement?.closest?.('.sl-format') ? document.activeElement.dataset.fk : null;
     fpane.innerHTML = h;
     if (focusKey) fpane.querySelector(`[data-fk="${focusKey}"]`)?.focus();
@@ -851,6 +945,18 @@ export function mountSlides(host, ctx) {
     if (k === 'zoom-to') { const [t, ...rest] = v.split(':'); const x = rest.join(':'); return each((o) => (o.kind === 'zoom' ? (t === 'section' ? { section: x, slide: null } : { slide: x, section: null }) : null)); }
     if (k === 'return') return each((o) => (o.kind === 'zoom' ? { return: el.checked ? null : 'false' } : null));
     if (k === 'opacity') return each(() => ({ opacity: parseFloat(v) >= 1 ? null : parseFloat(v) }));
+    if (k.startsWith('tfx-')) { // outline=colour,width  glow=colour,size  gradient=from,to,angle
+      const val = (n) => (fpane.querySelector(`[data-fk="${n}"]`)?.value || '').trim();
+      const pair = (c, n) => (c ? (n ? `${c},${n}` : c) : null);
+      const g1 = val('tfx-gr-1'), g2 = val('tfx-gr-2'), ga = val('tfx-gr-a');
+      // the stops between From and To stay as written; From alone picks a To, so the choice shows at once
+      const cur = String(objs[selected[0]]?.attrs.gradient || '').split(',').map((x) => x.trim()); if (/^-?\d+(\.\d+)?$/.test(cur.at(-1) || '') && cur.length > 2) cur.pop();
+      const mid = cur.length > 2 ? cur.slice(1, -1) : [];
+      const gradient = g1 ? [g1, ...mid, g2 || (g1 === 'blue' ? 'purple' : 'blue')].join(',') + (ga ? ',' + ga : '') : null;
+      const patch = k.startsWith('tfx-ol') ? { outline: pair(val('tfx-ol-c'), val('tfx-ol-w')) } : k.startsWith('tfx-gl') ? { glow: pair(val('tfx-gl-c'), val('tfx-gl-r')) } : { gradient: gradient && parseGradient(gradient) ? gradient : null };
+      return each((o) => (o.kind === 'box' || o.kind === 'shape' ? patch : null));
+    }
+    if (k === 'columns') return each((o) => (o.kind === 'box' || o.kind === 'shape' ? { columns: parseInt(v, 10) >= 2 ? Math.min(6, parseInt(v, 10)) : null } : null));
     return each(() => ({ [k]: v === '' ? null : v }));
   }
   fpane.addEventListener('change', (e) => { const el = e.target.closest('[data-fk]'); if (el) fpWrite(el.dataset.fk, el); });
@@ -1346,7 +1452,7 @@ export function mountSlides(host, ctx) {
   async function exportPdf() {
     try {
       const body = await resolvedHtml();
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}@page{size:${deck.width}px ${deck.height}px;margin:0}html,body{margin:0}${slidesCss}.slide{page-break-after:always;break-after:page}</style></head><body>${body}</body></html>`;
+      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}@page{size:${deck.width}px ${deck.height}px;margin:0}html,body{margin:0}${tokensCss}${slidesCss}.slide{page-break-after:always;break-after:page}</style></head><body>${body}</body></html>`;
       const out = await ctx.exportPdf(html);
       if (out) ctx.toast(tr('slides.slides-exported-to-pdf'));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
@@ -1357,7 +1463,7 @@ export function mountSlides(host, ctx) {
       const { handoutHtml } = await import('./slides-handouts.js');
       const box = await resolvedBox(deck.shown.map((s) => renderSlide(deck, s)).join(''));
       const slidesHtml = [...box.querySelectorAll(':scope > section.slide')].map((el) => el.outerHTML);
-      const html = handoutHtml({ deck, slides: deck.shown, slidesHtml, perPage, notes, css: slidesCss, fonts: await fontFaces({ inline: true }), title: deck.global.title || deck.shown[0]?.title || '' });
+      const html = handoutHtml({ deck, slides: deck.shown, slidesHtml, perPage, notes, css: tokensCss + slidesCss, fonts: await fontFaces({ inline: true }), title: deck.global.title || deck.shown[0]?.title || '' });
       const out = await ctx.exportPdf(html, { suffix: notes ? 'notes' : 'handouts' });
       if (out) ctx.toast(notes ? 'Notes pages exported to PDF.' : 'Handouts exported to PDF.');
     } catch (e) { ctx.toast(`Export failed. ${e.message}`, { kind: 'error' }); }

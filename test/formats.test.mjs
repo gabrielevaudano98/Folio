@@ -911,6 +911,130 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   assert.equal(Object.keys(M.TRANSITIONS).length >= 24, true); for (const t of Object.keys(M.TRANSITIONS)) assert.equal(M.transitionFrames(t).length, 2); for (const e of Object.keys(M.EFFECTS)) assert(M.keyframes(M.parseAnim(`#x ${e}`)).length >= 2); ok('24+ transitions and every effect have keyframes');
 }
 
+// incremental lists (Marp fragmented lists) and Marp transition names (#9)
+{
+  const M = await import('../src/renderer/slides-motion.js');
+  const { fragmentCount } = await import('../src/renderer/slides-core.js');
+  const src = '---\nmarp: true\ntransition: push\n---\n\n# Steps\n\n* one\n* two\n  * two, deeper\n\n- not built\n\n1) first\n2) second\n\n1. not built\n\n::: box #b x=80 y=80 w=400 h=200\n* in a box\n:::\n\n---\n\n<!-- _transition: iris-in 1s -->\n\n```\n* code is text\n```\n\n<!-- master -->\n';
+  const d = parseDeck(src);
+  assert.deepEqual(d.slides.map(fragmentCount), [6, 0]); ok('fragmented lists: * bullets and 1) numbers build (nested ones too, in boxes too); -, + and 1. lists and code do not');
+  const fm0 = parseFrontmatter(src); assert.equal(joinDeck(fm0.raw, splitSlides(fm0.body)), src); ok('a deck with fragmented lists and Marp transitions round-trips byte for byte');
+  const builds = M.withFragments(d.slides[0].animations, 6); assert.equal(builds[0].target, M.FRAGMENTS); assert.equal(builds[0].effect, 'appear'); assert.equal(M.withFragments([], 0).length, 0);
+  assert.equal(M.buildSteps(M.withFragments([M.parseAnim('#b fade-in')], 3), (a) => (a.target === M.FRAGMENTS ? 3 : 1)).length, 4); ok('fragmented items build one per click before the slide\'s own animation lines');
+  assert.deepEqual(M.hiddenAtStart(builds).map((a) => a.target), [M.FRAGMENTS]); ok('fragmented items start hidden');
+  assert.deepEqual(M.parseTransition(d.global.transition), { name: 'push-left', duration: 0.5 }); assert.equal(d.slides[1].transition, 'iris-in 1s'); assert.deepEqual(M.parseTransition(d.slides[1].transition), { name: 'iris', duration: 1 });
+  for (const [marp, folio] of Object.entries(M.MARP_TRANSITIONS)) { assert(M.TRANSITIONS[folio], `${marp} maps to a Folio transition`); assert.equal(M.parseTransition(marp).name, folio); }
+  assert.equal(M.parseTransition('no-such-thing').name, 'fade'); ok('Marp transition names (push, cover, iris-in, …) and _transition play as the nearest Folio transition; unknown names fade');
+  const PM = await import('../src/renderer/slides-pptx-motion.js');
+  const O = await import('../src/renderer/slides-objects.js');
+  assert.deepEqual(O.listMarkers('* a\n  * b\n1) c'), { bullet: '*', ordered: ')' }); assert.deepEqual(O.listMarkers('- a\n* b\n1. c\n2) d'), { bullet: 'mixed', ordered: 'mixed' }); assert.deepEqual(O.listMarkers('Text *em* here'), { bullet: null, ordered: null });
+  assert.equal(O.keepMarkers('- a\n  - b\n\n1. c\n2. d\n\n- new', { bullet: '*', ordered: ')' }), '* a\n  * b\n\n1) c\n2) d\n\n* new'); assert.equal(O.keepMarkers('- a\n1. b', { bullet: '-', ordered: '.' }), '- a\n1. b'); ok('the on-canvas editor keeps * and 1) markers of a box that builds; mixed markers are detected');
+  assert.equal(PM.transitionXml('wipe 0.3s'), '<p:transition spd="fast"><p:wipe dir="l"/></p:transition>'); ok('a Marp transition exports as the matching PowerPoint transition');
+  const X = await import('../src/renderer/slides-pptx.js');
+  const runs = [{ text: 'Title', options: { breakLine: true } }, { text: 'one', options: { _frag: 1, breakLine: true } }, { text: 'two ', options: { _frag: 2 } }, { text: 'bold', options: { _frag: 2, bold: true, breakLine: true } }, { text: 'line', options: { _frag: 3, breakLine: true } }, { text: 'wrapped', options: { _frag: 3, breakLine: true } }, { text: 'plain', options: {} }];
+  assert.deepEqual(X.fragmentRanges(runs), [[1, 1], [2, 2], [3, 4]]); assert(runs.every((r) => !('_frag' in r.options))); ok('fragmented items map to the PowerPoint paragraphs pptxgenjs writes (runs and line breaks counted), and the marks come off');
+  const slideXml = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p><a:r><a:t>T</a:t></a:r></a:p><a:p></a:p><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="!!b"/></p:nvSpPr><p:txBody><a:p></a:p></p:txBody></p:sp>';
+  const ft = PM.fragmentTargets(slideXml, [{ name: 'folio-body', ranges: [[1, 1], [2, 2]] }, { name: '!!b', ranges: [[0, 0]] }, { name: 'missing', ranges: [[0, 0]] }]);
+  assert.deepEqual(ft, [{ spid: '2', paras: 3, pick: [[1, 1], [2, 2]] }, { spid: '5', paras: 1, pick: [[0, 0]] }]);
+  const tx = PM.timingXml(M.withFragments([M.parseAnim('#b pulse')], 3), { ...PM.shapeIndex(slideXml), [M.FRAGMENTS]: ft });
+  assert.deepEqual([...tx.matchAll(/<p:pRg st="(\d+)" end="(\d+)"\/>/g)].map((m) => [+m[1], +m[2], m.index]).map(([a, b]) => [a, b]), [[1, 1], [2, 2], [0, 0]]);
+  assert.equal((tx.match(/nodeType="clickEffect"/g) || []).length, 4); assert.match(tx, /<p:bldP spid="2" grpId="0" build="p"/); ok('PowerPoint export: each fragmented item is its own click, by paragraph, before the slide\'s animations');
+}
+
+// rulers and Place: a block of the slide text becomes a free box in one minimal edit (#92)
+{
+  const { flowBlocks, placeFlowBlock } = await import('../src/renderer/slides-core.js');
+  const chunk = '\n<!-- layout: title -->\n# Big title <!-- note -->\n\nIntro line\n\n- One\n- Two\n\n::: box #a x=1 y=2 w=3 h=4\nIn a box\n:::\n\n> Quote\n';
+  const bl = flowBlocks(chunk);
+  assert.deepEqual(bl.map((b) => [b.k, b.type, b.from, b.to, b.clean]), [[0, 'heading', 2, 2, true], [1, 'paragraph', 4, 4, true], [2, 'bullet_list', 6, 7, true], [3, 'blockquote', 13, 13, true]]);
+  ok('flowBlocks finds the top-level blocks of the slide text and their lines, skipping directives and placed objects');
+  const placed = placeFlowBlock(chunk, 2, { x: 80.4, y: 200, w: 400, h: 90.6 });
+  assert.equal(placed, '\n<!-- layout: title -->\n# Big title <!-- note -->\n\nIntro line\n\n::: box #a x=1 y=2 w=3 h=4\nIn a box\n:::\n\n> Quote\n\n::: box #box-1 x=80 y=200 w=400 h=91\n- One\n- Two\n:::\n');
+  ok('Place moves the block\'s lines unchanged into a new ::: box at whole pixels; the rest of the slide is byte-identical');
+  assert.equal(placeFlowBlock(chunk, 0, { x: 0, y: 0, w: 10, h: 10 }, { align: 'center' }).match(/::: box #box-1 .*\n# Big title <!-- note -->\n:::/)[0].split('\n')[0], '::: box #box-1 x=0 y=0 w=10 h=10 align=center');
+  const deck = '---\nmarp: true\n---\n\n' + placed; const fm = parseFrontmatter(deck); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), deck);
+  assert.deepEqual(parseDeck(deck).slides[0].objects.map((o) => o.id), ['a', 'box-1']); ok('a placed block round-trips and parses as a box; alignment is carried as align=');
+  const mixed = 'Text\n::: box #x x=0 y=0 w=1 h=1\nB\n:::\nmore text';
+  assert.deepEqual(flowBlocks(mixed).map((b) => [b.from, b.to, b.clean]), [[0, 4, false]]); assert.equal(placeFlowBlock(mixed, 0, { x: 0, y: 0, w: 1, h: 1 }), mixed);
+  assert.equal(placeFlowBlock(chunk, 9, { x: 0, y: 0, w: 1, h: 1 }), chunk); ok('a block that shares lines with a placed object (or does not exist) is left alone');
+  const { withoutComments } = await import('../src/renderer/slides-core.js');
+  assert.equal(withoutComments('a <!-- x --> b <!--y-->c'), 'a  b c'); assert.equal(withoutComments('no comments'), 'no comments');
+  for (const tricky of ['a <!-- open', '<!<!-- x -->-- y', '<!--<!-- x -->', 'x <!-- a --> <!-- b']) assert.equal(withoutComments(tricky), tricky === '<!--<!-- x -->' ? '' : null, tricky);
+  const sneaky = '\n# Title <!-- note\n\nText\n'; assert(!flowBlocks(sneaky).some((b) => b.clean && b.from <= 1 && b.to >= 1)); assert.equal(placeFlowBlock(sneaky, 0, { x: 0, y: 0, w: 1, h: 1 }), sneaky);
+  ok('comments are taken out one at a time up to the first -->; a line left with an open or rebuilt <!-- is never treated as plain text, so it is not moved');
+}
+
+// per-word colour and size, WordArt-style effects and text columns (#93)
+{
+  const SP = await import('../src/renderer/slides-span.js');
+  assert.deepEqual(SP.parseSpanAttrs('color=red bg=yellow'), { color: 'red', bg: 'yellow' }); // the page syntax, unchanged
+  assert.deepEqual(SP.parseSpanAttrs('size=48 color=#0a5c36 outline=#111,2 glow=yellow,10 text-shadow=soft gradient=red,blue,45'), { size: '48', color: '#0a5c36', outline: '#111,2', glow: 'yellow,10', 'text-shadow': 'soft', gradient: 'red,blue,45' });
+  for (const bad of ['foo=1', 'color=rebeccapurple', 'size=big', 'size=1000', 'outline=#111,2,3', 'gradient=red', 'text-shadow=huge', 'color=red color=blue', 'color=red;x:1', '']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
+  ok('a styled word takes the page keys (color, bg) and more (size, outline, glow, text-shadow, gradient); anything unknown or malformed is plain text');
+  assert.deepEqual(SP.spanCss({ color: 'red', size: '48' }), ['color:var(--content-red)', '-webkit-text-fill-color:currentColor', 'font-size:48px']); assert.equal(SP.colorCss('blue', true), 'var(--content-blue-bg)');
+  const fx = SP.effectCss({ outline: '#111,3', glow: 'yellow', 'text-shadow': 'hard', gradient: 'red,#00f' });
+  assert.deepEqual(fx.css, ['-webkit-text-stroke:3px #111', 'paint-order:stroke fill', 'text-shadow:0 0 10px var(--content-yellow), 0 0 20px var(--content-yellow), 3px 3px 0 rgba(0,0,0,.85)']);
+  assert.equal(fx.grad, 'linear-gradient(90deg, var(--content-red), #00f)'); assert.equal(SP.columnsCss({ columns: '3', gap: '20' }), 'column-count:3;column-gap:20px'); assert.equal(SP.columnsCss({ columns: '1' }), null);
+  ok('author colours are --content-* tokens; effects become text-stroke, text-shadow and a clipped gradient; columns=N gap= become CSS columns');
+  const src = '---\nmarp: true\n---\n\n# A [big]{size=96 color=red} word, [this]{color=blue bg=yellow} and [x]{nope=1}\n\n::: box #art x=80 y=300 w=700 h=160 outline=#111,2 gradient=red,blue,90 columns=2 gap=24 text-shadow=soft glow=pink,8\nWord[Art]{gradient=green,purple}\n:::\n';
+  const fm = parseFrontmatter(src); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), src);
+  const art = parseDeck(src).slides[0].objects[0]; assert.deepEqual([art.attrs.outline, art.attrs.gradient, art.attrs.columns, art.attrs['text-shadow'], art.attrs.glow], ['#111,2', 'red,blue,90', '2', 'soft', 'pink,8']);
+  const moved = setObjectAttrs(splitSlides(fm.body)[0], 0, { x: 100 }); assert.match(moved, /^::: box #art x=100 y=300 w=700 h=160 outline=#111,2 gradient=red,blue,90 columns=2 gap=24 text-shadow=soft glow=pink,8$/m);
+  ok('a deck with styled words, box effects and columns round-trips byte for byte; moving the box keeps every attribute');
+  const { SlideSpan } = await import('../src/renderer/slides-text.js');
+  const StarterKit = (await import('@tiptap/starter-kit')).default; const Highlight = (await import('@tiptap/extension-highlight')).default;
+  const ext = [StarterKit.configure({ codeBlock: false }), Highlight, SlideSpan]; const mgr = new MarkdownManager({ extensions: ext, markedOptions: { gfm: true } });
+  const viaEditor = (m) => mgr.serialize(getSchema(ext).nodeFromJSON(mgr.parse(m)).toJSON());
+  for (const m of ['A [big **bold**]{size=72 color=red} word', '- [one]{gradient=red,blue,0 outline=#111,2}\n- two', '[a]{color=red} and [b]{glow=yellow,10 size=40}']) assert.equal(viaEditor(m), m);
+  ok('the on-canvas text editor keeps styled words exactly as written (keys in their order)');
+  const X = await import('../src/renderer/slides-pptx.js');
+  assert.deepEqual(X.parseTextShadow('rgb(255, 204, 0) 0px 0px 12px, rgba(0, 0, 0, 0.85) 3px 3px 0px'), [{ color: 'rgb(255, 204, 0)', x: 0, y: 0, blur: 12 }, { color: 'rgba(0, 0, 0, 0.85)', x: 3, y: 3, blur: 0 }]);
+  assert.deepEqual(X.parseLinearGradient('linear-gradient(45deg, oklch(0.5 0.17 25), rgb(0, 0, 255) 100%)'), { angle: 45, stops: ['oklch(0.5 0.17 25)', 'rgb(0, 0, 255)'] });
+  const rpr = '<a:r><a:rPr lang="x-fx-1" altLang="en-US" sz="2400" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:effectLst><a:glow rad="1"><a:srgbClr val="FFCC00"/></a:glow></a:effectLst><a:latin typeface="Inter"/></a:rPr><a:t>Hi</a:t></a:r><a:rPr lang="x-fx-2" altLang="en-US" dirty="0"/>';
+  const done = X.applyTextFx(rpr, { 1: { gradient: { angle: 180, stops: ['FF0000', '0000FF'] }, shadow: { color: '000000', alpha: 0.5, blur: 4, dist: 2, dir: 90 } } });
+  assert.equal(done, '<a:r><a:rPr lang="en-US" sz="2400" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill><a:effectLst><a:glow rad="1"><a:srgbClr val="FFCC00"/></a:glow><a:outerShdw blurRad="38100" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:outerShdw></a:effectLst><a:latin typeface="Inter"/></a:rPr><a:t>Hi</a:t></a:r><a:rPr lang="en-US" dirty="0"/>');
+  ok('PowerPoint export: a gradient fill replaces the run colour and a shadow joins the glow, in schema order; markers come off');
+  const sp = '<p:sp><p:nvSpPr><p:cNvPr id="4" name="!!cols"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"></a:bodyPr></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="other"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square"/></p:txBody></p:sp>';
+  assert.equal(X.applyColumns(sp, [{ name: '!!cols', n: 2, gap: 24 }]), sp.replace('<a:bodyPr wrap="square" rtlCol="0">', '<a:bodyPr wrap="square" rtlCol="0" numCol="2" spcCol="228600">'));
+  ok('PowerPoint export: text columns are numCol and spcCol on the box\'s text body');
+}
+
+// review fixes on the slides leftovers (#9, #92, #93)
+{
+  const O = await import('../src/renderer/slides-objects.js'); const M = await import('../src/renderer/slides-motion.js'); const PM = await import('../src/renderer/slides-pptx-motion.js');
+  const C = await import('../src/renderer/slides-core.js'); const SP = await import('../src/renderer/slides-span.js'); const X = await import('../src/renderer/slides-pptx.js');
+  assert.deepEqual(O.listMarkers('* one\n* two\n\n- - -\n\n***\n'), { bullet: '*', ordered: null }); assert.deepEqual(O.listMarkers('> * quoted\n> - other'), { bullet: 'mixed', ordered: null });
+  ok('list markers: rules (- - -, ***) are not items; lists in quotes count');
+  assert.equal(C.fragmentCount(C.parseDeck('> * a\n> * b\n').slides[0]), 2); ok('incremental items in a quote are counted');
+  for (const bad of ['text-shadow=constructor', 'text-shadow=toString', 'gradient=red,,blue', 'gradient=,red,blue']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
+  assert.deepEqual(SP.effectCss({ 'text-shadow': 'constructor' }).css, []); ok('only real effect names and complete gradients make a styled word');
+  const { SlideSpan, patchSpanAttrs } = await import('../src/renderer/slides-text.js');
+  const StarterKit = (await import('@tiptap/starter-kit')).default; const ext = [StarterKit.configure({ codeBlock: false }), SlideSpan]; const mgr = new MarkdownManager({ extensions: ext, markedOptions: { gfm: true } });
+  const viaEditor = (m) => mgr.serialize(getSchema(ext).nodeFromJSON(mgr.parse(m)).toJSON());
+  assert.equal(viaEditor('[word]{ color=red  size=40 }'), '[word]{ color=red  size=40 }'); assert.match(viaEditor('x [a\\]b]{color=red} y'), /\]\{color=red\}/);
+  assert.equal(patchSpanAttrs('color=red size=40', 'glow', 'yellow,10'), 'color=red size=40 glow=yellow,10'); assert.equal(patchSpanAttrs('size=40', 'color', 'blue'), 'size=40 color=blue'); assert.equal(patchSpanAttrs('color=red', 'color', null), '');
+  ok('the editor keeps a span\'s attribute text as written (spaces too) and finds spans with escaped brackets; a style patch keeps each run\'s other keys');
+  const one = M.withFragments([M.parseAnim('#b fade-in')], 1);
+  const tx = PM.timingXml(one, { ...PM.shapeIndex('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="!!b"/></p:nvSpPr></p:sp>'), [M.FRAGMENTS]: [{ spid: '2', paras: 2, pick: [[1, 1]] }] });
+  assert.match(tx, /<p:pRg st="1" end="1"\/>/); ok('PowerPoint export: a lone incremental item builds its own paragraph, not the whole text box');
+  const lead = M.withFragments([M.parseAnim('#a fade-in after'), M.parseAnim('#b fade-in')], 2);
+  assert.deepEqual(lead.map((a) => a.target), ['a', M.FRAGMENTS, 'b']); ok('lines that start with the slide still do; the incremental items take the clicks after them');
+  const ft = PM.fragmentTargets('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp>', [{ name: 'folio-body', nth: 1, ranges: [[0, 0], [1, 1]] }]);
+  assert.deepEqual(ft, [{ spid: '3', paras: 2, pick: [[0, 0], [1, 1]] }]); ok('PowerPoint export: an incremental list after another frame of the same name is found by its place');
+  const ent = C.parseDeck('* one\n\n::: box #n x=0 y=0 w=10 h=10\n* a\n* b\n:::\n\n<!--\nanimate: #n fade-in\n-->\n').slides[0];
+  assert.deepEqual([...C.enteringIds(ent.animations)], ['n']); assert.equal(C.fragmentCount(ent), 1);
+  assert.equal(C.fragmentCount(C.parseDeck('* one\n* two\n\n<!--\nanimate: body fade-in\n-->\n').slides[0]), 0); ok('items inside an object that enters by animation appear with it, not one per click');
+  const crlf = '\r\n## Head\r\n\r\nText\r\n'; const placed = C.placeFlowBlock(crlf, 0, { x: 1, y: 2, w: 3, h: 4 });
+  assert.notEqual(placed, crlf); assert(!/(^|[^\r])\n/.test(placed), JSON.stringify(placed)); assert.match(placed, /::: box #box-1 x=1 y=2 w=3 h=4\r\n## Head\r\n:::/); ok('Place on a CRLF slide writes CRLF lines only');
+  assert.deepEqual(C.phFlowMap('Intro\n\n# Title\n\n- a\n- b', '# Title', 'Intro\n\n- a\n- b'), { title: [1], rest: [0, 2] }); assert.equal(C.phFlowMap('a\n# T\nb', '# T', 'a\nb').rest, null);
+  ok('placeholder text is numbered as the whole slide text is, so Place finds it; where taking the title out changes the rest, it is not offered');
+  const { showSteps } = await import('../src/renderer/slides-anim-pane.js');
+  const st = showSteps(C.parseDeck('* a\n* b\n\n::: box #x x=0 y=0 w=1 h=1\nX\n:::\n\n<!--\nanimate: #x pulse\n-->\n').slides[0]);
+  assert.equal(st.length, 3); assert.equal(st[2][0].anim.target, 'x'); ok('the Animations pane numbers clicks as the show plays them, incremental items first');
+  const faded = X.applyTextFx('<a:rPr lang="x-fx-1" altLang="en-US" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln></a:rPr>', { 1: { lineAlpha: 0.5 } });
+  assert.equal(faded, '<a:rPr lang="en-US" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln></a:rPr>'); ok('PowerPoint export: a faded box fades its text outline too');
+}
+
 // interactivity: links, zooms, custom shows, auto-advance
 {
   const lt = fx('Links.slides.md'); const ld = parseDeck(lt);

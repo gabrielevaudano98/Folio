@@ -169,3 +169,16 @@
   --content-red: oklch(76% 0.14 25);
   --content-red-bg: oklch(32% 0.068 25);
 }
+
+.slide { /* slides: the author palette ([word]{color=red}) on a slide follows the slide, not the app mode: light values on light slides */
+  --content-gray: oklch(50% 0.00 0); --content-gray-bg: oklch(93% 0.000 0); --content-brown: oklch(50% 0.06 55); --content-brown-bg: oklch(93% 0.017 55);
+  --content-orange: oklch(50% 0.15 55); --content-orange-bg: oklch(93% 0.043 55); --content-yellow: oklch(50% 0.15 90); --content-yellow-bg: oklch(93% 0.043 90);
+  --content-green: oklch(50% 0.13 150); --content-green-bg: oklch(93% 0.037 150); --content-blue: oklch(50% 0.14 250); --content-blue-bg: oklch(93% 0.040 250);
+  --content-purple: oklch(50% 0.14 300); --content-purple-bg: oklch(93% 0.040 300); --content-pink: oklch(50% 0.14 350); --content-pink-bg: oklch(93% 0.040 350);
+  --content-red: oklch(50% 0.17 25); --content-red-bg: oklch(93% 0.049 25); }
+.slide.theme-graphite, .slide.cls-invert { /* and dark values on dark slides */
+  --content-gray: oklch(76% 0.00 0); --content-gray-bg: oklch(32% 0.000 0); --content-brown: oklch(76% 0.05 55); --content-brown-bg: oklch(32% 0.024 55);
+  --content-orange: oklch(76% 0.12 55); --content-orange-bg: oklch(32% 0.060 55); --content-yellow: oklch(76% 0.12 90); --content-yellow-bg: oklch(32% 0.060 90);
+  --content-green: oklch(76% 0.10 150); --content-green-bg: oklch(32% 0.052 150); --content-blue: oklch(76% 0.11 250); --content-blue-bg: oklch(32% 0.056 250);
+  --content-purple: oklch(76% 0.11 300); --content-purple-bg: oklch(32% 0.056 300); --content-pink: oklch(76% 0.11 350); --content-pink-bg: oklch(32% 0.056 350);
+  --content-red: oklch(76% 0.14 25); --content-red-bg: oklch(32% 0.068 25); }
