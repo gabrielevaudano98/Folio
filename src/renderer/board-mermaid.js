@@ -188,6 +188,10 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     const gone = model.nodes.filter((n) => !keep.has(n.id) && !n.implicit).map((n) => n.id);
     if (gone.length) ops.push({ op: 'remove', ids: gone });
   }
+  // a board that was empty takes the flowchart's direction: its shapes are laid out that way (and pinned) in the same
+  // batch, since the board's own direction is a front-matter setting the canvas does not rewrite. On a board that has
+  // shapes, new ones are placed by the board's own direction.
+  if (!model.nodes.length && ops.length && parsed.direction) ops.push({ op: 'layout', dir: parsed.direction });
   return ops;
 }
 

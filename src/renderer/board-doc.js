@@ -31,12 +31,33 @@ const EDGE_TYPE_KEYS = new Set(['line', 'start', 'end']);
 export const OPS = ['<->', '..|>', '-|>', '*--', 'o--', '-->', '..>', '->', '--', '..']; // longest first
 export const PORTS = ['top', 'right', 'bottom', 'left'];
 export const ID_RE = /^[A-Za-z_][\w-]*$/;
-const OP_SRC = OPS.map((o) => o.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&')).join('|');
-const HEAD_RE = new RegExp(`^\\s*([\\w.-]+?(?:\\s*,\\s*[\\w.-]+?)*)\\s*(${OP_SRC})\\s*`);
+const isIdChar = (c) => c != null && /[\w.-]/.test(c);
+const skipWs = (s, p) => { while (p < s.length && /\s/.test(s[p])) p++; return p; };
+/**
+ * The start of a connector line: a group of ids (`a`, `a.right`, `a, b`) and the operator after it, scanned by hand
+ * (operators are found with startsWith, so no pattern is built from them). The ids end at the first place an operator
+ * can start, as a lazy match would: `foo-- bar` is `fo` `o--` `bar`. Returns { group, op, len } or null.
+ */
+function connectorHead(s) {
+  let p = skipWs(s, 0); const gs = p;
+  for (;;) {
+    if (!isIdChar(s[p])) return null;
+    p++;
+    for (;;) {
+      const q = skipWs(s, p), op = OPS.find((o) => s.startsWith(o, q));
+      if (op) return { group: s.slice(gs, p), op, len: skipWs(s, q + op.length) };
+      if (s[q] === ',') { p = skipWs(s, q + 1); break; }
+      if (!isIdChar(s[p])) return null;
+      p++;
+    }
+  }
+}
 const LAST_RE = /^\s*([\w.-]+(?:\s*,\s*[\w.-]+)*)/;
 const NODE_HEAD = /^(\s*)([A-Za-z_][\w-]*)\s*:/;
-const unq = (s) => (s ?? '').replace(/\\"/g, '"').replace(/\\n/g, '\n');
-export const quote = (s) => `"${String(s).replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
+// inside a quoted label \" is a quote, \n a line break and \\ a backslash; decoded in one pass, so \\n stays a backslash
+// and an n, and any other backslash (from an older file) is kept as it is
+const unq = (s) => (s ?? '').replace(/\\(["n\\])/g, (m, c) => (c === 'n' ? '\n' : c));
+export const quote = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n')}"`;
 const num = (v) => Math.round(Number(v));
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 
@@ -168,9 +189,9 @@ function parseCodeLine(raw) {
   // a connector line: groups of ids joined by operators, then label, tags, {data}, =id
   let rest = raw, at = 0; const groups = [], ops = [];
   for (;;) {
-    const h = HEAD_RE.exec(rest);
+    const h = connectorHead(rest);
     if (!h) break;
-    groups.push(h[1]); ops.push(h[2]); at += h[0].length; rest = raw.slice(at);
+    groups.push(h.group); ops.push(h.op); at += h.len; rest = raw.slice(at);
   }
   if (!ops.length) {
     const w = raw.match(/^\s*([A-Za-z_][\w-]*)\s+([a-z-]+)\b/);
@@ -272,8 +293,9 @@ export function parseBoardDoc(text) {
       if (/^\s*<!--\s*board-view\b/.test(lines[i].t)) { vo = i; break; }
     }
     if (vo >= 0) {
-      if (/-->\s*$/.test(lines[vo].t)) vc = vo;
-      else { for (let i = vo + 1; i < lines.length; i++) if (lines[i].t.trim() === '-->') { vc = i; break; } }
+      // the comment ends where HTML ends it: at the first --> or --!> (a Markdown viewer shows whatever follows)
+      if (commentEnd(lines[vo].t, lines[vo].t.indexOf('<!--') + 4) >= 0) vc = vo;
+      else { for (let i = vo + 1; i < lines.length; i++) if (commentEnd(lines[i].t) >= 0) { vc = i; break; } }
       if (vc < 0) { viewTruncated = true; vc = lines.length; warnings.push({ line: vo + 1, msg: 'The board-view section has no closing -->; shapes it cannot place use auto layout', kind: 'view' }); }
     }
   }
@@ -714,6 +736,11 @@ export function separateLayout(text) {
 const NODE_FIELDS = ['shape', 'label', 'parent', 'tags', 'data', 'body', 'x', 'y', 'w', 'h', 'sized', 'auto', 'style', 'locked'];
 const EDGE_FIELDS = ['from', 'fromPort', 'to', 'toPort', 'op', 'label', 'tags', 'data', 'line', 'start', 'end', 'style', 'via', 'id'];
 const eq = (a, b) => J(a ?? null) === J(b ?? null);
+/** where an HTML comment closes in a line (`-->` or `--!>`), searched from a position; -1 when it does not close there */
+export function commentEnd(t, from = 0) {
+  const a = t.indexOf('-->', from), b = t.indexOf('--!>', from);
+  return a < 0 ? b : b < 0 ? a : Math.min(a, b);
+}
 /** the lines outside the board block and its view section (title, prose, notes) */
 function proseOf(doc) {
   const L = doc.lines.map((l) => l.t);

@@ -86,6 +86,8 @@ export function applyOps(model, ops, opts = {}) {
     };
     const style = (n, patch) => {
       const keys = n.from ? EDGE_STYLE_KEYS : NODE_STYLE_KEYS;
+      // styles are written in the board-view comment, which -- would close (--> or --!>) in a Markdown viewer
+      for (const [k, v] of Object.entries(patch || {})) if (typeof v === 'string' && v.includes('--')) fail(`style "${k}" cannot contain --`);
       for (const k of Object.keys(patch || {})) if (!keys.has(k)) fail(`"${k}" is not a style key; style keys: ${[...keys].join(', ')}${n.from ? '' : '. Other keys go in data'}`);
       return attrs(patch, n.style, 'style');
     };

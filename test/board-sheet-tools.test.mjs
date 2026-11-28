@@ -99,6 +99,7 @@ await assert.rejects(run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'u
 assert.ok(files.get('o.board.md').includes('a: rect "A"'));
 const fresh = await run('get_board', { path: 'o.board.md', detail: 'concise' });
 res = await run('apply_board_ops', { path: 'o.board.md', ops: [{ op: 'move', id: 'a', x: 40, y: 40 }], base_revision: fresh.revision });
+assert.notEqual(res.revision, fresh.revision); assert.deepEqual(res.changes, { moved: ['a'] });
 assert.ok(files.get('o.board.md').endsWith('```\n\n<!-- board-view\na @40,40\n-->\n'), files.get('o.board.md'));
 ok('a stale base_revision is refused with what changed; a move on a code-only board writes a view section, not the code');
 // a big board: the outline is much smaller than the full read

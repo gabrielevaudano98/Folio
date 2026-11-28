@@ -1267,5 +1267,54 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
   assert.equal(pngText(pngWithText(png, 'folio-board', split)), split);
   ok('board-md v1: SVG export is byte-identical, accessible, and carries the board; a PNG carries it in an iTXt chunk');
+  // quoting: a backslash is escaped, so a label never ends in \" that eats its own closing quote
+  {
+    const { quote } = await import('../src/renderer/board-doc.js');
+    for (const label of ['a\\', 'a\\"b', 'x\\ny', 'line\nbreak', '"q"', 'back\\\\slash']) {
+      assert.equal(loadBoard('```board\nn: rect ' + quote(label) + '\n```\n').model.nodes[0].label, label, quote(label));
+    }
+    assert.equal(quote('a\\b"c\nd'), '"a\\\\b\\"c\\nd"');
+    assert.equal(loadBoard('```board\nn: rect "C:\\dir"\n```\n').model.nodes[0].label, 'C:\\dir', 'a lone backslash from an older file is kept');
+    ok('board-md v1: labels escape backslashes, quotes and line breaks and read back the same; a lone backslash is kept');
+  }
+  // the view comment ends where HTML ends it: --> or --!>
+  {
+    const bang = split.replace(/\n-->\n/, '\n--!>\n');
+    const bd = parseBoardDoc(bang);
+    assert.equal(bd.viewTruncated, false); assert.equal(boardModel(bd).nodes.find((n) => n.id === 'ok').x, 430);
+    assert.equal(writeBoardDoc(bd, boardModel(bd)), bang);
+    const moved = edit(bang, [{ op: 'move', id: 'start', x: 50, y: 60 }]);
+    assert.deepEqual(changed(bang, moved), [15]); assert.ok(moved.includes('\n--!>\n'));
+    const early = split.replace('idea @230,55 160x60\n', 'idea @230,55 160x60 --!>\n');
+    assert.equal(loadBoard(early).model.nodes.find((n) => n.id === 'ok').auto, true, 'lines after the comment closed are not view lines');
+    assert.throws(() => edit(split, [{ op: 'update', id: 'ok', style: { fill: '#fff-->' } }]), /cannot contain --/);
+    assert.throws(() => edit(split, [{ op: 'update_connector', id: 'retry', style: { stroke: 'a--!>' } }]), /cannot contain --/);
+    ok('board-md v1: the view section closes at --> or --!> as in HTML, and a style that would close it is refused');
+  }
+  // connector heads are scanned without a pattern built from the operators
+  {
+    const heads = (t) => loadBoard('```board\n' + t + '\n```\n').model.edges.map((e) => `${e.from}${e.fromPort ? '.' + e.fromPort : ''} ${e.op} ${e.to}`);
+    assert.deepEqual(heads('a->b'), ['a -> b']);
+    assert.deepEqual(heads('a-b --> c-d'), ['a-b --> c-d']);
+    assert.deepEqual(heads('A o-- B'), ['A o-- B']);
+    assert.deepEqual(heads('a.right <-> b , c'), ['a.right <-> b', 'a.right <-> c']);
+    assert.deepEqual(heads('x ..|> y -|> z'), ['x ..|> y', 'y -|> z']);
+    ok('board-md v1: connector heads (operators, ports, fan-out, chains, ids with dashes) are read by a scanner');
+  }
+  // review fixes: resizing a locked shape is refused; an empty board takes a Mermaid flowchart's direction; muted export text is legible
+  {
+    const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+    const locked = edit(split, [{ op: 'lock', ids: ['ok'], locked: true }]);
+    for (const geo of [{ w: 300 }, { h: 90 }, { x: 0, y: 0 }]) assert.throws(() => edit(locked, [{ op: 'update', id: 'ok', ...geo }]), /locked/);
+    const empty = loadBoard('# M\n\n```board\n```\n');
+    const tb = applyOps(empty.model, mergeOpsFromMermaid(empty.model, parseMermaid('flowchart TB\n  a --> b\n'))).model;
+    const [a, b] = ['a', 'b'].map((id) => tb.nodes.find((n) => n.id === id));
+    assert.ok(b.y > a.y && b.x === a.x && !a.auto && !b.auto, 'top to bottom');
+    assert.ok(!mergeOpsFromMermaid(sm.model, parseMermaid('flowchart TB\n  x --> y\n')).some((o) => o.op === 'layout'), 'a board with shapes keeps its own direction');
+    const muted = renderBoardSvg(loadBoard('```board\nt: table "T" [\n  id uuid PK\n]\n```\n').model).match(/\.b-muted\{fill:(#[0-9a-f]{6})\}/)[1];
+    const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
+    ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
+  }
 }
 console.log(`\n${n} format checks passed`);

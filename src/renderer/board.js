@@ -150,7 +150,6 @@ export function mountBoard(host, ctx) {
   }
   const node = (id) => model.nodes.find((n) => n.id === id);
   const edge = (key) => model.edges.find((e) => e.key === key);
-  const isLocked = (n) => n?.locked;
   function newId(base) { const b = base.replace(/[^A-Za-z_]/g, '') || 'n'; let i = 1; while (node(b + i)) i++; return b + i; }
 
   /* ---------- render ---------- */
@@ -738,7 +737,7 @@ A o-- B   aggregation</pre>`;
       <div class="field"><label>${tr('board.text')}</label><div class="bd-ins-row"><select class="select" data-n="size"><option value="">${tr('board.13-pt')}</option>${[11, 12, 15, 18, 22, 28, 36].map((v) => `<option value="${v}">${v} pt</option>`).join('')}</select>
         <button class="rb" type="button" data-ins="bold" aria-pressed="${!!n.style.bold}" aria-label="${tr('board.bold')}">${icons.bold}</button>
         <select class="select" data-n="align"><option value="">${tr('board.center')}</option><option value="left">${tr('board.left')}</option><option value="right">${tr('board.right')}</option></select></div></div>
-      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span>${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${n.locked && 'xy'.includes(k) ? ' disabled' : ''}></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
+      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span>${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${n.locked ? ' disabled' : ''}></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
       <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
       <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
@@ -784,8 +783,11 @@ A o-- B   aggregation</pre>`;
     if (t.dataset.geo) {
       const n = selNodes()[0]; const v = Number(t.value);
       if (!Number.isFinite(v)) return;
-      if ('xy'.includes(t.dataset.geo)) { if (n.locked) return lockedToast(n); n[t.dataset.geo] = v; pin(n); } else { n[t.dataset.geo] = v; n.sized = true; }
-      commit();
+      // through the op layer, which refuses to move or resize a locked shape (and clamps the numbers)
+      if (n.locked) { lockedToast(n); renderInspector(); return; }
+      const k = t.dataset.geo;
+      const op = 'xy'.includes(k) ? { op: 'update', id: n.id, x: k === 'x' ? v : n.x, y: k === 'y' ? v : n.y } : { op: 'update', id: n.id, [k]: v };
+      if (!run([op])) renderInspector();
     }
   });
   // a label typed in the format panel is written after a pause, to the shape or connectors selected when typing began
