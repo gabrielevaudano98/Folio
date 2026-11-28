@@ -22,9 +22,9 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 | App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
 | Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | — | Image options and breadcrumb ([#85](https://github.com/gabrielevaudano98/folio/issues/85)), #86, #87 |
 | Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0) | — | Leftovers: video/GIF export, live captions, WordArt, rulers |
-| Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | — | Waypoints, sequence messages, images and pen |
+| Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | **Board upgrade MVP** ([#108](https://github.com/gabrielevaudano98/folio/issues/108), branch `feat/board-mvp`, milestone 1.8): board-view layout section, line-preserving writer, `apply_board_ops`, Mermaid, images that carry their board | Waypoint editing on the canvas, sequence messages, images and pen, ELK (licence, ADR 0014) |
 | Sheets (`.sheet.md`) | Light grid (hot-formula-parser) | **Folio Sheets on Univer** on `feat/sheets-univer`, no PR yet | Merge plan ([#84](https://github.com/gabrielevaudano98/folio/issues/84)) |
-| AI / MCP | 52 tools (board and sheet tools included), HTTP and stdio, one-click connect, per-change review, Ask AI ([#20](https://github.com/gabrielevaudano98/folio/issues/20)) | **Chat mode** (BYOK, [#102](https://github.com/gabrielevaudano98/folio/issues/102), PR #114); sheet tools on the Univer branch | `set_cells` to reconcile with Univer |
+| AI / MCP | 63 tools (board and sheet tools included), HTTP and stdio, one-click connect, per-change review, Ask AI ([#20](https://github.com/gabrielevaudano98/folio/issues/20)) | **Chat mode** (BYOK, [#102](https://github.com/gabrielevaudano98/folio/issues/102), PR #114); sheet tools on the Univer branch | `set_cells` to reconcile with Univer |
 | Meeting recorder (optional, Windows) | Shipped (1.5.x): one-click, call detection | — | Real-call measurements on Windows ([#88](https://github.com/gabrielevaudano98/folio/issues/88)) |
 | Release | Tests and CodeQL on pull requests to `main`; Windows and macOS packages on every push to `main`; a release when `package.json` changes | 5 Dependabot PRs | Code signing and notarisation (no certificates available) |
 
@@ -49,7 +49,7 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
   SmartArt and Design ideas, transitions, animations and Morph, links and Zoom, presenter view with audience window,
   pen and laser, narration, audience Q&A, PowerPoint in and out with native motion, handouts and PDF.
 - **Boards**: draw.io-style canvas on board-md; general, flowchart, UML, ER and architecture shapes; UML connectors;
-  auto-layout (dagre); PNG and SVG export.
+  auto-layout (dagre); PNG and SVG export. On `feat/board-mvp` (1.8): meaning in the block and layout in a `board-view` comment (old inline boards still work; *Separate layout* converts), a writer that changes only the lines an edit touches, exact undo, locks, find, notes, merges with changes on disk, Mermaid import and export, SVG and PNG that carry the board, and MCP batches (`apply_board_ops`, `create_flow`, `describe_board`, issues). See [ADR 0014](adr/0014-board-meaning-and-layout.md).
 - **Sheets (light)**: grid over Markdown tables, ~390 functions (hot-formula-parser), formats, fill, copy and paste with
   Excel, several sheets, Kanban view, charts, `.xlsx` and CSV export.
 - **Charts** (one spec for pages, slides and sheets, [format](FORMATS.md#charts)): column, bar, line, area, pie, donut,
@@ -57,7 +57,7 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
   page chart bar, every option in the sheet chart panel; native PowerPoint charts on export
   ([#17](https://github.com/gabrielevaudano98/folio/issues/17)). Sheet `.xlsx` export carries the data, not the charts.
 - **AI**: MCP server on `127.0.0.1:47321` with token and Host/Origin checks, stdio bridge inside the app binary, one-click
-  setup for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and a command for Claude Code; 52 tools
+  setup for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and a command for Claude Code; 63 tools
   ([reference](reference/mcp-tools.md)); every AI write is highlighted with Undo and kept in version history.
 - **Meeting recorder** ([explanation](explanation/meeting-recorder.md)): optional download, local Whisper transcription,
   notes checked against the transcript, one-click start, offer to record when a call starts.

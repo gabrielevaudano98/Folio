@@ -161,7 +161,12 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | File | Kind | Responsibility |
 |---|---|---|
 | `board-core.js` | core | board-md: shapes, connectors, library, auto-layout (dagre), SVG of each shape. |
-| `board.js` | surface | draw.io-style canvas over board-md. |
+| `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |
+| `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
+| `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
+| `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
+| `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
+| `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |
 | `sheet-core.js` | core | sheet-md: Markdown tables as sheets, formulas (hot-formula-parser), formats. |
 | `sheet.js` | surface | Excel-style grid, Kanban view, CSV/XLSX export. |
 | `sheet-xlsx.js` | surface helper | sheet-md to a real `.xlsx` (JSZip); formulas stay formulas. |

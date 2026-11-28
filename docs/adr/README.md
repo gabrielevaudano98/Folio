@@ -16,3 +16,4 @@ Decisions in the [MADR](https://adr.github.io/madr/) format, one per file, numbe
 | 0010 | [Ship only the esbuild bundle in the installer](0010-ship-the-bundle-only.md) | Accepted |
 | 0011 | [Detect calls from Windows' microphone consent store](0011-detect-calls-from-the-microphone-consent-store.md) | Accepted |
 | 0013 | [Chat mode runs in the main process on the person's own API key](0013-chat-mode-byok.md) | Accepted |
+| 0014 | [Boards keep meaning in the block and layout under it; no ELK yet, no PlantUML](0014-board-meaning-and-layout.md) | Accepted |
