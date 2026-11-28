@@ -66,3 +66,18 @@ export function settleHunk(before, after, id, action, { text, expect } = {}) {
   }
   return { before: b, after: a };
 }
+
+/** a key per change that survives a redraw: its text and the unchanged lines around it, then its rank among changes that
+ *  read exactly the same (so two identical changes never share a draft).
+ *  @returns {Map<number, string>} hunk id → key, for `items` from splitHunks */
+export function hunkKeys(items) {
+  const keys = new Map(), seen = new Map();
+  items.forEach((it, i) => {
+    if (it.type !== 'hunk') return;
+    // the line just above and just below: settling another change merges unchanged runs, but never alters these two lines
+    const above = (items[i - 1]?.text ?? '').replace(/\r?\n$/, '').split('\n').at(-1), below = (items[i + 1]?.text ?? '').split('\n')[0];
+    const k = [it.old, it.new, above, below].join('\u0000');
+    const n = seen.get(k) ?? 0; seen.set(k, n + 1); keys.set(it.id, k + '\u0000' + n);
+  });
+  return keys;
+}

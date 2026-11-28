@@ -41,7 +41,6 @@ copilot (area 28), streaming export of very large workbooks.
 
 ## Next: v1.3 AI-native
 
-- Accept, reject or edit each AI change [#18](https://github.com/gabrielevaudano98/folio/issues/18): shipped in the Review sheet (edit the proposed text of a change, then accept it; assistants can also propose with `suggest_edit`).
 - Structured MCP tools for boards (slides done, sheets on the Univer branch) [#19](https://github.com/gabrielevaudano98/folio/issues/19).
 - Ask your AI from inside Folio [#20](https://github.com/gabrielevaudano98/folio/issues/20).
 
@@ -54,6 +53,7 @@ branch clean-up [#91](https://github.com/gabrielevaudano98/folio/issues/91).
 
 Releases are on [GitHub Releases](https://github.com/gabrielevaudano98/folio/releases); all are pre-alpha and unsigned.
 
+- **Next release**: accept, reject or **edit** each AI change in the Review sheet [#18](https://github.com/gabrielevaudano98/folio/issues/18) (edit the proposed text of a change, then accept it).
 - **1.6.0** (28 Nov 2026): **Notion-parity pass on pages** (reminders, search window, page appearance, locks, page dates and icon, duplicate and move, `+name` links, reopen closed tab, light/dark command, favourites and recent, turn blocks into a page, drop files on a page, page info); **AI**: review each change with Accept/Reject, 9 board and sheet MCP tools, "Ask AI about this note"; **Linux AppImage**; opt-in automatic update checks from GitHub Releases ([#2](https://github.com/gabrielevaudano98/folio/issues/2)); security pass (CodeQL findings, safer Open on attached files, template fetch redirects, Dependabot).
 - **1.5.1** (27 Nov): the speech model uses more threads on bigger processors, at most 5.
 - **1.5.0** (27 Nov): one-click meeting recording from the sidebar; on Windows, an offer to record when another app starts

@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('folio', {
   list: () => call('fs:list'),
   read: (p) => call('fs:read', p),
   info: (p) => call('fs:info', p),
-  write: (p, c) => call('fs:write', p, c),
+  write: (p, c, o) => call('fs:write', p, c, o),
   create: (p, c) => call('fs:create', p, c),
   mkdir: (p) => call('fs:mkdir', p),
   rename: (a, b) => call('fs:rename', a, b),

@@ -225,8 +225,8 @@ export function createPageCodec(md) {
       // a code block whose text was edited keeps its fence and info string (``` or ~~~), and the spacing around it
       if (it.was != null && it.was < model.owner.length && it.node.type.name === 'codeBlock' && model.orig[it.was].type.name === 'codeBlock') {
         const k = model.owner[it.was], blk = model.blocks[k];
-        const text = blk.count === 1 && !blk.raw ? refence(blk.src, it.node.attrs.language, it.node.textContent) : null;
-        if (text != null) { flush(); pieces.push({ text, k }); continue; }
+        const text = blk.count === 1 && !blk.raw ? refence(crlf ? blk.src.replace(/\r\n/g, '\n') : blk.src, it.node.attrs.language, it.node.textContent) : null; // a CRLF page: the fence is read without its CRs, which nl() puts back
+        if (text != null) { flush(); pieces.push({ text: nl(text), k }); continue; }
       }
       run.push(it.node);
     }

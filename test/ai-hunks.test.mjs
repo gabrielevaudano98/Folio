@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import * as esbuild from 'esbuild';
 const out = 'dist/test/ai-hunks.mjs';
 await esbuild.build({ entryPoints: ['src/renderer/ai-hunks.js'], bundle: true, platform: 'node', format: 'esm', outfile: out, logLevel: 'error' });
-const { splitHunks, settleHunk, hunkDraft, hunkEditText, hunkEol } = await import('../' + out);
+const { splitHunks, settleHunk, hunkDraft, hunkEditText, hunkEol, hunkKeys } = await import('../' + out);
 console.log('\nai hunks');
 const hunks = (b, a) => splitHunks(b, a).items.filter((it) => it.type === 'hunk');
 const glue = (items, side) => items.map((it) => (it.type === 'same' ? it.text : it[side])).join('');
@@ -85,6 +85,12 @@ console.log('  ok edit writes exactly the edited text, in the hunk\'s line endin
 assert.equal(settleHunk('', 'x\n', 0, 'edit', { text: hunkEditText(hunks('', 'x\n')[0], 'y') }).after, 'y\n');
 assert.equal(settleHunk('x\r\n', '', 0, 'reject').after, 'x\r\n');
 assert.equal(hunkEol({ old: '', new: 'z' }, 'p\r\nq'), '\r\n', 'a one-line change takes the document\'s line ending');
+{ // an unterminated last-line change in a CRLF note: the edited text takes the note's CRLF, and no closing line break is added
+  const b = 'a\r\nb', a = 'a\r\nc';
+  const [h] = hunks(b, a); assert.deepEqual([h.old, h.new], ['b', 'c']);
+  const text = hunkEditText(h, 'x\ny', a, b); assert.equal(text, 'x\r\ny');
+  assert.equal(settleHunk(b, a, 0, 'edit', { text }).after, 'a\r\nx\r\ny');
+}
 console.log('  ok last line without newline, blank-line and pure insert/delete hunks, empty notes');
 
 // adjacent changes are one hunk (never two that overlap); hunks are always separated by an unchanged line
@@ -105,6 +111,20 @@ console.log('  ok last line without newline, blank-line and pure insert/delete h
   assert.equal(settleHunk('same\n', 'same\n', 0, 'reject'), null);
 }
 console.log('  ok adjacent lines form one hunk; a change that is not what the reader saw is never settled');
+
+// draft keys: two identical changes never share a key; a key survives settling another change (the review is redrawn)
+{
+  const b = 'x\na\nx\na\nx\n', a = 'x\nb\nx\nb\nx\n';
+  const sp = splitHunks(b, a), k = hunkKeys(sp.items);
+  assert.equal(sp.count, 2); assert.notEqual(k.get(0), k.get(1), 'identical changes get distinct keys');
+  const b2 = 'p\na\nq\nb\ns\n', a2 = 'p\nA\nq\nB\ns\n';
+  const k2 = hunkKeys(splitHunks(b2, a2).items);
+  for (const [id, other] of [[0, 1], [1, 0]]) {
+    const r2 = settleHunk(b2, a2, id, 'accept'); const after = hunkKeys(splitHunks(r2.before, r2.after).items);
+    assert.equal(after.get(0), k2.get(other), `settling change ${id} leaves the other change's key alone`);
+  }
+}
+console.log('  ok draft keys: identical changes are told apart, and a key survives settling a neighbour');
 
 // randomised: splitting is lossless, and settling any hunk any way keeps the other hunks' text and every unchanged line
 {

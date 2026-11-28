@@ -234,6 +234,11 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
     assert.equal(codec.save(m, withKids(tail)), page + '\r\nNew last.\r\n');
     m.orig = null; const all = codec.save(m, withKids(kids.map((k) => schema.nodeFromJSON(k.toJSON()))));
     assert.ok(!/(^|[^\r])\n/.test(all), 'an unbound save writes CRLF too: ' + JSON.stringify(all));
+    // an edited fenced code block keeps its own fence and info string, and the page's CRLF inside and around it
+    const fenced = '# Code\r\n\r\n~~~~js title="a.js"\r\nconst a = 1;\r\n~~~~\r\n\r\nAfter.\r\n';
+    const fc = open(fenced); const at = fc.kids.findIndex((x) => x.type.name === 'codeBlock'); assert(at >= 0);
+    const ek = fc.kids.map((x, i) => (i === at ? schema.node('codeBlock', x.attrs, [schema.text('const a = 2;\nconst b = 3;')]) : x));
+    assert.equal(codec.save(fc.m, withKids(ek)), fenced.replace('const a = 1;\r\n', 'const a = 2;\r\nconst b = 3;\r\n'));
     // a page with mixed endings is not converted: the editor's own text keeps LF, as before
     const mixed = '# T\r\n\r\nA.\n\nB.\r\n';
     const mx = open(mixed); const e2 = mx.kids.slice(); e2[1] = para('A2.');

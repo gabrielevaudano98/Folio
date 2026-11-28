@@ -1,6 +1,6 @@
 // Folio — renderer.
 import { diffLines } from 'diff';
-import { splitHunks, settleHunk, hunkDraft, hunkEditText } from './ai-hunks.js';
+import { splitHunks, settleHunk, hunkDraft, hunkEditText, hunkKeys } from './ai-hunks.js';
 import { createEditor } from './editor.js';
 import { EditorView } from '@codemirror/view';
 import { undo as cmUndo, redo as cmRedo, undoDepth, redoDepth } from '@codemirror/commands';
@@ -1876,7 +1876,6 @@ async function undoAi(p = S.active) {
 }
 /** the hunks the review sheet shows now, with the two texts they were computed from: a button settles a hunk only while both still hold */
 let diffView = null;
-const hunkKey = (h) => h.old + '\u0000' + h.new;
 function openDiff(p = S.active) {
   const rec = S.aiEdits.get(p); if (!rec) return;
   const cur = tabOf(p)?.text ?? rec.after;
@@ -1886,9 +1885,9 @@ function openDiff(p = S.active) {
   // a rebuild (another AI edit, a reload from disk, a settled change) keeps what the reader was typing into a change that still reads the same
   const drafts = new Map();
   if (d.open && d.dataset.path === p && diffView) for (const ta of d.querySelectorAll('.diff-hunk-edit textarea')) {
-    const h = diffView.hunks.get(Number(ta.dataset.hunkId)); if (h) drafts.set(hunkKey(h), { value: ta.value, focused: document.activeElement === ta });
+    const k = diffView.keys.get(Number(ta.dataset.hunkId)); if (k) drafts.set(k, { value: ta.value, focused: document.activeElement === ta });
   }
-  diffView = { path: p, before, cur, hunks: new Map(items.filter((it) => it.type === 'hunk').map((it) => [it.id, it])) };
+  diffView = { path: p, before, cur, hunks: new Map(items.filter((it) => it.type === 'hunk').map((it) => [it.id, it])), keys: hunkKeys(items) };
   const row = (cls, n, sign, l) => `<div class="diff-line ${cls}"><span class="n">${n}</span><span class="s">${sign}</span><span class="t">${esc(l) || ' '}</span></div>`;
   const lines = (t) => t.replace(/\r?\n$/, '').split(/\r?\n/);
   let a = 1, b = 1; const rows = [];
@@ -1919,7 +1918,7 @@ function openDiff(p = S.active) {
     <div class="sheet-foot"><button class="btn" type="button" data-diff="undo">${tr('app.undo-all-changes')}</button><button class="btn btn-primary" type="button" data-diff="keep">${tr('app.keep-changes')}</button></div>`;
   if (!d.open) d.showModal();
   let focus = null;
-  for (const [id, h] of diffView.hunks) { const kept = drafts.get(hunkKey(h)); if (kept) { const ta = openHunkEditor(id, kept.value); if (kept.focused || !focus) focus = ta; } }
+  for (const [id] of diffView.hunks) { const kept = drafts.get(diffView.keys.get(id)); if (kept) { const ta = openHunkEditor(id, kept.value); if (kept.focused || !focus) focus = ta; } }
   (focus || d.querySelector('[data-hunk-act="accept"]') || d.querySelector('[data-diff="keep"]')).focus();
 }
 /** show the editor for the proposed text of one change, under its lines; returns its text box */
@@ -1952,10 +1951,13 @@ function hunkAction(btn) {
   if (act === 'edit-cancel') { closeHunkEditor(id); return; }
   const value = act === 'edit' ? $(`#sheet-diff .diff-hunk-edit textarea[data-hunk-id="${id}"]`)?.value : undefined;
   if (act === 'edit' && value == null) return;
-  const all = () => $$('#sheet-diff [data-hunk-act]');
-  all().forEach((b) => (b.disabled = true));
-  settleAiHunk($('#sheet-diff').dataset.path, id, act, value).finally(() => all().forEach((b) => (b.disabled = false)));
+  if (reviewBusy) return;
+  const all = () => $$('#sheet-diff [data-hunk-act], #sheet-diff [data-diff], #sheet-diff [data-close-sheet]');
+  reviewBusy = true; all().forEach((b) => (b.disabled = true));
+  settleAiHunk($('#sheet-diff').dataset.path, id, act, value).finally(() => { reviewBusy = false; all().forEach((b) => (b.disabled = false)); });
 }
+/** a change of the review is being written: no other review action (another change, Undo all, Keep, closing) may run meanwhile */
+let reviewBusy = false;
 /** Accept, reject or edit one change of the AI edit on `p`. Rejecting writes the old lines back; editing writes the reader's text in the change's place. */
 async function settleAiHunk(p, id, action, value) {
   const rec = S.aiEdits.get(p); if (!rec) return;
@@ -1968,14 +1970,15 @@ async function settleAiHunk(p, id, action, value) {
   if (!next) { toast(tr('app.hunk-stale')); openDiff(p); return; }
   if (next.after !== cur) {
     try {
-      // what is on disk must still be what this tab last saved or loaded; otherwise writing would drop a change made outside Folio
-      const disk = await folio.read(p);
-      if (disk !== (t ? t.saved : rec.after)) { toast(tr('app.p-changed-on-disk-while-you-were-editi', { p: stem(p) }), { kind: 'error' }); return; }
-      if ((t?.text ?? rec.after) !== cur) { toast(tr('app.hunk-stale')); openDiff(p); return; } // typed or reloaded while the disk was read
-      // its own version in history, kept apart from the typing that follows (a plain save would be merged with it)
-      await folio.historySnapshot(p, next.after, 'review', true).catch(() => null);
-      await folio.write(p, next.after);
-    } catch (e) { toast(tr('app.hunk-write-failed', { p: stem(p), message: e.message }), { kind: 'error' }); return; }
+      // a conditional write: the main process replaces the file only if it still holds what this tab last saved or loaded
+      // (checked right before the atomic replace), so a change made outside Folio is never overwritten. Once written, the
+      // text is kept as its own version ('review'), apart from the typing that follows.
+      await folio.write(p, next.after, { expect: t ? t.saved : rec.after, reason: 'review' });
+    } catch (e) {
+      if (String(e?.message).includes('CHANGED_ON_DISK')) toast(tr('app.p-changed-on-disk-while-you-were-editi', { p: stem(p) }), { kind: 'error' });
+      else toast(tr('app.hunk-write-failed', { p: stem(p), message: e.message }), { kind: 'error' });
+      return;
+    }
     if (t) { t.saved = next.after; if (p === S.active) setActiveText(next.after); else t.text = next.after; renderTabsDirty(); }
     renderPreview(); renderOutline();
   }
@@ -3043,15 +3046,15 @@ function bindChrome() {
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeHunkEditor(Number(ta.dataset.hunkId)); }
     else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); const b = $(`#sheet-diff [data-hunk-act="edit"][data-hunk-id="${ta.dataset.hunkId}"]`); if (b && !b.disabled) hunkAction(b); }
   });
-  $('#sheet-diff').addEventListener('cancel', (e) => { if (document.activeElement?.closest?.('.diff-hunk-edit')) e.preventDefault(); });
+  $('#sheet-diff').addEventListener('cancel', (e) => { if (reviewBusy || document.activeElement?.closest?.('.diff-hunk-edit')) e.preventDefault(); });
   $('#ai-banner-close').onclick = () => dismissAi();
 
   // sheets: close buttons, settings, ai actions
   document.addEventListener('click', async (e) => {
-    const close = e.target.closest('[data-close-sheet]'); if (close) close.closest('dialog').close();
+    const close = e.target.closest('[data-close-sheet]'); if (close && !(reviewBusy && close.closest('#sheet-diff'))) close.closest('dialog').close();
     const url = e.target.closest('[data-open-url]'); if (url) folio.openExternal(url.dataset.openUrl);
     const hk = e.target.closest('[data-hunk-act]'); if (hk) { if (!hk.disabled) hunkAction(hk); return; }
-    const diff = e.target.closest('[data-diff]'); if (diff) { $('#sheet-diff').close(); if (diff.dataset.diff === 'undo') undoAi(); else dismissAi(); }
+    const diff = e.target.closest('[data-diff]'); if (diff) { if (reviewBusy) return; $('#sheet-diff').close(); if (diff.dataset.diff === 'undo') undoAi(); else dismissAi(); }
     const inst = e.target.closest('[data-install]');
     if (inst) { inst.disabled = true; inst.textContent = tr('app.connecting'); try { const r = await folio.install(inst.dataset.install); toast(tr('app.connected-restart', { restart: r.restart })); } catch (er) { toast(er.message, { kind: 'error' }); } openAiSheet(); }
     const un = e.target.closest('[data-uninstall]'); if (un) { await folio.uninstall(un.dataset.uninstall).catch((er) => toast(er.message, { kind: 'error' })); openAiSheet(); }

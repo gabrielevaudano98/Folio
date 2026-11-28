@@ -29,7 +29,9 @@ setTimeout(() => tryEdit(), 2500);
 
 const D = '#sheet-diff';
 const hunkCount = log(`document.querySelectorAll('${D} .diff-hunk').length`);
-const key = (k, ctrl = false) => step(`const t=document.querySelector('${D} .diff-hunk-edit textarea');t.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},ctrlKey:${ctrl},bubbles:true,cancelable:true}))`, 1200);
+// Mod is Command on macOS and Ctrl elsewhere: send the one the platform's users press
+const MOD = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey';
+const key = (k, mod = false) => step(`const t=document.querySelector('${D} .diff-hunk-edit textarea');t.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},${MOD}:${mod},bubbles:true,cancelable:true}))`, 1200);
 // at that step the window writes a marker note; the test then changes a filler line of Review.md from outside Folio
 // (the watcher reloads the clean tab while the review is open)
 const outside = step(`folio.write('outside-marker.md','go')`, 50);
@@ -43,8 +45,9 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 }, open('Review.md'),
   { js: '1', wait: 4000 },
   step(`document.querySelector('#ai-banner-review').click()`, 600),
   hunkCount,
-  // 1. reject the first change
-  step(`document.querySelector('${D} [data-hunk-act=reject]').click()`, 1200),
+  // 1. reject the first change; Keep changes, Close and Esc pressed while that write runs do nothing
+  step(`document.querySelector('${D} [data-hunk-act=reject]').click();document.querySelector('${D} [data-diff=keep]').click();document.querySelector('${D} [data-close-sheet]').click();document.querySelector('${D}').dispatchEvent(new Event('cancel',{cancelable:true}))`, 1200),
+  log(`[document.querySelector('${D}').open, document.querySelector('#ai-banner').hidden]`),
   hunkCount,
   // 2. edit the next one ("Mid changed.") and accept the edited text with Mod+Enter
   step(`document.querySelector('${D} [data-hunk-act=edit-open]').click()`, 300),
@@ -75,6 +78,7 @@ console.log('\nper-change review');
 const js = r.js;
 const fail = r.log.slice(-2500);
 assert.equal(js[0], 4, fail);
+assert.deepEqual(js.splice(1, 1)[0], [true, false], 'footer and close wait for the write');
 assert.equal(js[1], 3, fail);
 const [draft, focused, expanded, label] = js[2];
 assert.equal(draft, 'Mid changed.', 'the editor starts from the proposed text, without its line ending');
