@@ -12,7 +12,7 @@ What a first release that is not pre-alpha needs.
 - **Signed builds**: macOS Developer ID and notarisation [#3](https://github.com/gabrielevaudano98/folio/issues/3), Windows signing [#4](https://github.com/gabrielevaudano98/folio/issues/4); **auto-update** from GitHub Releases [#2](https://github.com/gabrielevaudano98/folio/issues/2) (built: installs on the Windows installer, notifies on macOS and portable; see [updates](explanation/updates.md)). No certificates are available, so #3 and #4 cannot be done now; they stay open until certificates exist.
 - **Responsiveness**: startup and opening a long page under the 100 ms budget [#90](https://github.com/gabrielevaudano98/folio/issues/90).
 - **Meeting recorder measured** on a real Windows call [#88](https://github.com/gabrielevaudano98/folio/issues/88).
-- Accessibility of the board canvas and the sheet grid [#6](https://github.com/gabrielevaudano98/folio/issues/6).
+- Accessibility of the board canvas and the sheet grid [#6](https://github.com/gabrielevaudano98/folio/issues/6): audited and fixed ([results](explanation/accessibility.md)); a check with real screen readers still needs a person.
 - Release workflow without a third-party publish action [#83](https://github.com/gabrielevaudano98/folio/issues/83).
 
 ## Now: v1.6 Pages: Notion parity

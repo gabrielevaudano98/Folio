@@ -41,8 +41,9 @@ export function mountSheet(host, ctx) {
       <input class="sh-input" aria-label="${tr('sheet.cell-contents')}" spellcheck="false" autocomplete="off">
     </div>
     <div class="sh-body">
-      <div class="sh-wrap" tabindex="0" aria-label="${tr('sheet.spreadsheet-grid')}">
-        <table class="sh-grid" role="grid"><colgroup></colgroup><thead></thead><tbody></tbody></table>
+      <div class="sh-wrap">
+        <table class="sh-grid" role="grid" tabindex="0" aria-label="${tr('sheet.spreadsheet-grid')}" aria-describedby="sh-keys-${host.id}"><colgroup></colgroup><thead></thead><tbody></tbody></table>
+        <p class="visually-hidden" id="sh-keys-${host.id}">${tr('sheet.grid-keys')}</p>
         <div class="sh-sel" hidden><div class="sh-fill" title="${tr('sheet.drag-to-fill')}"></div></div>
         <textarea class="sh-editor" hidden spellcheck="false" aria-label="${tr('sheet.edit-cell')}"></textarea>
         <ul class="sh-suggest" hidden role="listbox"></ul>
@@ -50,11 +51,14 @@ export function mountSheet(host, ctx) {
       <div class="sh-kanban" hidden></div>
       <aside class="sh-charts" aria-label="${tr('sheet.charts')}" hidden></aside>
     </div>
-    <div class="sh-tabs" role="tablist" aria-label="${tr('sheet.sheets')}"></div>`;
+    <div class="sh-tabs"><div class="sh-tablist" role="tablist" aria-label="${tr('sheet.sheets')}"></div><button type="button" class="rb sh-addtab" data-addtab aria-label="${tr('sheet.add-sheet')}" data-tip="${tr('sheet.add-sheet')}">${icons.plus}</button></div>`;
 
   const wrap = host.querySelector('.sh-wrap'), table = host.querySelector('.sh-grid'), selBox = host.querySelector('.sh-sel');
   const editor = host.querySelector('.sh-editor'), fInput = host.querySelector('.sh-input'), aInput = host.querySelector('.sh-addr');
   const suggest = host.querySelector('.sh-suggest'), kanban = host.querySelector('.sh-kanban');
+  // keyboard focus sits on the grid; the active cell is named to screen readers through aria-activedescendant
+  const focusGrid = () => table.focus({ preventScroll: true });
+  const cellId = `sh-cell-${host.id || 'x'}`;
 
   let text = '', blocks = [], si = 0, ev = null;
   let anchor = [0, 0], focus = [0, 0], editing = null, colSel = false;
@@ -102,7 +106,7 @@ export function mountSheet(host, ctx) {
     const header = meta().header !== false;
     table.querySelector('colgroup').innerHTML = `<col style="width:46px">${Array.from({ length: nc }, (_, c) => `<col style="width:${width(c)}px">`).join('')}`;
     table.style.width = `${46 + Array.from({ length: nc }, (_, c) => width(c)).reduce((a, b) => a + b, 0)}px`;
-    table.querySelector('thead').innerHTML = `<tr><th class="sh-corner" data-all></th>${Array.from({ length: nc }, (_, c) => `<th class="sh-ch" data-col="${c}" scope="col">${colName(c)}<span class="sh-resize" data-resize="${c}"></span></th>`).join('')}</tr>`;
+    table.querySelector('thead').innerHTML = `<tr><th class="sh-corner" data-all><span class="visually-hidden">${tr('sheet.select-all')}</span></th>${Array.from({ length: nc }, (_, c) => `<th class="sh-ch" data-col="${c}" scope="col">${colName(c)}<span class="sh-resize" data-resize="${c}"></span></th>`).join('')}</tr>`;
     let body = '';
     for (let r = 0; r < nr; r++) {
       body += `<tr${r === 0 && header ? ' class="sh-head-row"' : ''}><th class="sh-rh" data-row="${r}" scope="row">${r + 1}</th>`;
@@ -177,6 +181,15 @@ export function mountSheet(host, ctx) {
     host.querySelectorAll('.sh-ch.on, .sh-rh.on').forEach((x) => x.classList.remove('on'));
     for (let c = c0; c <= c1; c++) table.tHead.rows[0].cells[c + 1]?.classList.add('on');
     for (let r = r0; r <= r1; r++) table.tBodies[0].rows[r]?.cells[0].classList.add('on');
+    for (const x of table.querySelectorAll('[aria-selected="true"], #' + cellId)) { x.removeAttribute('aria-selected'); if (x.id === cellId) { x.removeAttribute('id'); x.removeAttribute('aria-description'); } }
+    if ((r1 - r0 + 1) * (c1 - c0 + 1) <= 5000) for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) cellEl(r, c)?.setAttribute('aria-selected', 'true');
+    const act = cellEl(focus[0], focus[1]);
+    if (act) {
+      act.id = cellId; act.setAttribute('aria-selected', 'true');
+      const rv = String(raw(focus[0], focus[1]));
+      if (rv.startsWith('=')) act.setAttribute('aria-description', tr('sheet.cell-formula', { formula: rv }));
+      table.setAttribute('aria-activedescendant', cellId);
+    } else table.removeAttribute('aria-activedescendant');
     aInput.value = r0 === r1 && c0 === c1 ? addr(focus[0], focus[1]) : `${addr(r0, c0)}:${addr(r1, c1)}`;
     if (document.activeElement !== fInput) fInput.value = raw(focus[0], focus[1]);
     // status: sum, average, count like Excel
@@ -207,7 +220,7 @@ export function mountSheet(host, ctx) {
     for (const a of ['left', 'center', 'right']) host.querySelector(`[data-s="align-${a}"]`).setAttribute('aria-pressed', String(st.align === a));
   }
   function renderTabs() {
-    host.querySelector('.sh-tabs').innerHTML = sheets().map((s, i) => `<button type="button" role="tab" class="sh-tab" data-tab="${i}" aria-selected="${i === si}">${esc(s.name)}</button>`).join('') + `<button type="button" class="rb sh-addtab" data-addtab aria-label="${tr('sheet.add-sheet')}" data-tip="${tr('sheet.add-sheet')}">${icons.plus}</button>`;
+    host.querySelector('.sh-tablist').innerHTML = sheets().map((s, i) => `<button type="button" role="tab" class="sh-tab" data-tab="${i}" aria-selected="${i === si}" tabindex="${i === si ? 0 : -1}">${esc(s.name)}</button>`).join('');
   }
 
   /* ---------- editing ---------- */
@@ -228,7 +241,7 @@ export function mountSheet(host, ctx) {
     editor.hidden = true; suggest.hidden = true;
     if (save && editor.value !== raw(r, c)) { setRaw(r, c, editor.value); commit(); }
     if (move) select(r + move[0], c + move[1]); else drawSel();
-    wrap.focus();
+    focusGrid();
   }
   /** the cell being typed in goes into the workbook now; `keepEditing` leaves its editor open (an explicit save) */
   function flushPending({ keepEditing = false } = {}) {
@@ -289,7 +302,7 @@ export function mountSheet(host, ctx) {
     else if (th?.dataset.col) { const c = Number(th.dataset.col); anchor = [0, e.shiftKey ? anchor[1] : c]; focus = [Math.max(rows().length - 1, 0), c]; colSel = true; drawSel(); syncToolbar(); }
     else if (th?.dataset.row) { const r = Number(th.dataset.row); anchor = [r, 0]; focus = [r, Math.max(...rows().map((x) => x.length), 1) - 1]; colSel = false; drawSel(); }
     else if (th?.dataset.all !== undefined) { anchor = [0, 0]; focus = [rows().length - 1, Math.max(...rows().map((x) => x.length)) - 1]; drawSel(); }
-    wrap.focus();
+    focusGrid();
   });
   document.addEventListener('mousemove', (e) => {
     if (resize) { const w = Math.max(40, resize.w + e.clientX - resize.x); const col = table.querySelectorAll('col')[resize.c + 1]; if (col) col.style.width = `${w}px`; resize.now = w; drawSel(); return; }
@@ -333,8 +346,10 @@ export function mountSheet(host, ctx) {
     anchor = [t0, u0]; focus = [t1, u1]; commit();
   }
 
+  let leave = false; // Esc was pressed on the grid: the next Tab leaves it
   wrap.addEventListener('keydown', (e) => {
     if (editing) return;
+    const leaving = leave; if (!['Shift', 'Control', 'Alt', 'Meta', 'Tab'].includes(e.key)) leave = false;
     const m = e.metaKey || e.ctrlKey;
     const [r, c] = focus;
     const nav = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
@@ -347,7 +362,10 @@ export function mountSheet(host, ctx) {
       }
       return select(r + nav[0], c + nav[1], e.shiftKey);
     }
-    if (e.key === 'Tab') { e.preventDefault(); return select(r, c + (e.shiftKey ? -1 : 1)); }
+    // Tab moves along the row, as in Excel, but never traps the keyboard: after Esc, or from the first column backwards
+    // (the last forwards), Tab leaves the grid like any other control
+    if (e.key === 'Tab') { const out = leaving || (e.shiftKey ? c === 0 : c >= extent()[1] - 1); leave = false; if (out) return; e.preventDefault(); return select(r, c + (e.shiftKey ? -1 : 1)); }
+    if (e.key === 'Escape') { leave = true; return; }
     if (e.key === 'Enter') { e.preventDefault(); if (e.shiftKey) return select(r - 1, c); return startEdit(); }
     if (e.key === 'F2') { e.preventDefault(); return startEdit(); }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); return setRange((a, b) => { if (raw(a, b) !== '') setRaw(a, b, ''); }); }
@@ -362,6 +380,8 @@ export function mountSheet(host, ctx) {
     if (m && e.key.toLowerCase() === 'a') { e.preventDefault(); anchor = [0, 0]; focus = [rows().length - 1, Math.max(...rows().map((x) => x.length)) - 1]; return drawSel(); }
     if (m && e.key.toLowerCase() === 'd') { e.preventDefault(); const [r0, c0, r1, c1] = range(); if (r1 > r0) { const keep = [anchor, focus]; anchor = [r0, c0]; focus = [r0, c1]; fill([r0, c0, r1, c1]); [anchor, focus] = keep; drawSel(); } return; }
     if (m && e.key.toLowerCase() === 'r') { e.preventDefault(); const [r0, c0, r1, c1] = range(); if (c1 > c0) { anchor = [r0, c0]; focus = [r1, c0]; fill([r0, c0, r1, c1]); } return; }
+    if (e.key === ' ' && e.ctrlKey && !e.shiftKey) { e.preventDefault(); anchor = [0, c]; focus = [Math.max(rows().length - 1, 0), c]; colSel = true; drawSel(); syncToolbar(); return; }
+    if (e.key === ' ' && e.shiftKey && !m) { e.preventDefault(); anchor = [r, 0]; focus = [r, Math.max(...rows().map((x) => x.length), 1) - 1]; colSel = false; drawSel(); return; }
     if (e.key.length === 1 && !m && !e.altKey) { e.preventDefault(); startEdit(e.key); updateSuggest(); }
   });
   editor.addEventListener('keydown', (e) => {
@@ -389,7 +409,7 @@ export function mountSheet(host, ctx) {
   aInput.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return; e.preventDefault();
     const [a, b] = aInput.value.split(':').map(parseAddr);
-    if (a) { anchor = a; focus = b || a; drawSel(); scrollIntoView(...focus); wrap.focus(); } else aInput.value = addr(...focus);
+    if (a) { anchor = a; focus = b || a; drawSel(); scrollIntoView(...focus); focusGrid(); } else aInput.value = addr(...focus);
   });
 
   /* clipboard: tab-separated, works with Excel and Google Sheets */
@@ -539,7 +559,7 @@ export function mountSheet(host, ctx) {
     const b = e.target.closest('[data-ch-act]'); if (!b) return;
     const i = Number(b.closest('[data-chart]').dataset.chart), c = meta().charts[i];
     if (b.dataset.chAct === 'delete') { meta().charts.splice(i, 1); if (!meta().charts.length) delete meta().charts; commit(); }
-    if (b.dataset.chAct === 'select') { const [a, z] = c.range.split(':').map(parseAddr); anchor = a; focus = z; drawSel(); wrap.focus(); }
+    if (b.dataset.chAct === 'select') { const [a, z] = c.range.split(':').map(parseAddr); anchor = a; focus = z; drawSel(); focusGrid(); }
     if (b.dataset.chAct === 'copy') {
       const block = '```chart\n' + specToText({ ...c, source: '/' + ctx.getPath(), sheet: sheet().name }) + '\n```';
       await ctx.copy(block); ctx.toast(tr('sheet.chart-copied-paste-it-into-a-page-or-a'));
@@ -549,12 +569,19 @@ export function mountSheet(host, ctx) {
   /* tabs */
   host.querySelector('.sh-tabs').addEventListener('click', (e) => {
     const t = e.target.closest('[data-tab]');
-    if (t) { si = Number(t.dataset.tab); anchor = focus = [0, 0]; render(); wrap.focus(); return; }
+    if (t) { si = Number(t.dataset.tab); anchor = focus = [0, 0]; render(); focusGrid(); return; }
     if (e.target.closest('[data-addtab]')) {
       let n = sheets().length + 1; while (sheets().some((s) => s.name === `Sheet${n}`)) n++;
       blocks.push({ type: 'sheet', name: `Sheet${n}`, named: true, headingLines: [], rows: [['', '', '']], align: [], meta: {} });
       si = sheets().length - 1; commit();
     }
+  });
+  host.querySelector('.sh-tabs').addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-tab]'); if (!t) return;
+    const n = sheets().length, i = Number(t.dataset.tab);
+    const to = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: n - 1 }[e.key];
+    if (to !== undefined) { e.preventDefault(); si = (to + n) % n; anchor = focus = [0, 0]; render(); host.querySelector(`.sh-tab[data-tab="${si}"]`)?.focus(); return; }
+    if (e.key === 'F2') { e.preventDefault(); t.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }
   });
   host.querySelector('.sh-tabs').addEventListener('dblclick', async (e) => {
     const t = e.target.closest('[data-tab]'); if (!t) return;
@@ -573,21 +600,32 @@ export function mountSheet(host, ctx) {
   });
 
   wrap.addEventListener('contextmenu', (e) => {
-    const td = e.target.closest('td, th'); if (!td) return; e.preventDefault();
+    const td = e.target.closest('td, th'); if (!td && e.target !== table) return; e.preventDefault();
     const [r0, c0, r1, c1] = range();
+    let at = { x: e.clientX, y: e.clientY };
+    if (!td) { const b = cellEl(focus[0], focus[1])?.getBoundingClientRect(); if (b) at = { x: b.left + 8, y: b.bottom }; }
     ctx.showMenu(null, [
       { label: tr('sheet.cut'), key: 'Mod+X', run: () => document.execCommand('cut') }, { label: tr('sheet.copy'), key: 'Mod+C', run: () => document.execCommand('copy') }, { label: tr('sheet.paste'), key: 'Mod+V', run: () => document.execCommand('paste') }, '-',
       { label: tr('sheet.insert-row-above'), run: () => insertRows(r0) }, { label: tr('sheet.insert-column-left'), run: () => insertCols(c0) },
       { label: tr('sheet.delete-row'), run: () => deleteRows(r0, r1 - r0 + 1) }, { label: tr('sheet.delete-column'), run: () => deleteCols(c0, c1 - c0 + 1) }, '-',
       { label: tr('sheet.sort-a-to-z'), run: () => sortBy(c0, 1) }, { label: tr('sheet.sort-z-to-a'), run: () => sortBy(c0, -1) }, '-',
+      { label: tr('sheet.column-width'), run: () => askWidth(c0, c1) }, '-',
       ...(() => {
         const nm = /^[\w-]+$/.test(sheets()[si].name) ? sheets()[si].name : `'${sheets()[si].name}'`;
         const part = `${nm}!${addr(r0, c0)}${r1 > r0 || c1 > c0 ? ':' + addr(r1, c1) : ''}`;
         const one = r1 === r0 && c1 === c0;
         return [one ? { label: tr('sheet.copy-live-value-reference'), run: () => ctx.copyRef?.(part, 'value') } : { label: tr('sheet.copy-embed-reference'), run: () => ctx.copyRef?.(part, 'embed') }, { label: tr('sheet.copy-link-to-cells'), run: () => ctx.copyRef?.(part, 'link') }];
       })(),
-    ], { x: e.clientX, y: e.clientY });
+    ], at);
   });
+  /** the width of columns c0..c1 as a number: the keyboard way to do what dragging a column edge does */
+  async function askWidth(c0, c1) {
+    const v = await ctx.prompt({ title: tr('sheet.column-width'), label: tr('sheet.column-width-pixels'), value: String(Math.round(width(c0))), action: tr('sheet.set'), validate: false });
+    const w = Math.round(Number(v)); if (!v || !Number.isFinite(w)) return focusGrid();
+    const m = meta(); m.cols ||= {};
+    for (let c = c0; c <= c1; c++) { const k = colName(c); m.cols[k] = { ...(m.cols[k] || {}), width: Math.max(40, Math.min(1000, w)) }; }
+    commit(); focusGrid();
+  }
 
   /* ---------- export ---------- */
   async function exportCsv() {
@@ -624,9 +662,9 @@ export function mountSheet(host, ctx) {
       const i = name ? sheets().findIndex((s) => s.name.toLowerCase() === name.toLowerCase()) : -1;
       if (i >= 0) si = i;
       const a = parseAddr(cell) || null; render();
-      if (a) select(a[0], a[1]); wrap.focus();
+      if (a) select(a[0], a[1]); focusGrid();
     },
     undo: () => doUndo(), redo: () => doRedo(), canUndo: () => undo.length > 0, canRedo: () => redo.length > 0,
-    focus() { wrap.focus(); },
+    focus() { focusGrid(); },
   };
 }

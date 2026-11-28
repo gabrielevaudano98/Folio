@@ -148,10 +148,12 @@ export function mountCanvas(o) {
     if (e.key === 'Escape' && sel.length) { set([]); return; }
     if (e.key === 'Tab' && !mod) {
       // keyboard-only editing: Tab and Shift+Tab walk through the objects on the slide
+      // past either end the selection clears and Tab moves focus on, so the keyboard is never trapped on the slide (2.1.2)
       const all = objEls().filter((el) => !el.classList.contains('is-locked')).map(indexOf).sort((a, b) => a - b); if (!all.length) return;
-      e.preventDefault();
       const curI = sel.length ? all.indexOf(sel[sel.length - 1]) : -1;
-      const nextI = e.shiftKey ? (curI <= 0 ? all.length - 1 : curI - 1) : (curI + 1) % all.length;
+      const nextI = e.shiftKey ? (curI < 0 ? -1 : curI - 1) : curI + 1;
+      if (nextI < 0 || nextI >= all.length) { if (sel.length) set([]); return; }
+      e.preventDefault();
       set([all[nextI]]); return;
     }
     if (!sel.length) return;
