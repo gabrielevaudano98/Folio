@@ -2,7 +2,7 @@
 // A chart is a spec in the sheet's meta (sheet-md v2 `charts`), the same spec Folio pages and slides use (chart.js):
 //   { type, title, range, by, stacked, at: { x, y, w, h } }     x/y/w/h in pixels of the sheet at 100% zoom
 import { createElement, useEffect, useRef } from 'react';
-import { toSeries } from '../../renderer/chart.js';
+import { toSeries, comboLines } from '../../renderer/chart.js';
 import { cssHex } from './univer.js';
 import { L } from './i18n.js';
 
@@ -19,21 +19,30 @@ const PALETTE = ['blue', 'orange', 'green', 'purple', 'red', 'yellow', 'pink', '
 /** ECharts option from values (row 0 = series names, column 0 = categories) and a spec */
 export function chartOption(values, spec, { colors = [], ink = '#333', muted = '#777', rule = '#ddd', font = 'system-ui' } = {}) {
   const { categories, series } = toSeries(values, spec.by || 'columns');
-  const type = spec.type || 'column';
+  const type = spec.type === 'doughnut' ? 'donut' : spec.type || 'column'; // 'doughnut' is how earlier Sheets files spelled it
+  const round = type === 'pie' || type === 'donut', labels = spec.labels === true || spec.labels === 'true';
   const text = { color: ink, fontFamily: font, fontSize: 11 };
-  const base = { color: colors, textStyle: text, animationDuration: 250, tooltip: { trigger: type === 'pie' ? 'item' : 'axis', textStyle: { fontFamily: font } }, title: spec.title ? { text: spec.title, left: 8, top: 6, textStyle: { ...text, fontSize: 13, fontWeight: 600 } } : undefined, legend: series.length > 1 || type === 'pie' ? { bottom: 4, textStyle: text, itemWidth: 10, itemHeight: 10 } : undefined };
+  const base = { color: colors, textStyle: text, animationDuration: 250, tooltip: { trigger: round ? 'item' : 'axis', textStyle: { fontFamily: font } }, title: spec.title ? { text: spec.title, left: 8, top: 6, textStyle: { ...text, fontSize: 13, fontWeight: 600 } } : undefined, legend: series.length > 1 || round ? { bottom: 4, textStyle: text, itemWidth: 10, itemHeight: 10 } : undefined };
   if (type === 'radar') { const max = Math.max(1, ...series.flatMap((x) => x.values.map(Number).filter(Number.isFinite))); return { ...base, radar: { indicator: categories.map((c) => ({ name: c, max })), axisName: { color: muted }, splitLine: { lineStyle: { color: rule } }, splitArea: { show: false } }, series: [{ type: 'radar', data: series.map((x) => ({ name: x.name, value: x.values })), areaStyle: { opacity: 0.12 } }] }; }
   if (type === 'funnel') return { ...base, series: [{ type: 'funnel', left: '10%', width: '80%', label: { color: ink, fontFamily: font }, data: categories.map((c, i) => ({ name: c, value: series[0]?.values[i] ?? 0 })) }] };
-  if (type === 'pie' || type === 'doughnut') return { ...base, series: [{ type: 'pie', radius: type === 'pie' ? ['0%', '68%'] : ['38%', '68%'], center: ['50%', '48%'], data: categories.map((c, i) => ({ name: c, value: series[0]?.values[i] ?? 0 })), label: { color: muted, fontFamily: font } }] };
+  if (round) return { ...base, series: [{ type: 'pie', radius: type === 'pie' ? ['0%', '68%'] : ['38%', '68%'], center: ['50%', '48%'], data: categories.map((c, i) => ({ name: c, value: series[0]?.values[i] ?? 0 })), label: { color: muted, fontFamily: font, formatter: labels ? '{b}: {c}' : '{b}: {d}%' } }] }; // value labels replace percentages
   const horizontal = type === 'bar';
-  const cat = { type: 'category', data: categories, axisLine: { lineStyle: { color: rule } }, axisLabel: { color: muted }, axisTick: { show: false } };
-  const val = { type: 'value', splitLine: { lineStyle: { color: rule } }, axisLabel: { color: muted } };
-  const grid = { left: 48, right: 16, top: spec.title ? 40 : 16, bottom: series.length > 1 ? 40 : 24, containLabel: false };
-  if (type === 'scatter') return { ...base, grid, xAxis: { ...val }, yAxis: val, series: series.slice(1).map((s) => ({ type: 'scatter', name: s.name, data: s.values.map((v, i) => [series[0].values[i], v]), symbolSize: 7 })) };
-  const kind = { column: 'bar', bar: 'bar', line: 'line', area: 'line' }[type] || 'bar';
+  // axis titles: xtitle names the horizontal axis, ytitle the vertical one (on a bar chart the horizontal axis holds the values)
+  const xT = String(spec.xtitle ?? '').trim(), yT = String(spec.ytitle ?? '').trim(), y2T = String(spec.y2title ?? '').trim();
+  const named = (title, where) => (title ? { name: title, nameLocation: 'middle', nameGap: where === 'x' ? 28 : 40, nameTextStyle: { color: muted, fontFamily: font } } : {});
+  const cat = (title, where) => ({ type: 'category', data: categories, axisLine: { lineStyle: { color: rule } }, axisLabel: { color: muted }, axisTick: { show: false }, ...named(title, where) });
+  const val = (title, where) => ({ type: 'value', splitLine: { lineStyle: { color: rule } }, axisLabel: { color: muted }, ...named(title, where) });
+  const combo = type === 'combo', second = combo && (spec.secondary === true || spec.secondary === 'true');
+  const grid = { left: yT ? 56 : 48, right: second ? (y2T ? 56 : 44) : 16, top: spec.title ? 40 : 16, bottom: (series.length > 1 ? 40 : 24) + (xT ? 18 : 0), containLabel: false };
+  const label = labels ? { show: true, color: ink, fontFamily: font, fontSize: 10 } : undefined;
+  if (type === 'scatter') return { ...base, grid, xAxis: val(xT, 'x'), yAxis: val(yT, 'y'), series: series.slice(1).map((s) => ({ type: 'scatter', name: s.name, data: s.values.map((v, i) => [series[0].values[i], v]), symbolSize: 7, label })) };
+  const asLine = combo ? comboLines(series, spec) : series.map(() => type === 'line' || type === 'area');
+  const yAxis = horizontal ? cat(yT, 'y') : val(yT, 'y');
   return {
-    ...base, grid, xAxis: horizontal ? val : cat, yAxis: horizontal ? cat : val,
-    series: series.map((s) => ({ type: kind, name: s.name, data: s.values, stack: spec.stacked ? 'all' : undefined, areaStyle: type === 'area' ? { opacity: 0.25 } : undefined, smooth: false, barMaxWidth: 36, symbol: kind === 'line' ? 'circle' : undefined, symbolSize: 5 })),
+    ...base, grid, xAxis: horizontal ? val(xT, 'x') : cat(xT, 'x'),
+    yAxis: second ? [yAxis, { ...val(y2T, 'y'), splitLine: { show: false } }] : yAxis,
+    // in a combo only the bar series stack
+    series: series.map((s, i) => ({ type: asLine[i] ? 'line' : 'bar', name: s.name, data: s.values, stack: spec.stacked && !asLine[i] ? 'all' : undefined, yAxisIndex: second && asLine[i] ? 1 : 0, areaStyle: type === 'area' ? { opacity: 0.25 } : undefined, smooth: false, barMaxWidth: 36, symbol: asLine[i] ? 'circle' : undefined, symbolSize: 5, label })),
   };
 }
 

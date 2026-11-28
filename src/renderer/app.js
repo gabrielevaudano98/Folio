@@ -31,9 +31,10 @@ import { htmlToMarkdown } from './page-paste.js';
 import { pageSetup, pdfOptions, pageCss } from './page-docx.js';
 import { parseProps } from './page-props.js';
 import { readAppearance, setAppearance } from './page-appearance.js';
-import { openAppearance, mountToc, paintCover } from './page-appearance-ui.js';
+import { openAppearance, openCoverPicker, mountToc, paintCover } from './page-appearance-ui.js';
 import { clean as cleanCm } from './page-critic.js';
 import { createSearchWindow } from './search-window.js';
+import { createRecents } from './recents.js';
 import tokensCss from './tokens.css';
 import stylesCss from './styles.css';
 
@@ -162,6 +163,7 @@ async function boot() {
     keyLabel,
     onCopyCode: (text) => { folio.copy(text); toast(tr('app.copied')); },
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
+    appearanceDefaults: () => pageDefaults(),
     onUnlock: () => setPageLock(S.active, false),
     reviewDock: $('#dock-review'),
     onReviewCount: (n) => { const b = $('#dock-badge'); b.textContent = String(n); b.hidden = !n; },
@@ -244,7 +246,7 @@ async function boot() {
     rich.insertMarkdown(lines.join('\n\n'));
   }, true);
   $('.rich-scroll').addEventListener('scroll', () => { if (isRich()) markOutlineCurrent(); }, { passive: true });
-  /* quiet chrome while writing (Notion, iA Writer): typing fades the ribbon and the side panels; the pointer brings them back */
+  /* quiet chrome while writing (Notion, iA Writer): typing fades the side panels (never the ribbon); the pointer brings them back */
   let lastXY = null;
   $('#pane-rich').addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') && e.target.closest?.('.rich-prose')) app.classList.add('is-typing'); });
   document.addEventListener('mousemove', (e) => { if (!app.classList.contains('is-typing')) return; const d = lastXY ? Math.abs(e.clientX - lastXY[0]) + Math.abs(e.clientY - lastXY[1]) : 0; lastXY = [e.clientX, e.clientY]; if (d > 6) { app.classList.remove('is-typing'); lastXY = null; } }, { passive: true });
@@ -467,6 +469,8 @@ async function loadWorkspace(dir, { restore = false } = {}) {
   actions.clear(); nav.list = []; nav.i = -1; // file actions and history belong to one folder
   closedTabs.length = 0; // a closed tab is a path in this folder: never reopen another folder's file with the same name
   $('#workspace-name').textContent = dir.split(/[\\/]/).filter(Boolean).pop();
+  chatP?.then(({ view }) => view.reset());
+  applyAppMode();
   $('#tree').innerHTML = Array.from({ length: 7 }, (_, i) => `<div class="skeleton-row" style="--w:${[62, 48, 70, 40, 56, 66, 44][i]}%;--d:${i % 3 === 2 ? 1 : 0}"></div>`).join('');
   await refreshTree();
   if (restore && S.settings.openTabs?.length) {
@@ -535,7 +539,7 @@ function activate(p, { line } = {}) {
     prev.cm = editor.snapshot(); // keeps this tab's undo history for when it is shown again
     prev.rich = docType(prev.path) === 'md' && isRich() ? rich.snapshot() : null;
   }
-  navRecord(p); searchWin.noteOpened(p); quickSoon();
+  navRecord(p); searchWin.noteOpened(p);
   S.active = p;
   const t = activeTab();
   hideEmpty();
@@ -596,9 +600,13 @@ function persistTabs() { saveSetting({ openTabs: S.tabs.map((t) => t.path) }); }
 
 /* ============ editing & saving ============ */
 const autosave = debounce(() => { const t = activeTab(); if (t) saveTab(t); }, 650); // a pause in typing: what is still being typed (a cell, a label) stays open
-// the code pane's text reaches the surface after a pause, only while its tab is still shown: the next tab has its own
-// text already, and must not be given this one
-const surfaceSoon = debounce((text, tab) => { if (tab === activeTab()) curSurface()?.setText(text); }, 250);
+// split view: the code pane's text reaches the surface after a pause (parsing a deck on every key is too slow), only
+// while its tab is still shown (the next tab has its own text already). It is handed over at once when the surface is
+// touched or flushed, so the surface never commits an edit on top of text older than the code pane's
+let codeAhead = null; // the tab whose code-pane text the surface has not been given yet
+const surfaceSoonT = debounce(() => flushSurfaceSoon(), 250);
+function surfaceSoon(text, tab) { codeAhead = tab; surfaceSoonT(); }
+function flushSurfaceSoon() { const t = codeAhead; codeAhead = null; if (t && t === activeTab() && curType() !== 'md') curSurface()?.setText(t.text); }
 const previewSoon = debounce(() => { renderPreview(); renderOutline(); }, 110);
 let richTab = null; // the tab whose page the page editor holds
 /** the page editor, about to be given the active tab's page */
@@ -615,6 +623,7 @@ function backgroundChange(t, text) {
  *  label or cell still being typed) before the tab changes, the view changes or the tabs are saved. `keepEditing`: an
  *  explicit save, after which the person goes on typing in the same cell or text box */
 function flushSurface({ keepEditing = false } = {}) {
+  flushSurfaceSoon(); // the surface first takes what the code pane holds, so what it flushes lands on the newest text
   try { if (curType() !== 'md') curSurface()?.flush?.({ keepEditing }); } catch (e) { console.error('[surface] flush', e); }
   try { if (curType() === 'md' && isRich()) rich.flush?.(); } catch (e) { console.error('[rich] flush', e); }
 }
@@ -731,24 +740,47 @@ async function renderPreview() {
   hydrateRefs(el, refEnv());
   hydrateBreadcrumbs(el, t.path);
 }
+/* the app-wide appearance (Settings): what a page with no font, small-text or full-width line of its own looks like */
+function pageDefaults() { const s = S.settings || {}; return { font: s.pageFont || '', small: s.pageSmallText === true, full: s.pageFullWidth === true }; }
 /* per-page appearance in the Read view: font, small text and full width as attributes of the page, its cover, the floating contents */
 let previewToc = null;
 function applyPreviewAppearance(el, text) {
-  const a = readAppearance(text);
+  const a = readAppearance(text, pageDefaults());
   for (const [k, v] of [['font', a.font], ['smallText', a.small], ['fullWidth', a.full]]) { if (v) el.dataset[k] = v === true ? 'true' : v; else delete el.dataset[k]; }
-  for (const c of el.querySelectorAll('.page-cover-read')) paintCover(c, a.cover, a.coverY, resolveImg);
+  for (const c of el.querySelectorAll('.page-cover-read')) {
+    paintCover(c, a.cover, a.coverY, resolveImg);
+    // Read and Split: Change and Remove on the cover (Write has its own, with Reposition). Not on a locked page or a page shown read-only
+    if (!a.cover || isLocked(S.active) || curType() !== 'md' || !['preview', 'split'].includes(app.dataset.modeView)) continue;
+    c.removeAttribute('aria-hidden');
+    c.insertAdjacentHTML('beforeend', `<div class="page-cover-actions"><button type="button" class="page-cover-btn" data-cover-read="change">${esc(tr('cover.change'))}</button><button type="button" class="page-cover-btn" data-cover-read="remove">${esc(tr('cover.remove'))}</button></div>`);
+  }
   previewToc ||= mountToc($('#pane-preview'), { root: () => $('#preview') });
   previewToc.refresh(a.toc);
 }
 /** change one appearance option of the open page, in whichever view shows it */
 function setPageAppearance(key, value) {
   const t = activeTab(); if (!t || curType() !== 'md' || isLocked(S.active)) return;
-  if (isRich()) { rich.editFm((fm) => setAppearance(fm, key, value)); return; }
-  const text = setAppearance(t.text, key, value); if (text === t.text) return;
+  if (isRich()) { rich.editFm((fm) => setAppearance(fm, key, value, pageDefaults())); return; }
+  const text = setAppearance(t.text, key, value, pageDefaults()); if (text === t.text) return;
   t.text = text; editor.applyRemote(text); autosave(); setSaveState('edited'); renderTabsDirty(); renderPreview(); renderStatus();
 }
 function openPageAppearance(anchor) {
-  openAppearance(anchor, { get: () => (isRich() ? rich.getFm() : activeTab()?.text || ''), apply: setPageAppearance, locked: () => isLocked(S.active) });
+  openAppearance(anchor, { get: () => (isRich() ? rich.getFm() : activeTab()?.text || ''), apply: setPageAppearance, locked: () => isLocked(S.active), defaults: pageDefaults });
+}
+/* the Read view's HTML without its controls (the cover's buttons), for export */
+function previewExportHtml() { return $('#preview').innerHTML; }
+/* what an export leaves out of the page's HTML: the cover band (its picture is an address of this app and its gradients
+   are app styles, so the export would show an empty band) and its buttons */
+function exportBody(html) { const tpl = document.createElement('template'); tpl.innerHTML = html; tpl.content.querySelectorAll('.page-cover-read[data-folio-cover], .page-cover-actions').forEach((x) => x.remove()); /* only the band Folio drew, never the page's own HTML */ return tpl.innerHTML; }
+/* the cover's Change and Remove in the Read and Split views (applyPreviewAppearance draws them) */
+function previewCoverAction(btn) {
+  const t = activeTab(); if (!t || isLocked(S.active)) return;
+  if (btn.dataset.coverRead === 'remove') { setPageAppearance('cover', ''); return; }
+  openCoverPicker(btn, {
+    onGradient: (n) => setPageAppearance('cover', `gradient-${n}`),
+    onUpload: async () => { try { const rel = await folio.pickImage(t.path); if (rel && activeTab() === t) setPageAppearance('cover', rel); } catch (e) { toast(e.message, { kind: 'error' }); } },
+    onRemove: () => setPageAppearance('cover', ''),
+  });
 }
 /* open an attached file (relative to the page) with the system's app, or a web address in the browser */
 function openMedia(src) {
@@ -930,8 +962,18 @@ async function renderReminders() {
     + (done ? `<button type="button" class="rem-more" data-act="toggle-done">${showDoneReminders ? tr('app.reminders-hide-done') : tr('app.reminders-show-done', { n: done })}</button>` : '');
 }
 const remindersSoon = debounce(() => renderReminders(), 150);
+/* reminders that came due while Folio (or this folder) was closed: one toast at start. One reminder opens its note;
+   several open the sidebar's Reminders section, where they are listed as overdue */
+async function showMissed() {
+  const list = await folio.reminders.takeMissed?.().catch(() => []) || [];
+  if (!list.length) return;
+  const r = list[0];
+  if (list.length === 1) toast(tr('app.reminders-missed', { n: 1, what: r.title || stem(r.rel), when: reminderWhen(r) }), { action: [tr('app.open'), () => openFile(r.rel, { line: r.line })] });
+  else toast(tr('app.reminders-missed', { n: list.length }), { action: [tr('app.reminders-show'), () => { if (!remindersOpen()) saveSetting({ showReminders: true }).then(renderReminders); if (app.dataset.sidebar !== 'open') toggleSidebar(); $('#section-reminders')?.scrollIntoView({ block: 'nearest' }); $('#reminders-head')?.focus(); }] });
+  remindersSoon();
+}
 /* Favorites and Recent in the sidebar (N4). Favorites are app state in settings.json (per folder), never written into a page;
-   Recent comes from the pages opened in this window (the search window's list). */
+   Recent reads the recents store the search window shares (recents.js) and redraws when it changes. */
 const favMap = () => S.settings.favorites || {};
 const favList = () => (favMap()[S.workspace] || []).filter((p) => S.files.includes(p));
 const isFav = (p) => favList().includes(p);
@@ -951,15 +993,18 @@ function toggleFav(p) {
 }
 const quickOpen = (k) => S.settings[k] !== false;
 function renderQuick() {
-  const favs = favList(); const recents = searchWin.recent(8).filter((p) => S.files.includes(p) && !favs.includes(p)).slice(0, 5);
+  const favs = favList(); const recent = recents.list(100).filter((p) => S.files.includes(p) && !favs.includes(p)).slice(0, 5); // filtered first, so gone or starred pages leave room
   const row = (p, fav) => `<div class="quick-item" role="listitem"><button type="button" class="quick-open${p === S.active ? ' is-active' : ''}" data-open="${esc(p)}" title="${esc(p)}"${p === S.active ? ' aria-current="true"' : ''}><span class="quick-title">${esc(stem(p))}</span></button>${fav ? `<button type="button" class="icon-btn quick-act" data-unfav="${esc(p)}" aria-label="${esc(tr('app.fav-remove'))}" data-tip="${esc(tr('app.fav-remove'))}">${icons.close}</button>` : ''}</div>`;
-  for (const [sec, key, list, fav] of [['favorites', 'showFavorites', favs, true], ['recents', 'showRecents', recents, false]]) {
+  for (const [sec, key, list, fav] of [['favorites', 'showFavorites', favs, true], ['recents', 'showRecents', recent, false]]) {
     const el = $('#section-' + sec); if (!el) continue; el.hidden = !list.length;
     const open = quickOpen(key); $(`#${sec}-head`).setAttribute('aria-expanded', String(open)); const box = $(`#${sec}-list`); box.hidden = !open;
     box.innerHTML = list.map((p) => row(p, fav)).join('');
   }
 }
 const quickSoon = debounce(() => renderQuick(), 100);
+/* recently opened pages: one store for the search window and the sidebar's Recent list (subscribe with recents.onChange) */
+const recents = createRecents({ workspace: () => S.workspace });
+recents.onChange(() => quickSoon()); // opened, renamed, moved or deleted: the sidebar's Recent follows
 function onReminderFired(r) {
   const what = r.title || stem(r.rel);
   toast(tr('app.reminder-toast', { what, when: reminderWhen(r) }), { action: [tr('app.open'), () => openFile(r.rel, { line: r.line })] });
@@ -1386,7 +1431,7 @@ function renderStatus() {
 function showEmpty(html) { const e = $('#empty-state'); e.innerHTML = `<div class="empty-inner">${html}</div>`; e.hidden = false; }
 function hideEmpty() { $('#empty-state').hidden = true; }
 function showWelcome() {
-  S.workspace = null; S.tabs.forEach(forgetTab); S.tabs = []; S.active = null;
+  S.workspace = null; S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; applyAppMode();
   $('#workspace-name').textContent = tr('ui.no-folder');
   $('#tree').innerHTML = '<div class="side-empty">' + tr('app.open-a-folder-to-see-its-notes-here') + '</div>';
   renderTabs(); renderStatus(); hideAiBanner();
@@ -1678,12 +1723,14 @@ async function trashRaw(p) {
   const lp = lockMap(); const locks = Object.keys(lp).filter((k) => k === p || k.startsWith(p + '/'));
   if (locks.length) { const next = { ...lp }; for (const k of locks) delete next[k]; saveLocks(next); }
   for (const q of open) await closeTab(q);
+  const recent = recents.forget(p); // a trashed page leaves Recent (search and sidebar); Undo puts it back where it was
   await refreshTree();
-  return { token, open, active, locks };
+  return { token, open, active, locks, recent };
 }
 async function untrashRaw(rec) {
   await folio.untrash(rec.token);
   if (rec.locks?.length) { const next = { ...lockMap() }; for (const k of rec.locks) next[k] = true; saveLocks(next); }
+  if (rec.recent) recents.restore(rec.recent);
   await refreshTree();
   for (const q of rec.open) await openFile(q, { background: true });
   if (rec.active) await openFile(rec.active);
@@ -1942,7 +1989,7 @@ function activityHtml() {
 }
 
 /* ============ settings sheet ============ */
-function openSettings() {
+function openSettings(which) {
   const s = S.settings;
   const d = $('#sheet-settings');
   d.innerHTML = `
@@ -1957,6 +2004,12 @@ function openSettings() {
           <select class="select" id="set-size" data-setting="fontSize">${[14, 15, 16, 17, 18, 20, 22].map((n) => `<option value="${n}">${n} pt</option>`).join('')}</select></div>
         <div class="row"><div class="row-main"><label class="row-title" for="set-width">${tr('app.line-length')}</label><span class="row-sub">${tr('app.characters-per-line')}</span></div>
           <select class="select" id="set-width" data-setting="lineWidth">${[60, 66, 72, 80, 96, 120].map((n) => `<option value="${n}">${n}</option>`).join('')}</select></div>
+        <div class="row"><div class="row-main"><label class="row-title" for="set-page-font">${esc(tr('settings.page-font'))}</label><span class="row-sub">${esc(tr('settings.page-defaults-hint'))}</span></div>
+          <select class="select" id="set-page-font" data-setting="pageFont"><option value="">${esc(tr('appearance.font-sans'))}</option><option value="serif">${esc(tr('appearance.font-serif'))}</option><option value="mono">${esc(tr('appearance.font-mono'))}</option></select></div>
+        <div class="row"><div class="row-main"><span class="row-title" id="set-page-small-l">${esc(tr('settings.page-small-text'))}</span><span class="row-sub">${esc(tr('settings.page-small-text-hint'))}</span></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-page-small" data-setting="pageSmallText" aria-labelledby="set-page-small-l"></label></div>
+        <div class="row"><div class="row-main"><span class="row-title" id="set-page-full-l">${esc(tr('settings.page-full-width'))}</span><span class="row-sub">${esc(tr('settings.page-full-width-hint'))}</span></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-page-full" data-setting="pageFullWidth" aria-labelledby="set-page-full-l"></label></div>
         <div class="row"><div class="row-main"><label class="row-title" for="set-date">${esc(tr('date.setting'))}</label><span class="row-sub">${esc(tr('date.setting-hint'))}</span></div>
           <select class="select" id="set-date" data-setting="dateStyle">${DATE_STYLES.map((k) => `<option value="${k}">${esc({ relative: tr('date.style-relative'), full: tr('date.style-full'), short: tr('date.style-short'), dmy: tr('date.style-dmy'), mdy: tr('date.style-mdy'), iso: tr('date.style-iso') }[k])} · ${esc(formatDay(todayKey(), { style: k, lang: locale() }))}</option>`).join('')}</select></div>
       </div></section>
@@ -1965,6 +2018,7 @@ function openSettings() {
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.check-spelling')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="spellcheck" ${s.spellcheck ? 'checked' : ''} aria-label="${tr('app.check-spelling')}"></label></div>
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.smart-quotes-and-dashes')}</span><span class="row-sub">${tr('app.typing-becomes-in-the-write-view')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="smartTypography" ${s.smartTypography !== false ? 'checked' : ''} aria-label="${tr('app.smart-quotes-and-dashes')}"></label></div>
       </div></section>
+      <section class="group" id="set-chat" aria-busy="true"></section>
       <section class="group" id="set-features" aria-busy="true"><h3>${tr('app.optional-features')}</h3></section>
       <section class="group" id="set-sheets-components" aria-busy="true"><h3>${tr('sc.title')}</h3></section>
       <section class="group"><h3>${tr('app.about')}</h3><div class="rows">
@@ -1977,10 +2031,11 @@ function openSettings() {
           <input class="input" id="set-port" type="text" inputmode="numeric" name="port" autocomplete="off" value="${s.mcpPort}" style="width:7rem" aria-describedby="port-help"></div>
       </div></section>
     </div>`;
-  $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-date', d).value = s.dateStyle || 'relative';
+  $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-page-font', d).value = s.pageFont || ''; $('#set-page-small', d).checked = s.pageSmallText === true; $('#set-page-full', d).checked = s.pageFullWidth === true; $('#set-date', d).value = s.dateStyle || 'relative';
   if (!d.open) d.showModal();
   $(`#${document.activeElement?.id && d.contains(document.activeElement) ? document.activeElement.id : 'set-theme'}`, d)?.focus();
   paintUpdates();
+  chatMod().then(({ m }) => m.renderSettings($('#set-chat', d), { folio, toast })).then(() => { $('#set-chat', d).removeAttribute('aria-busy'); if (which === 'chat') $('#set-chat', d).scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
   meeting().then((m) => m.renderSettings($('#set-features', d))).catch((e) => toast(e.message, { kind: 'error' }));
   import('./sheets-components.js').then((m) => m.renderSheetsComponents($('#set-sheets-components', d), { esc, toast, confirm: confirmSheet })).catch((e) => toast(e.message, { kind: 'error' }));
 }
@@ -2016,6 +2071,39 @@ async function initUpdates() {
     S.settings.autoUpdate = await folio.update.setAuto(e.target.checked);
   });
 }
+
+/* ============ chat mode (docs/explanation/chat-mode.md): Work | Chat, loaded on demand ============ */
+let chatP = null;
+function chatMod() {
+  return (chatP ||= import('./chat.js').then((m) => ({ m, view: m.createChat({
+    folio, host: $('#chat'), toast, openSettings: (which) => openSettings(typeof which === 'string' ? which : undefined),
+    openNote: (p) => { setChatLayout('dock'); openFile(p).catch((e) => toast(e.message, { kind: 'error' })); },
+    setLayout: setChatLayout, getLayout: () => chatLayout(),
+  }) })));
+}
+const chatLayout = () => (S.settings.chatLayout === 'dock' ? 'dock' : 'full');
+const appMode = () => (S.workspace && S.settings.chatModes?.[S.workspace] === 'chat' ? 'chat' : 'work');
+let chatShown = { mode: 'work', ws: null };
+function applyAppMode() {
+  const mode = appMode(), layout = chatLayout();
+  app.dataset.appMode = mode; app.dataset.chatLayout = layout;
+  $('#chat').hidden = mode !== 'chat'; $('#chat').dataset.folder = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : '';
+  $$('#mode-switch button').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.setMode === mode)));
+  // the work surface is out of reach (not just out of sight) while the chat covers it
+  for (const sel of ['#pane-rich', '#pane-editor', '#pane-preview', '#pane-surface', '#outline', '#history', '#pane-divider']) { const el = $(sel); if (el) el.inert = mode === 'chat' && layout === 'full'; }
+  const entered = mode === 'chat' && (chatShown.mode !== 'chat' || chatShown.ws !== S.workspace); chatShown = { mode, ws: S.workspace };
+  if (mode === 'chat') chatMod().then(({ view }) => { view.paintLayoutBtn(); if (entered) return view.show(); }).catch((e) => toast(e.message, { kind: 'error' })); // the composer takes focus on entering, not on every layout change
+  layoutPanes();
+}
+let modeWrite = Promise.resolve();
+async function setAppMode(mode) {
+  if (mode === 'chat' && !S.workspace) { toast(tr('chat.open-folder-first')); return; }
+  if (!S.workspace) return;
+  const ws = S.workspace; modeWrite = modeWrite.then(() => saveSetting({ chatModes: { ...(S.settings.chatModes || {}), [ws]: mode } })).catch(() => {}); // one at a time, each built on the last saved map
+  await modeWrite;
+  applyAppMode();
+}
+async function setChatLayout(layout) { await saveSetting({ chatLayout: layout }); applyAppMode(); }
 
 /* ============ meeting recorder (optional feature, loaded on demand) ============ */
 let meetingP = null;
@@ -2193,6 +2281,8 @@ const COMMANDS = [
   { id: 'focus', title: 'Focus mode', key: 'Mod+.', run: toggleFocus },
   { id: 'link-health', title: 'Check links in all pages…', run: () => openLinkHealth() },
   { id: 'help', title: 'Help: shortcuts and syntax', key: 'F1', run: () => openHelp() },
+  { id: 'chat-mode', title: 'Chat mode', run: () => setAppMode('chat') },
+  { id: 'work-mode', title: 'Work mode', run: () => setAppMode('work') },
   { id: 'ai', title: 'Connect AI assistants…', key: 'Mod+Shift+A', run: openAiSheet },
   { id: 'assets-clean', title: 'Files: clean up unused files…', run: () => openAssets() },
   { id: 'assets-ask', title: 'Files: ask before removing a file from the folder', run: () => { saveSetting({ assetRemoval: 'ask' }); toast('Folio will ask when a file is removed from a page.'); } },
@@ -2293,12 +2383,21 @@ function insertMd(md) {
 const searchWin = createSearchWindow({
   workspace: () => S.workspace, files: () => S.files, isOpen: (p) => !!tabOf(p), stem, dirOf, dirs: () => allDirs(), icons,
   typeIcon: (p) => typeIcon(docTypeAny(p)), textOf, render: (m) => render(m), absUrl: (rel) => folio.absUrl(normalize(rel)),
-  find: (q, o) => folio.find(q, o), get isMac() { return S.platform === 'darwin'; },
+  find: (q, o) => folio.find(q, o), creators: () => folio.historyCreators(), recents, get isMac() { return S.platform === 'darwin'; },
   open: (p, o) => openFile(p, o).catch((e) => toast(e.message, { kind: 'error' })),
   commands: (v) => { openPalette('commands'); const i = $('#palette-input'); i.value = v; updatePalette(); },
   create: async (q) => { try { const p = await folio.create(q.endsWith('.md') ? q : q + '.md', `# ${q.split('/').pop()}\n\n`); await refreshTree(); openFile(p); } catch (e) { toast(e.message, { kind: 'error' }); } },
 });
 function openSearch(o) { if ($('#palette') && !$('#palette').hidden) closePalette(); return searchWin.open(o); }
+/* Mod+P reaches the window twice on some systems: the page's keydown and the menu's accelerator (macOS sends the key
+   equivalent to the menu as well; on Windows and Linux the accelerator is not registered, see main.js). The second
+   arrival within half a second is the same press: dropped, so it cannot select what was typed meanwhile. */
+const quickOpenAt = { key: null, menu: null }; // null: that source has not fired (performance.now() starts near 0)
+function openQuickSearch(from) {
+  const now = performance.now(), other = from === 'key' ? 'menu' : 'key';
+  if (quickOpenAt[other] != null && now - quickOpenAt[other] < 500) { quickOpenAt[other] = null; return; }
+  quickOpenAt[from] = now; openSearch();
+}
 let pal = { mode: 'commands', items: [], sel: 0, opener: null };
 function openPalette(mode = 'commands', move = null) {
   pal = { mode, items: [], sel: 0, opener: document.activeElement, move };
@@ -2441,7 +2540,10 @@ async function exportAs(kind, o = null) {
   const prose = stylesCss.slice(stylesCss.indexOf('/* ---------- preview prose')).split('/* ---------- palette')[0];
   const css = tokensCss + '\nbody{margin:0;font-family:var(--font-sans);color:var(--color-ink);background:var(--color-paper);-webkit-print-color-adjust:exact}' + prose + '\n.copy-code{display:none}.prose{padding:48px 24px}@media print{.prose{padding:0}}';
   const page = o && curType() === 'md' ? pageCss(o) : '';
-  const html = exportDocument(stem(t.path), o ? render(exportText(t, o)) : (!isRich() && $('#preview').innerHTML) || render(t.text), css + page);
+  // the page's appearance (its own lines over the Settings defaults) styles the exported article as it does the Read view
+  const ap = curType() === 'md' ? readAppearance(t.text, pageDefaults()) : {}; const apAttrs = `${ap.font ? ` data-font="${ap.font}"` : ''}${ap.small ? ' data-small-text' : ''}${ap.full ? ' data-full-width' : ''}`;
+  const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
+  const html = exportDocument(stem(t.path), exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), css + apCss + page, apAttrs);
   try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) toast(tr('app.exported-to-out', { out: base(out) })); }
   catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
 }
@@ -2674,6 +2776,8 @@ function bindTooltips() {
 
 /* ============ bindings ============ */
 function bindChrome() {
+  // split view: touching the surface hands it the code pane's newest text first (see surfaceSoon)
+  for (const ev of ['pointerdown', 'keydown', 'focusin']) $('#pane-surface').addEventListener(ev, () => { if (codeAhead) flushSurfaceSoon(); }, true);
   bindTooltips();
   $('#btn-new').onclick = () => newNote();
   $('#btn-sidebar').onclick = toggleSidebar;
@@ -2717,6 +2821,10 @@ function bindChrome() {
   $('#st-zoom').addEventListener('click', (e) => { const b = e.target.closest('[data-zoom]'); if (b && isRich()) rich.zoom(+b.dataset.zoom); });
   $('#st-words').addEventListener('click', () => { if (isRich() && curType() === 'md') rich.run('counts', $('#st-words')); });
   $('#ai-status').onclick = openAiSheet;
+  $('#mode-switch').onclick = (e) => { const b = e.target.closest('[data-set-mode]'); if (b) setAppMode(b.dataset.setMode).catch((er) => toast(er.message, { kind: 'error' })); };
+  $('#mode-switch').onkeydown = (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault(); const next = appMode() === 'chat' ? 'work' : 'chat'; setAppMode(next).catch((er) => toast(er.message, { kind: 'error' })); $(`#mode-switch [data-set-mode="${next}"]`).focus(); };
+  $('#chat').addEventListener('folio:allow-write', async () => { S.mcp = await folio.mcpStatus().catch(() => S.mcp); renderAiStatus(); });
+  $('#chat').addEventListener('folio:tree-dirty', () => refreshTree().catch(() => {}));
   $('#view-switch').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); };
   $('#view-switch').onkeydown = (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
@@ -2831,6 +2939,7 @@ function bindChrome() {
 
   // preview interactions
   $('#preview').addEventListener('click', async (e) => {
+    const coverBtn = e.target.closest('[data-cover-read]'); if (coverBtn) { e.preventDefault(); previewCoverAction(coverBtn); return; }
     const tg = e.target.closest('.md-tag'); if (tg) { showTag(tg.textContent.replace(/^#/, '')); return; }
     const tb = e.target.closest('.template-button button');
     if (tb) {
@@ -2899,6 +3008,7 @@ function bindChrome() {
     if (k === 'language' && !(await saveAllOrAsk())) { el.value = locale(); return; } // kept the old language: nothing saved, the menu shows it again
     await saveSetting({ [k]: v });
     if (k === 'fontSize' || k === 'lineWidth') applyLayoutSettings();
+    if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') { rich.refreshAppearance?.(); renderPreview(); }
     if (k === 'spellcheck') editor.setSpellcheck(v);
     if (k === 'remoteImages') allowRemote(null);
     if (k === 'dateStyle') { datePrefs.style = v; rich.refreshDecorations?.(); renderPreview(); }
@@ -2936,7 +3046,7 @@ function bindChrome() {
   document.addEventListener('keydown', (e) => {
     const m = e.metaKey || e.ctrlKey;
     if (m && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPalette('commands'); }
-    else if (m && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openSearch(); } // also the menu's accelerator; opening twice only refocuses
+    else if (m && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openQuickSearch('key'); }
     if (m && e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); insertRef('link'); }
     if (m && e.altKey && e.shiftKey && e.code === 'KeyT') { e.preventDefault(); toggleAllToggles(); } // B8: Notion's Ctrl+Alt+T is Insert template here
     else if (m && e.altKey && !e.shiftKey && e.code === 'KeyT' && curType() === 'md') { e.preventDefault(); insertTemplateCmd(); } // shown in the palette, was never bound
@@ -2957,7 +3067,7 @@ function dragResize(handle, onMove) {
 
 function bindIpc() {
   folio.onTreeChanged(() => { refreshTree(); backlinksSoon(); });
-  if (folio.reminders) { folio.reminders.onChanged(remindersSoon); folio.reminders.onFired(onReminderFired); folio.reminders.onOpen((r) => openFile(r.rel, { line: r.line })); setInterval(remindersSoon, 60000); /* overdue as time passes */ }
+  if (folio.reminders) { folio.reminders.onChanged(remindersSoon); folio.reminders.onFired(onReminderFired); const openReminder = (r) => { if (r?.rel) openFile(r.rel, { line: r.line }).catch((e) => toast(e.message, { kind: 'error' })); }; folio.reminders.onOpen(openReminder); folio.reminders.takeOpen?.().then(openReminder, () => {}); folio.reminders.onMissed?.(showMissed); showMissed(); setInterval(remindersSoon, 60000); /* overdue as time passes */ }
   folio.onFileChanged(({ path: p, content }) => {
     tagsStale();
     if (p !== S.active) backlinksSoon();
@@ -2979,6 +3089,7 @@ function bindIpc() {
     }
   });
   folio.onMenu((id) => {
+    if (id === 'quick-open') return openQuickSearch('menu');
     const c = COMMANDS.find((x) => x.id === id);
     if (c) return c.run();
     if (id === 'save') saveActive(); if (id === 'close-tab') closeTab(); if (id === 'palette') openPalette('commands');

@@ -3,7 +3,7 @@
 import { h, fill, section, hint, field, input, select, button, actions, rangeInput, checkbox, segmented } from './kit.js';
 import { L } from '../i18n.js';
 
-const TYPES = [['column', 'Column'], ['bar', 'Bar'], ['line', 'Line'], ['area', 'Area'], ['pie', 'Pie'], ['doughnut', 'Doughnut'], ['scatter', 'Scatter'], ['radar', 'Radar'], ['funnel', 'Funnel']];
+const TYPES = [['column', 'Column'], ['bar', 'Bar'], ['line', 'Line'], ['area', 'Area'], ['pie', 'Pie'], ['donut', 'Donut'], ['combo', 'Combo'], ['scatter', 'Scatter'], ['radar', 'Radar'], ['funnel', 'Funnel']];
 
 export default {
   title: 'Chart',
@@ -22,12 +22,21 @@ export default {
       const s = surface.charts.specOf(key);
       const up = (patch) => surface.charts.update(key, patch);
       const title = input({ value: s.title || '', on: { change: () => up({ title: title.value }) } });
+      const isRound = ['pie', 'donut', 'doughnut'].includes(s.type);
+      const text = (k) => { const el = input({ value: s[k] || '', on: { change: () => up({ [k]: el.value.trim() || null }) } }); return el; };
+      const linesIn = text('lines'), xTitle = text('xtitle'), yTitle = text('ytitle'), y2Title = text('y2title');
       fill(root, 
         field(L('Type'), select(TYPES.map(([t, l]) => [t, L(l)]), s.type || 'column', { on: { change: (e) => up({ type: e.target.value }) } })),
         field(L('Title'), title),
         rangeInput(surface, s.range, { label: L('Data'), withSheet: false, onChange: (v) => up({ range: v }), help: L('Row 1 names the series, column A the categories.') }),
         field(L('Series in'), segmented([['columns', L('Columns')], ['rows', L('Rows')]], s.by || 'columns', (v) => up({ by: v === 'columns' ? null : v }), L('Series in'))),
-        ['column', 'bar', 'area', 'line'].includes(s.type || 'column') ? checkbox(L('Stacked'), !!s.stacked, (on) => up({ stacked: on || null })) : null,
+        ['column', 'bar', 'area', 'line', 'combo'].includes(s.type || 'column') ? checkbox(L('Stacked'), !!s.stacked, (on) => up({ stacked: on || null })) : null,
+        s.type === 'combo' ? field(L('Lines'), linesIn, L('Series drawn as lines, separated by commas. Empty: the last series.')) : null,
+        s.type === 'combo' ? checkbox(L('Lines on a second axis'), !!s.secondary, (on) => up({ secondary: on || null })) : null,
+        checkbox(L('Value labels'), !!s.labels, (on) => up({ labels: on || null })),
+        isRound ? null : field(L('Horizontal axis title'), xTitle),
+        isRound ? null : field(L('Vertical axis title'), yTitle),
+        s.type === 'combo' && s.secondary ? field(L('Second axis title'), y2Title) : null,
         actions(button(L('Done'), () => { key = null; render(); }, { primary: true }), button(L('Delete chart'), () => { surface.charts.remove(key); key = null; render(); }, { quiet: true })),
         hint(L('Drag the chart to move it; drag a corner to resize it.')),
       );
