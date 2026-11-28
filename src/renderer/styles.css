@@ -1456,6 +1456,8 @@ li[data-checked="true"] .rich-chip.is-date.is-remind.is-due { color: var(--color
 .sl-guide.is-h { left: 0; right: 0; height: 7px; margin-top: -3px; cursor: row-resize; background: linear-gradient(to bottom, transparent 3px, var(--color-ink) 3px, var(--color-ink) 4px, transparent 4px); }
 .sl-guide.is-dragging { opacity: .7; }
 /* a block of the slide text, picked to be placed as a free box */
+/* placeholders let clicks through to what is under them (.sl-phs); their blocks take clicks so Place can pick them */
+.sl-frame .sl-ph > [data-flow] { pointer-events: auto; }
 .sl-frame .sl-body > [data-flow]:hover, .sl-frame .sl-ph > [data-flow]:hover { outline: calc(1px / var(--k, .5)) dashed color-mix(in oklch, var(--color-ink) 35%, transparent); outline-offset: calc(4px / var(--k, .5)); }
 .sl-frame .sl-body > [data-flow].is-flow-picked, .sl-frame .sl-ph > [data-flow].is-flow-picked { outline: calc(2px / var(--k, .5)) solid var(--color-ink); outline-offset: calc(4px / var(--k, .5)); }
 .menu-item:disabled { opacity: .4; cursor: default; pointer-events: none; }

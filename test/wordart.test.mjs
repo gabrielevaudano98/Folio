@@ -80,8 +80,12 @@ const text = w.read('Words.slides.md');
 assert.match(text, /\n::: box #t x=80 y=300 w=600 h=120\nMake this \[word\]\{color=red size=48 glow=yellow,10\} red\n:::\n/); console.log('  ✓ the words are written as [word]{color=red size=48 glow=yellow,10}');
 assert.equal(stroke, '2px'); assert.deepEqual(cols, ['2', 2]); assert.deepEqual(grad, [true, 'text']);
 assert.match(text, /\n::: box #b x=760 y=300 w=400 h=200 outline=gray,2 columns=2 gradient=green,purple\n/); console.log('  ✓ an effect, columns and a gradient fill apply to a whole box as attributes');
-const strip = (t) => t.split('\n---\n\n::: box #m')[0].replace(/::: box #t[\s\S]*?\n:::\n/, '').replace(/^::: box #b .*$/m, ''); // slide 1; slide 2 is checked below
-assert.equal(strip(text), strip(deck)); console.log('  ✓ everything else in the file is unchanged');
+// the whole file after the edits: exactly these lines changed, nothing else
+const expected = deck.replace('Make this word red', 'Make this [word]{color=red size=48 glow=yellow,10} red')
+  .replace('::: box #b x=760 y=300 w=400 h=200\n', '::: box #b x=760 y=300 w=400 h=200 outline=gray,2 columns=2 gradient=green,purple\n')
+  .replace('[Alpha]{color=red} and [Beta]{size=30}', '[Alpha]{color=red glow=yellow,10} [and]{glow=yellow,10} [Beta]{size=30 glow=yellow,10}')
+  .replace('gradient=red,green,blue outline=<b>x</b>', 'gradient=red,green,blue,45 outline=<b>x</b>');
+assert.equal(text, expected); console.log('  ✓ everything else in the file is unchanged');
 assert.deepEqual(inGrad, [true, 'text']); console.log('  ✓ in a box with a gradient fill, list items take the gradient and a coloured word keeps its colour');
 assert.equal(spanSize, '30'); console.log('  ✓ the Size field shows the selected word\'s own size');
 assert.match(text, /\n\[Alpha\]\{color=red glow=yellow,10\} \[and\]\{glow=yellow,10\} \[Beta\]\{size=30 glow=yellow,10\}\n/); console.log('  ✓ an effect over two styled words keeps each word\'s own colour and size');

@@ -37,6 +37,18 @@ Before the code
 \`\`\`js
 const a = 1;
 \`\`\`
+
+---
+
+<!-- master: section -->
+
+::: box placeholder=title x=100 y=500 w=1000 h=120 size=60
+:::
+
+---
+
+<!-- layout: section -->
+# Section title
 `;
 fs.writeFileSync(path.join(w.ws, 'Guides.slides.md'), deck);
 const k = "parseFloat(document.querySelector('.sl-frame').style.getPropertyValue('--k'))";
@@ -87,11 +99,17 @@ const r = await runApp(w, [
   step("document.querySelector('[data-sl=arrange]').click()", 400),
   log("[...document.querySelectorAll('.menu button')].map(b=>b.textContent.trim()).filter(t=>/^Place as free box/.test(t))"),
   step("[...document.querySelectorAll('.menu button')].find(b=>/Place as free box: const a/.test(b.textContent)).click()", 1300),
+  // a title in a layout placeholder: a real click (hit-tested) picks it, and Place moves it
+  step("[...document.querySelectorAll('.sl-thumb')].at(-1).click()", 900),
+  step("const e=document.querySelector('.sl-frame .sl-ph > [data-flow]');const b=e.getBoundingClientRect();const t=document.elementFromPoint(b.x+b.width/4,b.y+b.height/2);window.__hit=t===e||e.contains(t);t.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:b.x+5,clientY:b.y+5}))", 400),
+  log("[window.__hit, document.querySelector('.sl-frame .sl-ph .is-flow-picked')?.textContent]"),
+  step("document.querySelector('[data-sl=arrange]').click()", 400),
+  step("[...document.querySelectorAll('.menu button')].find(b=>b.textContent.trim()==='Place as free box').click()", 1300),
   errors,
 ]);
 console.log('\nrulers'); if (process.env.DEBUG) console.log(JSON.stringify(r.js));
 assert.deepEqual(r.js.at(-1), [], r.log.slice(-2500));
-const [shown, guide, moved, kept, removed, hidden, before, picked, after, sel, kbGuide, kbMoved, kbGone, blocks, choices] = r.js;
+const [shown, guide, moved, kept, removed, hidden, before, picked, after, sel, kbGuide, kbMoved, kbGone, blocks, choices, phPick] = r.js;
 assert.equal(shown[0], true); assert.deepEqual(shown[1], ['0', '100', '200']); assert.equal(shown[2], true); console.log('  ✓ Rulers shows a ruler along the top and the left of the slide, in slide pixels');
 assert.equal(guide.length, 1); assert(Math.abs(guide[0] - 400) <= 1, String(guide)); console.log('  ✓ dragging from a ruler adds a guide where it is dropped');
 assert.equal(moved, guide[0]); console.log('  ✓ a dragged object snaps to the guide');
@@ -111,3 +129,5 @@ assert.deepEqual(kbGuide, ['x', '640', 'slider', true]); assert.equal(kbMoved, '
 assert.deepEqual(blocks, ['P0', 'PRE1']); assert.deepEqual(choices, ['Place as free box: Before the code', 'Place as free box: const a = 1;']);
 assert.match(parts[3], /\n::: box #box-1 x=\d+ y=\d+ w=\d+ h=\d+\n```js\nconst a = 1;\n```\n:::\n$/); assert.match(parts[3], /^\nBefore the code\n/);
 console.log('  ✓ a code block can be placed too, and with nothing picked the Arrange menu offers each block (a keyboard route)');
+assert.deepEqual(phPick, [true, 'Section title']); assert.match(parts.at(-1), /^\n<!-- layout: section -->\n\n::: box #box-1 x=\d+ y=\d+ w=\d+ h=\d+\n# Section title\n:::\n$/);
+console.log('  ✓ a title in a layout placeholder takes the click and is placed like any block');
