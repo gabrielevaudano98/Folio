@@ -56,7 +56,7 @@ const defaults = {
   workspace: null, recent: [], lastFile: null, mode: 'edit', theme: 'system', fontSize: 16,
   lineWidth: 72, spellcheck: true, smartTypography: true, mcpEnabled: true, mcpPort: 47321, allowWrite: true, remoteImages: false,
   token: crypto.randomBytes(24).toString('hex'), showOutline: true, sidebar: true,
-  language: 'en', dateStyle: 'relative', lockedPages: {}, reminderStates: {}, remindersSeen: {}, favorites: {}, pageFont: '', pageSmallText: false, pageFullWidth: false, autoUpdate: false,
+  language: 'en', dateStyle: 'relative', weekStart: 'auto', lockedPages: {}, reminderStates: {}, remindersSeen: {}, favorites: {}, pageFont: '', pageSmallText: false, pageFullWidth: false, autoUpdate: false,
   templateGallery: 'https://raw.githubusercontent.com/gabrielevaudano98/folio/main/community/templates/index.json',
 };
 let settings = { ...defaults };

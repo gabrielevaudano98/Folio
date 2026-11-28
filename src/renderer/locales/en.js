@@ -2192,4 +2192,10 @@ export default {
   "slides.add-guide-horizontal": "Top ruler. Drag down, or press Enter, to add a horizontal guide.",
   "slides.add-guide-vertical": "Left ruler. Drag right, or press Enter, to add a vertical guide.",
   "slides.place-block-as-box": "Place as free box: {text}",
+  "date.week-start": "Week starts on",
+  "date.week-start-hint": "The first column of the calendar in the date picker.",
+  "date.week-auto": "Language default",
+  "date.week-monday": "Monday",
+  "date.week-sunday": "Sunday",
+  "date.week-saturday": "Saturday",
 };

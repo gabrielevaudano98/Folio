@@ -2188,4 +2188,10 @@ export default {
   "slides.add-guide-horizontal": "Righello in alto. Trascina verso il basso, o premi Invio, per aggiungere una guida orizzontale.",
   "slides.add-guide-vertical": "Righello a sinistra. Trascina verso destra, o premi Invio, per aggiungere una guida verticale.",
   "slides.place-block-as-box": "Posiziona come casella libera: {text}",
+  "date.week-start": "La settimana inizia di",
+  "date.week-start-hint": "La prima colonna del calendario nel selettore di date.",
+  "date.week-auto": "Come la lingua",
+  "date.week-monday": "Lunedì",
+  "date.week-sunday": "Domenica",
+  "date.week-saturday": "Sabato",
 };
