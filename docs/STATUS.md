@@ -1,6 +1,6 @@
 # Project status
 
-**As of 28 November 2026 · `main` at 1.5.1 (pre-alpha) plus the new app icon (#80) · maintainer: Gabriele Vaudano.**
+**As of 28 November 2026 · `main` at 1.7.0 (pre-alpha) · maintainer: Gabriele Vaudano.**
 
 This is the page to read first when you pick Folio up: what ships, what is half-built and where, what is broken, what
 comes next, and what only a person can do. It is written by hand; update it in the same pull request that changes the
@@ -19,12 +19,12 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 
 | Area | On `main` | In flight | Main gaps |
 |---|---|---|---|
-| App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Favourites and recents ([#85](https://github.com/gabrielevaudano98/folio/issues/85)); Linux build is in CI (first AppImage unchecked on a real desktop) |
-| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | — | Wave 2 batch 2 ([#85](https://github.com/gabrielevaudano98/folio/issues/85)), #86, #87 |
+| App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
+| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | — | Image options and breadcrumb ([#85](https://github.com/gabrielevaudano98/folio/issues/85)), #86, #87 |
 | Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0) | — | Leftovers: video/GIF export, live captions, WordArt, rulers |
 | Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | — | Waypoints, sequence messages, images and pen |
 | Sheets (`.sheet.md`) | Light grid (hot-formula-parser) | **Folio Sheets on Univer** on `feat/sheets-univer`, no PR yet | Merge plan ([#84](https://github.com/gabrielevaudano98/folio/issues/84)) |
-| AI / MCP | 52 tools (board and sheet tools included), HTTP and stdio, one-click connect, per-change review, Ask AI ([#20](https://github.com/gabrielevaudano98/folio/issues/20)) | Sheet tools on the Univer branch | `set_cells` to reconcile with Univer |
+| AI / MCP | 52 tools (board and sheet tools included), HTTP and stdio, one-click connect, per-change review, Ask AI ([#20](https://github.com/gabrielevaudano98/folio/issues/20)) | **Chat mode** (BYOK, [#102](https://github.com/gabrielevaudano98/folio/issues/102), PR #114); sheet tools on the Univer branch | `set_cells` to reconcile with Univer |
 | Meeting recorder (optional, Windows) | Shipped (1.5.x): one-click, call detection | — | Real-call measurements on Windows ([#88](https://github.com/gabrielevaudano98/folio/issues/88)) |
 | Release | Tests and CodeQL on pull requests to `main`; Windows and macOS packages on every push to `main`; a release when `package.json` changes | 5 Dependabot PRs | Code signing and notarisation (no certificates available) |
 
@@ -52,6 +52,10 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
   auto-layout (dagre); PNG and SVG export.
 - **Sheets (light)**: grid over Markdown tables, ~390 functions (hot-formula-parser), formats, fill, copy and paste with
   Excel, several sheets, Kanban view, charts, `.xlsx` and CSV export.
+- **Charts** (one spec for pages, slides and sheets, [format](FORMATS.md#charts)): column, bar, line, area, pie, donut,
+  combo (bars and lines, optional secondary axis) and scatter; axis titles and value labels; type and labels from the
+  page chart bar, every option in the sheet chart panel; native PowerPoint charts on export
+  ([#17](https://github.com/gabrielevaudano98/folio/issues/17)). Sheet `.xlsx` export carries the data, not the charts.
 - **AI**: MCP server on `127.0.0.1:47321` with token and Host/Origin checks, stdio bridge inside the app binary, one-click
   setup for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and a command for Claude Code; 52 tools
   ([reference](reference/mcp-tools.md)); every AI write is highlighted with Undo and kept in version history; the Review
@@ -74,11 +78,18 @@ The plan lives in the Folio project notes (`NOTION-GAP-PLAN.md`, `NOTION-EXECUTI
 Copy/Wrap, expand/collapse all) and [#79](https://github.com/gabrielevaudano98/folio/pull/79) (search window on `Mod+P`,
 dates with time, end date and reminders, per-page appearance) reached `main` on 28 Nov 2026. Quick wins on top: `+name`
 to link or create a page, Reopen closed tab (`Mod+Shift+T`), a light/dark command, weekday names that always look forward.
-The "not done" list of #79 is tracked in [#86](https://github.com/gabrielevaudano98/folio/issues/86).
+The "not done" list of #79 is tracked in [#86](https://github.com/gabrielevaudano98/folio/issues/86); every item is done on
+`fix/86-notion-followups` (not merged yet): the page lock is enforced for MCP writes (only the arguments that name a file
+are checked), toggle titles keep colour, comments and suggestions, Word export marks resolved threads as resolved, search
+has Created sort and Date / Created by filters and shares one recents store with the sidebar's Recent, `Mod+P` opens once,
+reminders missed while Folio was closed are announced at the next start, front matter dates take a `<name>-remind:`
+line, a notification click brings Folio forward on the note, the cover has Change / Remove in Read and Split, the icon
+sits on the cover's edge, and Settings has page defaults (font, small text, full width). The reminder scan stayed on
+the main thread: measured on 19,000 notes its longest stall is 34–51 ms (p99 9 ms) after it stopped stat-ing files.
 
-Wave 2 batch 2 is on `notion-gap-wave2b` ([#85](https://github.com/gabrielevaudano98/folio/issues/85)): Turn into page
+Wave 2 batch 2 ([#117](https://github.com/gabrielevaudano98/folio/pull/117), merged 28 Nov): Turn into page
 (block menu), files dropped on a page copied into `.asset/`, Page info (menu and command, Details panel with backlinks),
-Favorites and Recent in the sidebar. Still open from #85: image options and the clickable breadcrumb. Wave 3 (bulk sidebar actions, importers, backlinks mode, RTL, peek…) in [#87](https://github.com/gabrielevaudano98/folio/issues/87).
+Favorites and Recent in the sidebar. Still open from [#85](https://github.com/gabrielevaudano98/folio/issues/85): image options and the clickable breadcrumb. Wave 3 (bulk sidebar actions, importers, backlinks mode, RTL, peek…) in [#87](https://github.com/gabrielevaudano98/folio/issues/87).
 
 ### Sheets: Folio Sheets on Univer (`feat/sheets-univer`, no pull request)
 
@@ -94,9 +105,10 @@ Before it can merge ([#84](https://github.com/gabrielevaudano98/folio/issues/84)
 - Its ADR `0011-sheets-on-univer-with-a-data-engine.md` collides with `main`'s ADR 0011 (call detection): renumber it 0012.
 - It removes `src/renderer/sheet.js` and `sheet-xlsx.js` and adds about 3,500 lines to `package-lock.json`: check the
   installer size and startup budgets ([budget](performance/budget.md)) and the licences of every new package.
-- Its fix for the tab-switch data-loss bug ([#82](https://github.com/gabrielevaudano98/folio/issues/82)) is now on `main`
-  for pages (the page editor's delayed change and the left tab's save); the sheet half (a Univer sheet's delayed save naming
-  its document) is still only in `d6ca0df`. Expect a small conflict in `app.js` `activate()` and `rich.js`.
+- Its fix for the tab-switch data-loss bug ([#82](https://github.com/gabrielevaudano98/folio/issues/82)) is on `main`
+  for pages and for the light slides, board and sheet surfaces. On `main` a surface names its document by the tab
+  object (`ctx.onChange(text, tab)`, `flush({ keepEditing })`), as [PR #121](https://github.com/gabrielevaudano98/folio/pull/121) does; the Univer surface must follow
+  the same contract. Expect a small conflict in `app.js` (`surfaceCtx`, `backgroundChange`, `flushSurface`).
 - It adds 67 files under `src/` (`src/sheets/**`, `src/main/sheets-engine.js`, `src/renderer/sheets-components.js`): each
   needs its own line in the [source map](reference/source-map.md) (`test/docs-map.test.mjs`). It adds 4 MCP tools, so
   re-run `node scripts/docs-reference.mjs` and update the tool counts here, in [overview](overview.md) and in README.
@@ -126,7 +138,6 @@ About 30 remote branches belong to merged pull requests (`release-*`, `fix-*`, `
 
 | Bug | Impact | Where the fix is | Issue |
 |---|---|---|---|
-| The same delayed-change problem in the slides, board and sheet surfaces: a change they report after a pause is applied to whichever tab is then active (the page editor is fixed). Found in review of the #82 fix; not reproduced yet | Possible data loss | Needs surfaces to name their document, as `d6ca0df` does for sheets | [#82](https://github.com/gabrielevaudano98/folio/issues/82) |
 | Fixed with #18: the page editor wrote LF around a block it rewrote in a CRLF page (mixed line endings after typing, or after an undo) | Unrelated bytes change (invariant 1) | `page-core.js` save uses the page's line ending; test in `formats.test.mjs` | [#18](https://github.com/gabrielevaudano98/folio/issues/18) |
 | Startup and opening a long page go over the 100 ms budget | Responsiveness | — | [#90](https://github.com/gabrielevaudano98/folio/issues/90) |
 
@@ -145,7 +156,6 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), background removal
   ([#95](https://github.com/gabrielevaudano98/folio/issues/95)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
   video/GIF/image export ([#97](https://github.com/gabrielevaudano98/folio/issues/97)).
-- More chart types and axis titles ([#17](https://github.com/gabrielevaudano98/folio/issues/17)).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
 
 Sheet issues [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14](https://github.com/gabrielevaudano98/folio/issues/14),
