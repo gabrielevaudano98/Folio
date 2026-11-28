@@ -22,7 +22,9 @@ Eleven twelve thirteen.
 :::
 `;
 fs.writeFileSync(path.join(w.ws, 'Words.slides.md'), deck);
-const change = (sel, v) => `const e=document.querySelector('${sel}');e.value=${JSON.stringify(v)};e.dispatchEvent(new Event('change',{bubbles:true}))`;
+// set a control's value and fire change; values are plain words or numbers, checked, so the injected script stays fixed
+const SAFE = /^[\w .=#,[\]-]*$/;
+const change = (sel, v) => { assert(SAFE.test(sel) && /^[\w-]*$/.test(v), `unsafe test value ${sel} ${v}`); return `const e=document.querySelector('${sel}');e.value='${v}';e.dispatchEvent(new Event('change',{bubbles:true}))`; };
 const r = await runApp(w, [
   { size: [1500, 950], wait: 1200 }, open('Words.slides.md'),
   log("(()=>{const s=document.querySelector('.sl-frame h1 .sl-span');const cs=getComputedStyle(s);const probe=document.createElement('i');probe.style.color='var(--content-blue)';s.closest('.slide').append(probe);const want=getComputedStyle(probe).color;probe.remove();return [s.textContent, cs.color===want, cs.color!==getComputedStyle(s.parentElement).color, cs.fontSize]})()"),

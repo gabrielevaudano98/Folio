@@ -949,6 +949,11 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   const mixed = 'Text\n::: box #x x=0 y=0 w=1 h=1\nB\n:::\nmore text';
   assert.deepEqual(flowBlocks(mixed).map((b) => [b.from, b.to, b.clean]), [[0, 4, false]]); assert.equal(placeFlowBlock(mixed, 0, { x: 0, y: 0, w: 1, h: 1 }), mixed);
   assert.equal(placeFlowBlock(chunk, 9, { x: 0, y: 0, w: 1, h: 1 }), chunk); ok('a block that shares lines with a placed object (or does not exist) is left alone');
+  const { withoutComments } = await import('../src/renderer/slides-core.js');
+  assert.equal(withoutComments('a <!-- x --> b <!--y-->c'), 'a  b c'); assert.equal(withoutComments('no comments'), 'no comments');
+  for (const tricky of ['a <!-- open', '<!<!-- x -->-- y', '<!--<!-- x -->', 'x <!-- a --> <!-- b']) assert.equal(withoutComments(tricky), tricky === '<!--<!-- x -->' ? '' : null, tricky);
+  const sneaky = '\n# Title <!-- note\n\nText\n'; assert(!flowBlocks(sneaky).some((b) => b.clean && b.from <= 1 && b.to >= 1)); assert.equal(placeFlowBlock(sneaky, 0, { x: 0, y: 0, w: 1, h: 1 }), sneaky);
+  ok('comments are taken out one at a time up to the first -->; a line left with an open or rebuilt <!-- is never treated as plain text, so it is not moved');
 }
 
 // per-word colour and size, WordArt-style effects and text columns (#93)

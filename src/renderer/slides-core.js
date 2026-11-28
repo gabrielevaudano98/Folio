@@ -388,6 +388,18 @@ function lineHtml(o, n, byId, inert = false) {
  * placed objects taken out), remembering where each character came from. clean is false when the block's lines also hold
  * something that is not part of it (a comment, an object, a background), so they cannot be moved on their own.
  */
+/**
+ * text without its HTML comments (each `<!--` up to the first `-->`), or null when a comment is left open: lines with an
+ * unterminated comment hold more than a block, so they are never moved
+ */
+export function withoutComments(text) {
+  let out = ''; let i = 0;
+  for (;;) {
+    const a = text.indexOf('<!--', i); if (a < 0) { out += text.slice(i); return out.includes('<!--') ? null : out; }
+    const b = text.indexOf('-->', a + 4); if (b < 0) return null;
+    out += text.slice(i, a); i = b + 3;
+  }
+}
 export function flowBlocks(chunk) {
   let t = chunk; let at = Array.from({ length: chunk.length }, (_, i) => i);
   const cut = (ranges) => {
@@ -414,9 +426,10 @@ export function flowBlocks(chunk) {
       const a = cStarts[l0], b = cStarts[last] + Math.max(0, cLines[last].length - 1);
       const from = lineOf(origin[a]), to = lineOf(origin[Math.min(b, origin.length - 1)]);
       // its lines hold the block and at most whole comments or backgrounds (they mean the same anywhere on the slide), never an object
-      const own = src.slice(from, to + 1).join('\n').replace(/<!--[\s\S]*?-->/g, '').replace(/!\[\s*bg\b[^\]]*\]\([^)]*\)/gi, '');
+      const lines = src.slice(from, to + 1).join('\n'); const bare = withoutComments(lines);
+      const own = bare == null ? null : bare.replace(/!\[\s*bg\b[^\]]*\]\([^)]*\)/gi, '');
       const norm = (x) => x.replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n').trim();
-      const clean = norm(own) === norm(cLines.slice(l0, last + 1).join('\n')) && !scanObjects(src.slice(from, to + 1).join('\n')).length;
+      const clean = own != null && norm(own) === norm(cLines.slice(l0, last + 1).join('\n')) && !scanObjects(lines).length;
       out.push({ k, type: tk.type.replace(/_open$/, ''), from, to, clean });
     }
     k++;
