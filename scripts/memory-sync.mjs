@@ -35,7 +35,7 @@ for (const i of issues) {
 
 const lines = [`\`main\` is at ${version}.`, '', '**Open pull requests**', ''];
 if (!prs.length) lines.push('- none');
-for (const p of prs) lines.push(`- #${p.number} ${clean(p.title)} (\`${p.head.ref}\`${p.draft ? ', draft' : ''})`);
+for (const p of prs) lines.push(`- #${p.number} ${clean(p.title)} (\`${branch(p.head.ref)}\`${p.draft ? ', draft' : ''})`);
 for (const [m, list] of [...byMilestone].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true }))) {
   lines.push('', `**Open issues, milestone ${m}**`, '');
   for (const i of list.sort((a, b) => a.number - b.number)) {
