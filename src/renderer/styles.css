@@ -1023,6 +1023,8 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .b-image-wait { fill: none; stroke: var(--color-ink); stroke-dasharray: 4 3; opacity: .4; }
 .bd-canvas.is-pen, .bd-canvas.is-pen .b-node, .bd-canvas.is-pen .b-draw-hit { cursor: crosshair; }
 .bd-tmp-pen { pointer-events: none; }
+.b-count rect { fill: var(--color-ink); }
+.b-count text { fill: var(--color-paper); font: 600 11px var(--font-sans); }
 .bd-tmp { fill: none; stroke: var(--color-ink); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
 .bd-target { fill: var(--color-select); stroke: var(--color-ink); pointer-events: none; }
 .bd-marquee { fill: var(--color-select); stroke: var(--color-ink-2); stroke-dasharray: 3 3; pointer-events: none; }
