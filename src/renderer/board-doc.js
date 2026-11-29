@@ -802,7 +802,7 @@ function extrasOf(doc) {
     if (it.type === 'other' && L[it.start].trim()) out.push(L[it.start].trim());
     else if (it.type === 'node' || it.type === 'edges') { const c = L[it.start].match(/\s\/\/.*$/); if (c) out.push(c[0].trim()); }
   }
-  for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'blank'].includes(it.type)) out.push(L[it.start].trim());
+  for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'blank', 'drawing'].includes(it.type)) out.push(L[it.start].trim()); // drawings merge per id
   return out.sort().join('\n');
 }
 /** the lines outside the board block and its view section (title, prose, notes) */
@@ -856,5 +856,19 @@ export function mergeBoards(base, mine, theirs) {
     }
   }
   for (const [k, be] of bE) if (!mE.has(k) && tE.has(k)) { const te = tE.get(k); if (EDGE_FIELDS.every((f) => eq(te[f], be[f]))) { out.edges = out.edges.filter((e) => e !== te); applied++; } else conflicts.push({ id: k, field: 'deleted-locally', mine: null, theirs: te }); }
+  // drawings, whole per id: a drawing changed on one side only takes that side; changed on both, theirs stays
+  const bD = new Map(B.model.drawings.map((d) => [d.id, d])), mD = new Map(M.model.drawings.map((d) => [d.id, d]));
+  out.drawings = out.drawings || [];
+  for (const [id, md] of mD) {
+    const bd = bD.get(id), ti = out.drawings.findIndex((d) => d.id === id), td = out.drawings[ti];
+    if (!bd) { if (!td) { out.drawings.push(clone(md)); applied++; } else if (!eq(td, md)) conflicts.push({ id, field: 'added-twice', mine: md, theirs: td }); continue; }
+    if (eq(md, bd) || !td) continue;
+    if (eq(td, bd)) { out.drawings[ti] = clone(md); applied++; } else if (!eq(td, md)) conflicts.push({ id, field: 'drawing', mine: md, theirs: td });
+  }
+  for (const [id, bd] of bD) if (!mD.has(id)) {
+    const td = out.drawings.find((d) => d.id === id);
+    if (!td) continue;
+    if (eq(td, bd)) { out.drawings = out.drawings.filter((d) => d !== td); applied++; } else conflicts.push({ id, field: 'deleted-locally', mine: null, theirs: td });
+  }
   return { text: writeBoardDoc(Th.doc, out), conflicts, applied };
 }

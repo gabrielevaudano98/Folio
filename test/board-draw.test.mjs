@@ -18,6 +18,8 @@ const helpers = `window.__bd = {
   mid: (sel) => { const b = document.querySelector('${B} ' + sel).getBBox(); return [b.x + b.width / 2, b.y + b.height / 2]; },
   drag: (sel, to) => { const [x, y] = __bd.mid(sel); __bd.fire('pointerdown', x, y, sel); __bd.fire('pointermove', (x + to[0]) / 2, (y + to[1]) / 2); __bd.fire('pointermove', to[0], to[1]); __bd.fire('pointerup', to[0], to[1]); },
 }; 1`;
+const ck = (k) => `document.querySelector('${B} .bd-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true,cancelable:true}))`;
+const kc = (k, mods = '', wait = 250) => step(ck(k), wait);
 const count = (sel) => `document.querySelectorAll('${B} ${sel}').length`;
 
 const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
@@ -37,29 +39,41 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`document.querySelector('${B} [data-b=pen]').click()`, 100),
   step(`__bd.fire('pointerdown',100,420);__bd.fire('pointermove',150,450);__bd.fire('pointermove',200,420);__bd.fire('pointermove',260,470);__bd.fire('pointerup',260,470)`, 500),
   log(`[${count('.b-drawing')}, document.querySelector('${B} [data-b=pen]').getAttribute('aria-pressed')]`), // 4
+  // the keyboard: Esc leaves the pen; Tab reaches the stroke and arrows move it; B on the connector adds a bend point, arrows move it
+  step(`document.querySelector('${B} .bd-canvas').focus()`, 50), kc('Escape'),
+  step(`for(let i=0;i<10;i++){${ck('Tab')};if((document.querySelector('${B} .bd-canvas').getAttribute('aria-activedescendant')||'').endsWith('-d-pen'))break}`, 300),
+  log(`[document.querySelector('${B} [data-b=pen]').getAttribute('aria-pressed'), document.querySelector('${B} .bd-canvas').getAttribute('aria-activedescendant')]`), // 5
+  kc('ArrowDown', '', 400),
+  step(`for(let i=0;i<10;i++){${ck('Tab')};if(document.querySelector('${B} .b-edge.selected'))break}`, 300),
+  kc('b', '', 400), kc('ArrowRight', '', 400),
+  log(`[${count('.bd-wp')}, document.querySelector('${B} .bd-live').textContent]`), // 6
   // a sequence: messages go down, the API is active from the call to the return
   open('Seq.board.md'), { js: '1', wait: 1000 },
-  log(`[[...document.querySelectorAll('${B} .b-edge[data-e] .b-edge-line')].map((p)=>p.getAttribute('d')), ${count('.b-act')}]`), // 5
+  log(`[[...document.querySelectorAll('${B} .b-edge[data-e] .b-edge-line')].map((p)=>p.getAttribute('d')), ${count('.b-act')}]`), // 7
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 7, fail);
+assert.equal(j.length, 9, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
 assert.match(j[3][0], /to C\b|C,/, JSON.stringify(j[3]));
 const draw = w.read('Draw.board.md');
-assert.ok(draw.includes('a -> c "go"') && !draw.includes('via'), draw);
+assert.ok(draw.includes('a -> c "go" =e1'), draw);
 console.log('  ✓ dragging an end onto another shape reconnects the connector');
 assert.deepEqual(j[4], [1, 'true']);
-assert.match(draw, /\npen pen @100,420 "M0,0 l[-\d, ]+"\n-->\n$/, draw);
+assert.match(draw, /\npen pen @100,430 "M0,0 l[-\d, ]+"\n/, draw);
 console.log('  ✓ the pen draws a stroke, saved as a compact view line');
-const [paths, acts] = j[5];
+assert.equal(j[5][0], 'false'); assert.match(j[5][1], /-d-pen$/);
+assert.equal(j[6][0], 1); assert.match(j[6][1], /x \d+, y \d+/);
+assert.match(draw, /\ne1 (?:to=\w+ )?via \d+,\d+\n/, draw);
+console.log('  ✓ the keyboard reaches and moves a drawing, and adds and moves a bend point (B, arrows)');
+const [paths, acts] = j[7];
 const ys = paths.map((d) => Number(/^M[\d.]+,([\d.]+)/.exec(d)[1]));
 assert.equal(paths.length, 2); assert.ok(ys[1] > ys[0], JSON.stringify(paths)); assert.equal(acts, 1);
 assert.equal(w.read('Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n', 'opening a sequence writes nothing');
 console.log('  ✓ a sequence draws its messages top to bottom with an activation bar, and opening it writes nothing');
-assert.deepEqual(j[6], [], 'no errors in the page');
-console.log('\n4 board drawing checks passed');
+assert.deepEqual(j[8], [], 'no errors in the page');
+console.log('\n5 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

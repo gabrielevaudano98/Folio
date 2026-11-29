@@ -1537,6 +1537,8 @@ li[data-checked="true"] .rich-chip.is-date.is-remind.is-due { color: var(--color
 .ref-board .b-line, .ref-board .b-edge { fill: none; stroke: var(--color-ink-2); stroke-width: 1.5; }
 .ref-board .ref-hit .b-shape { stroke-width: 3; }
 .ref-board-label { font: 13px var(--font-sans); fill: var(--color-ink); }
+.ref-board .ref-act { fill: var(--color-paper); stroke: var(--color-ink-2); stroke-width: 1.5; }
+.ref-board .ref-image { fill: none; stroke: var(--color-ink-2); stroke-dasharray: 4 3; }
 .ref-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 .ref-table th, .ref-table td { padding: 4px 10px; border-bottom: 1px solid var(--color-rule); text-align: left; }
 .ref-table th { font-weight: 600; }

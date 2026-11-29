@@ -241,8 +241,9 @@ export function autoLayout(model, { dir = 'LR', all = false } = {}) {
   }
   const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
   const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
-  let ox = all ? lifeRight : 0;
+  let ox = 0;
   if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
+  ox = Math.max(ox, lifeRight); // never on top of the lifeline row just placed
   lay(rest, ox, 0);
   // empty containers (and anything dagre did not place) go in a row below
   let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));

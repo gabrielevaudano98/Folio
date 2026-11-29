@@ -1614,6 +1614,26 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen pen @0,0 "M0,0 l1,1"\n-->\n/);
     ok('board-md v1: images and pen strokes are view lines; draw, update_drawing and erase round-trip and undo; unsafe pictures and paths are refused or kept unread');
   }
+  // #132 review: drawings merge per id; drawing ids stay unique; a locked drawing does not move; lifelines do not land on auto shapes; embeds show bars
+  {
+    const base = '```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen p @0,0 "M0,0 l5,5"\n-->\n';
+    const mine = base.replace('pen p @0,0', 'pen p @40,40'), theirs = base.replace('a: rect', 'a: rect "Theirs"');
+    const mg = mergeBoards(base, mine, theirs);
+    assert.ok(mg.text && mg.text.includes('pen p @40,40') && mg.text.includes('a: rect "Theirs"'), JSON.stringify(mg));
+    assert.equal(mergeBoards(base, mine, base.replace('pen p @0,0', 'pen p @9,9')).conflicts[0].field, 'drawing');
+    const withPen = loadBoard(base).model;
+    assert.throws(() => applyOps(withPen, [{ op: 'connect', from: 'a', to: 'a', id: 'p' }]), /taken/);
+    assert.throws(() => applyOps(loadBoard('```board\na: rect\nb: rect\na -> b =e1\n```\n\n<!-- board-view\npen p @0,0 "M0,0 l1,1"\n-->\n').model, [{ op: 'update_connector', id: 'e1', new_id: 'p' }]), /cannot be used/);
+    const locked = loadBoard(base.replace('"M0,0 l5,5"', '"M0,0 l5,5" locked')).model;
+    assert.throws(() => applyOps(locked, [{ op: 'update_drawing', id: 'p', dx: 10 }]), /locked/);
+    const mix = loadBoard('```board\nu: lifeline\nv: lifeline\nr: rect\nu ->> v\n```\n').model;
+    autoLayout(mix); const [u, v, r] = ['u', 'v', 'r'].map((id) => mix.nodes.find((n) => n.id === id));
+    assert.ok(r.x >= v.x + v.w, `the auto rect is right of the lifelines: ${JSON.stringify([u.x, v.x, r.x])}`);
+    const { boardSvg } = await import('../src/renderer/refs.js');
+    const emb = boardSvg('```board\nu: lifeline\nv: lifeline\nu ->> v "go"\nv -->> u\n```\n\n<!-- board-view\npen sk @0,300 "M0,0 l5,5"\n-->\n');
+    assert.ok(emb.includes('class="ref-act"') && emb.includes('class="b-pen"'), emb);
+    ok('board-md v1: drawings merge per id, ids stay unique, locked drawings do not move, lifelines keep clear of auto shapes, embeds draw bars and strokes');
+  }
   }
 }
 console.log(`\n${n} format checks passed`);

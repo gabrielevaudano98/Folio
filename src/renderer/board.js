@@ -171,8 +171,21 @@ export function mountBoard(host, ctx) {
     const ns = selNodes();
     if (sel.size > 1) return say(tr('board.say-many', { n: sel.size }));
     if (ns.length === 1) { const n = ns[0]; const k = model.edges.filter((e) => e.from === n.id || e.to === n.id).length; return say(`${nameOf(n)}. ${geoText(n)}. ${tr('board.say-connectors', { count: k, n: k })}`); }
-    const e = edge(String([...sel][0] || '').slice(2)); if (e) say(edgeName(e));
+    const s0 = String([...sel][0] || '');
+    if (s0.startsWith('d:')) { const d = drawingOf(s0); if (d) say(`${d.kind === 'image' ? tr('board.image-name', { src: d.src }) : tr('board.pen-name', { id: d.id })}. x ${d.x}, y ${d.y}`); return; }
+    const e = edge(s0.slice(2)); if (e) say(edgeName(e));
   }
+  /** keyboard: a bend point in the middle of the connector's longest segment (arrows then move it) */
+  let bendAt = null; // [connector key, index]: the bend point the arrows move (the one added last, else the last one)
+  function addBend(e) {
+    if (seqOf.has(e.key) || !node(e.from) || !node(e.to)) return;
+    const pts = edgeAnchors(node(e.from), node(e.to), e);
+    let i = 0; for (let j = 1; j < pts.length - 1; j++) if (Math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1]) > Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])) i = j;
+    const p = [snap((pts[i][0] + pts[i + 1][0]) / 2), snap((pts[i][1] + pts[i + 1][1]) / 2)];
+    const via = [...(e.via || []).slice(0, i), p, ...(e.via || []).slice(i)].map((q) => [...q]);
+    if (run([{ op: 'update_connector', id: e.key, via }])) { bendAt = [e.key, i]; say(tr('board.say-bend', { x: p[0], y: p[1] })); }
+  }
+  const drawingOf = (s) => model.drawings.find((d) => d.id === String(s).replace(/^d:/, ''));
   /** the element id of a node or line, for aria-activedescendant */
   const domId = (s) => { if (s == null) return null; if (s.startsWith('d:')) return `${uid}-d-${s.slice(2)}`; if (s.startsWith('e:')) { const i = model.edges.indexOf(edge(s.slice(2))); return i < 0 ? null : `${uid}-e${i}`; } const i = model.nodes.indexOf(node(s)); return i < 0 ? null : `${uid}-n${i}`; };
   function newId(base) { const b = base.replace(/[^A-Za-z_]/g, '') || 'n'; let i = 1; while (node(b + i)) i++; return b + i; }
@@ -227,9 +240,10 @@ export function mountBoard(host, ctx) {
   // pictures are loaded through the app (relative to this note); until then a dashed frame stands in
   const imgUrls = new Map();
   function imageUrl(src) {
-    if (imgUrls.has(src)) return imgUrls.get(src);
-    imgUrls.set(src, '');
-    Promise.resolve(ctx.resolveImage?.(src)).then((u) => { imgUrls.set(src, u || ''); if (u) render(); }).catch(() => {});
+    const key = `${ctx.getPath?.() || ''}\n${src}`; // the same relative path names another picture in another folder
+    if (imgUrls.has(key)) return imgUrls.get(key);
+    imgUrls.set(key, '');
+    Promise.resolve(ctx.resolveImage?.(src)).then((u) => { imgUrls.set(key, u || ''); if (u) render(); }).catch(() => {});
     return '';
   }
   function drawingMarkup(d) {
@@ -270,7 +284,7 @@ export function mountBoard(host, ctx) {
     const ad = domId([...sel][0]);
     if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
     if (linking) drawLinkTarget();
-    host.querySelector('.bd-empty').hidden = model.nodes.length > 0;
+    host.querySelector('.bd-empty').hidden = model.nodes.length > 0 || model.drawings.length > 0;
     const hard = doc.errors.filter((e) => !e.soft); // an unknown kind is still drawn (as a rectangle): not an error here
     const errs = host.querySelector('.bd-errors');
     errs.hidden = !hard.length;
@@ -600,6 +614,17 @@ export function mountBoard(host, ctx) {
       } else drawOverlay();
     }
   });
+  // a cancelled pointer (a system gesture, a lost touch) leaves everything as it was before the drag
+  svg.addEventListener('pointercancel', () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.type === 'wp') d.e.via = d.before;
+    if (d.type === 'dmove') { d.d.x = d.x; d.d.y = d.y; }
+    if (d.type === 'move') for (const [n, x, y] of d.start) { n.x = x; n.y = y; }
+    if (d.type === 'resize') Object.assign(d.n, { x: d.o.x, y: d.o.y, w: d.o.w, h: d.o.h, sized: d.o.sized });
+    overG.querySelectorAll('.bd-tmp, .bd-tmp-pen, .bd-target').forEach((x) => x.remove());
+    marquee.hidden = true; render();
+  });
   // a shape that moves keeps its new place; a container sized by the layout keeps its size
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   svg.addEventListener('dblclick', (ev) => {
@@ -689,10 +714,16 @@ export function mountBoard(host, ctx) {
     else if (m && k === 'd') { e.preventDefault(); duplicate(); }
     else if (m && k === 'x') { e.preventDefault(); copy(); remove(); }
     else if (m && k === 'v') { /* the paste event handles text; a copied selection pastes here */ if (clipboard) { e.preventDefault(); paste(); } }
-    else if (e.key === 'Enter' && sel.size === 1) { e.preventDefault(); editLabel([...sel][0]); }
+    else if (e.key === 'Enter' && sel.size === 1 && !String([...sel][0]).startsWith('d:')) { e.preventDefault(); editLabel([...sel][0]); }
+    else if (k === 'b' && !m && !e.altKey && sel.size === 1 && selEdges().length === 1) { e.preventDefault(); addBend(selEdges()[0]); }
     else if (e.key.startsWith('Arrow') && sel.size) {
       e.preventDefault();
       const st = e.shiftKey ? 50 : GRID, [dx, dy] = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
+      // drawings move by an op; a lone connector moves its last bend point
+      const ds = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d && !d.locked);
+      if (ds.length) { run(ds.map((d) => ({ op: 'update_drawing', id: d.id, dx, dy }))); describe(); return; }
+      const es = selEdges();
+      if (es.length === 1 && !selNodes().length && es[0].via?.length) { const via = es[0].via.map((p) => [...p]), j = bendAt?.[0] === es[0].key && bendAt[1] < via.length ? bendAt[1] : via.length - 1; via[j][0] += dx; via[j][1] += dy; run([{ op: 'update_connector', id: es[0].key, via }]); say(tr('board.say-bend', { x: via[j][0], y: via[j][1] })); return; }
       const ns = selNodes(); const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
       for (const n of ns) if (!n.locked) { n.x += dx; n.y += dy; pin(n); }
       commit();
@@ -702,7 +733,7 @@ export function mountBoard(host, ctx) {
   /** keyboard order of what can be selected: shapes as they are read (top to bottom, then left to right), then lines */
   function order() {
     const ns = [...model.nodes].sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
-    return [...ns, ...model.edges.map((e) => 'e:' + e.key)];
+    return [...ns, ...model.edges.map((e) => 'e:' + e.key), ...model.drawings.map((d) => 'd:' + d.id)];
   }
   /** Tab and Shift+Tab walk the board; past either end the selection clears and focus leaves the canvas (no trap) */
   function walk(e) {
@@ -712,7 +743,7 @@ export function mountBoard(host, ctx) {
     if (next < 0 || next >= all.length) { if (sel.size) { sel.clear(); render(); } return; }
     e.preventDefault();
     sel = new Set([all[next]]); render();
-    const n = node(all[next]); if (n) reveal(n);
+    const n = node(all[next]) || (all[next].startsWith('d:') ? drawingBox(drawingOf(all[next])) : null); if (n) reveal(n);
     describe();
   }
   /** Alt+arrow: select the nearest shape in that direction */
@@ -1012,7 +1043,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
         <div class="field"><label>${tr('board.start')}</label><select class="select" data-e="start">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.end')}</label><select class="select" data-e="end">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.color')}</label>${swatches(STROKES, e.style.stroke, 'estroke')}</div>
-        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+        ${es.length === 1 ? ['from', 'to'].map((end) => `<div class="field"><label>${tr(end === 'from' ? 'board.conn-from' : 'board.conn-to')}</label><select class="select" data-reend="${end}">${model.nodes.filter(linkable).map((o) => `<option value="${esc(o.id)}"${o.id === e[end] ? ' selected' : ''}>${esc(nameOf(o))}</option>`).join('')}</select></div>`).join('') : ''}
+        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.length === 1 && !seqOf.has(e.key) ? `<button class="btn" type="button" data-ins="bend" data-tip="B">${tr('board.add-bend')}</button>` : ''}${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
       inspector.querySelector('[data-e="line"]').value = e.line || 'solid';
       inspector.querySelector('[data-e="route"]').value = e.style.route || 'orthogonal';
       inspector.querySelector('[data-e="start"]').value = e.start || '';
@@ -1059,11 +1091,13 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (a === 'delete') remove(); if (a === 'front') zorder(1); if (a === 'back') zorder(-1);
     if (a === 'lock') toggleLock(); if (a === 'separate') separate();
     if (a === 'bold') { const on = !selNodes()[0]?.style.bold; setStyle('bold', on ? true : ''); }
+    if (a === 'bend') { const ed = selEdges()[0]; if (ed) addBend(ed); }
     if (a === 'unbend') run(selEdges().filter((ed) => ed.via?.length).map((ed) => ({ op: 'update_connector', id: ed.key, via: null })));
     if (a === 'swap') { for (const ed of selEdges()) { [ed.from, ed.to] = [ed.to, ed.from]; [ed.fromPort, ed.toPort] = [ed.toPort, ed.fromPort]; [ed.start, ed.end] = [ed.end, ed.start]; } commit(); }
   });
   inspector.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.matches('[data-reend]')) { const ed = selEdges()[0]; if (ed && t.value && t.value !== ed[t.dataset.reend]) run([{ op: 'update_connector', id: ed.key, ['new_' + t.dataset.reend]: t.value }]); return; }
     if (t.matches('[data-connect]')) { const a = selNodes()[0]; if (a && t.value) connect(a.id, t.value); return; }
     if (doc.readOnly) return;
     if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
@@ -1118,12 +1152,16 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   /* ---------- export ---------- */
   // the DOM-free renderer draws the export, so two exports of the same board are byte-identical and the SVG (or the
   // PNG's text chunk) carries the board source: dropped back on a board, it gives the board again
-  function exportSvg(theme) {
-    if (!model.nodes.length) return null;
-    return renderBoardSvg(model, { theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
+  const hasContent = () => model.nodes.length > 0 || model.drawings.length > 0;
+  // a standalone image cannot load the note's pictures by a relative path: they are embedded as data URLs
+  async function exportSvg(theme) {
+    if (!hasContent()) return null;
+    const images = new Map();
+    for (const d of model.drawings) if (d.kind === 'image' && !images.has(d.src)) { const u = await Promise.resolve(ctx.dataUrl?.(d.src)).catch(() => null); if (u) images.set(d.src, u); }
+    return renderBoardSvg(model, { images, theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
   }
   async function pngBytes() {
-    const out = exportSvg();
+    const out = await exportSvg();
     if (!out) return null;
     const w = Number(out.match(/width="(\d+)"/)[1]), h = Number(out.match(/height="(\d+)"/)[1]);
     const img = new Image();
@@ -1135,15 +1173,15 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     return pngWithText(new Uint8Array(await blob.arrayBuffer()), PNG_KEY, text);
   }
   async function exportImage(kind) {
-    if (!model.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
+    if (!hasContent()) return ctx.toast(tr('board.the-board-is-empty'));
     try {
-      if (kind === 'svg') { const r = await ctx.saveBinary('svg', new TextEncoder().encode(exportSvg())); if (r) ctx.toast(tr('board.board-exported-as-svg')); return; }
+      if (kind === 'svg') { const r = await ctx.saveBinary('svg', new TextEncoder().encode(await exportSvg())); if (r) ctx.toast(tr('board.board-exported-as-svg')); return; }
       const r = await ctx.saveBinary('png', await pngBytes());
       if (r) ctx.toast(tr('board.board-exported-as-png'));
     } catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
   async function copyPng() {
-    if (!model.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
+    if (!hasContent()) return ctx.toast(tr('board.the-board-is-empty'));
     try { const bytes = await pngBytes(); await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]); ctx.toast(tr('board.png-copied')); }
     catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }

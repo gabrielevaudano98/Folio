@@ -153,7 +153,7 @@ export function applyOps(model, ops, opts = {}) {
         const from = nodeOf(op.from).id, to = nodeOf(op.to).id;
         const kop = op.op_type ?? op.arrow ?? '->';
         if (!ARROWS[kop]) fail(`Unknown connector "${kop}"; use one of ${Object.keys(ARROWS).join(' ')}`, nearest(kop, Object.keys(ARROWS)));
-        if (op.id != null) { if (!ID_RE.test(op.id)) fail('a connector id starts with a letter or _'); if (m.nodes.some((n) => n.id === op.id) || m.edges.some((e) => e.id === op.id)) fail(`the id "${op.id}" is taken`); }
+        if (op.id != null) { if (!ID_RE.test(op.id)) fail('a connector id starts with a letter or _'); if (m.nodes.some((n) => n.id === op.id) || m.edges.some((e) => e.id === op.id) || (m.drawings || []).some((d) => d.id === op.id)) fail(`the id "${op.id}" is taken`); }
         const key = op.id || `#new${++NEW_KEYS}`;
         touchE(key);
         const e = { key, id: op.id || null, from, fromPort: port(op.fromPort), to, toPort: port(op.toPort), op: kop, label: label(op.label) || '', tags: tagList(op.tags) || [], data: attrs(op.data, {}, 'data'), ...ARROWS[kop], start: ARROWS[kop].start || null, end: ARROWS[kop].end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } };
@@ -183,7 +183,7 @@ export function applyOps(model, ops, opts = {}) {
           if (op.tags !== undefined) e.tags = tagList(op.tags) || [];
           if (op.via !== undefined) e.via = op.via == null ? null : op.via.map((p) => [coord(p[0]), coord(p[1])]);
           if (op.reverse) { [e.from, e.to] = [e.to, e.from]; [e.fromPort, e.toPort] = [e.toPort, e.fromPort]; [e.start, e.end] = [e.end, e.start]; }
-          if (op.new_id !== undefined) { if (op.new_id && (!ID_RE.test(op.new_id) || m.nodes.some((n) => n.id === op.new_id) || m.edges.some((x) => x !== e && x.id === op.new_id))) fail(`the id "${op.new_id}" cannot be used`); e.id = op.new_id || null; }
+          if (op.new_id !== undefined) { if (op.new_id && (!ID_RE.test(op.new_id) || m.nodes.some((n) => n.id === op.new_id) || m.edges.some((x) => x !== e && x.id === op.new_id) || (m.drawings || []).some((d) => d.id === op.new_id))) fail(`the id "${op.new_id}" cannot be used`); e.id = op.new_id || null; }
         }
         break;
       }
@@ -276,7 +276,7 @@ export function applyOps(model, ops, opts = {}) {
           list.push(d); created.push(id);
         } else if (op.op === 'update_drawing') {
           const d = drawingOf(op.id);
-          if (d.locked && !opts.force && ['x', 'y', 'w', 'h', 'src'].some((k) => op[k] !== undefined)) fail(`${d.id} is locked; unlock it first`);
+          if (d.locked && !opts.force && ['x', 'y', 'dx', 'dy', 'w', 'h', 'src'].some((k) => op[k] !== undefined)) fail(`${d.id} is locked; unlock it first`);
           if (op.x !== undefined) d.x = coord(op.x);
           if (op.y !== undefined) d.y = coord(op.y);
           if (d.kind === 'image' && op.w !== undefined) d.w = size(op.w, 'w');
