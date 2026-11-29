@@ -1651,7 +1651,10 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(after.nodes.filter((n) => n.id.startsWith('a')).every((n) => !n.auto && n.x != null));
     // adding one shape moves no other
     const added = edit(code + view, [{ op: 'add', id: 'z', kind: 'rect' }]);
-    assert.equal(added.split('<!-- board-view')[1], ('\n' + view.split('<!-- board-view\n')[1]).replace(/^\n/, '\n'), 'the view is unchanged');
+    assert.ok(added.endsWith('\n\n' + view), 'the view section is byte for byte the same');
+    assert.match(added.split('<!-- board-view')[0], /\nz: rect\n/, 'the new shape is in the code');
+    const moved = loadBoard(added).model.nodes;
+    for (const n of big.nodes) { const m = moved.find((q) => q.id === n.id); assert.deepEqual([m.x, m.y, m.auto], [n.x, n.y, n.auto], n.id); }
     // tree: a parent above its children, children side by side in connector order; the view records the engine
     const tsrc = '```board\nr: rect\nb1: rect\nb2: rect\nc1: rect\nr -> b1\nr -> b2\nb1 -> c1\n```\n';
     const tr = edit(tsrc, [{ op: 'layout', engine: 'tree', dir: 'TB' }]);
