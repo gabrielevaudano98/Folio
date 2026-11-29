@@ -103,7 +103,7 @@ export function mountBoard(host, ctx) {
     for (const c of changes) {
       if (['added', 'relabelled', 'changed', 'status', 'resized', 'moved'].includes(c.type)) {
         const n = at(c.id); if (!n || n.x == null) continue;
-        if (c.type === 'moved') h += `<rect class="bd-diff bd-diff-was" x="${c.from[0]}" y="${c.from[1]}" width="${n.w}" height="${n.h}" rx="6"/>`;
+        if (c.type === 'moved') h += `<rect class="bd-diff bd-diff-was" x="${c.from[0]}" y="${c.from[1]}" width="${c.size[0]}" height="${c.size[1]}" rx="6"/>`; // where it was, at the size it had
         h += box(n, c.type === 'added' ? 'bd-diff-add' : 'bd-diff-chg');
       } else if (c.type === 'removed' && c.box) h += `<rect class="bd-diff bd-diff-del" x="${c.box[0]}" y="${c.box[1]}" width="${c.box[2]}" height="${c.box[3]}" rx="6"/>`;
       else if (c.type === 'connected' || c.type === 'connector') {
@@ -1134,7 +1134,15 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   const selEdges = () => [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
   const setStyle = (k, v) => { for (const n of selNodes()) { n.style = { ...n.style }; if (v) n.style[k] = v; else delete n.style[k]; if (k === 'line') delete n.style.dashed; } commit(); };
   inspector.addEventListener('click', (e) => {
-    const note = e.target.closest('[data-note]'); if (note && note.dataset.note) { sel = new Set([note.dataset.note]); const n = node(note.dataset.note); if (n) fitTo([n], Math.max(view.k, 1)); render(); return; }
+    const note = e.target.closest('[data-note]');
+    if (note && note.dataset.note) {
+      // a note's anchor is a shape (shown as itself, or as the collapsed container that hides it) or a named connector
+      const id = note.dataset.note, n = node(id) && vnode(shown(id)), ed = !n && model.edges.find((x) => x.id === id);
+      if (n) { sel = new Set([n.id]); fitTo([n], Math.max(view.k, 1)); }
+      else if (ed) { sel = new Set(['e:' + ed.key]); const a = vnode(ed.from), c = vnode(ed.to); if (a && c) fitTo([a, c], Math.max(view.k, 1)); }
+      else return ctx.toast(tr('board.note-anchor-missing', { id }));
+      render(); describe(); return;
+    }
     const b = e.target.closest('button'); if (!b || doc.readOnly) return;
     if (b.dataset.resolve) return run([{ op: 'resolve_note', note: Number(b.dataset.resolve) }]);
     if (b.dataset.fill !== undefined) return setStyle('fill', b.dataset.fill);
@@ -1294,6 +1302,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     /** draw what changed since `baseText` (an earlier version of this board) until closed; returns the summary */
     showChanges(baseText, label = '') {
       try { changesBase = loadBoard(baseText).model; } catch (e) { ctx.toast(e.message, { kind: 'error' }); return null; }
+      // shapes the old version left to auto layout get a place (drawn there, still auto), so a removed one has a box
+      if (changesBase.nodes.some((n) => n.x == null)) autoLayout(changesBase, { dir: changesBase.settings?.direction || 'LR' });
       changesLabel = label || tr('board.changes-since-version'); render();
       const { summary } = diffBoards(changesBase, model); say(summary); return summary;
     },

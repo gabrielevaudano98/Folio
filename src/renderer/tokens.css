@@ -34,6 +34,15 @@
   --color-added-bg: color-mix(in oklch, var(--color-ink) 9%, transparent);
   --color-removed: var(--color-muted);
   --color-removed-bg: color-mix(in oklch, var(--color-ink) 3%, transparent);
+  /* board review status pills: greys only; the word inside says which */
+  --color-status-draft-bg: var(--color-paper);
+  --color-status-draft-ink: var(--color-muted);
+  --color-status-review-bg: var(--color-muted);
+  --color-status-review-ink: var(--color-paper);
+  --color-status-approved-bg: var(--color-ink);
+  --color-status-approved-ink: var(--color-paper);
+  --color-status-blocked-bg: var(--color-paper);
+  --color-status-blocked-ink: var(--color-ink);
   --color-warn: var(--color-ink);
 
   /* type */
@@ -141,6 +150,15 @@
   --color-added-bg: color-mix(in oklch, var(--color-ink) 11%, transparent);
   --color-removed: var(--color-muted);
   --color-removed-bg: color-mix(in oklch, var(--color-ink) 4%, transparent);
+  /* board review status pills: greys only; the word inside says which */
+  --color-status-draft-bg: var(--color-paper);
+  --color-status-draft-ink: var(--color-muted);
+  --color-status-review-bg: var(--color-muted);
+  --color-status-review-ink: var(--color-paper);
+  --color-status-approved-bg: var(--color-ink);
+  --color-status-approved-ink: var(--color-paper);
+  --color-status-blocked-bg: var(--color-paper);
+  --color-status-blocked-ink: var(--color-ink);
   --shadow-pop: 0 0 0 0.5px oklch(96% 0 0 / 0.12), 0 12px 32px -8px oklch(8% 0 0 / 0.5);
   --shadow-sheet: 0 0 0 0.5px oklch(96% 0 0 / 0.14), 0 24px 64px -12px oklch(8% 0 0 / 0.6);
   --shadow-page: 0 0 0 0.5px oklch(96% 0 0 / 0.1), 0 10px 30px -10px oklch(8% 0 0 / 0.6);

@@ -1793,6 +1793,11 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const D = diffBoards(loadBoard(src).model, loadBoard(edit(src, [{ op: 'update_connector', from: 'a', to: 'b', label: 'next' }, { op: 'resolve_note', note: 1 }, { op: 'set_status', status: 'Blocked' }])).model);
     assert.deepEqual(D.changes.map((c) => c.type), ['connector', 'note-changed', 'board-status']);
     assert.deepEqual(D.changes[0].fields, ['label']);
+    // the overlay's boxes: a removed auto shape has one once the old board is laid out; a move keeps the old size
+    const old = loadBoard('```board\na: rect\ngone: rect\n```\n\n<!-- board-view\na @0,0 120x60\n-->\n').model; autoLayout(old);
+    const D2 = diffBoards(old, loadBoard('```board\na: rect\n```\n\n<!-- board-view\na @300,0 200x90\n-->\n').model);
+    assert.deepEqual(D2.changes.map((c) => c.type), ['moved', 'resized', 'removed']);
+    assert.deepEqual(D2.changes[0].size, [120, 60]); assert.equal(D2.changes[2].box.length, 4);
     ok('board-md v1: notes and statuses round-trip (one line each, CRLF, block or inline front matter, undo to the same bytes); missing anchors linted; diff by kind');
   }
   }

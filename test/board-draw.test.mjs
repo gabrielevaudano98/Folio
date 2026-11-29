@@ -7,7 +7,7 @@ import path from 'node:path';
 import { workspace, runApp, open, errors, log, step } from './harness.mjs';
 
 const w = workspace('board-draw', 47643);
-fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b "go"\n```\n\n<!-- board-view\na @40,40\nb @400,40\nc @400,300\n-->\n');
+fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b "go" =e1\n```\n\n<!-- board-view\na @40,40\nb @400,40\nc @400,300\n-->\n\n## Notes\n\n- [e1] Check the arrow (question)\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
 const B = '.surface-board';
 // pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
@@ -53,7 +53,10 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`const f=document.querySelector('${B} [data-add-note]');f.value='Check the retry';f.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}))`, 500),
   step(`for(let i=0;i<10;i++){${ck('Tab')};if(document.querySelector('${B} .bd-canvas').getAttribute('aria-activedescendant')?.endsWith('-n0'))break}`, 300),
   step(`const s=document.querySelector('${B} [data-n-status]');s.value='Blocked';s.dispatchEvent(new Event('change',{bubbles:true}))`, 500),
-  log(`[${count('.b-status-blocked')}, ${count('.bd-notes li')}, document.querySelector('${B} .bd-live').textContent]`), // 7
+  // a note on a named connector: activating it in the panel selects that connector
+  step(`__bd.fire('pointerdown',900,700);__bd.fire('pointerup',900,700)`, 400),
+  step(`[...document.querySelectorAll('${B} .bd-note')].find((b)=>b.dataset.note==='e1').click()`, 400),
+  log(`[${count('.b-status-blocked')}, ${count('.bd-notes li')}, document.querySelector('${B} .bd-live').textContent, ${count('.b-edge.selected')}]`), // 7
   // a sequence: messages go down, the API is active from the call to the return
   open('Seq.board.md'), { js: '1', wait: 1000 },
   log(`[[...document.querySelectorAll('${B} .b-edge[data-e] .b-edge-line')].map((p)=>p.getAttribute('d')), ${count('.b-act')}]`), // 8
@@ -77,8 +80,8 @@ assert.equal(j[6][0], 1); assert.match(j[6][1], /x \d+, y \d+/);
 assert.match(draw, /\ne1 (?:to=\w+ )?via \d+,\d+\n/, draw);
 console.log('  ✓ the keyboard reaches and moves a drawing, and adds and moves a bend point (B, arrows)');
 const after = w.read('Draw.board.md');
-assert.equal(j[7][0], 1, JSON.stringify(j[7])); assert.equal(j[7][1], 0, 'the shape lists only its own notes');
-assert.ok(after.startsWith('---\nboard: { status: In review }\n---\n# Draw\n') && after.includes('a: rect "A" {status: Blocked}') && after.endsWith('\n## Notes\n\n- Check the retry\n'), after);
+assert.equal(j[7][0], 1, JSON.stringify(j[7])); assert.equal(j[7][1], 0, 'the connector panel shows'); assert.equal(j[7][3], 1, 'the note on e1 selects that connector');
+assert.ok(after.startsWith('---\nboard: { status: In review }\n---\n# Draw\n') && after.includes('a: rect "A" {status: Blocked}') && after.endsWith('\n## Notes\n\n- [e1] Check the arrow (question)\n- Check the retry\n'), after);
 console.log('  ✓ the Format panel sets the board status, adds a note and sets a shape status, which draws its pill');
 const [paths, acts] = j[8];
 const ys = paths.map((d) => Number(/^M[\d.]+,([\d.]+)/.exec(d)[1]));

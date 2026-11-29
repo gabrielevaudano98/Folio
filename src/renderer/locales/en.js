@@ -558,6 +558,7 @@ export default {
   'board.resolve-note': 'Resolve',
   'board.add-note': 'Add a note and press Enter',
   'board.say-note-added': 'Note added',
+  'board.note-anchor-missing': 'This note points at {id}, which is not on the board.',
   'board.changes-close': 'Close',
   'board.changes-none': 'no changes',
   'board.changes-since-version': 'Since the last saved version',

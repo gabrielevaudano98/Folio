@@ -554,6 +554,7 @@ export default {
   'board.resolve-note': 'Risolvi',
   'board.add-note': 'Aggiungi una nota e premi Invio',
   'board.say-note-added': 'Nota aggiunta',
+  'board.note-anchor-missing': 'Questa nota indica {id}, che non è sulla lavagna.',
   'board.changes-close': 'Chiudi',
   'board.changes-none': 'nessuna modifica',
   'board.changes-since-version': 'Dall’ultima versione salvata',

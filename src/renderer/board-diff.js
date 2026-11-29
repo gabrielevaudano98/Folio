@@ -31,7 +31,7 @@ export function diffBoards(before, after) {
   for (const [id, a] of aN) {
     const b = bN.get(id);
     if (!b) { changes.push({ type: 'added', id, label: a.label }); continue; }
-    if (placed(a) && placed(b) && (a.x !== b.x || a.y !== b.y)) changes.push({ type: 'moved', id, from: [b.x, b.y], to: [a.x, a.y] });
+    if (placed(a) && placed(b) && (a.x !== b.x || a.y !== b.y)) changes.push({ type: 'moved', id, from: [b.x, b.y], to: [a.x, a.y], size: [b.w, b.h] });
     if ((a.sized || b.sized) && (a.w !== b.w || a.h !== b.h)) changes.push({ type: 'resized', id, from: [b.w, b.h], to: [a.w, a.h] });
     if (a.label !== b.label) changes.push({ type: 'relabelled', id, from: b.label, to: a.label });
     if ((a.data?.status ?? null) !== (b.data?.status ?? null)) changes.push({ type: 'status', id, from: b.data?.status ?? null, to: a.data?.status ?? null });
@@ -39,7 +39,8 @@ export function diffBoards(before, after) {
     if (J(dataNoStatus(a)) !== J(dataNoStatus(b))) fields.push('data');
     if (fields.length) changes.push({ type: 'changed', id, fields });
   }
-  for (const [id, b] of bN) if (!aN.has(id)) changes.push({ type: 'removed', id, label: b.label, box: placed(b) ? [b.x, b.y, b.w, b.h] : null });
+  // the box where a removed shape was drawn (an auto shape has one when the caller laid the old board out)
+  for (const [id, b] of bN) if (!aN.has(id)) changes.push({ type: 'removed', id, label: b.label, box: b.x != null && b.y != null ? [b.x, b.y, b.w, b.h] : null });
   const name = (e) => `${e.from} ${e.op} ${e.to}`;
   for (const [b, a] of pairEdges(before.edges, after.edges)) {
     if (!b) changes.push({ type: 'connected', edge: name(a), key: a.key, id: a.id || null });
