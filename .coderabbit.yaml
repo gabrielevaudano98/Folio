@@ -1,0 +1,70 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# CodeRabbit reviews pull requests to main. cubic (cubic.yaml), CodeAnt and CodeQL run too, so this file keeps
+# CodeRabbit quiet: no summary, diagrams, poem or status comments; only line findings that matter.
+language: en-US
+tone_instructions: Short and concrete. Say what breaks and how to fix it. Skip praise and style nitpicks.
+early_access: false
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: false
+  poem: false
+  review_status: false
+  collapse_walkthrough: true
+  changed_files_summary: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  assess_linked_issues: false
+  related_issues: false
+  related_prs: false
+  suggested_labels: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  path_filters:
+    - '!package-lock.json'
+    - '!dist/**'
+    - '!release/**'
+    - '!docs/reference/**'
+    - '!test/visual/**'
+    - '!community/**'
+    - '!LICENSE'
+  path_instructions:
+    - path: 'src/main/**'
+      instructions: >
+        Main process. Every filesystem path goes through notes.resolve() and stays inside the workspace; writes only to
+        .md .markdown .mdx .txt. Notes, settings and mcp-bridge.json are replaced with atomic.js. No new synchronous
+        file or network calls. MCP HTTP server binds 127.0.0.1, checks bearer token, Host and Origin; write tools obey allowWrite.
+    - path: 'src/mcp/**'
+      instructions: Tool table shared with the HTTP server. Write tools must respect "Let AI edit notes".
+    - path: 'src/renderer/*-core.js'
+      instructions: >
+        Parsers and serializers. Unchanged documents must stay byte-identical; flag any rewrite on open or reformatting
+        of untouched text. A format change needs a round-trip test in test/formats.test.mjs and an update to docs/FORMATS.md.
+    - path: 'src/renderer/**/*.css'
+      instructions: Colours, fonts, radii, shadows and motion only through tokens.css, grey palette only, visible :focus-visible, respect prefers-reduced-motion.
+    - path: '.github/workflows/**'
+      instructions: Keep least-privilege permissions, pinned major versions, timeouts and concurrency. The release workflow publishes the GitHub release the auto-updater reads; do not break it.
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: [main]
+    ignore_usernames: ['dependabot[bot]', 'github-actions[bot]']
+    ignore_title_keywords: ['WIP', 'chore(release)']
+  tools:
+    # CodeQL, CodeAnt and cubic already cover these classes of finding.
+    github-checks:
+      enabled: false
+    gitleaks:
+      enabled: true
+    markdownlint:
+      enabled: false
+    languagetool:
+      enabled: false
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  code_guidelines:
+    filePatterns: ['AGENTS.md', 'CONTRIBUTING.md']

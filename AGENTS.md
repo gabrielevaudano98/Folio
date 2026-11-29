@@ -34,4 +34,4 @@ AI assistants edit through MCP. Everything the user creates is a `.md` file.
 ## Commands
 - `npm ci` · `npm run build` · `npm test` (formats, MCP end to end, UI smoke test under xvfb on Linux) · `npm start`
 - After changing MCP tools, IPC or the component catalog: `node scripts/docs-reference.mjs`. After adding a file in `src/`: a line in the source map. Performance baseline: `node scripts/perf.mjs`.
-- Packaging: `npm run dist:win`, `npm run dist:mac` (CI packages both on every push to `main`; a release is published when a merge changes the version in `package.json`, see `docs/how-to/release.md`).
+- Packaging: `npm run dist:win`, `npm run dist:mac` (CI packages them on pushes to `main` that change the app, next to the 4 test shards (`FOLIO_SHARD=i/4`, see docs/explanation/testing.md); a release is published when a merge changes the version in `package.json`, see `docs/how-to/release.md`).

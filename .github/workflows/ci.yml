@@ -15,19 +15,65 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Decides whether the app itself changed. Only the installers depend on it; the tests always run
+  # (docs are tested too: the source map and the generated references).
+  changes:
+    name: Changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      app: ${{ steps.f.outputs.app }}
+    steps:
+      - id: f
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+        run: |
+          # Any doubt (API error, new branch, manual run, no file list) means "the app changed".
+          files=""
+          if [ "$EVENT" = "pull_request" ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' 2>/dev/null) || files=""
+          elif [ "$EVENT" = "push" ] && [ "${BEFORE//0/}" != "" ]; then
+            files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --paginate --jq '.files[].filename' 2>/dev/null) || files=""
+          fi
+          docs='^(docs/(.*\.md|.*\.json)$|community/|[A-Za-z_-]+\.md$|LICENSE$|NOTICE$|\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md$|roadmap\.json$|dependabot\.yml$))'
+          app=true
+          if [ -n "$files" ] && ! echo "$files" | grep -qvE "$docs"; then app=false; fi
+          # FORMATS.md and TEMPLATES.md are bundled into the app (src/main/mcp-tools.js), so they count as app code.
+          if echo "$files" | grep -qxE 'docs/(FORMATS|TEMPLATES)\.md'; then app=true; fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+          echo "Changed files:"; echo "$files"; echo "app=$app"
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/tests.yml
+
+  # One stable check for branch protection: the name below is the one the old single job had.
   test:
     name: Test (formats, MCP, UI smoke)
+    needs: tests
+    if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
+      - name: All shards passed
+        run: |
+          [ "${{ needs.tests.result }}" = "success" ] || { echo "tests: ${{ needs.tests.result }}"; exit 1; }
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v5
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Install a virtual display for the UI smoke test
-        run: sudo apt-get update && sudo apt-get install -y xvfb
-      - run: xvfb-run -a npm test
+          sparse-checkout: |
+            NOTICE
+            README.md
+            LICENSE
+            src/main/main.js
+          sparse-checkout-cone-mode: false
       - name: Attribution is intact (AGPL-3.0 section 7(b))
         run: |
           grep -q "Based on Folio by Gabriele Vaudano" NOTICE
@@ -35,14 +81,29 @@ jobs:
           grep -q "Based on Folio by Gabriele Vaudano" src/main/main.js
           grep -q "GNU AFFERO GENERAL PUBLIC LICENSE" LICENSE
 
+  # Installers run next to the tests, not after them: the wall time is the slower of the two.
+  # Skipped when only docs, templates or repository settings changed.
   package:
     name: Package ${{ matrix.os }}
-    needs: test
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    needs: changes
+    if: needs.changes.outputs.app == 'true' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            cache: |
+              ~\AppData\Local\electron\Cache
+              ~\AppData\Local\electron-builder\Cache
+          - os: macos-latest
+            cache: |
+              ~/Library/Caches/electron
+              ~/Library/Caches/electron-builder
+          - os: ubuntu-latest
+            cache: |
+              ~/.cache/electron
+              ~/.cache/electron-builder
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -50,7 +111,13 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - name: Electron and electron-builder download cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ matrix.cache }}
+          key: eb-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: eb-${{ runner.os }}-
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Build Windows
         if: runner.os == 'Windows'
         run: npm run dist:win -- --publish never
@@ -82,5 +149,5 @@ jobs:
             release/*.dmg
             release/*.zip
             release/*.AppImage
-          retention-days: 14
+          retention-days: 7
           if-no-files-found: error
