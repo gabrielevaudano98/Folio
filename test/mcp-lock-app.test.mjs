@@ -20,17 +20,17 @@ fs.writeFileSync(path.join(w.ws, 'Map.board.md'), BOARD);
 const settingsFile = path.join(w.ud, 'settings.json');
 fs.writeFileSync(settingsFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(settingsFile, 'utf8')), lockedPages: { [w.ws]: { 'pages/a.md': true } } }));
 
-// the window waits for a file the test writes, so the test and the app take turns without sleeping on guesses
-const waitFor = (f) => `new Promise((r) => { const t = setInterval(() => folio.read(${lit(f)}).then(() => { clearInterval(t); r(true); }, () => {}), 150); })`;
+// the app waits (in its main process) for a file the test writes, so the test and the app take turns without sleeping on
+// guesses, and the app never runs out of steps and quits while the test still talks to it
 const steps = [
   { size: [1200, 800], wait: 500 },
-  { js: waitFor('go-lock.md'), log: true, wait: 100 },
+  { waitFile: path.join(w.ws, 'go-lock.md'), wait: 100 },
   // lock pages/b.md from the window, the way a person does it (page menu → Lock page)
   { js: "document.querySelector('[data-dir=\"pages\"]')?.click(); true", wait: 400 },
   { js: "document.querySelector('[data-file=\"pages/b.md\"]').click(); true", wait: 1200 },
   { js: "window.__folioRun('lock-page'); true", wait: 300 },
   { js: "folio.init().then((i) => Object.keys(i.settings.lockedPages[i.settings.workspace] || {}).sort())", log: true, wait: 100 },
-  { js: waitFor('go-done.md'), log: true, wait: 100 },
+  { waitFile: path.join(w.ws, 'go-done.md'), wait: 100 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
 
@@ -90,7 +90,7 @@ const result = await (async () => {
   await h.close();
   fs.writeFileSync(path.join(w.ws, 'go-done.md'), '');
   return app;
-})().catch(async (e) => { fs.writeFileSync(path.join(w.ws, 'go-lock.md'), ''); fs.writeFileSync(path.join(w.ws, 'go-done.md'), ''); await app; throw e; });
+})().catch(async (e) => { fs.writeFileSync(path.join(w.ws, 'go-lock.md'), ''); fs.writeFileSync(path.join(w.ws, 'go-done.md'), ''); const { log } = await app; console.error(log.slice(-3000)); throw e; });
 
 const { js, log } = await result;
 assert.equal(js.length, 4, log.slice(-1500));

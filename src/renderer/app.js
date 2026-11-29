@@ -2472,6 +2472,18 @@ function openHelp(query = '') {
 }
 
 /* command titles come from the catalogue (cmd.<id>); English stays in `en`, which the dedupe below compares against */
+/** the open board against its last saved version that differs from it, or against the last commit: changes drawn on the canvas */
+async function showBoardChanges(since) {
+  const t = activeTab();
+  if (curType() !== 'board' || !t?.path) return toast(tr('app.open-a-board-first'));
+  let base = null;
+  try {
+    if (since === 'commit') { const c = (await folio.historyGit?.(t.path).catch(() => [])) || []; if (c[0]) base = await folio.historyGitGet(t.path, c[0].hash); }
+    else for (const v of (await folio.historyList(t.path)).slice(0, 30)) { const x = await folio.historyGet(t.path, v.id); if (x != null && x !== t.text) { base = x; break; } }
+  } catch (e) { console.error('[board] changes', e); }
+  if (base == null) return toast(tr(since === 'commit' ? 'app.board-no-commit' : 'app.board-no-version'));
+  curSurface()?.showChanges?.(base, tr(since === 'commit' ? 'board.changes-since-commit' : 'board.changes-since-version'));
+}
 function localizeCommands() { for (const c of COMMANDS) { c.en ??= c.title; const k = c.id === 'reveal' && S.platform === 'darwin' ? 'cmd.reveal-mac' : `cmd.${c.id}`; const v = tr(k); c.title = v === k ? c.en : v; } }
 
 /* ============ palette ============ */
@@ -2612,6 +2624,8 @@ const COMMANDS = [
     if (![1, 2, 3, 4, 6, 9].includes(per)) return toast('Choose 1, 2, 3, 4, 6 or 9 slides per page.', { kind: 'error' });
     curSurface()?.exportHandouts?.({ perPage: per });
   } },
+  { id: 'board-changes-version', title: 'Show board changes since the last saved version', run: () => showBoardChanges('version') },
+  { id: 'board-changes-commit', title: 'Show board changes since the last commit', run: () => showBoardChanges('commit') },
   { id: 'export-notes', title: 'Export slide notes pages as PDF…', run: () => (curType() === 'slides' ? curSurface()?.exportHandouts?.({ notes: true }) : toast('Open a slides document first.')) },
   { id: 'present', title: 'Present slides', key: 'Mod+Enter', run: () => {
     if (curType() !== 'slides') return toast('Open a slides document to present it.');

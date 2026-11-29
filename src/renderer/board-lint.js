@@ -28,6 +28,9 @@ export function boardIssues(doc, model, opts = {}) {
   const homes = containerMap(model.nodes);
   for (const n of model.nodes) if (n.parent && ids.has(n.parent) && !homes.get(n.id)) add('parent-cycle', 'warning', `${n.id} is in ${n.parent}, which is (through its own containers) in ${n.id}; it is drawn outside them`, [n.id, n.parent]);
   for (const n of model.nodes) if (n.implicit) add('undeclared-shape', 'info', `${n.id} is only named by connectors; it is drawn as a rectangle labelled with its id`, [n.id]);
+  // a note anchored to a shape or connector id that is not on the board
+  const anchors = new Set([...ids.keys(), ...model.edges.map((e) => e.id).filter(Boolean)]);
+  for (const nt of model.notes || []) for (const a of nt.on) if (!anchors.has(a)) add('note-missing-shape', 'warning', `A note points at ${a}, which is not on the board: “${nt.text.slice(0, 60)}”`, [a], nt.line);
   const seen = new Map();
   for (const e of model.edges) {
     const k = `${e.from} ${e.op} ${e.to}`;

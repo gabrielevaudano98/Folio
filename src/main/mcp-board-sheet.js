@@ -8,6 +8,7 @@ import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLa
 import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest } from '../renderer/board-doc.js';
 import { applyOps, summarize, makeId, BoardOpError, OP_NAMES } from '../renderer/board-ops.js';
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
+import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseWorkbook, serializeWorkbook, parseAddr, addr } from '../renderer/sheet-core.js';
@@ -60,6 +61,9 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, tree, radial, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
   drawings (view only; nothing connects to them): {"op":"draw","kind":"pen","x":0,"y":0,"src":"M0,0 l10,4 8,-2","style":{"stroke":"#d33","width":2}}
   {"op":"draw","kind":"image","x":0,"y":0,"w":200,"h":120,"src":".asset/shot.png"}  {"op":"update_drawing","id":"pen","dx":10}  {"op":"erase","ids":["pen"]}
+  notes (## Notes under the board, numbered from 1): {"op":"add_note","on":["pay"],"text":"Retry?","kind":"question"} (kind: note question task decision open; "owner":"ada" adds @ada)
+  {"op":"resolve_note","note":1}  {"op":"remove_note","note":1}   status: {"op":"set_status","id":"pay","status":"In review"} (no id: the board; Draft, In review, Approved, Blocked; null clears)
+add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
 find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid), export_board (mermaid, svg).
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
@@ -116,7 +120,7 @@ export const BOARD_TOOLS = [
     description: 'Export a board as text: "mermaid" (a flowchart; only the code, positions and styles are dropped and listed in warnings) or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).',
     input: { path: bpath, format: z.enum(['mermaid', 'svg']), theme: z.enum(['light', 'dark']).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
-    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
+    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
     input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
@@ -142,6 +146,18 @@ export const BOARD_TOOLS = [
   { name: 'disconnect', title: 'Remove board connector', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Remove the connector(s) from one shape to another, or one connector by id.',
     input: { path: bpath, from: sid.optional(), to: sid.optional(), id: z.string().optional(), base_revision: baseRev } },
+  { name: 'add_note', title: 'Add board note', write: true, annotations: rw,
+    description: 'Add a note under the board (## Notes): a comment, question, task (with owner) or decision, anchored to the shapes or connectors it is about (on: ids). The canvas marks those shapes. kind: note (default), question, task, decision, open.',
+    input: { path: bpath, text: z.string().min(1).max(2000).regex(/^[^\r\n]*$/, 'A note is one line'), on: z.array(z.string()).max(50).optional(), kind: z.enum(['note', 'question', 'task', 'decision', 'open']).optional(), owner: z.string().regex(/^[\w.-]+$/).optional().describe('Written as @owner in the note'), base_revision: baseRev } },
+  { name: 'resolve_note', title: 'Resolve board note', write: true, annotations: rw,
+    description: 'Mark a note under the board done (note: its number, 1 for the first, as get_board lists them); resolved: false opens it again.',
+    input: { path: bpath, note: z.number().int().min(1), resolved: z.boolean().optional(), base_revision: baseRev } },
+  { name: 'set_status', title: 'Set board status', write: true, annotations: rw,
+    description: 'Set the review status of shapes (ids; written as their data status) or, without ids, of the whole board (front matter). status: Draft, In review, Approved, Blocked, or null to clear it.',
+    input: { path: bpath, ids: z.array(sid).max(500).optional(), status: z.enum(['Draft', 'In review', 'Approved', 'Blocked']).nullable(), base_revision: baseRev } },
+  { name: 'diff_board_versions', title: 'Diff board versions', write: false, annotations: ro,
+    description: 'What changed on a board between two versions, as a list of changes (added, removed, moved, resized, relabelled, status, changed; connected, disconnected, connector; notes; board status) and a one-paragraph summary. from and to: "current" (default for to), a version id from list_versions, a revision you read, or git:<commit> (git:HEAD for the last commit).',
+    input: { path: bpath, from: z.string(), to: z.string().optional() } },
   { name: 'auto_layout_board', title: 'Auto-layout board', write: true, annotations: rw,
     description: 'Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true.',
     input: { path: bpath, dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), all: z.boolean().optional(), base_revision: baseRev, force } },
@@ -316,8 +332,18 @@ function flowOps(a) {
 }
 const sizeOf = (shape) => defaultSize(shape).map((v, i) => v || (i ? 60 : 120));
 
-export async function runBoardSheetTool(notes, name, a, wrote) {
+export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) {
   switch (name) {
+    case 'add_note': return single(boardWrite)(notes, a, wrote, 'Added a note to', () => [{ op: 'add_note', text: a.text, on: a.on || [], kind: a.kind, owner: a.owner }]);
+    case 'resolve_note': return single(boardWrite)(notes, a, wrote, a.resolved === false ? 'Reopened a note in' : 'Resolved a note in', () => [{ op: 'resolve_note', note: a.note, resolved: a.resolved }]);
+    case 'set_status': return single(boardWrite)(notes, a, wrote, 'Set the status in', () => [{ op: 'set_status', ...(a.ids?.length ? { id: a.ids } : {}), status: a.status }]);
+    case 'diff_board_versions': {
+      need(a.path, /\.board\.md$/i, '.board.md notes');
+      const at = async (ref) => (ref && seen.has(ref) ? seen.get(ref) : textAt ? textAt(a.path, ref) : ref && ref !== 'current' ? Promise.reject(new Error('Versions are not available.')) : notes.read(a.path));
+      const [x, y] = [await at(a.from), await at(a.to || 'current')];
+      const { changes, summary } = diffBoards(boardModel(parseBoardDoc(x)), boardModel(parseBoardDoc(y)));
+      return { path: a.path, from: a.from, to: a.to || 'current', identical: x === y, count: changes.length, summary, changes };
+    }
     case 'get_board_reference': return REFERENCE;
     case 'list_shape_kinds': {
       const q = a.query?.toLowerCase();

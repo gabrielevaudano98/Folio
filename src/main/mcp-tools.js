@@ -8,6 +8,7 @@ import { readDoc } from '../sheets/core/sheetmd.js';
 import { parse as parseFql, inputsOf } from '../sheets/core/fql/parse.js';
 import { resolveRef, loadExternals } from '../renderer/refs.js';
 import { createAssets } from './assets.js';
+import { createGitLog } from './git-log.js';
 import { parseRef, resolveTarget, docKind } from '../renderer/refs-syntax.js';
 import { createPatch, diffWords } from 'diff';
 import { sections, findSection, findBlock, readSection, replaceSection, insertAfter, addComment, suggestEdit } from './page-tools.js';
@@ -158,6 +159,19 @@ export function buildServer(backend, { clientLabel } = {}) {
   return server;
 }
 
+/** a page's text at a version: "current", a saved version id (or "latest"), or git:<commit> (git:HEAD, the last commit that touched it) */
+async function textAt(notes, hist, pick, path, ref) {
+  if (!ref || ref === 'current') return notes.read(path);
+  if (String(ref).startsWith('git:')) {
+    const git = createGitLog(() => notes.root()), rel = notes.relOf(notes.resolve(path));
+    let hash = String(ref).slice(4);
+    if (/^head$/i.test(hash)) hash = (await git.list(rel, 1))[0]?.hash;
+    const text = hash ? await git.show(rel, hash) : null;
+    if (text == null) throw new Error(`No commit ${String(ref).slice(4)} of ${path} in Git.`);
+    return text;
+  }
+  return hist().get(path, (await pick(path, ref)).id);
+}
 /** Runs a tool against the notes core. `hooks` lets the app observe writes and answer app-only tools. */
 export async function runTool(notes, name, a, hooks = {}) {
   const hist = () => { if (!hooks.history) throw new Error('Version history is not available.'); return hooks.history; };
@@ -274,7 +288,7 @@ export async function runTool(notes, name, a, hooks = {}) {
     case 'finish_ai_request': if (!hooks.requests) throw new Error('Folio is not running.'); return hooks.requests.finish(a.id, a.reply);
     case 'open_note': if (!hooks.showNote) throw new Error('Folio is not running.'); await hooks.showNote(a); return `Opened ${a.path}`;
     default:
-      if (isBoardSheetTool(name)) return runBoardSheetTool(notes, name, a, wrote);
+      if (isBoardSheetTool(name)) return runBoardSheetTool(notes, name, a, wrote, { textAt: (path, ref) => textAt(notes, hist, pick, path, ref) });
       if (SLIDE_TOOLS.some((t) => t.name === name)) return runSlideTool(notes, name, a, wrote);
       throw new Error(`Unknown tool ${name}`);
   }

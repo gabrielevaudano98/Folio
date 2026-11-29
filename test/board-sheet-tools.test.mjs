@@ -49,7 +49,7 @@ assert(files.get('new.sheet.md').includes('## First'));
 await assert.rejects(run('add_sheet', { path: 's.sheet.md', name: 'costs' }), /already exists/);
 ok('add_sheet appends or creates; duplicate names and bad addresses are refused');
 await assert.rejects(run('set_cells', { path: 'x.md', cells: { A1: 1 } }), /\.sheet\.md/);
-const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board'];
+const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions'];
 assert.deepEqual(BOARD_SHEET_TOOLS.filter((t) => !t.write).map((t) => t.name).sort(), [...readers].sort());
 assert(BOARD_SHEET_TOOLS.filter((t) => t.write).every((t) => t.annotations.readOnlyHint === false));
 ok('the tools refuse other file types and every write tool is marked as writing');
@@ -207,5 +207,37 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   const ai = await run('get_board_issues', { path: 'arch.board.md' });
   assert.deepEqual(ai.issues.filter((i) => i.severity !== 'info'), []);
   ok('a 20-shape architecture with containers built in one batch has no issues, and its diff only adds lines');
+}
+// #109 notes, status and the diff between versions, through the MCP tools
+{
+  const P = 'review.board.md';
+  const v1 = '# Pay\n\n```board\ncart: rect "Cart"\npay: rect "Pay"\nok: rect "Done"\ncart -> pay\n```\n\n<!-- board-view\ncart @0,0\npay @200,0\nok @400,0\n-->\n';
+  files.set(P, v1);
+  await run('add_note', { path: P, on: ['pay'], text: 'Retry on failure?', kind: 'question' });
+  await run('add_note', { path: P, on: ['ok'], text: 'Write the receipt', kind: 'task', owner: 'ada' });
+  await run('set_status', { path: P, ids: ['pay'], status: 'In review' });
+  await run('set_status', { path: P, status: 'Draft' });
+  let t = files.get(P);
+  assert.ok(t.startsWith('---\nboard: { status: Draft }\n---\n# Pay\n'), t);
+  assert.ok(t.includes('pay: rect "Pay" {status: In review}') && t.endsWith('-->\n\n## Notes\n\n- [pay] Retry on failure? (question)\n- [ok] Write the receipt @ada (task)\n'), t);
+  const g = await run('get_board', { path: P });
+  assert.deepEqual(g.notes.map((x) => [x.on, x.kind, x.owner]), [[['pay'], 'question', null], [['ok'], 'task', 'ada']]); assert.equal(g.settings.status, 'Draft');
+  await run('resolve_note', { path: P, note: 1 });
+  assert.ok(files.get(P).includes('- [pay] Retry on failure? (done)\n- [ok]'), files.get(P));
+  await assert.rejects(run('resolve_note', { path: P, note: 5 }), /note is a number from 1 to 2/);
+  await assert.rejects(run('add_note', { path: P, on: ['nope'], text: 'x' }), /No shape or connector "nope"/);
+  ok('add_note, resolve_note and set_status write ## Notes lines, the data status and the board status in the front matter');
+  // the acceptance check: one move, one label change and one new connector are exactly three changes
+  const base = files.get(P), rev = (await run('get_board', { path: P })).revision;
+  await run('apply_board_ops', { path: P, ops: [{ op: 'move', id: 'ok', x: 420, y: 60 }, { op: 'update', id: 'cart', label: 'Basket' }, { op: 'connect', from: 'pay', to: 'ok' }] });
+  const d = await run('diff_board_versions', { path: P, from: rev });
+  assert.deepEqual(d.changes.map((c) => c.type), ['relabelled', 'moved', 'connected'], JSON.stringify(d));
+  assert.equal(d.summary, '3 changes: Renamed cart from “Cart” to “Basket”; moved ok; connected pay -> ok.');
+  // versions come from the host: a saved version, git:HEAD
+  const asked = [];
+  const viaHost = await runBoardSheetTool(notes, 'diff_board_versions', { path: P, from: 'git:HEAD', to: 'current' }, wrote, { textAt: async (p, ref) => { asked.push(ref); return ref === 'current' ? files.get(p) : base; } });
+  assert.deepEqual(asked, ['git:HEAD', 'current']); assert.equal(viaHost.count, 3);
+  assert.equal((await run('diff_board_versions', { path: P, from: 'current' })).summary, 'No changes.');
+  ok('diff_board_versions: one move, one label change and one new connector are exactly three changes; versions from a revision, the host or git');
 }
 console.log(`\n${n} board and sheet tool checks passed`);
