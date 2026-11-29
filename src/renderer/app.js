@@ -606,18 +606,30 @@ function renderTree() {
     host.innerHTML = `<div class="side-empty">${tr('app.this-folder-has-no-markdown-notes-yet')}<br><button class="btn" type="button" data-act="new">${icons.plus} New note</button></div>`;
     return;
   }
-  const row = (n, depth) => {
+  // a page "Plan.md" and a folder "Plan" beside it are one row: the page, with the folder's contents as its sub-pages
+  const rows = (list, depth) => {
+    const dirs = new Map(list.filter((d) => d.type === 'dir').map((d) => [d.name.toLowerCase(), d])); const paired = new Set(); // folders by name, once per level
+    const subs = list.map((n) => { const d = n.type !== 'dir' && docTypeAny(n.path) === 'md' ? dirs.get(stem(n.name).toLowerCase()) : null; if (d) paired.add(d); return d || null; });
+    return list.map((n, i) => (paired.has(n) ? '' : row(n, depth, subs[i]))).join('');
+  };
+  const row = (n, depth, sub = null) => {
     if (n.type === 'dir') {
       const open = S.expanded.has(n.path);
       return `<div role="none"><button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-dir="${esc(n.path)}" aria-expanded="${open}"${S.treeSel.size ? ` aria-selected="${S.treeSel.has(n.path)}"` : ''} style="--depth:${depth}" draggable="true">
         <span class="twisty">${icons.chevron}</span><span class="glyph">${icons.folder}</span><span class="label">${esc(n.name)}</span></button>
-        <div class="tree-children" role="group" ${open ? '' : 'hidden'}>${n.children.map((c) => row(c, depth + 1)).join('')}</div></div>`;
+        <div class="tree-children" role="group" ${open ? '' : 'hidden'}>${rows(n.children, depth + 1)}</div></div>`;
+    }
+    if (sub) { // a page with sub-pages: the twisty opens them, the row opens the page
+      const open = S.expanded.has(sub.path); const ai = S.aiEdits.has(n.path) ? '<span class="ai-tag">' + tr('app.ai') + '</span>' : '';
+      return `<div role="none"><button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-file="${esc(n.path)}" data-sub="${esc(sub.path)}" aria-expanded="${open}" aria-selected="${S.treeSel.size ? S.treeSel.has(n.path) : n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
+        <span class="twisty" data-twisty>${icons.chevron}</span><span class="glyph${pageIcons.has(n.path) ? ' is-emoji' : ''}">${pageIcons.has(n.path) ? esc(pageIcons.get(n.path)) : typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>
+        <div class="tree-children" role="group" ${open ? '' : 'hidden'}>${rows(sub.children, depth + 1)}</div></div>`;
     }
     const ai = S.aiEdits.has(n.path) ? '<span class="ai-tag">' + tr('app.ai') + '</span>' : '';
     return `<button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-file="${esc(n.path)}" aria-selected="${S.treeSel.size ? S.treeSel.has(n.path) : n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
       <span class="twisty"></span><span class="glyph${pageIcons.has(n.path) ? ' is-emoji' : ''}">${pageIcons.has(n.path) ? esc(pageIcons.get(n.path)) : typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>`;
   };
-  host.innerHTML = S.tree.map((n) => row(n, 0)).join('');
+  host.innerHTML = rows(S.tree, 0);
 }
 
 /* ============ tabs & files ============ */
@@ -1799,8 +1811,12 @@ async function movePath(from, to, isDir) {
       await saveTab(t).catch(() => {});
       if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) }));
     }
-    const n = await moveRaw(from, to);
-    actions.push({ scope: S.workspace, label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`, undo: () => moveRaw(to, from), redo: () => moveRaw(from, to) });
+    // a page with sub-pages (the folder of the same name beside it) takes them along
+    const noExt = (p) => p.replace(/\.[^./]+$/, ''); const sub = !isDir && docType(from) === 'md' ? noExt(from) : null, subTo = sub && noExt(to);
+    const withSub = !!sub && sub !== subTo && S.files.some((f) => f.startsWith(sub + '/'));
+    if (withSub && S.files.some((f) => f.startsWith(subTo + '/'))) throw new Error(tr('app.subpages-folder-taken', { name: base(subTo) })); // never leave the sub-pages behind
+    let n = await moveRaw(from, to); if (withSub) n += await moveRaw(sub, subTo);
+    actions.push({ scope: S.workspace, label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`, undo: async () => { if (withSub) await moveRaw(subTo, sub); return moveRaw(to, from); }, redo: async () => { const k = await moveRaw(from, to); if (withSub) await moveRaw(sub, subTo); return k; } });
     const what = isDir ? base(from) : stem(from);
     toast(n ? tr('app.updated-links-in-n-documents', { n }) : tr(dirOf(from) === dirOf(to) ? 'app.renamed-what' : 'app.moved-what', { what }), { action: [tr('app.undo'), () => fileUndo('undo')] });
     updateHistoryButtons();
@@ -1877,23 +1893,24 @@ async function duplicatePath(p, isDir) {
     updateHistoryButtons();
   } catch (e) { toast(e.message, { kind: 'error' }); }
 }
-/** Turn into page: the blocks become a new page next to this one (named after the first heading or line), a [[link]] replaces them */
-/** the name and file of a page made from blocks: the first heading or line, numbered when taken (also by `extra` names) */
+/** Turn into page (Notion): the blocks become a sub-page, a page in the folder named after this one ("Plan.md" -> "Plan/Name.md",
+ *  shown under it in the sidebar), named after the first heading or line; a [[Plan/Name]] link replaces them */
+/** the name, link and file of a page made from blocks: the first heading or line, numbered when taken (also by `extra` files) */
 function pageFromBlocks(md, extra = []) {
   const lines = md.split('\n'); const first = lines.find((l) => l.trim()) || '';
   const head = /^#{1,6}\s+(.+)$/.exec(first.trim());
   let title = (head ? head[1] : first).replace(/\[\^[^\]\s]+\]|\^\[[^\]]*\]/g, '').replace(/^[>*_`~\-\s#]+/, '').replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[.\s]+$/, ''); // a trailing dot is not part of a file name on Windows
   if (!title) title = tr('app.untitled-page');
-  const dir = dirOf(S.active); const taken = (n) => [...S.files, ...extra].some((f) => f.toLowerCase() === ((dir ? dir + '/' : '') + n + '.md').toLowerCase());
+  const parent = stem(S.active); const dir = (dirOf(S.active) ? dirOf(S.active) + '/' : '') + parent; const taken = (n) => [...S.files, ...extra].some((f) => f.replace(/\.[^./]+$/, '').toLowerCase() === `${dir}/${n}`.toLowerCase()); // any extension: [[Plan/Name]] must find only the new page
   let name = title, i = 2; while (taken(name)) name = `${title} ${i++}`;
-  return { name, file: (dir ? dir + '/' : '') + name + '.md', text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}` };
+  return { name, link: `${parent}/${name}`, dir, file: `${dir}/${name}.md`, text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}` };
 }
 async function turnIntoPage(md, apply) {
   if (!S.active || !S.workspace) return;
-  const { name, file, text } = pageFromBlocks(md);
+  const { name, link, dir, file, text } = pageFromBlocks(md);
   try {
-    const p = await folio.create(file, text);
-    if (!apply(name)) { await trashRaw(p).catch(() => {}); await refreshTree(); return toast(tr('app.turn-into-page-failed'), { kind: 'error' }); }
+    const p = await folio.create(file, text); S.expanded.add(dir);
+    if (!apply(link)) { await trashRaw(p).catch(() => {}); await refreshTree(); return toast(tr('app.turn-into-page-failed'), { kind: 'error' }); }
     await refreshTree();
     toast(tr('app.turned-into-page', { name }), { action: [tr('app.open'), () => openFile(p)] });
   } catch (e) { toast(e.message, { kind: 'error' }); }
@@ -1903,8 +1920,8 @@ async function turnIntoPages(mds, apply) {
   if (!S.active || !S.workspace) return;
   const made = [];
   try {
-    for (const md of mds) { const pg = pageFromBlocks(md, made.map((m) => m.file)); made.push({ ...pg, path: await folio.create(pg.file, pg.text) }); }
-    if (!apply(made.map((m) => m.name))) throw new Error(tr('app.turn-into-page-failed'));
+    for (const md of mds) { const pg = pageFromBlocks(md, made.map((m) => m.file)); made.push({ ...pg, path: await folio.create(pg.file, pg.text) }); S.expanded.add(pg.dir); }
+    if (!apply(made.map((m) => m.link))) throw new Error(tr('app.turn-into-page-failed'));
     await refreshTree();
     toast(tr('app.turned-into-pages', { n: made.length }));
   } catch (e) {
@@ -3249,6 +3266,8 @@ function bindChrome() {
     const row = f || d;
     if (row && (e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); return pickRow(row, e.shiftKey); } // several pages: Ctrl/⌘ adds, Shift adds a range (Notion)
     if (S.treeSel.size) { S.treeSel.clear(); renderTree(); }
+    const toggleSub = (r) => { const p = r.dataset.sub; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); $(`[data-sub="${CSS.escape(p)}"]`)?.focus(); };
+    if (f?.dataset.sub && e.target.closest('[data-twisty]')) return toggleSub(f); // the twisty of a page with sub-pages opens them; the row opens the page
     if (f) openFile(f.dataset.file).catch((er) => toast(er.message, { kind: 'error' }));
     else if (d) { const p = d.dataset.dir; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); $(`[data-dir="${CSS.escape(p)}"]`)?.focus(); }
   });
@@ -3259,8 +3278,9 @@ function bindChrome() {
     const hit = (f || d) && (f ? f.dataset.file : d.dataset.dir);
     if (hit && S.treeSel.size > 1 && S.treeSel.has(hit)) return showMenu(null, bulkMenuItems(), at);
     if (hit && S.treeSel.size && !S.treeSel.has(hit)) { S.treeSel.clear(); renderTree(); }
-    if (f) { const p = f.dataset.file; showMenu(null, [
-      { label: tr('app.open'), run: () => openFile(p) }, '-',
+    if (f) { const p = f.dataset.file; const sub = f.dataset.sub || (docType(p) === 'md' ? p.replace(/\.[^./]+$/, '') : null); showMenu(null, [
+      { label: tr('app.open'), run: () => openFile(p) },
+      ...(sub ? [{ label: tr('app.new-sub-page'), run: () => { S.expanded.add(sub); newNote(sub); } }] : []), '-',
       { label: tr('app.duplicate'), run: () => duplicatePath(p, false) },
       { label: tr('app.move-to'), run: () => moveToPicker(p, false) },
       { label: tr('app.copy-link'), run: () => copyPageLink(p) },
@@ -3289,6 +3309,7 @@ function bindChrome() {
     else if (e.key === 'ArrowUp') { e.preventDefault(); rows[i - 1]?.focus(); }
     else if (e.key === 'ArrowRight' && el.dataset.dir && !S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
     else if (e.key === 'ArrowLeft' && el.dataset.dir && S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
+    else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && el.dataset.sub && (e.key === 'ArrowRight') !== S.expanded.has(el.dataset.sub)) { e.preventDefault(); el.querySelector('[data-twisty]').click(); }
     else if (e.key === 'F2' || (e.key === 'Enter' && S.platform === 'darwin' && el.dataset.file && !e.metaKey)) { e.preventDefault(); renamePath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
     else if (e.key === 'Escape' && S.treeSel.size) { e.preventDefault(); S.treeSel.clear(); renderTree(); el.focus(); }
     else if (((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') && S.treeSel.size > 1) { e.preventDefault(); bulkTrash(); }
@@ -3297,14 +3318,15 @@ function bindChrome() {
   // drag to move
   let dragPath = null;
   /* a folder row drops into that folder; a note row drops into the folder that holds the note (not the root) */
-  const dropDir = (t) => { const row = t.closest('.tree-row'); if (row?.dataset.file) { const dir = dirOf(row.dataset.file); return dir ? $$('[data-dir]', tree).find((x) => x.dataset.dir === dir) || null : null; } return t.closest('[data-dir]'); };
+  // where a drop lands: a folder row, a page with sub-pages (its folder), or the folder (or sub-page parent) of the row under it
+  const dropDir = (t) => { const row = t.closest('.tree-row'); if (row?.dataset.sub) return row; if (row?.dataset.file) { const dir = dirOf(row.dataset.file); return dir ? $$('[data-dir], [data-sub]', tree).find((x) => (x.dataset.dir || x.dataset.sub) === dir) || null : null; } return t.closest('[data-dir]'); };
   tree.addEventListener('dragstart', (e) => { const r = e.target.closest('.tree-row'); dragPath = r?.dataset.file || r?.dataset.dir; e.dataTransfer.effectAllowed = 'move'; });
   tree.addEventListener('dragover', (e) => { const d = dropDir(e.target); if (!dragPath) return; e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')); d?.classList.add('drop-target'); });
   tree.addEventListener('dragleave', (e) => $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')));
   tree.addEventListener('drop', (e) => {
     e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
-    const d = dropDir(e.target); const to = d ? d.dataset.dir : '';
-    if (!dragPath || to === dragPath || to.startsWith(dragPath + '/') || dirOf(dragPath) === to) return (dragPath = null);
+    const d = dropDir(e.target); const to = d ? d.dataset.dir || d.dataset.sub : '';
+    if (!dragPath || to === dragPath || to.startsWith(dragPath + '/') || dirOf(dragPath) === to || (d?.dataset.sub && d.dataset.file === dragPath)) return (dragPath = null); // a page onto itself: not into its own sub-pages
     const isDir = !!tree.querySelector(`[data-dir="${CSS.escape(dragPath)}"]`);
     movePath(dragPath, (to ? to + '/' : '') + base(dragPath), isDir); if (to) S.expanded.add(to); dragPath = null;
   });
