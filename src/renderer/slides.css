@@ -85,6 +85,10 @@
 .slide .sl-box { padding: 12px 16px; display: flex; flex-direction: column; }
 .slide .sl-box > :first-child { margin-top: 0; }
 .slide .sl-box > :last-child { margin-bottom: 0; }
+/* text columns in a box (columns=N gap=px) and a gradient fill on the whole text (gradient=…) */
+.slide .sl-cols > :first-child { margin-top: 0; }
+.slide .sl-cols > * { break-inside: avoid-column; }
+.slide .has-tgrad :is(p, li, h1, h2, h3, h4, h5, h6, td, th, dt, dd, figcaption) { background-image: var(--tgrad); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent; }
 .slide .sl-shape svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .slide .sl-shape .sl-shape-fill { fill: var(--sl-ink); fill-opacity: .12; stroke: var(--sh-stroke, var(--sl-ink)); stroke-width: var(--sh-sw, 2); stroke-dasharray: var(--sh-dash, none); }
 .slide .sl-shape .sl-shape-fill.has-fill { fill-opacity: 1; }

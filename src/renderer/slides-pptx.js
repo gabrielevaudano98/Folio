@@ -5,7 +5,7 @@
 import PptxGenJS from 'pptxgenjs';
 import JSZip from 'jszip';
 import { parseChartSpec, resolveChart, toSeries, comboLines } from './chart.js';
-import { mastersFor, placeholdersFor } from './slides-core.js';
+import { mastersFor, placeholdersFor, enteringIds } from './slides-core.js';
 import { geometry, linePoints, linePath, parsePoints, pointsPath } from './slides-objects.js';
 
 const IN = 1 / 96; // inches per CSS pixel
@@ -149,7 +149,82 @@ function runOptions(el, opacity) {
   if (cs.verticalAlign === 'super') o.superscript = true; else if (cs.verticalAlign === 'sub') o.subscript = true;
   const a = el.closest('a[href]'); if (a) { const href = a.getAttribute('href') || ''; if (/^(https?:|mailto:)/i.test(href)) o.hyperlink = { url: href }; }
   const bg = cssColor(cs.backgroundColor); if (bg && /^(mark|code|kbd)$/i.test(el.tagName)) o.highlight = bg.hex;
+  else { const sp = el.closest('.sl-span'); const hb = sp && (sp === el ? bg : cssColor(getComputedStyle(sp).backgroundColor)); if (hb) o.highlight = hb.hex; } // [word]{bg=yellow}, bold words inside it too
+  Object.assign(o, textEffects(el, cs, o, opacity));
   return o;
+}
+/* ---------- WordArt-style text effects (#93): outline and glow are pptxgenjs run options; shadow and gradient fill are
+   written into the run's XML by the package pass, found by a marker in the run's lang attribute ---------- */
+let fxRuns = null; // { n: { shadow, gradient } } while a deck is exported
+let layoutCols = null; // text columns of master shapes, by shape name, while a deck is exported
+/** split a CSS list at its top-level commas */
+export const splitTop = (v) => { const out = []; let d = 0, cur = ''; for (const ch of String(v)) { if (ch === '(') d++; else if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur.trim()); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur.trim()); return out; };
+/** a computed text-shadow → [{ color, x, y, blur }] */
+export function parseTextShadow(v) {
+  if (!v || v === 'none') return [];
+  return splitTop(v).map((one) => {
+    const lens = []; const color = one.replace(/(-?[\d.]+)px/g, (m, n) => { lens.push(parseFloat(n)); return ''; }).trim();
+    return { color, x: lens[0] || 0, y: lens[1] || 0, blur: lens[2] || 0 };
+  });
+}
+/** a computed linear-gradient → { angle (CSS degrees), stops: [css colour] } */
+export function parseLinearGradient(v) {
+  const m = /linear-gradient\((.*)\)\s*$/.exec(String(v || '')); if (!m) return null;
+  const parts = splitTop(m[1]); let angle = 180;
+  const dirs = { 'to right': 90, 'to left': 270, 'to bottom': 180, 'to top': 0 };
+  if (/^-?[\d.]+deg$/.test(parts[0])) angle = parseFloat(parts.shift()); else if (parts[0] in dirs) angle = dirs[parts.shift()];
+  const stops = parts.map((x) => x.replace(/\s+-?[\d.]+%$/, ''));
+  return stops.length >= 2 ? { angle, stops } : null;
+}
+function textEffects(el, cs, o, opacity = 1) {
+  const fx = {}; const out = {};
+  const sw = parseFloat(cs.webkitTextStrokeWidth) || 0; const sc = sw && cssColor(cs.webkitTextStrokeColor);
+  // the frame's opacity fades the effects too, as on the slide
+  if (sc) out.outline = { color: sc.hex, size: r2(sw * PT) }; // pptxgenjs writes an outline without transparency
+  for (const sh of parseTextShadow(cs.textShadow)) {
+    const c = cssColor(sh.color); if (!c) continue;
+    if (!sh.x && !sh.y && sh.blur) { if (!out.glow) out.glow = { size: r2(sh.blur * PT), color: c.hex, opacity: r2(c.alpha * opacity) }; }
+    else if (!fx.shadow) fx.shadow = { color: c.hex, alpha: c.alpha * opacity, blur: sh.blur, dist: Math.hypot(sh.x, sh.y), dir: (Math.atan2(sh.y, sh.x) * 180 / Math.PI + 360) % 360 };
+  }
+  // a gradient fill on the text: background-clip:text on the run's element or an element around it, inside the object
+  for (let e = el; e && !e.matches('section.slide'); e = e.parentElement) {
+    const ecs = e === el ? cs : getComputedStyle(e);
+    if ((ecs.webkitBackgroundClip === 'text' || ecs.backgroundClip === 'text') && /linear-gradient/.test(ecs.backgroundImage)) {
+      const g = parseLinearGradient(ecs.backgroundImage); const stops = g?.stops.map(cssColor).filter(Boolean);
+      if (stops?.length >= 2) { fx.gradient = { angle: g.angle, stops: stops.map((x) => x.hex) }; delete o.color; delete o.transparency; }
+      break;
+    }
+    if (e.matches('.sl-obj')) break;
+  }
+  if (sc && opacity * sc.alpha < 1) fx.lineAlpha = sc.alpha * opacity;
+  if (fxRuns && (fx.shadow || fx.gradient || fx.lineAlpha)) { const n = Object.keys(fxRuns).length + 1; fxRuns[n] = fx; out.lang = `x-fx-${n}`; }
+  return out;
+}
+const EMU = 9525; // per CSS pixel
+/** the XML of a text shadow and a gradient text fill */
+export const shadowXml = (f) => `<a:outerShdw blurRad="${Math.round(f.blur * EMU)}" dist="${Math.round(f.dist * EMU)}" dir="${Math.round(f.dir * 60000)}" algn="ctr" rotWithShape="0"><a:srgbClr val="${f.color}"><a:alpha val="${Math.round(f.alpha * 100000)}"/></a:srgbClr></a:outerShdw>`;
+export const gradXml = (g) => `<a:gradFill rotWithShape="1"><a:gsLst>${g.stops.map((c, i) => `<a:gs pos="${Math.round((i / (g.stops.length - 1)) * 100000)}"><a:srgbClr val="${c}"/></a:gs>`).join('')}</a:gsLst><a:lin ang="${Math.round((((g.angle - 90) % 360) + 360) % 360 * 60000)}" scaled="0"/></a:gradFill>`;
+/** put the marked runs' shadows and gradient fills into a part's XML, and take the markers off */
+export function applyTextFx(xml, fx = {}) {
+  xml = xml.replace(/ lang="x-fx-\d+" altLang="en-US"([^>]*?)\/>/g, ' lang="en-US"$1/>');
+  return xml.replace(/<a:(rPr|defRPr|endParaRPr) lang="x-fx-(\d+)" altLang="en-US"([^>]*)>([\s\S]*?)<\/a:\1>/g, (m, tag, n, at, body) => {
+    const f = fx[n] || {}; let ln = '', fill = '', eff = '';
+    body = body.replace(/^<a:ln\b[\s\S]*?<\/a:ln>/, (x) => { ln = x; return ''; });
+    if (f.lineAlpha != null) ln = ln.replace(/<a:srgbClr val="([0-9A-F]{6})"\/>/, `<a:srgbClr val="$1"><a:alpha val="${Math.round(f.lineAlpha * 100000)}"/></a:srgbClr>`);
+    body = body.replace(/^<a:(solidFill|gradFill)\b[\s\S]*?<\/a:\1>|^<a:noFill\/>/, (x) => { fill = x; return ''; });
+    body = body.replace(/<a:effectLst>([\s\S]*?)<\/a:effectLst>/, (x, inner) => { eff = inner; return ''; });
+    if (f.gradient) fill = gradXml(f.gradient);
+    if (f.shadow) eff += shadowXml(f.shadow);
+    return `<a:${tag} lang="en-US"${at}>${ln}${fill}${eff ? `<a:effectLst>${eff}</a:effectLst>` : ''}${body}</a:${tag}>`;
+  });
+}
+/** text columns of the shapes named in a slide: <a:bodyPr numCol spcCol> */
+export function applyColumns(xml, cols = []) {
+  if (!cols.length) return xml;
+  return xml.replace(/<p:sp>[\s\S]*?<\/p:sp>/g, (sp) => {
+    const name = (sp.match(/<p:cNvPr [^>]*name="([^"]*)"/) || [])[1]; const c = cols.find((x) => x.name === name); if (!c) return sp;
+    return sp.replace(/<a:bodyPr\b([^>]*?)(\/?)>/, (m0, at, close) => `<a:bodyPr${at.replace(/\s(numCol|spcCol)="[^"]*"/g, '')} numCol="${c.n}" spcCol="${Math.round(c.gap * EMU)}"${close}>`);
+  });
 }
 const SKIP = 'img, svg, video, audio, canvas, .chart-block, table, .sm-sr, .katex-mathml, input, script, style';
 /**
@@ -166,7 +241,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
     if (!pre) t = t.replace(/\s+/g, ' ');
     if (cs.textTransform === 'uppercase') t = t.toUpperCase(); else if (cs.textTransform === 'lowercase') t = t.toLowerCase();
     if (!t) return;
-    if (!cur) open(root.contains(el) ? el.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption,div,header,footer,span') || root : root);
+    if (!cur) { const li = root.contains(el) ? el.closest('li') : null; open(root.contains(el) ? el.closest('p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,dt,dd,figcaption,div,header,footer,span') || root : root, li?.hasAttribute('data-fragment') && root.contains(li) ? { fragment: li } : {}); }
     const o = runOptions(el, opacity);
     if (pre && t.includes('\n')) t.split('\n').forEach((line, k, all) => { cur.runs.push({ text: line || ' ', options: { ...o, breakLine: k < all.length - 1 } }); });
     else cur.runs.push({ text: t, options: o });
@@ -186,7 +261,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
         close(); const box = n.querySelector(':scope > input[type=checkbox]');
         const type = getComputedStyle(n).listStyleType;
         const pad = parseFloat(getComputedStyle(n.parentElement).paddingLeft) || 0;
-        open(n, { level, bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT) } : { indent: r2(pad * PT) } });
+        open(n, { level, fragment: n.hasAttribute('data-fragment') ? n : null, bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT) } : { indent: r2(pad * PT) } });
         if (box) cur.runs.push({ text: box.checked ? '☑ ' : '☐ ', options: runOptions(n, opacity) });
         walk(n, level, list); close(); continue;
       }
@@ -196,7 +271,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
   };
   walk(root, 0, null);
   // measure each paragraph: line boxes from a range, grown to the line height the browser used
-  const res = [];
+  const res = []; const fid = new Map(); // one build per fragmented item, however many paragraphs it has
   for (const p of out) {
     while (p.runs.length && !p.runs[0].text.trim() && !p.runs[0].options.breakLine) { p.runs.shift(); }
     if (!p.runs.length) continue;
@@ -210,16 +285,17 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
     if (!Number.isFinite(top)) continue;
     const align = { start: 'left', left: 'left', center: 'center', right: 'right', end: 'right', justify: 'justify' }[ocs.textAlign] || 'left';
     const lines = new Set(rects.map((r) => Math.round(r.bottom / 4))).size;
-    res.push({ lines, runs: p.runs, top, bottom, left, right, lineSpacing: r2(lh * PT), align, bullet: p.bullet, level: p.level || 0 });
+    res.push({ lines, runs: p.runs, top, bottom, left, right, lineSpacing: r2(lh * PT), align, bullet: p.bullet, level: p.level || 0, ...(p.fragment ? { fragment: fid.get(p.fragment) ?? fid.set(p.fragment, ++fragSeq).get(p.fragment) } : {}) });
   }
   return res;
 }
-/** paragraphs to pptxgenjs text runs, with the measured gaps as space before */
+let fragSeq = 0;
+/** paragraphs to pptxgenjs text runs, with the measured gaps as space before; a fragmented list item marks its runs (_frag) */
 export function textRuns(paras, top) {
   const runs = []; let prev = top;
   for (const p of paras) {
     const first = runs.length;
-    for (const r of p.runs) runs.push({ text: r.text, options: { ...r.options } });
+    for (const r of p.runs) runs.push({ text: r.text, options: { ...r.options, ...(p.fragment ? { _frag: p.fragment } : {}) } });
     const o = runs[first].options;
     o.align = p.align; o.lineSpacing = p.lineSpacing;
     const gap = Math.round((p.top - prev) * PT * 10) / 10; if (gap > 0.5) o.paraSpaceBefore = gap;
@@ -234,6 +310,21 @@ export function textRuns(paras, top) {
   return runs;
 }
 
+/**
+ * the PowerPoint paragraphs (a:p, counted the way pptxgenjs breaks lines) that hold fragmented list items, as [first, last]
+ * ranges, one per item; the marks are taken off the runs
+ */
+export function fragmentRanges(runs) {
+  const by = new Map(); let p = 0;
+  runs.forEach((r, k) => {
+    const f = r.options?._frag; if (r.options) delete r.options._frag;
+    if (f) { const g = by.get(f); if (g) g[1] = p; else by.set(f, [p, p]); }
+    if (r.options?.breakLine && k < runs.length - 1) p++;
+  });
+  return [...by.values()];
+}
+const unmark = (t) => { if (Array.isArray(t)) for (const r of t) if (r.options) delete r.options._frag; return t; };
+
 /* ---------- the writer: one place that knows how a slide or a master takes objects ---------- */
 function sinkFor(target) {
   if (target.objects) { // a slide master being defined
@@ -241,7 +332,10 @@ function sinkFor(target) {
       master: true,
       // layout objects take one plain string: keep the first run's look for the whole frame
       text: (t, o) => {
+        // text columns on a master: the layout shape is named, and the package pass gives it numCol/spcCol
+        if (o?._cols) { const { _cols, ...rest } = o; o = { ...rest, objectName: rest.objectName || `folio-cols-${++fragSeq}` }; layoutCols?.push({ name: o.objectName, ..._cols }); }
         if (!Array.isArray(t)) return target.objects.push({ text: { text: t, options: o } });
+        unmark(t);
         const look = { ...(t[0]?.options || {}) }; delete look.breakLine; delete look.paraSpaceBefore;
         target.objects.push({ text: { text: t.map((r) => r.text + (r.options.breakLine ? '\n' : '')).join(''), options: { ...look, ...o } } });
       },
@@ -250,19 +344,27 @@ function sinkFor(target) {
       table: () => {}, chart: () => {}, media: () => {},
     };
   }
+  // how many shapes of each name the slide already has: the k-th one of a name is the k-th in the slide XML
+  const counts = (target._folioNames ||= new Map()); const named = (name) => { const k = counts.get(name) ?? 0; counts.set(name, k + 1); return k; };
   return {
     master: false,
     // pptxgenjs links runs, not text boxes: a clear shape on top carries the object's link
     text: (t, o) => {
+      // fragmented list items build one per click: the frame gets a name the timing pass can find
+      let frags = Array.isArray(t) ? fragmentRanges(t) : [];
+      if (frags.length && target._folioEnter?.has(o.objectName === 'folio-body' ? 'body' : String(o.objectName || '').replace(/^!!/, ''))) frags = []; // they enter with their object (or with the slide text)
+      if (frags.length) { o = { ...o, objectName: o.objectName || `folio-fragments-${++fragSeq}` }; (target._folioFragments ||= []).push({ name: o.objectName, nth: named(o.objectName), ranges: frags }); }
+      else if (o.objectName) named(o.objectName);
+      if (o._cols) { const { _cols, ...rest } = o; o = { ...rest, objectName: rest.objectName || `folio-cols-${++fragSeq}` }; (target._folioCols ||= []).push({ name: o.objectName, ..._cols }); }
       if (!o.hyperlink || o.placeholder) return target.addText(t, o);
       const { hyperlink, ...rest } = o; target.addText(t, rest);
       target.addShape('rect', { x: o.x, y: o.y, w: o.w, h: o.h, ...(o.rotate ? { rotate: o.rotate } : {}), fill: { color: 'FFFFFF', transparency: 100 }, line: { type: 'none' }, hyperlink, objectName: `${o.objectName || 'Text'} link` });
     },
-    shape: (type, o) => target.addShape(type, o),
-    image: (o) => target.addImage(o),
-    table: (rows, o) => target.addTable(rows, o),
-    chart: (type, data, o) => target.addChart(type, data, o),
-    media: (o) => target.addMedia(o),
+    shape: (type, o) => { if (o?.objectName) named(o.objectName); return target.addShape(type, o); },
+    image: (o) => { if (o?.objectName) named(o.objectName); return target.addImage(o); },
+    table: (rows, o) => { if (o?.objectName) named(o.objectName); return target.addTable(rows, o); },
+    chart: (type, data, o) => { if (o?.objectName) named(o.objectName); return target.addChart(type, data, o); },
+    media: (o) => { if (o?.objectName) named(o.objectName); return target.addMedia(o); },
   };
 }
 
@@ -282,7 +384,14 @@ function decor(el) {
 }
 const roundOf = (rad, w, h) => (rad > 0 ? { shape: 'roundRect', rectRadius: r2(Math.min(0.5, rad / Math.max(1, Math.min(w, h)))) } : { shape: 'rect' });
 
-export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare }) {
+let exportChain = Promise.resolve();
+/** a deck as a .pptx; exports run one after another, since the text effect registries belong to the running one */
+export function buildPptx(deck, opts) {
+  const run = exportChain.then(() => buildPptxNow(deck, opts));
+  exportChain = run.catch(() => {});
+  return run;
+}
+async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare }) {
   const pptx = new PptxGenJS();
   const W = deck.width * IN, H = deck.height * IN;
   pptx.defineLayout({ name: 'FOLIO', width: r2(W), height: r2(H) });
@@ -293,7 +402,8 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
   pptx.company = 'Made with Folio';
 
   const list = deck.slides.filter((s) => !s.master);
-  let palette = null; const anchors = [];
+  let palette = null; const anchors = []; const slides = [];
+  fxRuns = {}; layoutCols = []; // text shadows and gradient fills, keyed by the marker on their runs; master columns
   // render every slide at 1:1, off-screen, with pictures, icons, charts and live values in place
   // prepare() mounts the slides off-screen, hydrated and fitted, and hands back the host
   const host = await prepare(list.map((s) => renderSlide(deck, s)).join(''));
@@ -321,7 +431,8 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
       }
       if (s.section) section = s.section;
       if (section && !usedSections.has(section)) { pptx.addSection({ title: section }); usedSections.add(section); }
-      const slide = pptx.addSlide({ ...(masterName ? { masterName } : {}), ...(section ? { sectionTitle: section } : {}) });
+      const slide = pptx.addSlide({ ...(masterName ? { masterName } : {}), ...(section ? { sectionTitle: section } : {}) }); slides[k] = slide;
+      slide._folioEnter = enteringIds(s.animations);
       if (s.hidden) slide.hidden = true;
       await background(ctx, sec, slide);
       const out = sinkFor(slide);
@@ -333,8 +444,9 @@ export async function buildPptx(deck, { dataUrl, renderSlide, readNote, prepare 
     }
   } finally { host.remove(); }
   const bytes = await pptx.write({ outputType: 'uint8array' });
-  const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations }));
-  return finishPackage(bytes, { palette, fonts: pptx.theme, anchors, motion, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
+  const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []), layoutCols }; fxRuns = null; layoutCols = null;
+  const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations, fragments: slides[k]?._folioFragments || [] }));
+  return finishPackage(bytes, { palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
 }
 
 /** the deck's tokens as a PowerPoint colour scheme, so theme colours in PowerPoint are the deck's */
@@ -346,10 +458,18 @@ function themePalette(sec) {
   return { dk1: ink, lt1: paper, dk2: v('--sl-muted') || '6B6B6B', lt2: v('--sl-card') || 'F0F0F0', accent1: accent, accent2: ch[0] || accent, accent3: ch[1] || accent, accent4: ch[2] || accent, accent5: ch[3] || accent, accent6: ch[4] || accent, hlink: accent, folHlink: v('--sl-muted') || accent };
 }
 /** what pptxgenjs cannot write: the deck's colour scheme and how layout placeholders anchor their text */
-export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], motion = [], W = 1280, H = 720, loop = false, kiosk = false } = {}) {
-  const moving = motion.filter((m) => m.transition || m.advance || m.animations?.length);
-  if (!palette && !anchors.length && !moving.length && !loop && !kiosk) return bytes;
+export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], motion = [], textFx = null, W = 1280, H = 720, loop = false, kiosk = false } = {}) {
+  const moving = motion.filter((m) => m.transition || m.advance || m.animations?.length || m.fragments?.length);
+  const fx = textFx && (Object.keys(textFx.runs || {}).length || textFx.cols?.some((c) => c.length) || textFx.layoutCols?.length) ? textFx : null;
+  if (!palette && !anchors.length && !moving.length && !loop && !kiosk && !fx) return bytes;
   const zip = await JSZip.loadAsync(bytes);
+  if (fx) { // text shadows, gradient text fills and text columns: what pptxgenjs cannot write
+    for (const name of Object.keys(zip.files).filter((n) => /^ppt\/(slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/.test(n))) {
+      const xml = await zip.file(name).async('string'); const n = +(name.match(/slides\/slide(\d+)\.xml$/) || [])[1];
+      const next = applyColumns(applyTextFx(xml, fx.runs), n ? fx.cols?.[n - 1] || [] : fx.layoutCols || []);
+      if (next !== xml) zip.file(name, next);
+    }
+  }
   if (loop || kiosk) {
     // how the show runs: looping, or browsed at a kiosk
     const f = zip.file('ppt/presProps.xml');
@@ -530,7 +650,7 @@ function table(ctx, el, out) {
     opt.border = [side('Top'), side('Right'), side('Bottom'), side('Left')];
     if (td.colSpan > 1) opt.colspan = td.colSpan; if (td.rowSpan > 1) opt.rowspan = td.rowSpan;
     const paras = paragraphsOf(td);
-    return { text: paras.length ? textRuns(paras, paras[0].top).map((x) => { delete x.options.paraSpaceBefore; return x; }) : '', options: opt };
+    return { text: paras.length ? unmark(textRuns(paras, paras[0].top)).map((x) => { delete x.options.paraSpaceBefore; return x; }) : '', options: opt };
   }));
   const first = el.rows[0]; const colW = first ? [...first.cells].map((c) => inch(c.getBoundingClientRect().width)) : undefined;
   out.table(rows, { x: inch(r.left - o.left), y: inch(r.top - o.top), w: inch(r.width), colW, rowH: [...el.rows].map((tr) => inch(tr.getBoundingClientRect().height)), autoPage: false });
@@ -714,6 +834,8 @@ async function placed(ctx, el, out) {
   if (!shape) { if (paras.length) textFrame(ctx, [inner], out); return; }
   const opts = { ...base, ...geom, margin: pad, valign, wrap: true, fill: fillOpt, line: lineOpt, ...(shadow ? { shadow } : {}), ...(a.fit === 'shrink' ? { fit: 'shrink' } : {}) };
   const runs = paras.length ? textRuns(paras, paras[0].top) : null;
+  const colsEl = (inner || el).querySelector(':scope > .sl-cols'); const ccs = colsEl && getComputedStyle(colsEl);
+  if (ccs && parseInt(ccs.columnCount, 10) > 1) opts._cols = { n: Math.min(16, parseInt(ccs.columnCount, 10)), gap: parseFloat(ccs.columnGap) || 0 };
   if (runs) { delete runs[0].options.paraSpaceBefore; out.text(runs, { ...opts, shape }); }
   else if (fillOpt?.type !== 'none' || lineOpt?.type !== 'none') out.shape(shape, opts);
   // a box holding a table, a picture or a chart: those go on top, where they are drawn
