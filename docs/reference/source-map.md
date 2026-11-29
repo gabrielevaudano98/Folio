@@ -33,6 +33,8 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `mcp-slides.js` | core | Slide-specific MCP tools (objects, motion, links, alt text, notes, design ideas). |
 | `open-guard.js` | core | Which workspace files "Open" may hand to the system (documents and media; never programs, scripts or shortcuts). |
 | `mcp-board-sheet.js` | core | Structured MCP tools for boards (shapes, connectors, layout) and sheets (cells, sheets). |
+| `folio-check.js` | core | `folio check` for CI (run as `node bin/folio.mjs check`): board lint errors, links to missing documents or shapes, exported images older than their board; exit 1 on errors. |
+| `merge-driver.js` | core | The git merge driver for `.board.md` (`folio merge-driver`, `--install` registers it): per-element merge through `mergeBoards`, falling back to `git merge-file` on a real conflict. |
 | `sheets-engine.js` | main | Starts and stops Folio Sheets' data engine (utilityProcess), resolves its paths, allows its methods. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |

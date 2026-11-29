@@ -134,8 +134,8 @@ export const BOARD_TOOLS = [
     description: `Add a shape to a board. shape: ${SHAPES.join(', ')}. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container.`,
     input: { path: bpath, id: sid, shape: z.string().optional().describe('Defaults to rect'), label: z.string().optional(), in: z.string().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string().max(500)).max(200).optional(), base_revision: baseRev } },
   { name: 'update_shape', title: 'Update board shape', write: true, annotations: rw,
-    description: 'Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true.',
-    input: { path: bpath, id: sid, label: z.string().optional(), shape: z.string().optional(), in: z.string().nullable().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string()).optional(), locked: z.boolean().optional(), base_revision: baseRev, force } },
+    description: 'Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it), or its id (new_id: connectors, shapes inside it and notes anchored to it follow). Give only what changes. A locked shape does not move unless force is true.',
+    input: { path: bpath, id: sid, new_id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().optional(), shape: z.string().optional(), in: z.string().nullable().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string()).optional(), locked: z.boolean().optional(), base_revision: baseRev, force } },
   { name: 'remove_shape', title: 'Remove board shape', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Remove a shape and every connector attached to it. Shapes inside it stay, outside any container.',
     input: { path: bpath, id: sid, base_revision: baseRev, force } },
@@ -427,7 +427,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'update_shape': return single(boardWrite)(notes, a, wrote, 'Updated a shape in', (m) => {
       const n = m.nodes.find((x) => x.id === a.id);
       const op = { op: 'update', id: a.id };
-      for (const k of ['label', 'tags', 'data', 'style', 'body', 'locked', 'x', 'y', 'w', 'h']) if (a[k] !== undefined) op[k] = a[k];
+      for (const k of ['new_id', 'label', 'tags', 'data', 'style', 'body', 'locked', 'x', 'y', 'w', 'h']) if (a[k] !== undefined) op[k] = a[k];
       if (a.shape) op.kind = a.shape;
       if (a.in !== undefined) op.in = a.in;
       // a shape placed by auto layout that gets only x or only y keeps its drawn value for the other one

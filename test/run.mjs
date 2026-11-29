@@ -22,6 +22,7 @@ const RAW = [
   ['test/pagetools.test.mjs'],
   ['test/ai-requests.test.mjs'],
   ['test/board-sheet-tools.test.mjs'],
+  ['test/folio-cli.test.mjs'],
   ['test/ai-hunks.test.mjs'],
   ['test/mcp.test.mjs'],
   ['dist/test/mcp-gating.test.mjs'],
