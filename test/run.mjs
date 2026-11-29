@@ -58,6 +58,7 @@ const RAW = [
   ['test/a11y-canvas.test.mjs', 'ui'],
   ['test/a11y-board-sheet.test.mjs', 'ui'],
   ['test/board-draw.test.mjs', 'ui'],
+  ['test/perf-budget.test.mjs', 'ui'],
   ['test/perf.test.mjs', 'ui'],
   ['test/visual.test.mjs', 'visual'],
   ['test/sync.test.mjs', 'ui'],

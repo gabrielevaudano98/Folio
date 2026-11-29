@@ -221,6 +221,17 @@ export function createSearchWindow(deps) {
 
   /* ---- preview: the Read view's rendering, read-only; web pictures stay blocked, local ones resolve from the page */
   let previewTimer = 0;
+  // the pane shows a screenful or two: a long page is previewed from a slice (around the first match, cut at a
+  // paragraph break), since rendering a 400-section page took a 200 ms task on every selection
+  const PREVIEW_MAX = 12000;
+  const previewSlice = (text, q) => {
+    if (text.length <= PREVIEW_MAX) return text;
+    const hit = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+    let at = 0;
+    if (hit > PREVIEW_MAX / 2) { const p = text.lastIndexOf('\n\n', hit - 1500); at = p < 0 ? 0 : p + 2; }
+    const cut = text.lastIndexOf('\n\n', at + PREVIEW_MAX);
+    return text.slice(at, cut > at ? cut : at + PREVIEW_MAX);
+  };
   function drawPreview() {
     clearTimeout(previewTimer);
     const pane = root.querySelector('#search-preview');
@@ -234,7 +245,7 @@ export function createSearchWindow(deps) {
       const text = await deps.textOf(it.path).catch(() => '');
       if (mine !== previewSeq || !isOpen()) return;
       const tpl = document.createElement('template');
-      try { tpl.innerHTML = deps.render(text); } catch { tpl.innerHTML = `<pre>${esc(text.slice(0, 4000))}</pre>`; }
+      try { tpl.innerHTML = deps.render(previewSlice(text, (st.q?.terms?.[0] ?? st.q?.raw ?? '').trim())); } catch { tpl.innerHTML = `<pre>${esc(text.slice(0, 4000))}</pre>`; }
       for (const el of tpl.content.querySelectorAll('[srcset]')) el.removeAttribute('srcset');
       for (const el of tpl.content.querySelectorAll('script, iframe, object, embed, .page-cover-read')) el.remove(); // the cover band is empty here: the preview shows the text only
       for (const m of tpl.content.querySelectorAll('video, audio')) { m.removeAttribute('src'); m.removeAttribute('data-src'); }
