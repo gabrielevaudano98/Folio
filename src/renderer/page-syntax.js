@@ -210,7 +210,8 @@ export function portableMarkdown(md) {
   return md
     .replace(new RegExp(`\\[((?:\\\\.|[^\\[\\]\\\\\\n])+)\\]\\{(?:\\s*(?:color|bg)=(?:${COLORS.join('|')}))+\\s*\\}`, 'g'), '$1')
     .replace(new RegExp(`\\r?\\n${ATTRS}[ \\t]*(?=\\r?\\n|$)`, 'g'), '')
-    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*(?=\\r?$)`, 'gm'), '$1'); // CRLF files keep their line ends
+    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*(?=\\r?$)`, 'gm'), '$1') // CRLF files keep their line ends
+    .replace(/(!\[[^\[\]\n]*?)\|(?:left|center|right)\](?=\()/g, '$1]'); // image alignment ![Alt|400|center](…)
 }
 
 /* toggle (Notion) = <details>; a toggle heading puts the heading in the summary: <summary><h2>Title</h2></summary> */
@@ -472,15 +473,17 @@ export function webProvider(url = '') {
   for (const [name, re, thumb] of PROVIDERS) { const m = re.exec(url); if (m) return { name, thumb: thumb && m[1] ? thumb(m[1]) : null, host: url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') }; }
   return null;
 }
+/* the text in ![…]: alt, then an optional |width (Obsidian) and an optional |left, |center or |right (Folio) */
+export const IMG_ALT = /^([\s\S]*?)(?:\|(\d+(?:x\d+)?))?(?:\|(left|center|right))?$/;
 export const PageImage = Image.extend({
-  addAttributes() { return { ...this.parent?.(), size: { default: null, renderHTML: () => ({}), parseHTML: () => null } }; },
+  addAttributes() { return { ...this.parent?.(), size: { default: null, renderHTML: () => ({}), parseHTML: () => null }, align: { default: null, renderHTML: () => ({}), parseHTML: () => null } }; },
   parseMarkdown: (token, h) => {
-    const m = /^([\s\S]*?)\|(\d+(?:x\d+)?)$/.exec(token.text || '');
-    return h.createNode('image', { src: token.href, title: token.title || null, alt: m ? m[1] : token.text, size: m ? m[2] : null });
+    const m = IMG_ALT.exec(token.text || '');
+    return h.createNode('image', { src: token.href, title: token.title || null, alt: m[1], size: m[2] || null, align: m[3] || null });
   },
   renderMarkdown: (node) => {
     const a = node.attrs || {};
-    const alt = (a.alt || '') + (a.size ? `|${a.size}` : '');
+    const alt = (a.alt || '') + (a.size ? `|${a.size}` : '') + (a.align ? `|${a.align}` : '');
     return `![${alt}](${a.src || ''}${a.title ? ` "${String(a.title).replace(/\\(?=[!-\/:-@[-`{-~]|$)|"/g, '\\$&')}"` : ''})`;
   },
 });

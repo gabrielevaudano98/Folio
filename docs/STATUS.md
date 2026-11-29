@@ -20,7 +20,7 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 | Area | On `main` | In flight | Main gaps |
 |---|---|---|---|
 | App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
-| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part E (`feat/notion-wave3-e`): sub-pages in the tree | #86; image alignment |
+| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part F (`feat/notion-wave3-f`): image alignment | #86 |
 | Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0) | — | Leftovers: video/GIF export, live captions |
 | Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | **Board upgrade MVP** ([#108](https://github.com/gabrielevaudano98/folio/issues/108), branch `feat/board-mvp`, milestone 1.8): board-view layout section, line-preserving writer, `apply_board_ops`, Mermaid, images that carry their board | Waypoint editing on the canvas, sequence messages, images and pen, ELK (licence allows 0.12+, ADR 0014) |
 | Sheets (`.sheet.md`) | **Folio Sheets on Univer** (merged for 1.8) | — | Live sync and presence; area 28 (AI) |
@@ -103,10 +103,10 @@ an index.md, [[links]] made relative). Wave 3, part D ([#139](https://github.com
 (a thread alone on its line under the title), who suggested a change and when (a `[suggested]` tag Suggesting mode writes,
 shown on the card, removed with the change), Open comments in this folder (every unresolved thread, click to open), and
 Keep running for reminders (tray icon; optional Start at sign-in without a window; nothing fires after Folio quits).
-Wave 3, part E (branch `feat/notion-wave3-e`, open pull request): sub-pages. Turn into page puts the new page in the folder
+Wave 3, part E ([#142](https://github.com/gabrielevaudano98/folio/pull/142), merged 29 Nov): sub-pages. Turn into page puts the new page in the folder
 named after the source page (`Plan.md` -> `Plan/Name.md`, linked `[[Plan/Name]]`), and the sidebar shows a page and the folder
-of the same name as one row with its sub-pages under it (New sub-page in its menu). Not done from #85: image alignment (no
-lossless syntax without `{align=}` on images).
+of the same name as one row with its sub-pages under it (New sub-page in its menu). Wave 3, part F (branch `feat/notion-wave3-f`, open pull request): image alignment, the last
+#85 item: Align left, centre or right in a picture's options, written after the width in the alt text (`![Alt|400|center](…)`).
 
 ### Sheets: Folio Sheets on Univer (merged for 1.8)
 
