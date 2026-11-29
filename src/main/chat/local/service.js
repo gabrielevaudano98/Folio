@@ -44,21 +44,21 @@ export function createLocal({ installer, h, settings, saveSettings, dir, osImpl,
   async function install(id, consent) {
     const m = byId(id); if (!m) throw new Error('That model is not available.');
     if (consent !== true) throw new Error('Confirm the download first.');
-    try { await installer.install(['llama-server', CID(id)]); } catch (e) { if (!e.cancelled) throw e; }
+    try { await installer.install(['llama-server', CID(m.id)]); } catch (e) { if (!e.cancelled) throw e; }
     return state();
   }
   async function remove(id) {
-    if (!byId(id)) throw new Error('That model is not available.');
-    if (server?.id === id) await stop();
-    await installer.uninstall(CID(id));
-    if (settings.chat.models.local === id) { settings.chat.models.local = ''; saveSettings(); }
+    const m = byId(id); if (!m) throw new Error('That model is not available.');
+    if (server?.id === m.id) await stop();
+    await installer.uninstall(CID(m.id));
+    if (settings.chat.models.local === m.id) { settings.chat.models.local = ''; saveSettings(); }
     return state();
   }
   async function choose(id) {
     const m = byId(id); if (!m) throw new Error('That model is not available.');
-    if ((await installer.status(CID(id))).state !== 'ready') throw new Error('Download this model first.');
-    if (server && server.id !== id) await stop();
-    settings.chat.provider = 'local'; settings.chat.models.local = id; saveSettings();
+    if ((await installer.status(CID(m.id))).state !== 'ready') throw new Error('Download this model first.');
+    if (server && server.id !== m.id) await stop();
+    settings.chat.provider = 'local'; settings.chat.models.local = m.id; saveSettings();
     return state();
   }
 
@@ -71,17 +71,17 @@ export function createLocal({ installer, h, settings, saveSettings, dir, osImpl,
   /** starts the server for a model if it is not running; resolves to the address and key the chat provider uses */
   async function ensure(id) {
     const m = byId(id); if (!m) throw new Error('Choose a model on this computer in Settings → AI.');
-    if (server && server.id === id && server.exited === null) { arm(); return { baseUrl: server.base + '/v1', key: server.key }; }
+    if (server && server.id === m.id && server.exited === null) { arm(); return { baseUrl: server.base + '/v1', key: server.key }; }
     if (starting) return starting;
     starting = (async () => {
       await stop();
-      if ((await installer.status(CID(id))).state !== 'ready' || (await installer.status('llama-server')).state !== 'ready') throw new Error('Download this model in Settings → AI first.');
+      if ((await installer.status(CID(m.id))).state !== 'ready' || (await installer.status('llama-server')).state !== 'ready') throw new Error('Download this model in Settings → AI first.');
       const f = await facts();
       const port = await freePort(), key = crypto.randomBytes(16).toString('hex');
       const threads = Math.max(1, Math.min(8, f.cores - (f.cores > 2 ? 1 : 0)));
-      const args = ['-m', path.join(installer.pathOf(CID(id)), 'model.gguf'), '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '-c', '8192', '-np', '1', '-t', String(threads), '--no-webui', '--jinja', '--log-disable'];
+      const args = ['-m', path.join(installer.pathOf(CID(m.id)), 'model.gguf'), '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '-c', '8192', '-np', '1', '-t', String(threads), '--no-webui', '--jinja', '--log-disable'];
       const child = spawn(path.join(installer.pathOf('llama-server'), 'bin', 'llama-server' + exe), args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
-      const s = { id, base: `http://127.0.0.1:${port}`, key, child, exited: null, timer: null, err: '' };
+      const s = { id: m.id, base: `http://127.0.0.1:${port}`, key, child, exited: null, timer: null, err: '' };
       child.stderr?.on('data', (d) => { s.err = (s.err + d).slice(-2000); });
       child.on('error', (e) => { s.exited = -1; s.err = e.message; });
       child.on('exit', (c) => { s.exited = c ?? -1; if (server === s) server = null; });

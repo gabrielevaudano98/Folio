@@ -176,11 +176,11 @@ async function renderLocal(el, { folio, st, confirm, reload }) {
   const row = (m) => {
     const rec = m.id === L.recommended, chosen = m.id === L.chosen && m.state === 'ready';
     const fit = m.fit === 'slow' ? tr('chatlocal.slow') : '';
-    const action = m.state === 'ready' ? `<button class="btn ${chosen ? '' : 'btn-primary'}" type="button" data-use="${m.id}" ${chosen ? 'disabled' : ''}>${esc(chosen ? tr('chatlocal.in-use') : tr('chatlocal.use'))}</button><button class="btn" type="button" data-rm="${m.id}">${esc(tr('chatlocal.remove'))}</button>`
+    const action = m.state === 'ready' ? `<button class="btn ${chosen ? '' : 'btn-primary'}" type="button" data-use="${esc(m.id)}" ${chosen ? 'disabled' : ''}>${esc(chosen ? tr('chatlocal.in-use') : tr('chatlocal.use'))}</button><button class="btn" type="button" data-rm="${esc(m.id)}">${esc(tr('chatlocal.remove'))}</button>`
       : ['queued', 'downloading', 'verifying', 'unpacking'].includes(m.state) ? `<button class="btn" type="button" data-cancel>${esc(tr('chatlocal.cancel'))}</button>`
       : m.fit === 'no' ? `<span class="row-sub">${esc(tr('chatlocal.too-big'))}</span>`
-      : `<button class="btn ${rec ? 'btn-primary' : ''}" type="button" data-get="${m.id}">${esc(tr('chatlocal.get', { size: gbOf(m.bytes) }))}</button>`;
-    const pct = m.state === 'downloading' && m.done ? ` · ${Math.round((m.done / m.bytes) * 100)}%` : '';
+      : `<button class="btn ${rec ? 'btn-primary' : ''}" type="button" data-get="${esc(m.id)}">${esc(tr('chatlocal.get', { size: gbOf(m.bytes) }))}</button>`;
+    const pct = m.state === 'downloading' && m.done ? ` · ${Math.round((m.done / m.bytes) * 100)}%` : ''; // a number the code computed, then escaped like everything else
     return `<div class="row"><div class="row-main"><span class="row-title">${esc(m.name)}${rec ? ` <span class="chip">${esc(tr('chatlocal.recommended'))}</span>` : ''}</span>
       <span class="row-sub">${esc(m.note)} ${esc(tr('chatlocal.needs', { ram: m.ramGB, license: m.license }))} ${esc(fit)}${esc(pct)}</span></div>${action}</div>`;
   };
