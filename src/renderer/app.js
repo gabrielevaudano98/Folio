@@ -8,7 +8,7 @@ import { createActionLog } from './history.js';
 import { createRich } from './rich.js';
 import { fuzzy, highlight } from './fuzzy.js';
 import { INSERTS } from './inserts.js';
-import { portableMarkdown } from './page-syntax.js';
+import { portableMarkdown, mediaKind } from './page-syntax.js';
 import { NEW_DECK, renderSlide, parseFrontmatter } from './slides-core.js';
 import { hydrateRefs, resolveRef } from './refs.js';
 import { mergeBoards } from './board-doc.js';
@@ -234,7 +234,8 @@ async function boot() {
       try {
         const rel = await folio.saveImage(t.path, f.name || 'file', new Uint8Array(await f.arrayBuffer()));
         const name = (f.name || 'file').replace(/[\[\]]/g, '');
-        lines.push(f.type.startsWith('image/') ? `![${name.replace(/\.\w+$/, '')}](${encodeURI(rel)})` : `[${name}](${encodeURI(rel)})`);
+        const kind = f.type.startsWith('image/') ? 'image' : mediaKind(rel); // pictures, video and audio (real players) and PDFs use image syntax; other files are a link card
+        lines.push(['image', 'video', 'audio', 'pdf'].includes(kind) ? `![${name.replace(/\.\w+$/, '')}](${encodeURI(rel)})` : `[${name}](${encodeURI(rel)})`);
       } catch (er) { failed.push(er.message); }
     }
     if (failed.length) toast(tr('app.could-not-save-the-image-message', { message: failed[0] }), { kind: 'error' });
