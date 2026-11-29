@@ -1664,6 +1664,105 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(emb.includes('class="ref-act"') && emb.includes('class="b-pen"'), emb);
     ok('board-md v1: drawings merge per id, ids stay unique, locked drawings do not move, lifelines keep clear of auto shapes, embeds draw bars and strokes');
   }
+  // #109 layout: engines behind one interface, pinned shapes stay, collapsed containers, routing around shapes
+  {
+    const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
+    const { ENGINES } = await import('../src/renderer/board-layout.js');
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'tree', 'radial', 'circle', 'grid']);
+    // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
+    let code = '```board\n', view = '<!-- board-view\n';
+    for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }
+    for (let i = 0; i < 30; i++) code += `a${i}: rect\n`;
+    for (let i = 0; i < 29; i++) code += `a${i} -> a${i + 1}\n`;
+    code += 'p0 -> a0\n```\n\n'; view += '-->\n';
+    const big = loadBoard(code + view).model;
+    const after = applyOps(big, [{ op: 'layout', scope: 'auto' }]).model;
+    for (let i = 0; i < 10; i++) { const n = after.nodes.find((x) => x.id === `p${i}`); assert.deepEqual([n.x, n.y], [i * 150, 0]); }
+    assert.ok(after.nodes.filter((n) => n.id.startsWith('a')).every((n) => !n.auto && n.x != null));
+    // adding one shape moves no other
+    const added = edit(code + view, [{ op: 'add', id: 'z', kind: 'rect' }]);
+    assert.ok(added.endsWith('\n\n' + view), 'the view section is byte for byte the same');
+    assert.match(added.split('<!-- board-view')[0], /\nz: rect\n/, 'the new shape is in the code');
+    const moved = loadBoard(added).model.nodes;
+    for (const n of big.nodes) { const m = moved.find((q) => q.id === n.id); assert.deepEqual([m.x, m.y, m.auto], [n.x, n.y, n.auto], n.id); }
+    // tree: a parent above its children, children side by side in connector order; the view records the engine
+    const tsrc = '```board\nr: rect\nb1: rect\nb2: rect\nc1: rect\nr -> b1\nr -> b2\nb1 -> c1\n```\n';
+    const tr = edit(tsrc, [{ op: 'layout', engine: 'tree', dir: 'TB' }]);
+    assert.match(tr, /\nlayout tree 1 TB\n/);
+    const T = Object.fromEntries(loadBoard(tr).model.nodes.map((n) => [n.id, n]));
+    assert.ok(T.r.y < T.b1.y && T.b1.y === T.b2.y && T.b1.x < T.b2.x && T.c1.y > T.b1.y, JSON.stringify(T));
+    assert.ok(Math.abs((T.r.x + 60) - ((T.b1.x + T.b2.x) / 2 + 60)) <= 10, 'the parent is centred over its children');
+    // circle: everyone at the same distance from the middle; grid: rows; radial: the root in the middle
+    const C = loadBoard(edit(tsrc, [{ op: 'layout', engine: 'circle' }])).model.nodes;
+    const cx = C.reduce((s, n) => s + n.x + 60, 0) / 4, cy = C.reduce((s, n) => s + n.y + 30, 0) / 4, ds = C.map((n) => Math.hypot(n.x + 60 - cx, n.y + 30 - cy));
+    assert.ok(Math.max(...ds) - Math.min(...ds) <= 15, JSON.stringify(ds));
+    const G = loadBoard(edit(tsrc, [{ op: 'layout', engine: 'grid' }])).model.nodes; assert.equal(new Set(G.map((n) => n.y)).size, 2);
+    const R = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'radial' }])).model.nodes.map((n) => [n.id, n]));
+    const rc = [R.r.x + 60, R.r.y + 30], d1 = Math.hypot(R.b1.x + 60 - rc[0], R.b1.y + 30 - rc[1]), d2 = Math.hypot(R.c1.x + 60 - rc[0], R.c1.y + 30 - rc[1]);
+    assert.ok(d2 > d1 && d1 > 50, JSON.stringify([d1, d2]));
+    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /Unknown layout "elk"/);
+    // a group moves with what is in it under another engine
+    const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
+    const gg = grp.find((n) => n.id === 'g');
+    for (const id of ['x', 'y']) { const n = grp.find((q) => q.id === id); assert.ok(n.x >= gg.x && n.y >= gg.y && n.x + n.w <= gg.x + gg.w && n.y + n.h <= gg.y + gg.h, id); }
+    // collapse: one view word; drawn small with a count, connectors end at it; expanding gives back the same bytes
+    const csrc = '```board\ng: group "G"\nx: rect in g\ny: rect in g\nz: rect\nx -> y\nx -> z\n```\n\n<!-- board-view\ng @0,0 400x200\nx @20,40\ny @200,40\nz @600,40\n-->\n';
+    const col = edit(csrc, [{ op: 'collapse', id: 'g' }]);
+    assert.ok(col.includes('\ng @0,0 400x200 collapsed\n'), col);
+    assert.equal(edit(col, [{ op: 'collapse', id: 'g', collapsed: false }]), csrc);
+    assert.throws(() => edit(csrc, [{ op: 'collapse', id: 'z' }]), /not a container/);
+    const drawn = loadBoard(col).model; const hidden = applyCollapse(drawn);
+    assert.deepEqual([...hidden].sort(), ['x', 'y']);
+    assert.deepEqual(drawn.nodes.map((n) => n.id), ['g', 'z']); assert.equal(drawn.nodes[0].hiddenCount, 2); assert.equal(drawn.nodes[0].h, 44);
+    assert.deepEqual(drawn.edges.map((e) => `${e.from}>${e.to}`), ['g>z'], 'x -> y is inside, x -> z now leaves the group');
+    assert.ok(renderBoardSvg(loadBoard(col).model).includes('+2'));
+    // routing: 200 connectors over a grid of shapes, none crosses a shape that is not its end
+    const nodes = []; for (let r = 0; r < 12; r++) for (let c = 0; c < 15; c++) nodes.push({ id: `n${r}_${c}`, shape: 'rect', x: c * 200, y: r * 140, w: 100, h: 50 });
+    let seed = 7; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
+    let worst = 0, total = 0, routed = 0;
+    for (let i = 0; i < 200; i++) {
+      const a = nodes[rnd(nodes.length)]; let b = nodes[rnd(nodes.length)]; if (b === a) b = nodes[(nodes.indexOf(a) + 7) % nodes.length];
+      const t0 = performance.now(); const p = edgePath(a, b, { style: {} }, nodes); const dt = performance.now() - t0;
+      total += dt; worst = Math.max(worst, dt);
+      assert.ok(!pathHits(p.pts.slice(1, -1), blockers(a, b, nodes)), `${a.id} -> ${b.id} crosses a shape: ${JSON.stringify(p.pts)}`);
+      if (pathHits(edgePath(a, b, { style: {} }).pts.slice(1, -1), blockers(a, b, nodes))) routed++;
+    }
+    assert.ok(routed > 20, `some connectors had to go around (${routed})`);
+    assert.ok(total / 200 < 2, `one connector routes in under 2 ms on average (${(total / 200).toFixed(2)} ms, worst ${worst.toFixed(1)})`);
+    // #135 review: no overlaps in tree, radial and circle; collapse on an inline board and with a comment; locked containers; embeds
+    {
+      const { boardSvg } = await import('../src/renderer/refs.js');
+      const overlap = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      const wide = '```board\nr: rect\na: rect "a"\nb: rect "b"\na1: rect\nb1: rect\nr -> a\nr -> b\na -> a1\nb -> b1\n```\n\n<!-- board-view\na 400x60\nb 400x60\n-->\n';
+      for (const engine of ['tree', 'radial', 'circle']) assert.ok(!overlap(loadBoard(edit(wide, [{ op: 'layout', engine, dir: 'TB' }])).model.nodes), `${engine}: wide parents do not overlap`);
+      let fan = '```board\nhub: rect\n'; for (let i = 0; i < 24; i++) fan += `k${i}: rect\nhub -> k${i}\n`; fan += '```\n';
+      assert.ok(!overlap(loadBoard(edit(fan, [{ op: 'layout', engine: 'radial' }])).model.nodes), 'radial: 24 children of one shape do not overlap');
+      const squares = '```board\np: rect\nq: rect\n```\n\n<!-- board-view\np 300x300\nq 300x300\n-->\n';
+      assert.ok(!overlap(loadBoard(edit(squares, [{ op: 'layout', engine: 'circle' }])).model.nodes), 'circle: two large squares do not overlap');
+      // an inline board gets a view section when a container collapses, and keeps it collapsed
+      const inl = edit('```board\ng: group @0,0 300x200\nx: rect in g @10,10\n```\n', [{ op: 'collapse', id: 'g' }]);
+      assert.ok(inl.includes('\ng @0,0 300x200 collapsed\n'), inl); assert.equal(loadBoard(inl).model.nodes[0].collapsed, true);
+      // expanding a line that only said collapsed keeps its comment
+      assert.ok(edit('```board\ng: group\nx: rect in g\n```\n\n<!-- board-view\ng collapsed // keep me\n-->\n', [{ op: 'collapse', id: 'g', collapsed: false }]).includes('\ng // keep me\n'));
+      // a locked container is not moved or resized by a layout, and what is in it stays inside it
+      const lk = '```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\nw: rect\nz -> w\n```\n\n<!-- board-view\ng @500,500 locked\n-->\n';
+      for (const engine of ['dagre', 'circle']) {
+        const before = loadBoard(lk).model, g0 = before.nodes.find((n) => n.id === 'g'), laid = applyOps(before, [{ op: 'layout', engine }]).model;
+        const g1 = laid.nodes.find((n) => n.id === 'g'); assert.deepEqual([g1.x, g1.y, g1.w, g1.h, !!g1.sized], [500, 500, g0.w, g0.h, !!g0.sized], `${engine}: the locked container neither moves nor resizes`);
+        const out = edit(lk, [{ op: 'layout', engine }]); assert.ok(out.includes('\ng @500,500 locked\n'), out);
+        const L = Object.fromEntries(loadBoard(out).model.nodes.map((n) => [n.id, n]));
+        for (const id of ['x', 'y']) assert.ok(L[id].x >= L.g.x && L[id].y >= L.g.y, `${engine}: ${id} is inside the locked container`);
+      }
+      // embeds: arrowheads, and a shape hidden in a collapsed container marks the container
+      const emb = '```board\ng: group\nx: rect in g\nz: rect\nx -> z\n```\n\n<!-- board-view\ng @0,0 300x200 collapsed\nx @20,40\nz @500,40\n-->\n';
+      const svg = boardSvg(emb, 'x');
+      assert.match(svg, /marker-end="url\(#rm-arrow-e\)"/); assert.match(svg, /<marker id="rm-arrow-e"/);
+      assert.match(svg, /class="ref-hit"/); assert.throws(() => boardSvg(emb, 'nope'), /no shape nope/);
+      const ex = renderBoardSvg(loadBoard(emb).model, { ids: ['x'] });
+      assert.match(ex, /collapsed with 1 shape inside/); assert.match(ex, /\+1/);
+    }
+    ok('board layout: engines (dagre, tree, radial, circle, grid), pinned shapes stay, collapse round-trips, 200 connectors routed around shapes');
+  }
   }
 }
 console.log(`\n${n} format checks passed`);

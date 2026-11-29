@@ -56,7 +56,8 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"update_connector","id":"e1","label":"…","arrow":"-->","style":{"route":"curved"}}  (or "from"+"to" instead of id); also "via":[[x,y],…] (null clears), "new_from"/"new_to" to reconnect an end
   {"op":"disconnect","from":"a","to":"b"}   {"op":"move","id":"a","x":0,"y":0}   {"op":"move","ids":["a","b"],"dx":40,"dy":0}
   {"op":"resize","id":"a","w":160,"h":80}  {"op":"set_parent","id":"a","parent":"g"}  {"op":"lock","ids":["a"]}
-  {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"layout","dir":"LR"}
+  {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"collapse","id":"g","collapsed":true}
+  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, tree, radial, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
   drawings (view only; nothing connects to them): {"op":"draw","kind":"pen","x":0,"y":0,"src":"M0,0 l10,4 8,-2","style":{"stroke":"#d33","width":2}}
   {"op":"draw","kind":"image","x":0,"y":0,"w":200,"h":120,"src":".asset/shot.png"}  {"op":"update_drawing","id":"pen","dx":10}  {"op":"erase","ids":["pen"]}
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
@@ -115,7 +116,7 @@ export const BOARD_TOOLS = [
     description: 'Export a board as text: "mermaid" (a flowchart; only the code, positions and styles are dropped and listed in warnings) or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).',
     input: { path: bpath, format: z.enum(['mermaid', 'svg']), theme: z.enum(['light', 'dark']).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
-    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
+    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
     input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
