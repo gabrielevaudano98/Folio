@@ -1699,6 +1699,38 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     }
     assert.ok(routed > 20, `some connectors had to go around (${routed})`);
     assert.ok(total / 200 < 2, `one connector routes in under 2 ms on average (${(total / 200).toFixed(2)} ms, worst ${worst.toFixed(1)})`);
+    // #135 review: no overlaps in tree, radial and circle; collapse on an inline board and with a comment; locked containers; embeds
+    {
+      const { boardSvg } = await import('../src/renderer/refs.js');
+      const overlap = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      const wide = '```board\nr: rect\na: rect "a"\nb: rect "b"\na1: rect\nb1: rect\nr -> a\nr -> b\na -> a1\nb -> b1\n```\n\n<!-- board-view\na 400x60\nb 400x60\n-->\n';
+      for (const engine of ['tree', 'radial', 'circle']) assert.ok(!overlap(loadBoard(edit(wide, [{ op: 'layout', engine, dir: 'TB' }])).model.nodes), `${engine}: wide parents do not overlap`);
+      let fan = '```board\nhub: rect\n'; for (let i = 0; i < 24; i++) fan += `k${i}: rect\nhub -> k${i}\n`; fan += '```\n';
+      assert.ok(!overlap(loadBoard(edit(fan, [{ op: 'layout', engine: 'radial' }])).model.nodes), 'radial: 24 children of one shape do not overlap');
+      const squares = '```board\np: rect\nq: rect\n```\n\n<!-- board-view\np 300x300\nq 300x300\n-->\n';
+      assert.ok(!overlap(loadBoard(edit(squares, [{ op: 'layout', engine: 'circle' }])).model.nodes), 'circle: two large squares do not overlap');
+      // an inline board gets a view section when a container collapses, and keeps it collapsed
+      const inl = edit('```board\ng: group @0,0 300x200\nx: rect in g @10,10\n```\n', [{ op: 'collapse', id: 'g' }]);
+      assert.ok(inl.includes('\ng @0,0 300x200 collapsed\n'), inl); assert.equal(loadBoard(inl).model.nodes[0].collapsed, true);
+      // expanding a line that only said collapsed keeps its comment
+      assert.ok(edit('```board\ng: group\nx: rect in g\n```\n\n<!-- board-view\ng collapsed // keep me\n-->\n', [{ op: 'collapse', id: 'g', collapsed: false }]).includes('\ng // keep me\n'));
+      // a locked container is not moved or resized by a layout, and what is in it stays inside it
+      const lk = '```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\nw: rect\nz -> w\n```\n\n<!-- board-view\ng @500,500 locked\n-->\n';
+      for (const engine of ['dagre', 'circle']) {
+        const before = loadBoard(lk).model, g0 = before.nodes.find((n) => n.id === 'g'), laid = applyOps(before, [{ op: 'layout', engine }]).model;
+        const g1 = laid.nodes.find((n) => n.id === 'g'); assert.deepEqual([g1.x, g1.y, g1.w, g1.h, !!g1.sized], [500, 500, g0.w, g0.h, !!g0.sized], `${engine}: the locked container neither moves nor resizes`);
+        const out = edit(lk, [{ op: 'layout', engine }]); assert.ok(out.includes('\ng @500,500 locked\n'), out);
+        const L = Object.fromEntries(loadBoard(out).model.nodes.map((n) => [n.id, n]));
+        for (const id of ['x', 'y']) assert.ok(L[id].x >= L.g.x && L[id].y >= L.g.y, `${engine}: ${id} is inside the locked container`);
+      }
+      // embeds: arrowheads, and a shape hidden in a collapsed container marks the container
+      const emb = '```board\ng: group\nx: rect in g\nz: rect\nx -> z\n```\n\n<!-- board-view\ng @0,0 300x200 collapsed\nx @20,40\nz @500,40\n-->\n';
+      const svg = boardSvg(emb, 'x');
+      assert.match(svg, /marker-end="url\(#rm-arrow-e\)"/); assert.match(svg, /<marker id="rm-arrow-e"/);
+      assert.match(svg, /class="ref-hit"/); assert.throws(() => boardSvg(emb, 'nope'), /no shape nope/);
+      const ex = renderBoardSvg(loadBoard(emb).model, { ids: ['x'] });
+      assert.match(ex, /collapsed with 1 shape inside/); assert.match(ex, /\+1/);
+    }
     ok('board layout: engines (dagre, tree, radial, circle, grid), pinned shapes stay, collapse round-trips, 200 connectors routed around shapes');
   }
   }

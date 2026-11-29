@@ -183,8 +183,9 @@ export function containerMap(nodes) {
  * stored grows to hold what is laid out in it; one with a stored size keeps it (get_board_issues reports what falls
  * outside). engine (board-layout.js) other than dagre then places the top-level blocks.
  */
-export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre' } = {}) {
-  const need = all ? model.nodes : model.nodes.filter(isFree);
+export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', keep = null } = {}) {
+  // keep: ids that do not move or resize (locked shapes); what is in a kept container is laid out inside it
+  const need = (all ? model.nodes : model.nodes.filter(isFree)).filter((n) => !keep?.has(n.id));
   if (!need.length) return false;
   const free = new Set(need.map((n) => n.id));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
@@ -244,12 +245,13 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre' } 
       const ids = new Set(top.map((n) => n.id));
       const edges = model.edges.map((e) => ({ from: topOf(e.from), to: topOf(e.to) })).filter((e) => e.from !== e.to && ids.has(e.from) && ids.has(e.to));
       const pos = eng.layout({ nodes: top, edges }, { dir });
-      const placedRight = all ? 0 : Math.max(0, ...model.nodes.filter((n) => !need.includes(n) && n.x != null).map((n) => n.x + n.w + 80));
+      // to the right of everything this pass does not move: shapes kept where they are, lifelines just stood in a row
+      const placedRight = Math.max(0, ...model.nodes.filter((n) => !ids.has(topOf(n.id)) && n.x != null).map((n) => n.x + n.w + 80));
       for (const n of top) {
         const q = pos.get(n.id); if (!q) continue;
         const ox0 = n.x, oy0 = n.y; set(n, q.cx - n.w / 2 + placedRight, q.cy - n.h / 2);
         const dx = n.x - ox0, dy = n.y - oy0;
-        if (dx || dy) for (const c of model.nodes) if (c !== n && topOf(c.id) === n.id && c.x != null) { c.x += dx; c.y += dy; }
+        if (dx || dy) for (const c of model.nodes) if (c !== n && !keep?.has(c.id) && topOf(c.id) === n.id && c.x != null) { c.x += dx; c.y += dy; }
       }
     }
   }

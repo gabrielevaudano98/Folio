@@ -249,10 +249,10 @@ export function applyOps(model, ops, opts = {}) {
         const all = op.scope !== 'auto';
         const pinnedLocked = m.nodes.filter((n) => n.locked && !opts.force);
         for (const n of m.nodes) touchN(n.id);
-        const keep = new Map(pinnedLocked.map((n) => [n.id, [n.x, n.y, n.auto]]));
+        const keep = new Map(pinnedLocked.map((n) => [n.id, [n.x, n.y, n.auto, n.w, n.h]]));
         const wasAuto = new Set(m.nodes.filter((n) => n.auto || n.x == null).map((n) => n.id));
-        autoLayout(m, { dir, all, engine });
-        for (const [id, [x, y, auto]] of keep) { const n = m.nodes.find((q) => q.id === id); n.x = x; n.y = y; n.auto = auto; }
+        autoLayout(m, { dir, all, engine, keep: new Set(keep.keys()) }); // a locked shape neither moves nor resizes, and what is in a locked container is laid out inside it
+        for (const [id, [x, y, auto, w, h]] of keep) { const n = m.nodes.find((q) => q.id === id); n.x = x; n.y = y; n.auto = auto; n.w = w; n.h = h; }
         if (!all) for (const n of m.nodes) if (wasAuto.has(n.id) && !keep.has(n.id)) pin(n);
         if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine, version: ENGINES[engine].version, dir }; }
         break;

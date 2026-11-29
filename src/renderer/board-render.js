@@ -72,7 +72,7 @@ export function effectiveStyle(model, el) {
 export function describeForReaders(model) {
   const label = (n) => (n.label && n.label !== n.id ? `“${n.label.replace(/\n/g, ' ')}”` : n.id);
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const shapes = model.nodes.map((n) => `${label(n)} (${n.shape}${n.parent ? `, in ${label(byId.get(n.parent) || { id: n.parent })}` : ''})`);
+  const shapes = model.nodes.map((n) => `${label(n)} (${n.shape}${n.parent ? `, in ${label(byId.get(n.parent) || { id: n.parent })}` : ''}${n.hiddenCount ? `, collapsed with ${n.hiddenCount} shape${n.hiddenCount === 1 ? '' : 's'} inside` : ''})`);
   const edges = model.edges.map((e) => `${label(byId.get(e.from) || { id: e.from })} to ${label(byId.get(e.to) || { id: e.to })}${e.label ? ` “${e.label}”` : ''}`);
   return `${model.nodes.length} shape${model.nodes.length === 1 ? '' : 's'}: ${shapes.join('; ') || 'none'}. ${model.edges.length} connector${model.edges.length === 1 ? '' : 's'}: ${edges.join('; ') || 'none'}.`;
 }
@@ -84,8 +84,8 @@ const THEMES = {
 function css(t) {
   return `.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
-export function markerDefs() {
-  const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="m-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
+export function markerDefs(pre = 'm') {
+  const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="${pre}-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
   return mk('arrow', 'M1,1 L11,6 L1,11 Z', false)
     + mk('open', 'M1,1 L11,6 L1,11', true).replace(/class="bd-mk-o"/g, 'class="bd-mk-line"')
     + mk('triangle', 'M1,1 L13,7 L1,13 Z', true, 14, 14, 13, 7)
@@ -178,11 +178,13 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
 export function renderBoardSvg(model, opts = {}) {
   const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })), edges: model.edges.map((e) => ({ ...e })) };
   if (m.nodes.some((n) => n.x == null || n.y == null)) autoLayout(m);
-  applyCollapse(m); // collapsed containers: drawn small, what is in them left out
+  const parentOf = new Map(m.nodes.map((n) => [n.id, n.parent]));
+  const hidden = applyCollapse(m); // collapsed containers: drawn small, what is in them left out
   const bars = applySequence(m); // messages between lifelines, and their activation bars
   let nodes = m.nodes, edges = m.edges;
   const drawings = opts.ids?.length ? [] : m.drawings || []; // images and pen strokes, on top (not part of a selection by ids)
-  if (opts.ids?.length) { const keep = new Set(opts.ids); nodes = nodes.filter((n) => keep.has(n.id) || (n.parent && keep.has(n.parent))); const ids = new Set(nodes.map((n) => n.id)); edges = edges.filter((e) => ids.has(e.from) && ids.has(e.to)); }
+  // a hidden shape stands for its collapsed container
+  if (opts.ids?.length) { const keep = new Set(opts.ids.map((id) => { let v = id; while (hidden?.has(v) && parentOf.get(v)) v = parentOf.get(v); return v; })); nodes = nodes.filter((n) => keep.has(n.id) || (n.parent && keep.has(n.parent))); const ids = new Set(nodes.map((n) => n.id)); edges = edges.filter((e) => ids.has(e.from) && ids.has(e.to)); }
   const theme = THEMES[opts.theme] || THEMES.light;
   const by = new Map(nodes.map((n) => [n.id, n]));
   const measure = opts.measure || charWidth;

@@ -573,8 +573,8 @@ const J = (v) => JSON.stringify(v);
 export function writeBoardDoc(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
-  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length)) {
-    // a code line has no place for waypoints or drawings: the layout moves to a view section, as "Separate layout" does
+  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed))) {
+    // a code line has no place for waypoints, drawings or a collapsed container: the layout moves to a view section, as "Separate layout" does
     return writeBoardDoc(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
   }
   const mode = model.mode || doc.mode, converting = mode !== doc.mode;
@@ -652,7 +652,7 @@ export function writeBoardDoc(doc, model) {
         if (!n) continue;
         const v = nodeViewFields(n), ov = nodeViewFields(o);
         if (J(v) === J(ov)) { view.push({ lines: [L[it.start]], node: n.id }); continue; }
-        if (viewEmpty(v) && !zt.has(n.id)) continue; // back to auto with nothing to keep: the line goes
+        if (viewEmpty(v) && !zt.has(n.id) && !it.st?.toks?.some((t) => t.k === 'comment')) continue; // back to auto with nothing to keep (not even a comment): the line goes
         view.push({ lines: [{ t: viewLine(n.id, it.st, L[it.start].t, v, ov), e: L[it.start].e || eol }], node: n.id });
       } else if (it.ref?.edge) {
         const o = doc.edges.get(it.ref.edge), e = medges.get(it.ref.edge);

@@ -35,21 +35,26 @@ function forest(graph) {
   return { roots: ids.filter((id) => !parent.has(id)), kids };
 }
 
-/** tidy tree: leaves take consecutive slots, a parent sits centred over its children; dir LR/RL grows sideways */
+/** tidy tree: each subtree gets a band as wide as its widest of (itself, its children side by side), so no two shapes
+ * overlap; a parent sits centred over its children; dir LR/RL grows sideways */
 function treeLayout(graph, { dir = 'TB' } = {}) {
   const by = new Map(graph.nodes.map((n) => [n.id, n])), { roots, kids } = forest(graph);
   const side = dir === 'LR' || dir === 'RL';
   const along = (n) => (side ? n.h : n.w), across = (n) => (side ? n.w : n.h);
-  const depthSize = []; const pos = new Map(); let cursor = 0;
-  const walk = (id, d) => {
-    const n = by.get(id); depthSize[d] = Math.max(depthSize[d] || 0, across(n));
-    const ks = kids.get(id);
-    if (!ks.length) { const s = along(n); pos.set(id, { a: cursor + s / 2, d }); cursor += s + GAP / 2; return; }
-    for (const k of ks) walk(k, d + 1);
-    const first = pos.get(ks[0]).a, last = pos.get(ks.at(-1)).a;
-    pos.set(id, { a: (first + last) / 2, d });
+  const depthSize = []; const pos = new Map(); const band = new Map(), kidsBand = new Map();
+  const measure = (id) => {
+    const ks = kids.get(id), inner = ks.reduce((s, k) => s + measure(k), 0) + (GAP / 2) * Math.max(0, ks.length - 1);
+    kidsBand.set(id, inner); band.set(id, Math.max(along(by.get(id)), inner)); return band.get(id);
   };
-  for (const r of roots) { walk(r, 0); cursor += GAP; }
+  const walk = (id, d, start) => {
+    const n = by.get(id), W = band.get(id), ks = kids.get(id); depthSize[d] = Math.max(depthSize[d] || 0, across(n));
+    let s = start + (W - kidsBand.get(id)) / 2;
+    for (const k of ks) { walk(k, d + 1, s); s += band.get(k) + GAP / 2; }
+    const mid = ks.length ? (pos.get(ks[0]).a + pos.get(ks.at(-1)).a) / 2 : start + W / 2, half = along(n) / 2;
+    pos.set(id, { a: Math.min(Math.max(mid, start + half), start + W - half), d }); // stays inside its own band
+  };
+  let cursor = 0;
+  for (const r of roots) { measure(r); walk(r, 0, cursor); cursor += band.get(r) + GAP; }
   const depthAt = [0]; for (let d = 1; d < depthSize.length; d++) depthAt[d] = depthAt[d - 1] + depthSize[d - 1] / 2 + RANK + depthSize[d] / 2;
   const out = new Map(), flip = dir === 'RL' || dir === 'BT' ? -1 : 1;
   for (const [id, { a, d }] of pos) { const b = 40 + depthSize[0] / 2 + flip * depthAt[d] + (flip < 0 ? depthAt.at(-1) : 0); out.set(id, side ? { cx: b, cy: 40 + a } : { cx: 40 + a, cy: b }); }
@@ -59,24 +64,29 @@ function treeLayout(graph, { dir = 'TB' } = {}) {
 /** radial: the tree's roots in the middle, each depth on a ring, children in their parent's arc */
 function radialLayout(graph) {
   const by = new Map(graph.nodes.map((n) => [n.id, n])), { roots, kids } = forest(graph);
-  const big = Math.max(60, ...graph.nodes.map((n) => Math.max(n.w, n.h)));
+  const big = Math.max(60, ...graph.nodes.map((n) => Math.hypot(n.w, n.h)));
   const leaves = new Map(); const count = (id) => { const ks = kids.get(id); const v = ks.length ? ks.reduce((s, k) => s + count(k), 0) : 1; leaves.set(id, v); return v; };
   const total = roots.reduce((s, r) => s + count(r), 0) || 1;
-  const out = new Map(); const R = big + RANK;
-  const place = (id, d, a0, a1) => {
-    const a = (a0 + a1) / 2, r = d === 0 ? (roots.length > 1 ? R * 0.6 : 0) : d * R;
-    out.set(id, { cx: Math.cos(a) * r, cy: Math.sin(a) * r });
-    let s = a0; for (const k of kids.get(id)) { const span = (a1 - a0) * leaves.get(k) / leaves.get(id); place(k, d + 1, s, s + span); s += span; }
+  // first the angle each shape gets, then each ring's radius: far enough out that the narrowest arc on it holds a shape
+  const arcs = []; // { id, d, a, span }
+  const split = (id, d, a0, a1) => {
+    arcs.push({ id, d, a: (a0 + a1) / 2, span: a1 - a0 });
+    let s = a0; for (const k of kids.get(id)) { const span = (a1 - a0) * leaves.get(k) / leaves.get(id); split(k, d + 1, s, s + span); s += span; }
   };
-  let s = -Math.PI / 2; for (const r of roots) { const span = 2 * Math.PI * leaves.get(r) / total; place(r, 0, s, s + span); s += span; }
+  let s = -Math.PI / 2; for (const r of roots) { const span = 2 * Math.PI * leaves.get(r) / total; split(r, 0, s, s + span); s += span; }
+  const R = big + RANK, need = big + GAP / 2, ring = [];
+  for (const { d, span } of arcs) ring[d] = Math.max(ring[d] || 0, d === 0 && roots.length < 2 ? 0 : need / Math.min(span, Math.PI));
+  for (let d = 0; d < ring.length; d++) ring[d] = d === 0 ? (roots.length > 1 ? Math.max(ring[0], R * 0.6) : 0) : Math.max(ring[d], ring[d - 1] + R, d * R);
+  const out = new Map(arcs.map(({ id, d, a }) => [id, { cx: Math.cos(a) * ring[d], cy: Math.sin(a) * ring[d] }]));
   return shift(out, by);
 }
 
 /** circle: every shape on one ring, in model order */
 function circleLayout(graph) {
   const by = new Map(graph.nodes.map((n) => [n.id, n])), N = graph.nodes.length;
-  const big = Math.max(60, ...graph.nodes.map((n) => Math.max(n.w, n.h)));
-  const r = N < 2 ? 0 : Math.max(120, (N * (big + GAP)) / (2 * Math.PI));
+  const big = Math.max(60, ...graph.nodes.map((n) => Math.hypot(n.w, n.h)));
+  // neighbours one chord apart (2r·sin(π/N)), at least a shape's diagonal plus a gap
+  const r = N < 2 ? 0 : Math.max(120, (big + GAP) / (2 * Math.sin(Math.PI / N)));
   return shift(new Map(graph.nodes.map((n, i) => [n.id, { cx: Math.cos(-Math.PI / 2 + (2 * Math.PI * i) / N) * r, cy: Math.sin(-Math.PI / 2 + (2 * Math.PI * i) / N) * r }])), by);
 }
 

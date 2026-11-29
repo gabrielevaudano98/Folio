@@ -254,7 +254,7 @@ export function mountBoard(host, ctx) {
     return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
   }
   let seqOf = new Map();
-  let vis = new Map(), hiddenIds = new Set(), obstacles = [];
+  let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
   const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
   function edgeMarkup(e) {
     const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
@@ -276,7 +276,7 @@ export function mountBoard(host, ctx) {
     // messages between lifelines are laid out at draw time (lifelines drawn longer, activation bars on top)
     // a collapsed container hides what is in it and is drawn small; its connectors end at it
     const drawn = { nodes: [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: model.edges.map((e) => ({ ...e })) };
-    hiddenIds = applyCollapse(drawn) || new Set();
+    hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
     vis = new Map(drawn.nodes.map((n) => [n.id, n]));
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
@@ -740,7 +740,8 @@ export function mountBoard(host, ctx) {
   /** keyboard order of what can be selected: shapes as they are read (top to bottom, then left to right), then lines */
   function order() {
     const ns = model.nodes.filter((n) => !hiddenIds.has(n.id)).sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
-    return [...ns, ...model.edges.map((e) => 'e:' + e.key), ...model.drawings.map((d) => 'd:' + d.id)];
+    const drawnKeys = new Set(drawnEdges.map((e) => e.key)); // a connector inside a collapsed container is not drawn, so not in the order
+    return [...ns, ...model.edges.filter((e) => drawnKeys.has(e.key)).map((e) => 'e:' + e.key), ...model.drawings.map((d) => 'd:' + d.id)];
   }
   /** Tab and Shift+Tab walk the board; past either end the selection clears and focus leaves the canvas (no trap) */
   function walk(e) {
@@ -764,7 +765,7 @@ export function mountBoard(host, ctx) {
   function nearest(cx, cy, dx, dy, ok) {
     let best = null, score = Infinity;
     for (const n of model.nodes) {
-      if (!ok(n)) continue;
+      if (hiddenIds.has(n.id) || !ok(n)) continue;
       const vx = n.x + n.w / 2 - cx, vy = n.y + n.h / 2 - cy;
       const along = vx * dx + vy * dy, across = Math.abs(vx * dy - vy * dx);
       if (along <= 0) continue;
@@ -841,7 +842,7 @@ export function mountBoard(host, ctx) {
   function openFind() { findBox.hidden = false; findInput.focus(); findInput.select(); }
   function runFind(step = 0) {
     const q = findInput.value.trim().toLowerCase();
-    found = q ? model.nodes.filter((n) => [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) => String(s).toLowerCase().includes(q))).map((n) => n.id) : [];
+    found = q ? model.nodes.filter((n) => [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) => String(s).toLowerCase().includes(q))).map((n) => shown(n.id)).filter((id, i, a) => a.indexOf(id) === i) : []; // a match inside a collapsed container finds the container
     foundAt = found.length ? (foundAt + step + found.length) % found.length : -1;
     findBox.querySelector('.bd-find-n').textContent = q ? (found.length ? `${foundAt + 1} / ${found.length}` : tr('board.find-no-match')) : '';
     if (foundAt >= 0) { const n = node(found[foundAt]); sel = new Set([n.id]); fitTo([n], Math.max(view.k, 1)); }
@@ -872,7 +873,9 @@ export function mountBoard(host, ctx) {
   // typing still waiting is written first, as a step of its own: Undo takes it back, instead of the timer putting it
   // back on the restored board a moment later
   const doUndo = () => { flushPending({ keepEditing: true }); step(undo, redo); }, doRedo = () => { flushPending({ keepEditing: true }); step(redo, undo); };
-  function selectAll() { sel = new Set(model.nodes.map((n) => n.id)); render(); }
+  function selectAll() { sel = new Set(model.nodes.filter((n) => !hiddenIds.has(n.id)).map((n) => n.id)); render(); }
+  /** the shape as drawn: itself, or the collapsed container that hides it */
+  function shown(id) { let v = id; while (hiddenIds.has(v) && node(v)?.parent) v = node(v).parent; return v; }
   function remove() {
     const ids = selNodes().map((n) => n.id), keys = selEdges().map((e) => e.key);
     const dids = [...sel].filter((s) => s.startsWith('d:')).map((s) => s.slice(2));
