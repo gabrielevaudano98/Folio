@@ -213,7 +213,7 @@ function chipEl(cls, label, data) {
 
 const Decorate = Extension.create({
   name: 'folioDecorate',
-  addOptions() { return { onWikiLink: null, resolveValue: null, linkKind: null, preview: null, onTag: null, onStatus: null, onDate: null, dayLabel: null, dayTitle: null, dayTense: null }; },
+  addOptions() { return { onWikiLink: null, onPeek: null, resolveValue: null, linkKind: null, preview: null, onTag: null, onStatus: null, onDate: null, dayLabel: null, dayTitle: null, dayTense: null }; },
   addProseMirrorPlugins() {
     const opts = this.options;
     const hover = { el: null, card: null, timer: 0, seq: 0, hide() { clearTimeout(this.timer); this.seq++; this.card?.remove(); this.card = null; this.el = null; } };
@@ -351,6 +351,7 @@ const Decorate = Extension.create({
             e.preventDefault(); hover.hide();
             const from = +el.dataset.from, to = +el.dataset.to; if (!(to > from)) return true;
             if (e.altKey) { view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1))); view.focus(); return true; } // Alt-click: edit the source
+            if (e.shiftKey && opts.onPeek && el.dataset.target && !el.classList.contains('is-missing') && !el.dataset.day) { opts.onPeek(el.dataset.target); return true; } // Shift-click: peek at the page beside this one (Notion's side peek)
             activate(view, from, to, el, { modifier: e.ctrlKey || e.metaKey });
             return true;
           },
@@ -937,7 +938,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
+export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, onPeek = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -992,9 +993,9 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       CalloutUI.configure({ icons }),
       HeadingFold.configure({ icons }),
       PageLockGuard,
-        BlockHandles.configure({ keyLabel, onTurnIntoPage: (range, o) => (o?.each ? turnIntoPages(range) : turnIntoPage(range)), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
+        BlockHandles.configure({ keyLabel, onTurnIntoPage: (range, o) => (o?.each ? turnIntoPages(range) : turnIntoPage(range, o)), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
       MarkdownLinkInput, TodoInput, NestKeys,
-      Decorate.configure({ onWikiLink, resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
+      Decorate.configure({ onWikiLink, onPeek: (n) => onPeek?.(n), resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
       Markdown.configure({ markedOptions: { gfm: true } }),
       Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'heading' ? 'Heading' : tl('rich', 'Write, or press / for commands')) }),
       BubbleMenu.configure({ element: bubble, shouldShow: ({ editor: e, state }) => !state.selection.empty && !e.isActive('codeBlock') && !e.isActive('image') && !(state.selection instanceof NodeSelection) }),
@@ -1015,7 +1016,9 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   /** report a change still waiting for its pause now (the app calls this before the tab changes) */
   /* Turn into page (Notion): the chosen blocks become a page of their own and a [[link]] takes their place. The app creates the
      file; the blocks are replaced only after it exists, as one undo step. */
-  function turnIntoPage({ from, to }) {
+  /* with { embed: true } it is a synced block (Notion): the blocks move to a page of their own and ![[that page]] shows them
+     here, live; they are edited in that page and every page that embeds it shows the change */
+  function turnIntoPage({ from, to }, { embed = false } = {}) {
     if (!onTurnIntoPage || editor.storage.pageLock?.on) return;
     const doc = editor.state.doc; // the blocks are replaced only if the page is still this very document (no edit, no page switch while the file was created)
     const slice = doc.slice(from, to).content;
@@ -1031,7 +1034,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       if (editor.state.doc !== doc) return false;
       try {
         const { schema } = editor.state;
-        const tr = editor.state.tr.replaceWith(from, to, schema.nodes.paragraph.create(null, schema.text(`[[${name}]]`)));
+        const tr = editor.state.tr.replaceWith(from, to, schema.nodes.paragraph.create(null, schema.text(`${embed ? '!' : ''}[[${name}]]`)));
         const left = footnoteLabels(tr.doc.content);
         // a definition that moved with the blocks but is still cited here stays here too
         const keep = []; slice.forEach((n) => { if (n.type.name === 'footnoteDef' && left.has(n.attrs.label)) keep.push(n); });

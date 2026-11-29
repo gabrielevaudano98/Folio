@@ -167,6 +167,7 @@ async function boot() {
     onCopyCode: (text) => { folio.copy(text); toast(tr('app.copied')); },
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
     onTurnIntoPages: (mds, apply) => turnIntoPages(mds, apply),
+    onPeek: (name) => peekPage(name),
     appearanceDefaults: () => pageDefaults(),
     onUnlock: () => setPageLock(S.active, false),
     reviewDock: $('#dock-review'),
@@ -1324,6 +1325,30 @@ async function runTemplateButton(b, pos) {
   applyTemplate(t, pos);
 }
 /* the card shown when you rest the pointer on a link: the start of the target, or the section it points at */
+/* Peek (Notion's side peek): Shift-click a page link to read that page in a panel beside this one; Open makes it the
+   current page, Escape or Close puts the panel away. Read-only: drawn like the Read view. */
+let peekFor = null, peekOpener = null;
+async function peekPage(name) {
+  const { target } = parseRef(name); const path = resolveTarget(target, S.files, S.active || '');
+  if (!path || docType(path) !== 'md') return path ? openRef(path, parseRef(name).part) : null;
+  let panel = $('#peek');
+  if (!panel) {
+    panel = document.createElement('aside'); panel.id = 'peek'; panel.className = 'peek'; panel.tabIndex = -1;
+    panel.innerHTML = `<div class="peek-head"><span class="peek-title"></span><button type="button" class="btn btn-quiet" data-peek="open">${esc(tr('app.open'))}</button><button type="button" class="icon-btn" data-peek="close" aria-label="${esc(tr('app.close'))}">${icons.close}</button></div><div class="peek-body prose"></div>`;
+    document.body.append(panel);
+    panel.addEventListener('click', (e) => { const a = e.target.closest('[data-peek]')?.dataset.peek; if (a === 'close') closePeek(); if (a === 'open') { const p = peekFor; closePeek(); openFile(p); } });
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePeek(); } });
+  }
+  peekFor = path; peekOpener = document.activeElement;
+  panel.setAttribute('aria-label', tr('app.peek-label', { name: stem(path) }));
+  panel.querySelector('.peek-title').textContent = stem(path);
+  const text = (await textOf(path)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').slice(0, 200000);
+  if (peekFor !== path) return;
+  const body = panel.querySelector('.peek-body'); body.innerHTML = render(text); hydrateBreadcrumbs(body, path);
+  for (const img of body.querySelectorAll('img')) { const s = document.createElement('span'); s.className = 'peek-img'; s.textContent = img.alt || tr('app.peek-picture'); img.replaceWith(s); } // pictures are not loaded here (paths are relative to that page; web pictures need consent)
+  panel.hidden = false; panel.focus();
+}
+function closePeek() { const p = $('#peek'); if (!p || p.hidden) return; p.hidden = true; peekFor = null; peekOpener?.focus?.(); }
 async function previewHtml(name) {
   const { target, part } = parseRef(name);
   const path = resolveTarget(target, S.files, S.active || '');

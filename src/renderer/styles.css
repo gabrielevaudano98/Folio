@@ -2405,3 +2405,12 @@ button.page-crumb:focus-visible { outline: 2px solid var(--color-focus); outline
 .settings-search .input { width: 100%; }
 .settings-none { margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
 .sheet-body .row[hidden], .sheet-body .group[hidden] { display: none; }
+
+/* Peek: a linked page read beside this one (Shift-click a page link) */
+.peek { position: fixed; top: calc(var(--titlebar-h) + 8px); right: 8px; bottom: calc(var(--statusbar-h) + 8px); z-index: var(--z-dropdown); display: flex; flex-direction: column; width: min(460px, 45vw); border-radius: var(--radius-lg); background: var(--color-paper); box-shadow: var(--shadow-sheet); overflow: hidden; }
+.peek[hidden] { display: none; }
+.peek:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.peek-head { display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border-bottom: 0.5px solid var(--color-rule); }
+.peek-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.peek-body { flex: 1; overflow: auto; padding: var(--space-md) var(--space-lg); font-size: var(--text-sm); }
+.peek-img { color: var(--color-muted); font-style: italic; }

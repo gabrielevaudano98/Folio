@@ -2238,4 +2238,7 @@ export default {
   "app.icon-set-n_other": "Changed the icon of {n} pages.",
   "app.move-n-to_one": "Move {n} item to…",
   "app.move-n-to_other": "Move {n} items to…",
+  "app.peek-label": "Peek: {name}",
+  "blk.turn-into-synced": "Turn into synced block",
+  "app.peek-picture": "Picture",
 };

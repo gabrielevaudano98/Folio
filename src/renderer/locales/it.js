@@ -2234,4 +2234,7 @@ export default {
   "app.icon-set-n_other": "Cambiata l'icona di {n} pagine.",
   "app.move-n-to_one": "Sposta {n} elemento in…",
   "app.move-n-to_other": "Sposta {n} elementi in…",
+  "app.peek-label": "Anteprima: {name}",
+  "blk.turn-into-synced": "Trasforma in blocco sincronizzato",
+  "app.peek-picture": "Immagine",
 };

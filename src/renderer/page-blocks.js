@@ -429,6 +429,7 @@ export const BlockHandles = Extension.create({
             <button type="button" role="menuitem" class="block-mi" data-act="down"><span>${tr('blk.move-down')}</span>${key('Mod+Shift+Down')}</button>
             <button type="button" role="menuitem" class="block-mi" data-act="link"><span>${tr('blk.copy-link-to-block')}</span>${key('Mod+Alt+L')}</button>
             ${topLevel() ? `<button type="button" role="menuitem" class="block-mi" data-act="page"><span>${tr('blk.turn-into-page')}</span></button>` : ''}
+            ${topLevel() ? `<button type="button" role="menuitem" class="block-mi" data-act="synced"><span>${tr('blk.turn-into-synced')}</span></button>` : ''}
             ${topLevel() && blockRange(view.state)?.n > 1 ? `<button type="button" role="menuitem" class="block-mi" data-act="pages"><span>${tr('blk.turn-into-pages', { n: blockRange(view.state).n })}</span></button>` : ''}
             <div class="block-sep" role="separator"></div>
             <button type="button" role="menuitem" class="block-mi is-danger" data-act="delete"><span>${tr('blk.delete')}</span>${key('Delete')}</button>
@@ -465,6 +466,7 @@ export const BlockHandles = Extension.create({
           else if (btn.dataset.act === 'up') blockCmd.move(editor, -1, b);
           else if (btn.dataset.act === 'down') blockCmd.move(editor, 1, b);
           else if (btn.dataset.act === 'delete') blockCmd.remove(editor, b);
+          else if (btn.dataset.act === 'synced') { const R = blockRange(view.state); opts.onTurnIntoPage?.(R ? { from: R.from, to: R.to } : { from: b.pos, to: b.pos + b.node.nodeSize }, { embed: true }); view.focus(); }
           else if (btn.dataset.act === 'pages') { const R = blockRange(view.state); if (R) opts.onTurnIntoPage?.({ from: R.from, to: R.to }, { each: true }); view.focus(); }
           else if (btn.dataset.act === 'page') { const R = blockRange(view.state); opts.onTurnIntoPage?.(R ? { from: R.from, to: R.to } : { from: b.pos, to: b.pos + b.node.nodeSize }); view.focus(); }
           else if (btn.dataset.act === 'link') { const id = blockCmd.ensureId(editor, b); if (id) opts.onCopyLink?.(id); view.focus(); }

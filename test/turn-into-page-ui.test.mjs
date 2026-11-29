@@ -25,6 +25,12 @@ const steps = [
   { js: hover('h2', 0), wait: 200 }, { js: turn, log: true, wait: 1500 },
   { js: hover('p', 2), wait: 200 }, { js: turn, log: true, wait: 1500 },
   { js: '[...document.querySelectorAll(".rich-prose > *")].map((e) => e.textContent)', log: true, wait: 800 },
+  // Shift-click a page link: the page opens in a peek panel beside this one; Escape closes it
+  { js: "(() => { const c = document.querySelector('.rich-chip.rich-wikilink'); c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, shiftKey: true, button: 0 })); return 1; })()", wait: 900 },
+  { js: "(() => { const p = document.querySelector('#peek'); const r = [p && !p.hidden, p?.querySelector('.peek-title').textContent, p?.querySelector('.peek-body').textContent.includes('Alpha line'), document.activeElement === p]; p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); r.push(p.hidden); return r; })()", log: true, wait: 300 },
+  // Turn into synced block: the block moves to its own page and ![[it]] shows it here
+  { js: hover('p', 3), wait: 200 },
+  { js: "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"synced\"]'); const t = b.textContent; b.click(); return t; })()", log: true, wait: 1800 },
   { js: "document.querySelector('[data-file=\"pages/f.md\"]').click()", wait: 1200 },
   { js: hover('p', 0), wait: 200 }, { js: turn, log: true, wait: 1800 },
   // one page per block: Esc selects the block, Shift+↓ adds the next, the block menu offers one page per block
@@ -44,18 +50,23 @@ child.on('close', () => {
   clearTimeout(timer);
   const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nturn into page ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 7, out.slice(-2000)); assert.deepEqual(logs.at(-1), []);
+  assert.equal(logs.length, 9, out.slice(-2000)); assert.deepEqual(logs.at(-1), []);
   assert.match(logs[0], /Turn into page/);
-  const files = fs.readdirSync(pages).sort(); assert.deepEqual(files, ['Alpha line.md', 'Bravo line.md', 'Moved claim and shared.md', 'Notes for Ada.md', 'One.md', 'Two.md', 'a.md', 'f.md', 'g.md'].sort());
+  const files = fs.readdirSync(pages).sort(); assert.deepEqual(files, ['Alpha line.md', 'Bravo line.md', 'Charlie line.md', 'Moved claim and shared.md', 'Notes for Ada.md', 'One.md', 'Two.md', 'a.md', 'f.md', 'g.md'].sort());
   console.log('  ✓ the block menu has Turn into page; each page is named after its block (heading text, first line) next to the source page');
   assert.equal(fs.readFileSync(path.join(pages, 'Notes for Ada.md'), 'utf8'), '## Notes for Ada\n');
   assert.equal(fs.readFileSync(path.join(pages, 'Alpha line.md'), 'utf8'), '# Alpha line\n\nAlpha line\n');
   console.log('  ✓ the new page holds the block (a heading stays the title, other text gets a title line)');
-  assert.equal(fs.readFileSync(path.join(pages, 'a.md'), 'utf8'), '# Plan\n\n[[Alpha line]]\n\n[[Notes for Ada]]\n\n[[Bravo line]]\n\nCharlie line\n');
+  assert.equal(fs.readFileSync(path.join(pages, 'a.md'), 'utf8'), '# Plan\n\n[[Alpha line]]\n\n[[Notes for Ada]]\n\n[[Bravo line]]\n\n![[Charlie line]]\n');
   console.log('  ✓ a [[link]] takes the block’s place; the rest of the source page is unchanged');
   assert.equal(fs.readFileSync(path.join(pages, 'Moved claim and shared.md'), 'utf8'), '# Moved claim and shared\n\nMoved claim[^1] and shared[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
   assert.equal(fs.readFileSync(path.join(pages, 'f.md'), 'utf8'), '# Notes\n\n[[Moved claim and shared]]\n\nStays here[^2].\n\n[^2]: Second source.\n');
-  assert.match(logs[5], /2 pages/);
+  assert.deepEqual(logs[4], [true, 'Alpha line', true, true, true]);
+  console.log('  ✓ Shift-click on a page link peeks at it in a panel beside the page; Escape closes it');
+  assert.match(logs[5], /synced/);
+  assert.equal(fs.readFileSync(path.join(pages, 'Charlie line.md'), 'utf8'), '# Charlie line\n\nCharlie line\n');
+  console.log('  ✓ Turn into synced block moves the block to its own page and embeds it with ![[…]]');
+  assert.match(logs[7], /2 pages/);
   assert.equal(fs.readFileSync(path.join(pages, 'g.md'), 'utf8'), '# G\n\n[[One]]\n\n[[Two]]\n\nThree\n');
   assert.equal(fs.readFileSync(path.join(pages, 'One.md'), 'utf8'), '# One\n\nOne\n'); assert.equal(fs.readFileSync(path.join(pages, 'Two.md'), 'utf8'), '# Two\n\nTwo\n');
   console.log('  ✓ with several blocks selected, Turn into pages makes one page per block and a link line for each');
