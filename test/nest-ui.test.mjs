@@ -15,13 +15,15 @@ fs.writeFileSync(path.join(ws, 'nest.md'), page);
 fs.writeFileSync(path.join(ws, 'other.md'), '# Other\n\nSee [[nest]] and [[nest]] again.\n');
 fs.writeFileSync(path.join(ws, 'third.md'), '# Third\n\nAlso [[nest]].\n');
 const P = "document.querySelector('.rich-prose')";
-const caretEnd = (sel, n) => `(() => { const p = ${P}; p.focus(); const el = [...p.querySelectorAll(${JSON.stringify(sel)})].filter((e) => !e.closest('.page-backlinks'))[${n}]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return el.textContent; })()`;
-const key = (k, shift = false) => `${P}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', shiftKey: ${shift}, bubbles: true, cancelable: true })); true`;
-const type = (t) => `document.execCommand('insertText', false, ${JSON.stringify(t)}); true`;
+// fixed scripts (no values built into code run in the window)
+const caretEndFirstPara = `(() => { const p = ${P}; p.focus(); const el = [...p.querySelectorAll(':scope > p')].filter((e) => !e.closest('.page-backlinks'))[0]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return el.textContent; })()`;
+const key = (k, shift = false) => `${P}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: ${shift ? 'true' : 'false'}, bubbles: true, cancelable: true })); true`; // Tab only
+const TYPE = { '[': "document.execCommand('insertText', false, '['); true", ']': "document.execCommand('insertText', false, ']'); true", 'Buy milk': "document.execCommand('insertText', false, 'Buy milk'); true" };
+const type = (t) => TYPE[t];
 const read = (f) => fs.readFileSync(path.join(ws, f), 'utf8');
-// drag the block whose text is `text` to the right part of the lower half of the toggle
-const dragIntoToggle = (text) => `(() => {
-  const p = ${P}; const src = [...p.querySelectorAll(':scope > p')].find((e) => e.textContent === ${JSON.stringify(text)});
+// drag the block 'Para C' to the right part of the lower half of the toggle
+const dragParaCIntoToggle = `(() => {
+  const p = ${P}; const src = [...p.querySelectorAll(':scope > p')].find((e) => e.textContent === 'Para C');
   const r = src.getBoundingClientRect(); src.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 }));
   return new Promise((res) => setTimeout(() => {
     const grip = document.querySelector('.block-grip'); const dt = new DataTransfer();
@@ -41,14 +43,14 @@ const steps = [
   { js: "[document.querySelector('.page-backlinks')?.hidden, document.querySelector('.page-bl-toggle')?.textContent, document.querySelectorAll('.page-bl-link').length]", log: true, wait: 100 },
   { js: "document.querySelector('.page-bl-toggle').click(); [...document.querySelectorAll('.page-bl-link')].map((a) => a.textContent).sort()", log: true, wait: 300 },
   // Tab on Para A: it goes into the list's last item; Shift+Tab takes it out
-  { js: caretEnd(':scope > p', 0), log: true, wait: 100 },
+  { js: caretEndFirstPara, log: true, wait: 100 },
   { js: key('Tab'), wait: 1200 },
   { js: `[!!${P}.querySelector('li p + p, li > p:nth-child(2)'), ${P}.querySelector(':scope > ul li:last-child')?.textContent]`, log: true, wait: 100 },
   { js: '1', wait: 500 },
   { js: key('Tab', true), wait: 1200 },
   { js: `[...${P}.querySelectorAll(':scope > p')].map((e) => e.textContent)`, log: true, wait: 600 },
   // drag Para C into the toggle
-  { js: dragIntoToggle('Para C'), log: true, wait: 1400 },
+  { js: dragParaCIntoToggle, log: true, wait: 1400 },
   // [] at the start of a new line makes a to-do
   { js: `(() => { const ps = [...${P}.querySelectorAll(':scope > p')]; const el = ps[ps.length - 1]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return el.textContent; })()`, log: true, wait: 100 },
   { js: `${P}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); document.execCommand('insertParagraph'); true`, wait: 200 },

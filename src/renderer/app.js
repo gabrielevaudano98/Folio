@@ -3174,7 +3174,7 @@ function bindChrome() {
     e.preventDefault();
     const at = { x: e.clientX, y: e.clientY };
     const hit = (f || d) && (f ? f.dataset.file : d.dataset.dir);
-    if (hit && S.treeSel.size > 1 && S.treeSel.has(hit)) return showMenu(null, bulkMenuItems(f || d), at);
+    if (hit && S.treeSel.size > 1 && S.treeSel.has(hit)) return showMenu(null, bulkMenuItems(), at);
     if (hit && S.treeSel.size && !S.treeSel.has(hit)) { S.treeSel.clear(); renderTree(); }
     if (f) { const p = f.dataset.file; showMenu(null, [
       { label: tr('app.open'), run: () => openFile(p) }, '-',
