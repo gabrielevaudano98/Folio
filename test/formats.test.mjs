@@ -1832,6 +1832,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(out.edges, [{ id: 'e1', fromNode: 'n_8af3', toNode: 'f', fromSide: 'right', toSide: 'left', label: 'see' }, { id: 'e2', fromNode: 'f', toNode: 'l', toEnd: 'none' }]);
     assert.equal(F.boardToCanvas(loadBoard(F.boardFromImport(F.parseCanvas(F.boardToCanvas(M3).text)).text).model).text, F.boardToCanvas(M3).text, 'a canvas Folio wrote comes back byte for byte');
     assert.throws(() => F.parseCanvas('{"edges": []}'), /no nodes list/);
+    // DOT detection skips leading comments with a linear scan: inputs that made the old regex backtrack finish at once
+    assert.equal(F.detectDiagram('/* a */\n// b\n# c\n  /* d\n e */ strict digraph G {a -> b}'), 'dot');
+    for (const bad of ['/*' + '*//*'.repeat(100000), '//\n'.repeat(100000) + 'x', '/*'.repeat(100000), '# a\n/* b */'.repeat(50000) + 'graph']) {
+      const t0 = performance.now(); assert.equal(F.detectDiagram(bad), null); assert.ok(performance.now() - t0 < 500, `detectDiagram took ${performance.now() - t0} ms`);
+    }
+    assert.equal(F.boardToDot(loadBoard('# Q\n\n```board\na: rect "say \\"hi\\""\n```\n').model).text.includes('"a" [label="say \\"hi\\""'), true, 'quotes are escaped');
     // a shape the import only names in a connection keeps its kind, label and container on merge (all formats)
     {
       const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');

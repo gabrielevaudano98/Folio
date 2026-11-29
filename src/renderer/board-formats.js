@@ -286,7 +286,8 @@ export function parseDot(text) {
   return { direction, nodes: [...nodes.values()], edges, report };
 }
 
-const dotStr = (s) => JSON.stringify(String(s)).replace(/\\n/g, '\\n');
+// a JSON string's escapes for quote, backslash and newline are DOT's own
+const dotStr = (s) => JSON.stringify(String(s));
 /** DOT text from a board model: a digraph with clusters for containers */
 export function boardToDot(model) {
   const warnings = [], lines = [];
@@ -401,6 +402,17 @@ export function boardToCanvas(model) {
   return { text: JSON.stringify({ nodes, edges }, null, '\t') + '\n', warnings };
 }
 
+/** The index after leading whitespace and DOT comments (//, /* *\/, #): a linear scan, so no input makes it backtrack */
+export function skipDotComments(t) {
+  let i = 0;
+  for (;;) {
+    while (i < t.length && /\s/.test(t[i])) i++;
+    if (t.startsWith('//', i) || t[i] === '#') { const e = t.indexOf('\n', i); if (e < 0) return t.length; i = e + 1; }
+    else if (t.startsWith('/*', i)) { const e = t.indexOf('*/', i + 2); if (e < 0) return t.length; i = e + 2; }
+    else return i;
+  }
+}
+
 /** which format a pasted or given text is in: canvas, dot, mermaid, svg, d2 (or null when it is plain prose) */
 export function detectDiagram(text) {
   const t = String(text || '').trim();
@@ -408,7 +420,7 @@ export function detectDiagram(text) {
   if (t.startsWith('{')) { try { const j = JSON.parse(t); if (Array.isArray(j?.nodes)) return 'canvas'; } catch { /* not JSON */ } }
   if (/^<svg[\s>]|^<\?xml/.test(t)) return 'svg';
   if (/^\s*(%%[^\n]*\n\s*)*(flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)/i.test(t)) return 'mermaid';
-  if (/^(\/\/[^\n]*\n|\/\*[\s\S]*?\*\/|#[^\n]*\n|\s)*(strict\s+)?(di)?graph\b[^{\n]*\{/i.test(t)) return 'dot';
+  if (/^(strict\s+)?(di)?graph\b[^{\n]*\{/i.test(t.slice(skipDotComments(t)))) return 'dot';
   // D2: a connection between names, or a key with a block, on a line of its own
   if (/^\s*[^\s#{}:][^\n:{}]*\s(<->|->|<-|--)\s[^\n]+$/m.test(t) || /^\s*direction:\s*(right|down|left|up)\s*$/m.test(t)) return 'd2';
   return null;
