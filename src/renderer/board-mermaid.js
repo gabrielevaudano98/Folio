@@ -182,7 +182,7 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   const order = [...parsed.nodes].sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0));
   for (const n of order) {
     const h = have.get(n.id);
-    if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}), ...(n.data ? { data: n.data } : {}) });
+    if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}), ...(n.data ? { data: n.data } : {}), ...(n.tags ? { tags: n.tags } : {}), ...(n.body ? { body: n.body } : {}) });
     // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
     else if (n.implicit) continue;
     else if (h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}) });
@@ -195,15 +195,16 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     const take = (x) => { const l = pool.get(sig(x)); const i = l ? l.indexOf(x) : -1; if (i >= 0) l.splice(i, 1); return x; };
     if (e.id) { const hit = model.edges.find((x) => x.id === e.id); if (hit) ex = take(hit); }
     else { const hit = pool.get(sig(e))?.find((x) => !x.id || !parsed.edges.some((p) => p.id === x.id)); if (hit) ex = take(hit); }
-    if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}), ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(e.style ? { style: e.style } : {}) });
+    if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}), ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(e.style ? { style: e.style } : {}), ...(e.tags ? { tags: e.tags } : {}), ...(e.data ? { data: e.data } : {}) });
     // matched by =id, the import may also have moved its ends
     else if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}) });
   }
-  // pen strokes (Excalidraw freehand): added once, by id; an id a shape or connector already uses is left to the board
+  // drawings (Excalidraw freehand, a board's pen strokes and pictures): added once, by id; an id a shape or connector
+  // already uses is left to the board
   const taken = new Set([...model.nodes.map((n) => n.id), ...model.edges.map((e) => e.id).filter(Boolean)]);
   for (const d of parsed.drawings || []) {
     if ((model.drawings || []).some((x) => x.id === d.id)) continue;
-    ops.push({ op: 'draw', kind: d.kind, ...(taken.has(d.id) ? {} : { id: d.id }), x: d.x, y: d.y, src: d.src, ...(d.style ? { style: d.style } : {}) });
+    ops.push({ op: 'draw', kind: d.kind, ...(taken.has(d.id) ? {} : { id: d.id }), x: d.x, y: d.y, src: d.src, ...(d.kind === 'image' ? { w: d.w, h: d.h } : {}), ...(d.style ? { style: d.style } : {}) });
   }
   if (replace) {
     for (const list of pool.values()) for (const e of list) ops.push({ op: 'disconnect', id: e.id || e.key });
@@ -218,12 +219,18 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   return ops;
 }
 
-/** a board (another file, a dropped SVG or PNG) as import input for mergeOpsFromMermaid: places, sizes and shape styles come along */
+/**
+ * a board (another file, a dropped SVG or PNG) as import input for mergeOpsFromMermaid. Everything a board holds comes
+ * along: places, sizes, styles, tags, data and member lines of shapes; ports, styles, tags and data of connectors; pen
+ * strokes and pictures.
+ */
 export function importFromBoard(m) {
+  const some = (o) => (Array.isArray(o) ? o.length : Object.keys(o || {}).length) > 0;
   return {
     direction: m.settings?.direction || null, report: [],
-    nodes: m.nodes.filter((n) => !n.implicit).map((n) => ({ id: n.id, shape: n.shape, label: n.label, parent: n.parent, ...(n.auto || n.x == null ? {} : { x: n.x, y: n.y, ...(n.sized ? { w: n.w, h: n.h } : {}) }), ...(Object.keys(n.style || {}).length ? { style: n.style } : {}) })),
-    edges: m.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, op: e.op, label: e.label })),
+    nodes: m.nodes.filter((n) => !n.implicit).map((n) => ({ id: n.id, shape: n.shape, label: n.label, parent: n.parent, ...(n.auto || n.x == null ? {} : { x: n.x, y: n.y, ...(n.sized ? { w: n.w, h: n.h } : {}) }), ...(some(n.style) ? { style: n.style } : {}), ...(some(n.tags) ? { tags: n.tags } : {}), ...(some(n.data) ? { data: n.data } : {}), ...(some(n.body) ? { body: n.body } : {}) })),
+    edges: m.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, op: e.op, label: e.label, ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(some(e.style) ? { style: e.style } : {}), ...(some(e.tags) ? { tags: e.tags } : {}), ...(some(e.data) ? { data: e.data } : {}) })),
+    drawings: (m.drawings || []).map((d) => ({ id: d.id, kind: d.kind, x: d.x, y: d.y, src: d.src, ...(d.kind === 'image' ? { w: d.w, h: d.h } : {}), ...(some(d.style) ? { style: d.style } : {}) })),
   };
 }
 

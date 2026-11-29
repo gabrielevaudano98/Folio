@@ -1912,6 +1912,13 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const packed = Buffer.from(await new Response(new Blob([encodeURIComponent(model)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64');
     const Z = await I.readDrawio(`<mxfile><diagram id="z" name="Z">${packed}</diagram></mxfile>`);
     assert.deepEqual([Z.nodes, Z.edges], [D.nodes, D.edges], 'a compressed page reads like a plain one');
+    // a compressed page is inflated up to a limit: a small deflate bomb is refused, not expanded
+    await assert.rejects(I.readDrawio(`<mxfile><diagram id="z">${packed}</diagram></mxfile>`, { maxPage: 512 }), /expands to more than/);
+    const bomb = Buffer.from(await new Response(new Blob([new Uint8Array(32 * 1024 * 1024)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64');
+    assert.ok(bomb.length < 100000); await assert.rejects(I.readDrawio(`<mxfile><diagram id="b">${bomb}</diagram></mxfile>`), /expands to more than 20 MB/);
+    // a diamond start with an end arrow: aggregation kept, the end arrow reported (draw.io and Excalidraw)
+    const dia = await I.readDrawio(xml.replace('startArrow=diamondThin;startFill=0;endArrow=none;', 'startArrow=diamondThin;startFill=0;endArrow=classic;'));
+    assert.equal(dia.edges.find((e) => e.from === 'db').op, 'o--'); assert.ok(dia.report.some((r) => r.text === 'e3' && /end arrow of an aggregation/.test(r.reason)));
     // board → draw.io → board keeps meaning, places, sizes and colours; a file Folio wrote comes back byte for byte
     const B = loadBoard(F.boardFromImport(D, { title: 'Drawio' }).text).model;
     const out = I.boardToDrawio(B);
@@ -1968,6 +1975,20 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(JSON.parse(I.boardToExcalidraw({ ...XB, nodes: [], edges: [] }).text).elements.map((e) => e.type), ['freedraw', 'freedraw']);
     // a dotted arrow has no board equivalent: drawn dashed, and the report says so
     const dotted = I.parseExcalidraw({ elements: [...scene.elements.filter((e) => e.id !== 'a1'), { ...scene.elements.find((e) => e.id === 'a1'), strokeStyle: 'dotted' }] });
+    const comp = I.parseExcalidraw({ elements: [...scene.elements.filter((e) => e.id !== 'a1'), { ...scene.elements.find((e) => e.id === 'a1'), startArrowhead: 'diamond', endArrowhead: 'arrow', strokeStyle: 'solid' }] });
+    assert.equal(comp.edges[0].op, '*--'); assert.ok(comp.report.some((r) => r.text === 'a1' && /end arrow of an aggregation/.test(r.reason)));
+    // a Folio board merged from its SVG brings tags, data, member lines, connector ports and style, and its drawings
+    {
+      const { importFromBoard, mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const src = loadBoard('# S\n\n```board\nc: class "Order" #core {owner: me} [\n  +id: int\n]\nd: rect "D"\nc.right -> d #flow {kind: calls}\n```\n').model;
+      const withPen = applyOps(src, [{ op: 'draw', kind: 'pen', id: 'p1', x: 5, y: 6, src: 'M0,0 l4,2', style: { stroke: '#ff0000' } }]).model;
+      const empty = loadBoard('# E\n\n```board\n```\n').model;
+      const got = applyOps(empty, mergeOpsFromMermaid(empty, importFromBoard(withPen))).model;
+      const c = got.nodes.find((n) => n.id === 'c');
+      assert.deepEqual([c.tags, c.data, c.body], [['core'], { owner: 'me' }, ['+id: int']]);
+      assert.deepEqual([got.edges[0].fromPort, got.edges[0].tags, got.edges[0].data], ['right', ['flow'], { kind: 'calls' }]);
+      assert.deepEqual(got.drawings.map((d) => [d.id, d.kind, d.x, d.y, d.src, d.style.stroke]), [['p1', 'pen', 5, 6, 'M0,0 l4,2', '#ff0000']]);
+    }
     assert.equal(dotted.edges[0].op, '..|>'); assert.ok(dotted.report.some((r) => r.text === 'a1' && /dotted arrow is drawn dashed/.test(r.reason)));
     // HTML labels: markup goes in one scan, so nested or broken tags cannot leave a tag behind
     for (const [html, text] of [['<scr<script>ipt>alert(1)</script>', 'ipt>alert(1)'], ['<b>a</b><br>b<div>c</div>', 'a\nbc'], ['x<<img src=x onerror=1>>y', 'x>y'], ['a<script', 'a'], ['&lt;b&gt; &amp; 1', '<b> & 1']]) assert.equal(I.htmlText(html), text, html);

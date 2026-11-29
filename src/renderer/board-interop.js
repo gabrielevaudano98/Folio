@@ -113,13 +113,24 @@ const SIDE_OF = (x, y) => (x === '0' ? 'left' : x === '1' ? 'right' : y === '0' 
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
 
 /** base64 of raw-deflated, URI-encoded XML (how draw.io compresses a page) back to the XML */
-async function inflateDiagram(b64) {
+// a compressed page is read up to this many bytes: a few kilobytes of deflate can expand to gigabytes
+export const DRAWIO_MAX_PAGE = 20 * 1024 * 1024;
+async function inflateDiagram(b64, max) {
   const bin = Uint8Array.from(atob(String(b64).replace(/\s+/g, '')), (c) => c.charCodeAt(0));
-  const raw = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  const reader = new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
+  const parts = []; let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) { await reader.cancel(); throw new Error(`the page expands to more than ${Math.round(max / 1048576)} MB`); }
+    parts.push(value);
+  }
+  const raw = new TextDecoder().decode(await new Blob(parts).arrayBuffer());
   try { return decodeURIComponent(raw); } catch { return raw; }
 }
 /** read a .drawio file, an mxGraphModel or a .drawio.svg (plain or compressed pages); the first page is imported */
-export async function readDrawio(source) {
+export async function readDrawio(source, { maxPage = DRAWIO_MAX_PAGE } = {}) {
   let root = parseXml(source);
   const svg = root.children.find((c) => c.name === 'svg');
   if (svg) { if (!svg.attrs.content) throw new Error('This SVG carries no draw.io diagram.'); root = parseXml(svg.attrs.content); }
@@ -132,7 +143,7 @@ export async function readDrawio(source) {
     if (pages.length > 1) report.push({ line: 0, text: pages.slice(1).map((p) => p.attrs.name || p.attrs.id).join(', '), reason: `${pages.length - 1} more page${pages.length > 2 ? 's are' : ' is'} not imported (one board per page)` });
     gm = findEl(pages[0], 'mxGraphModel');
     if (!gm && pages[0].text.trim()) {
-      let xml; try { xml = await inflateDiagram(pages[0].text); } catch (e) { throw new Error(`This draw.io page cannot be read: ${e.message}`); }
+      let xml; try { xml = await inflateDiagram(pages[0].text, maxPage); } catch (e) { throw new Error(`This draw.io page cannot be read: ${e.message}`); }
       gm = findEl(parseXml(xml), 'mxGraphModel');
     }
   } else gm = findEl(root, 'mxGraphModel');
@@ -202,7 +213,8 @@ function parseDrawioModel(gm, report) {
     const dashed = st.dashed === '1';
     const endA = st.endArrow ?? 'classic', startA = st.startArrow ?? 'none';
     let op;
-    if (/^diamond/.test(startA) && endA === 'none') op = st.startFill === '0' ? 'o--' : '*--';
+    // a diamond start is aggregation or composition; a board connector of that kind has no end head, so one is reported
+    if (/^diamond/.test(startA)) { op = st.startFill === '0' ? 'o--' : '*--'; if (endA !== 'none') report.push({ line: 0, text: c.id, reason: 'the end arrow of an aggregation or composition is not imported' }); }
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
     else op = opFor({ line: dashed ? 'dashed' : 'solid', start: startA !== 'none' && endA !== 'none', end: endA !== 'none' });
     let a = from, b = to, fp = SIDE_OF(st.exitX, st.exitY), tp = SIDE_OF(st.entryX, st.entryY);
@@ -316,8 +328,9 @@ export function parseExcalidraw(source) {
       if (e.strokeStyle === 'dotted') report.push({ line: 0, text: String(e.id), reason: 'a dotted arrow is drawn dashed (a board connector is solid or dashed)' });
       const sh = e.startArrowhead || null, eh = e.endArrowhead || null;
       let a = from, b = to, op;
-      if (sh && eh) op = '<->';
-      else if (/^diamond/.test(sh || '') && !eh) op = sh === 'diamond_outline' ? 'o--' : '*--';
+      // a diamond start is aggregation or composition, which has no end head on a board (reported when there is one)
+      if (/^diamond/.test(sh || '')) { op = sh === 'diamond_outline' ? 'o--' : '*--'; if (eh) report.push({ line: 0, text: String(e.id), reason: 'the end arrow of an aggregation or composition is not imported' }); }
+      else if (sh && eh) op = '<->';
       else if (eh === 'triangle_outline') op = dashed ? '..|>' : '-|>';
       else if (sh && !eh) { [a, b] = [to, from]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
       else op = opFor({ line: dashed ? 'dashed' : 'solid', end: !!eh });
