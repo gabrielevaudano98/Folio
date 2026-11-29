@@ -20,7 +20,7 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 | Area | On `main` | In flight | Main gaps |
 |---|---|---|---|
 | App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
-| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | — | Image options and breadcrumb ([#85](https://github.com/gabrielevaudano98/folio/issues/85)), #86, #87 |
+| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part B (`feat/notion-wave3-b`): #85 rest and most of #87 | #86; #87 leftovers (comments, importers, folder export, reminders while closed) |
 | Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0) | — | Leftovers: video/GIF export, live captions |
 | Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | **Board upgrade MVP** ([#108](https://github.com/gabrielevaudano98/folio/issues/108), branch `feat/board-mvp`, milestone 1.8): board-view layout section, line-preserving writer, `apply_board_ops`, Mermaid, images that carry their board | Waypoint editing on the canvas, sequence messages, images and pen, ELK (licence allows 0.12+, ADR 0014) |
 | Sheets (`.sheet.md`) | **Folio Sheets on Univer** (merged for 1.8) | — | Live sync and presence; area 28 (AI) |
@@ -89,7 +89,18 @@ the main thread: measured on 19,000 notes its longest stall is 34–51 ms (p99 9
 
 Wave 2 batch 2 ([#117](https://github.com/gabrielevaudano98/folio/pull/117), merged 28 Nov): Turn into page
 (block menu), files dropped on a page copied into `.asset/`, Page info (menu and command, Details panel with backlinks),
-Favorites and Recent in the sidebar. Still open from [#85](https://github.com/gabrielevaudano98/folio/issues/85): image options and the clickable breadcrumb. Wave 3 (bulk sidebar actions, importers, backlinks mode, RTL, peek…) in [#87](https://github.com/gabrielevaudano98/folio/issues/87).
+Favorites and Recent in the sidebar.
+
+Wave 3, part B (branch `feat/notion-wave3-b`, open pull request): the rest of [#85](https://github.com/gabrielevaudano98/folio/issues/85)
+(image Alt text / Replace / Open / Download, page header with clickable breadcrumb and favourite star, page icons in the
+tree, Turn into pages one per block, audio and video players for dropped media, footnotes carried by Turn into page) and
+most of [#87](https://github.com/gabrielevaudano98/folio/issues/87): bulk sidebar actions (move, trash, icon), week
+start, backlinks at the top of the page (expanded, count or off), Tab and drag-to-nest for any block, `[]` to-do rule,
+right to left per block (`{dir=rtl}`), up to eight columns, Shift-click peek of a linked page, settings search, synced
+block from a selection, bookmark title and description read on request. Still open in #87: comments (page-level
+comments, Resolved filter, suggestion author and date, open-comments list), importers (Quip, WorkFlowy, Dropbox Paper,
+Evernote, Notion ZIP) and folder export with sub-pages, reminders while the app is closed (tray / start at login).
+Image alignment is not done: there is no lossless syntax for it without `{align=}` on images.
 
 ### Sheets: Folio Sheets on Univer (merged for 1.8)
 
