@@ -1331,6 +1331,21 @@ async function runTemplateButton(b, pos) {
 /* Peek (Notion's side peek): Shift-click a page link to read that page in a panel beside this one; Open makes it the
    current page, Escape or Close puts the panel away. Read-only: drawn like the Read view. */
 let peekFor = null, peekOpener = null;
+/* the open comments of the workspace (Notion's comment list): a panel beside the page, one row per unresolved thread */
+async function openCommentsPanel() {
+  if (!S.workspace) return;
+  const list = await folio.openComments(S.files.filter((f) => docType(f) === 'md')).catch(() => []);
+  let panel = $('#open-comments');
+  if (!panel) {
+    panel = document.createElement('aside'); panel.id = 'open-comments'; panel.className = 'peek'; panel.tabIndex = -1; panel.setAttribute('aria-label', tr('app.open-comments'));
+    document.body.append(panel);
+    panel.addEventListener('click', (e) => { const b = e.target.closest('[data-oc]'); if (!b) return; if (b.dataset.oc === 'close') { panel.hidden = true; return; } panel.hidden = true; openFile(b.dataset.oc).then(() => $('#dock-tab-review')?.click()); });
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); panel.hidden = true; } });
+  }
+  panel.innerHTML = `<div class="peek-head"><span class="peek-title">${esc(tr('app.open-comments'))} · ${list.length}</span><button type="button" class="icon-btn" data-oc="close" aria-label="${esc(tr('app.close'))}">${icons.close}</button></div>
+    <div class="peek-body oc-list">${list.length ? list.map((c) => `<button type="button" class="oc-row" data-oc="${esc(c.path)}"><span class="oc-page">${esc(stem(c.path))}${c.page ? ` · ${esc(tr('app.open-comments-page'))}` : ''}</span>${c.quote ? `<span class="oc-quote">${esc(c.quote.slice(0, 80))}</span>` : ''}<span class="oc-text"><b>${esc(c.author || '')}</b> ${esc(c.text.slice(0, 160))}</span>${c.replies ? `<span class="oc-meta">${esc(tr('app.open-comments-replies', { n: c.replies }))}</span>` : ''}</button>`).join('') : `<p class="oc-none">${esc(tr('app.open-comments-none'))}</p>`}</div>`;
+  panel.hidden = false; panel.focus();
+}
 async function peekPage(name) {
   const { target } = parseRef(name); const path = resolveTarget(target, S.files, S.active || '');
   if (!path || docType(path) !== 'md') return path ? openRef(path, parseRef(name).part) : null;
@@ -2316,6 +2331,10 @@ function openSettings(which) {
           <label class="switch"><input type="checkbox" role="switch" id="set-page-full" data-setting="pageFullWidth" aria-labelledby="set-page-full-l"></label></div>
         <div class="row"><div class="row-main"><label class="row-title" for="set-date">${esc(tr('date.setting'))}</label><span class="row-sub">${esc(tr('date.setting-hint'))}</span></div>
           <select class="select" id="set-date" data-setting="dateStyle">${DATE_STYLES.map((k) => `<option value="${k}">${esc({ relative: tr('date.style-relative'), full: tr('date.style-full'), short: tr('date.style-short'), dmy: tr('date.style-dmy'), mdy: tr('date.style-mdy'), iso: tr('date.style-iso') }[k])} · ${esc(formatDay(todayKey(), { style: k, lang: locale() }))}</option>`).join('')}</select></div>
+        <div class="row"><div class="row-main"><span class="row-title">${esc(tr('set.keep-running'))}</span><span class="row-sub">${esc(tr('set.keep-running-hint'))}</span></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-keep-running" data-setting="keepRunning" aria-label="${esc(tr('set.keep-running'))}"></label></div>
+        <div class="row"><div class="row-main"><span class="row-title">${esc(tr('set.open-at-login'))}</span><span class="row-sub">${esc(tr('set.open-at-login-hint'))}</span></div>
+          <label class="switch"><input type="checkbox" role="switch" id="set-open-at-login" data-setting="openAtLogin" aria-label="${esc(tr('set.open-at-login'))}"></label></div>
         <div class="row"><div class="row-main"><label class="row-title" for="set-week">${esc(tr('date.week-start'))}</label><span class="row-sub">${esc(tr('date.week-start-hint'))}</span></div>
           <select class="select" id="set-week" data-setting="weekStart">${WEEK_STARTS.map((k) => `<option value="${k}">${esc({ auto: tr('date.week-auto'), monday: tr('date.week-monday'), sunday: tr('date.week-sunday'), saturday: tr('date.week-saturday') }[k])}</option>`).join('')}</select></div>
       </div></section>
@@ -2339,6 +2358,7 @@ function openSettings(which) {
           <input class="input" id="set-port" type="text" inputmode="numeric" name="port" autocomplete="off" value="${s.mcpPort}" style="width:7rem" aria-describedby="port-help"></div>
       </div></section>
     </div>`;
+  $('#set-keep-running', d).checked = !!s.keepRunning; $('#set-open-at-login', d).checked = !!s.openAtLogin; $('#set-open-at-login', d).disabled = !s.keepRunning;
   $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-page-font', d).value = s.pageFont || ''; $('#set-page-small', d).checked = s.pageSmallText === true; $('#set-page-full', d).checked = s.pageFullWidth === true; $('#set-date', d).value = s.dateStyle || 'relative'; $('#set-week', d).value = s.weekStart || 'auto'; $('#set-backlinks', d).value = pageBacklinkMode();
   if (!d.open) d.showModal();
   bindSettingsSearch(d);
@@ -2599,6 +2619,7 @@ const COMMANDS = [
   { id: 'name-version', title: 'Name the current version…', key: 'Mod+Alt+Shift+S', run: () => nameCurrentVersion() },
   { id: 'export', title: 'Export…', key: 'Mod+Shift+E', run: () => openExport() },
   { id: 'export-docx', title: 'Export as Word…', run: () => exportAs('docx') },
+  { id: 'open-comments', title: 'Open comments in this folder', run: () => openCommentsPanel() },
   { id: 'import-document', title: 'Import a document or another app’s export (Word, HTML, Markdown, Notion, Evernote, OPML)…', run: () => importDocument() },
   { id: 'paste-plain', title: 'Paste as plain text', key: 'Mod+Shift+V', run: () => pastePlain() },
   { id: 'export-html', title: 'Export as HTML…', run: () => exportAs('html') },
@@ -3378,6 +3399,7 @@ function bindChrome() {
     const k = el.dataset.setting; const v = el.type === 'checkbox' ? el.checked : /fontSize|lineWidth/.test(k) ? Number(el.value) : el.value;
     if (k === 'language' && !(await saveAllOrAsk())) { el.value = locale(); return; } // kept the old language: nothing saved, the menu shows it again
     await saveSetting({ [k]: v });
+    if (k === 'keepRunning') { const o = $('#set-open-at-login'); if (o) o.disabled = !v; }
     if (k === 'fontSize' || k === 'lineWidth') applyLayoutSettings();
     if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') { rich.refreshAppearance?.(); renderPreview(); }
     if (k === 'spellcheck') editor.setSpellcheck(v);

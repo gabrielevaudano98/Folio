@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('folio', {
   reveal: (rel) => call('workspace:reveal', rel),
   tree: () => call('fs:tree'),
   fetchBookmark: (url) => call('bookmark:fetch', url),
+  openComments: (rels) => call('comments:open', rels),
   pageIcons: (rels) => call('fs:page-icons', rels),
   list: () => call('fs:list'),
   read: (p) => call('fs:read', p),

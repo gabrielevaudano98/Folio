@@ -1860,6 +1860,7 @@ button.prop-key:hover { background: var(--color-hover); color: var(--color-ink);
 .rv-card:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .rv-card p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .rv-quote { margin: 0; overflow-wrap: anywhere; padding-left: 8px; border-left: 2px solid var(--color-rule-strong); color: var(--color-muted); font-size: var(--text-xs); }
+.rv-on-page { margin: 0; color: var(--color-muted); font-size: var(--text-xs); }
 .rv-comment { display: grid; grid-template-columns: 24px 1fr; gap: 8px; }
 .rv-comment + .rv-comment { padding-top: var(--space-2xs); border-top: 0.5px solid var(--color-rule); }
 .rv-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--color-paper-3); color: var(--color-ink-2); font-size: 10px; font-weight: var(--weight-bold); }
@@ -2430,3 +2431,9 @@ button.page-crumb:focus-visible { outline: 2px solid var(--color-focus); outline
 
 /* Read view: a paragraph or heading without {dir=…} takes its direction from its own text (as dir="auto" in the editor) */
 #preview :is(p, h1, h2, h3, h4, h5, h6):not([dir]) { unicode-bidi: plaintext; }
+.oc-list { display: flex; flex-direction: column; gap: 4px; }
+.oc-row { display: flex; flex-direction: column; gap: 2px; text-align: start; padding: 8px; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; cursor: pointer; }
+.oc-row:hover, .oc-row:focus-visible { background: var(--color-hover); }
+.oc-page { font-size: var(--text-xs); color: var(--color-muted); }
+.oc-quote { font-size: var(--text-xs); color: var(--color-muted); padding-left: 8px; border-left: 2px solid var(--color-rule-strong); }
+.oc-meta, .oc-none { font-size: var(--text-xs); color: var(--color-muted); }
