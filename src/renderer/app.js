@@ -1241,7 +1241,7 @@ async function renderBacklinks() {
     ...(bl.length ? [{ head: tr('app.linked-from') }, ...bl.map((b) => ({ label: `${stem(b.path)}: ${b.ref}`, run: () => openFile(b.path, { line: b.line }) }))] : []),
     ...(broken.length ? [{ head: tr('app.broken-references-here') }, ...broken.map((b) => ({ label: tr('app.line-line-ref', { line: b.line, ref: b.ref }), run: () => openFile(t.path, { line: b.line }) }))] : []),
   ]);
-  if (richPath === t.path) rich?.setBacklinks?.(dedupeBacklinks(bl), pageBacklinkMode());
+  if (richTab === t) rich?.setBacklinks?.(dedupeBacklinks(bl), pageBacklinkMode());
   const box = $('#broken-links'); box.hidden = !broken.length;
   box.innerHTML = broken.length ? `<b>${tr('app.broken-references', { n: broken.length })}</b>${broken.map((b) => { const nm = /^\[\[([^\]|#]+)\]\]$/.exec(b.ref)?.[1]?.trim(); return `<span class="broken-row"><a href="#" data-bl="${esc(t.path)}" data-bl-line="${b.line}">${esc(tr('app.line-line-ref', { line: b.line, ref: b.ref }))}</a>${nm && !/\.\w{2,5}$/.test(nm) ? `<button type="button" class="btn btn-quiet" data-create-page="${esc(nm)}">${tr('app.create-page')}</button>` : ''}</span>`; }).join('')}` : '';
 }
