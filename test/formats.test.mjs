@@ -1818,6 +1818,74 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(D2.changes[0].size, [120, 60]); assert.equal(D2.changes[2].box.length, 4);
     ok('board-md v1: notes and statuses round-trip (one line each, CRLF, block or inline front matter, undo to the same bytes); missing anchors linted; diff by kind');
   }
+  // #109 D2, Graphviz DOT and JSON Canvas: in, out, and back in with the same meaning (JSON Canvas also the same places)
+  {
+    const F = await import('../src/renderer/board-formats.js');
+    const meaning = (m) => JSON.stringify([m.nodes.map((n) => [n.id, n.shape, n.label, n.parent || null]).sort(), m.edges.map((e) => [e.from, e.to, e.line, !!e.start, !!e.end, e.label || ''])]);
+    const d2 = 'direction: down\n# comment\napi: "Orders API" {shape: rectangle}\ndb: Orders DB {shape: cylinder}\nbackend: Backend {\n  svc: Service\n  svc -> db: reads\n}\nuser: {shape: person}\nuser -> api: calls {style.stroke-dash: 3}\napi -> backend.svc\na -> b <- c\nx <-> y\nx -- z\napi.style.fill: red\n';
+    const P = F.parseD2(d2);
+    assert.equal(P.direction, 'TB');
+    assert.deepEqual(P.nodes.filter((n) => n.parent).map((n) => [n.id, n.parent]), [['svc', 'backend'], ['db_2', 'backend']], 'a reference inside a container is relative to it');
+    assert.deepEqual(P.edges.map((e) => [e.from, e.op, e.to, e.label]), [['svc', '->', 'db_2', 'reads'], ['user', '-->', 'api', 'calls'], ['api', '->', 'svc', ''], ['a', '->', 'b', ''], ['c', '->', 'b', ''], ['x', '<->', 'y', ''], ['x', '--', 'z', '']]);
+    assert.equal(P.nodes.find((n) => n.id === 'user').shape, 'actor'); assert.ok(P.report.some((r) => /styles are not imported/.test(r.reason)));
+    const B1 = F.boardFromImport(P, { title: 'D2' }).text, M1 = loadBoard(B1).model;
+    assert.equal(meaning(loadBoard(F.boardFromImport(F.parseD2(F.boardToD2(M1).text)).text).model), meaning(M1), 'D2 out and back in keeps the meaning');
+    assert.match(F.boardToD2(M1).text, /^direction: down\n/); assert.match(F.boardToD2(M1).text, /\nbackend\.svc -> backend\.db_2: "reads"\n/);
+    const dot = 'strict digraph G {\n  rankdir=LR; // left to right\n  node [shape=box];\n  a [label="A\\nline"]; b;\n  subgraph cluster_x { label="X"; c [shape=cylinder]; }\n  a -> b -> c [label="go", style=dashed];\n  b -> a [dir=both];\n  c -> d [arrowhead=empty];\n  a:e -> d;\n  e [shape=ellipse, color=red];\n}\n';
+    const Q = F.parseDot(dot);
+    assert.equal(Q.direction, 'LR'); assert.deepEqual(Q.nodes.map((n) => [n.id, n.shape, n.label, n.parent]), [['a', 'rect', 'A\nline', null], ['b', 'rect', 'b', null], ['x', 'group', 'X', null], ['c', 'cylinder', 'c', 'x'], ['d', 'rect', 'd', null], ['e', 'ellipse', 'e', null]]);
+    assert.deepEqual(Q.edges.map((e) => [e.from, e.op, e.to, e.label]), [['a', '-->', 'b', 'go'], ['b', '-->', 'c', 'go'], ['b', '<->', 'a', ''], ['c', '-|>', 'd', ''], ['a', '->', 'd', '']]);
+    assert.ok(Q.report.some((r) => /ports/.test(r.reason)) && Q.report.some((r) => /color/.test(r.text)));
+    const M2 = loadBoard(F.boardFromImport(Q).text).model;
+    assert.equal(meaning(loadBoard(F.boardFromImport(F.parseDot(F.boardToDot(M2).text)).text).model), meaning(M2), 'DOT out and back in keeps the meaning');
+    assert.match(F.boardToDot(M2).text, /subgraph "cluster_x" \{\n {4}label="X";/);
+    const canvas = { nodes: [{ id: 'g1', type: 'group', x: 0, y: 0, width: 500, height: 300, label: 'Team' }, { id: '8af3', type: 'text', x: 20, y: 40, width: 200, height: 60, text: 'Hello', color: '4' }, { id: 'f', type: 'file', x: 600, y: 40, width: 200, height: 60, file: 'Notes/A.md' }, { id: 'l', type: 'link', x: 600, y: 200, width: 200, height: 60, url: 'https://example.com' }], edges: [{ id: 'e1', fromNode: '8af3', fromSide: 'right', toNode: 'f', toSide: 'left', label: 'see' }, { id: 'e2', fromNode: 'f', toNode: 'l', toEnd: 'none' }] };
+    const C = F.parseCanvas(JSON.stringify(canvas));
+    const B3 = F.boardFromImport(C, { title: 'Canvas' }).text, M3 = loadBoard(B3).model;
+    const at = (id) => { const n = M3.nodes.find((x) => x.id === id); return [n.x, n.y, n.w, n.h, n.parent || null]; };
+    assert.deepEqual([at('g1'), at('n_8af3'), at('f')], [[0, 0, 500, 300, null], [20, 40, 200, 60, 'g1'], [600, 40, 200, 60, null]]);
+    assert.ok(B3.includes('n_8af3 -> f "see" =e1') && B3.includes('\ne1 from=right to=left\n') && B3.includes('f -- l'), B3);
+    const out = JSON.parse(F.boardToCanvas(M3).text);
+    assert.deepEqual(out.nodes.map((n) => [n.id, n.type, n.x, n.y, n.width, n.height]), [['g1', 'group', 0, 0, 500, 300], ['f', 'file', 600, 40, 200, 60], ['l', 'link', 600, 200, 200, 60], ['n_8af3', 'text', 20, 40, 200, 60]]);
+    assert.deepEqual(out.edges, [{ id: 'e1', fromNode: 'n_8af3', toNode: 'f', fromSide: 'right', toSide: 'left', label: 'see' }, { id: 'e2', fromNode: 'f', toNode: 'l', toEnd: 'none' }]);
+    assert.equal(F.boardToCanvas(loadBoard(F.boardFromImport(F.parseCanvas(F.boardToCanvas(M3).text)).text).model).text, F.boardToCanvas(M3).text, 'a canvas Folio wrote comes back byte for byte');
+    assert.throws(() => F.parseCanvas('{"edges": []}'), /no nodes list/);
+    assert.ok(F.boardToCanvas({ ...M3, drawings: [{}] }).warnings.some((w) => /freehand drawing/.test(w)), 'drawings are warned, not dropped silently');
+    // a connector to a container goes to a node inside it, clipped at the cluster, and comes back to the container
+    {
+      const M = loadBoard('# C\n\n```board\ng: group "G"\nh: group "H" in g\nc: rect "C" in h\na: rect "A"\ne: group "E"\na -> g\ng -> a "back"\na -> e\n```\n').model;
+      const D = F.boardToDot(M);
+      assert.match(D.text, /^digraph "C" \{\n {2}compound=true;\n/); assert.ok(D.text.includes('  "a" -> "c" [lhead="cluster_g"];\n') && D.text.includes('  "c" -> "a" [ltail="cluster_g", label="back"];\n'), D.text);
+      assert.ok(D.warnings.some((w) => /a -> e: a connector to an empty container/.test(w)) && !/"g" ->|-> "g"/.test(D.text));
+      const back = F.parseDot(D.text);
+      assert.deepEqual(back.edges.map((x) => [x.from, x.to, x.label]), [['a', 'g', ''], ['g', 'a', 'back']]); assert.ok(!back.report.some((r) => /lhead|ltail/.test(r.text)), JSON.stringify(back.report));
+    }
+    // Mermaid: a node first named outside any subgraph and then inside one belongs to it
+    assert.equal(parseMermaid('flowchart LR\n  x --> a\n  subgraph S\n    a[A] --> b\n  end\n').nodes.find((n) => n.id === 'a').parent, 'S');
+    // a connector matched by its =id follows the import's new ends
+    {
+      const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const have = loadBoard('# E\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b =e1\n```\n').model;
+      const ops = mergeOpsFromMermaid(have, { nodes: [], edges: [{ id: 'e1', from: 'a', to: 'c', op: '->', label: '' }], report: [] });
+      assert.deepEqual(ops, [{ op: 'update_connector', id: 'e1', new_to: 'c' }]);
+      assert.deepEqual(applyOps(have, ops).model.edges.map((x) => [x.id, x.from, x.to]), [['e1', 'a', 'c']]);
+    }
+    // DOT detection skips leading comments with a linear scan: inputs that made the old regex backtrack finish at once
+    assert.equal(F.detectDiagram('/* a */\n// b\n# c\n  /* d\n e */ strict digraph G {a -> b}'), 'dot');
+    for (const bad of ['/*' + '*//*'.repeat(100000), '//\n'.repeat(100000) + 'x', '/*'.repeat(100000), '# a\n/* b */'.repeat(50000) + 'graph']) {
+      const t0 = performance.now(); assert.equal(F.detectDiagram(bad), null); assert.ok(performance.now() - t0 < 500, `detectDiagram took ${performance.now() - t0} ms`);
+    }
+    assert.equal(F.boardToDot(loadBoard('# Q\n\n```board\na: rect "say \\"hi\\""\n```\n').model).text.includes('"a" [label="say \\"hi\\""'), true, 'quotes are escaped');
+    // a shape the import only names in a connection keeps its kind, label and container on merge (all formats)
+    {
+      const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const have = loadBoard('# M\n\n```board\ng: group "G"\na: rect "A"\nb: diamond "Ok?" in g\n```\n').model;
+      for (const p of [F.parseDot('digraph { a -> b; }'), F.parseD2('a -> b'), parseMermaid('flowchart LR\n  a --> b\n')]) assert.deepEqual(mergeOpsFromMermaid(have, p), [{ op: 'connect', from: 'a', to: 'b', arrow: '->' }]);
+      assert.deepEqual(mergeOpsFromMermaid(have, F.parseDot('digraph { b [shape=box]; }')), [{ op: 'update', id: 'b', kind: 'rect', label: 'b', in: null }], 'a node statement is a declaration');
+    }
+    assert.deepEqual([d2, dot, JSON.stringify(canvas), 'flowchart LR\na-->b', 'just some prose.', '<svg></svg>'].map(F.detectDiagram), ['d2', 'dot', 'canvas', 'mermaid', null, 'svg']);
+    ok('board-md v1: D2, Graphviz DOT and JSON Canvas import (with a report) and export; out and back in keeps the meaning, a canvas keeps places, sizes and sides');
+  }
   }
 }
 console.log(`\n${n} format checks passed`);

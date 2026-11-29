@@ -8,6 +8,8 @@ import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
+import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
+const FORMAT_READERS = { d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'] };
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -717,7 +719,10 @@ export function mountBoard(host, ctx) {
   canvas.addEventListener('paste', (e) => {
     if (e.target !== canvas || doc.readOnly) return;
     const t = e.clipboardData?.getData('text/plain') || '';
-    if (isMermaidFlowchart(t)) { e.preventDefault(); importMermaid(t); }
+    if (isMermaidFlowchart(t)) { e.preventDefault(); importMermaid(t); return; }
+    // D2, Graphviz DOT or JSON Canvas text: the same merge by id
+    const fmt = detectDiagram(t);
+    if (fmt && FORMAT_READERS[fmt]) { e.preventDefault(); importDiagram(fmt, t); }
   });
 
   /* ---------- keyboard ---------- */
@@ -966,6 +971,15 @@ export function mountBoard(host, ctx) {
     if (ops.length && !run(ops)) return;
     ctx.toast(parsed.report.length ? tr('board.mermaid-imported-report', { n: parsed.nodes.length, skipped: parsed.report.length, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.mermaid-imported', { n: parsed.nodes.length }));
   }
+  function importDiagram(fmt, source) {
+    const [read, name] = FORMAT_READERS[fmt];
+    let parsed; try { parsed = read(source); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
+    const empty = !model.nodes.length;
+    const ops = mergeOpsFromMermaid(model, parsed);
+    if (ops.length && !run(ops)) return;
+    if (empty) fit();
+    ctx.toast(parsed.report.length ? tr('board.imported-from-report', { n: parsed.nodes.length, format: name, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.imported-from', { n: parsed.nodes.length, format: name }));
+  }
   function importBoardText(src) {
     const parsed = importFromBoard(boardModel(parseBoardDoc(src)));
     // always merged by id into this file, never replacing it: its prose, comments and kept lines stay
@@ -997,7 +1011,24 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="export"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     { label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }, '-',
     { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
+    { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') }, { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') }, '-',
+    { label: tr('board.export-canvas'), run: exportCanvas },
   ]);
+  function copyAs(writer, name) {
+    const r = writer(model);
+    ctx.copy ? ctx.copy(r.text) : navigator.clipboard.writeText(r.text);
+    ctx.toast(r.warnings.length ? tr('board.copied-as-warn', { format: name, warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.copied-as', { format: name }));
+  }
+  async function exportCanvas() {
+    // JSON Canvas holds cards and edges only: a board of drawings alone has nothing to write
+    if (!model.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
+    try {
+      const out = boardToCanvas(model);
+      const r = await ctx.saveBinary('canvas', new TextEncoder().encode(out.text));
+      if (r) ctx.toast(out.warnings.length ? tr('board.canvas-exported-warn', { warnings: out.warnings.slice(0, 2).join('; ') }) : tr('board.canvas-exported'));
+    }
+    catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
+  }
 
   /* ---------- inspector ---------- */
   /** a grey's name from its lightness ("Grey 89 %"), so a screen reader does not read out a hex code */
