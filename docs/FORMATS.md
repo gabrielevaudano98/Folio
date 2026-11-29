@@ -442,6 +442,10 @@ layer drafts hidden
 
   Kinds Excalidraw lacks become rectangles, with a warning. A board of pen strokes alone can be exported too.
 - All five merge by id like Mermaid (drawings — Excalidraw freehand, or the pen strokes and pictures of a Folio SVG — are added once, by id): shapes with the same id keep their position and style, and a shape the import only names in a connection (`a --> b`, `a -> b` in DOT or D2) keeps its kind, label and container too. `import_diagram` detects the format when `format` is left out (JSON with `elements` is Excalidraw and with `nodes` JSON Canvas, then `<mxfile`, `<mxGraphModel` or an SVG whose `content` holds one, then `graph {`, then a Mermaid header, then D2; when none matches, text Mermaid cannot read but D2 can, such as `a: Start` lines, is D2). Pasting on the canvas uses the strict detection only. A connector matched by its `=id` takes the import's ends, kind and label. In Mermaid, a node named inside a subgraph belongs to it even when it was first named outside any.
+- **Git and CI.**
+  - `node bin/folio.mjs merge-driver --install`, run in a repository, registers a merge driver for `*.board.md` (in git config and `.gitattributes`). It merges per element, the way the sync engine does (`mergeBoards`), so concurrent edits to different shapes, connectors or notes merge with no conflict markers. When both sides change the same field, or both change the prose around the board, it falls back to git's line merge and git reports the conflict.
+  - `node bin/folio.mjs check [folder] [--json]` exits 1 on board lint errors, on links to a missing document or to a shape or connector a board does not have, and on an exported SVG or PNG whose embedded board no longer matches the board it is named after. Warnings are printed but do not fail.
+- Renaming a shape id (`update` with `new_id`, `update_shape` in MCP) carries its connectors, the shapes inside it and the notes anchored to it. Its line keeps its place and comment.
 - **Not in the format, on purpose.** No includes, macros, variables or loops: a board is data a reader can follow line by line.
 ## Charts
 

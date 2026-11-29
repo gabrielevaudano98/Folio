@@ -65,7 +65,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `create_flow` | yes | Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one). |
 | `import_diagram` | yes | Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
 | `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
-| `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true. |
+| `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it), or its id (new_id: connectors, shapes inside it and notes anchored to it follow). Give only what changes. A locked shape does not move unless force is true. |
 | `remove_shape` | yes | Remove a shape and every connector attached to it. Shapes inside it stay, outside any container. |
 | `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file). |
 | `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id. |
@@ -679,12 +679,13 @@ Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle
 
 ## `update_shape`
 
-Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true.
+Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it), or its id (new_id: connectors, shapes inside it and notes anchored to it follow). Give only what changes. A locked shape does not move unless force is true.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 | `id` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `new_id` | string | no |  |
 | `label` | string | no |  |
 | `shape` | string | no |  |
 | `in` | string,null | no |  |

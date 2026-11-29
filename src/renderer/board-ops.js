@@ -139,6 +139,18 @@ export function applyOps(model, ops, opts = {}) {
         if (op.y != null) { n.y = coord(op.y); n.auto = false; }
         if (op.w != null) { n.w = size(op.w); n.sized = true; }
         if (op.h != null) { n.h = size(op.h); n.sized = true; }
+        if (op.new_id !== undefined && op.new_id !== n.id) {
+          // a renamed shape takes its connectors, the shapes inside it, the notes anchored to it and its z-order along;
+          // the new id is snapshotted as absent, so undo removes it and puts the old shape back
+          const from = n.id, to = op.new_id;
+          if (!ID_RE.test(String(to)) || m.nodes.some((x) => x.id === to) || m.edges.some((e) => e.id === to) || (m.drawings || []).some((d) => d.id === to)) fail(`the id "${to}" cannot be used`);
+          touchN(to);
+          for (const e of m.edges) if (e.from === from || e.to === from) { touchE(e.key); if (e.from === from) e.from = to; if (e.to === from) e.to = to; }
+          for (const c of m.nodes) if (c.parent === from) { touchN(c.id); c.parent = to; }
+          if (m.notes.some((k) => (k.on || []).includes(from))) { touchNotes(); for (const k of m.notes) if (k.on) k.on = k.on.map((x) => (x === from ? to : x)); }
+          if ((m.zTouched || []).includes(from)) m.zTouched = m.zTouched.map((x) => (x === from ? to : x));
+          n.id = to;
+        }
         if (op.locked !== undefined) n.locked = !!op.locked;
         n.implicit = false;
         break;

@@ -218,6 +218,12 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.equal(JSON.parse(ex).type, 'excalidraw');
   await run('import_diagram', { path: 'ex.board.md', source: ex, mode: 'new' });
   assert.deepEqual((await run('render_board', { path: 'ex.board.md', format: 'text' })).shapes.map((s) => [s.id, s.box]), [['x', [10, 20, 180, 60]], ['y', [300, 20, 180, 60]]]);
+  // update_shape new_id renames a shape: its connectors follow
+  await run('update_shape', { path: 'd.board.md', id: 'c', new_id: 'ship' });
+  const rn = await run('get_board', { path: 'd.board.md' });
+  assert.ok(rn.shapes.some((s) => s.id === 'ship') && !rn.shapes.some((s) => s.id === 'c'));
+  assert.match(files.get('d.board.md'), /\bb -> ship\b/);
+  await assert.rejects(run('update_shape', { path: 'd.board.md', id: 'ship', new_id: 'a' }), /cannot be used/);
   // keyed D2 lines alone are not detected on paste, but a tool call without format still reads them as D2
   await run('import_diagram', { path: 'keys.board.md', source: 'a: Start\nb: End {shape: oval}\n', mode: 'new' });
   assert.deepEqual((await run('get_board', { path: 'keys.board.md' })).shapes.map((s) => [s.id, s.label, s.shape]), [['a', 'Start', 'rect'], ['b', 'End', 'ellipse']]);

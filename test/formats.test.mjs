@@ -1818,6 +1818,19 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(D2.changes[0].size, [120, 60]); assert.equal(D2.changes[2].box.length, 4);
     ok('board-md v1: notes and statuses round-trip (one line each, CRLF, block or inline front matter, undo to the same bytes); missing anchors linted; diff by kind');
   }
+  // #109 renaming a shape id: connectors, shapes inside it and notes anchored to it follow; its line keeps its place
+  // and comment; undo gives the text back byte for byte
+  {
+    const t = '# R\n\n```board\ng: group "G"\napi: rect "API" in g // keep\nc: rect "C" in api\ndb: cylinder "DB"\napi -> db "reads"\napi.right -> db =e1\n```\n\n<!-- board-view\napi @10,20 {fill: #eeeeee}\ne1 {route: curved}\n-->\n\n## Notes\n\n- [api] Check this (question)\n- [db, api] both\n';
+    const doc = parseBoardDoc(t), m = boardModel(doc);
+    const r = applyOps(m, [{ op: 'update', id: 'api', new_id: 'gateway' }]);
+    const out = writeBoardDoc(doc, r.model);
+    assert.equal(out, t.replace(/\bapi\b/g, 'gateway'));
+    assert.equal(writeBoardDoc(parseBoardDoc(out), applyOps(r.model, r.inverse).model), t, 'undo restores the old id everywhere');
+    for (const bad of ['db', 'e1', '9x', 'a b']) assert.throws(() => applyOps(m, [{ op: 'update', id: 'api', new_id: bad }]), /cannot be used/);
+    assert.equal(writeBoardDoc(doc, applyOps(m, [{ op: 'update', id: 'api', new_id: 'api' }]).model), t, 'the same id changes nothing');
+    ok('board-md v1: renaming a shape id carries its connectors, contents and notes, keeps its line and comment, and undoes exactly');
+  }
   // #109 D2, Graphviz DOT and JSON Canvas: in, out, and back in with the same meaning (JSON Canvas also the same places)
   {
     const F = await import('../src/renderer/board-formats.js');

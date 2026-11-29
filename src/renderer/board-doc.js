@@ -669,14 +669,20 @@ function writeCore(doc, model) {
   }
   /* --- code block --- */
   const code = []; // entries { lines, node?, edges? }
+  const renamedInPlace = new Set();
   const keep = (it) => L.slice(it.start, it.end + 1);
   for (const it of doc.codeItems) {
     if (it.type === 'node') {
-      const o = doc.nodes.get(it.id), n = mnodes.get(it.id);
+      const o = doc.nodes.get(it.id);
+      // a renamed shape (update new_id) keeps its line, its place and its comment: found by the line it came from
+      const n = mnodes.get(it.id) || nodesIn.find((x) => !doc.nodes.has(x.id) && x.src?.code?.[0] === it.start + 1);
       if (!n) continue;
+      if (n.id !== it.id) renamedInPlace.add(n.id);
       const f = nodeCodeFields(n, mode), of = nodeCodeFields(o, doc.mode);
-      if (J(f) === J(of)) { code.push({ lines: keep(it), node: n.id }); continue; }
-      const out = [{ t: nodeLine(n.id, it.st, L[it.start].t, f, of), e: L[it.start].e || eol }];
+      if (J(f) === J(of) && n.id === it.id) { code.push({ lines: keep(it), node: n.id }); continue; }
+      let head = nodeLine(n.id, it.st, L[it.start].t, f, of);
+      if (n.id !== it.id) head = head.replace(/^(\s*)[A-Za-z_][\w-]*/, (m, sp) => sp + n.id);
+      const out = [{ t: head, e: L[it.start].e || eol }];
       if (f.body.length) {
         if (sameArr(f.body, of.body) && it.st.open) out.push(...L.slice(it.start + 1, it.end + 1));
         else { out[0].e = eol; out.push(...f.body.map((b) => T('  ' + b)), { t: ']', e: it.st.open ? L[it.end].e || eol : L[it.start].e || eol }); }
@@ -704,7 +710,7 @@ function writeCore(doc, model) {
   // z-order of an inline board is the order of its shape lines
   if (mode === 'inline' && !converting) reorder(code, nodesIn.map((n) => n.id), (x) => x.node, zt);
   const needsLine = (n) => { const f = nodeCodeFields(n, mode); return !doc.nodes.has(n.id) || (doc.nodes.get(n.id).implicit && n.implicit === false) || f.kind !== 'rect' || f.label !== n.id || !!f.parent || f.tags.length > 0 || filled(f.data) || f.body.length > 0 || filled(f.style) || !!f.pos || !!f.size; };
-  const addN = nodesIn.filter((n) => !doc.nodes.get(n.id)?.src.code && needsLine(n));
+  const addN = nodesIn.filter((n) => !renamedInPlace.has(n.id) && !doc.nodes.get(n.id)?.src.code && needsLine(n));
   if (addN.length) {
     const fresh = addN.map((n) => { const f = nodeCodeFields(n, mode); const lines = [T(nodeLine(n.id, null, '', f))]; if (f.body.length) lines.push(...f.body.map((b) => T('  ' + b)), T(']')); return { lines, node: n.id }; });
     let at = findLast(code, (x) => x.node) + 1;
