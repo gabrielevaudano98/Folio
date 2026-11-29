@@ -705,6 +705,7 @@ export default {
   'board.imported-from-report_other': 'Added {n} shapes from {format}. Not imported: {lines}',
   'board.export-canvas': 'JSON Canvas (.canvas)',
   'board.canvas-exported': 'Board exported as JSON Canvas.',
+  'board.canvas-exported-warn': 'Board exported as JSON Canvas. Not carried over: {warnings}',
   'board.no-container': 'None',
   'board.notes': 'Notes',
   'board.orphan-view-lines_one': '{n} layout line names a shape that is no longer in the code ({ids}). It is kept.',

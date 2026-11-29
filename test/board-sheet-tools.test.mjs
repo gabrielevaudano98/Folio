@@ -208,6 +208,9 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   const back = JSON.parse((await run('export_board', { path: 'canvas.board.md', format: 'canvas' })).text);
   assert.deepEqual(back.nodes.map((n) => [n.id, n.type, n.x, n.y, n.width, n.height]), [['x', 'text', 10, 20, 180, 60], ['y', 'file', 300, 20, 180, 60]]);
   assert.deepEqual(back.edges, [{ id: 'e', fromNode: 'x', toNode: 'y', fromSide: 'right', toSide: 'left' }]);
+  // keyed D2 lines alone are not detected on paste, but a tool call without format still reads them as D2
+  await run('import_diagram', { path: 'keys.board.md', source: 'a: Start\nb: End {shape: oval}\n', mode: 'new' });
+  assert.deepEqual((await run('get_board', { path: 'keys.board.md' })).shapes.map((s) => [s.id, s.label, s.shape]), [['a', 'Start', 'rect'], ['b', 'End', 'ellipse']]);
   ok('import_diagram reads D2, DOT (merged by id) and JSON Canvas without a format; export_board writes d2, dot and canvas');
 }
 // a 20-shape architecture with containers in one batch: no issues, and the diff only adds lines

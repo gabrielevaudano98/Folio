@@ -701,6 +701,7 @@ export default {
   'board.imported-from-report_other': 'Aggiunte {n} forme da {format}. Non importato: {lines}',
   'board.export-canvas': 'JSON Canvas (.canvas)',
   'board.canvas-exported': 'Lavagna esportata come JSON Canvas.',
+  'board.canvas-exported-warn': 'Lavagna esportata come JSON Canvas. Non riportato: {warnings}',
   'board.no-container': 'Nessuno',
   'board.notes': 'Note',
   'board.orphan-view-lines_one': '{n} riga di layout nomina una forma che non è più nel codice ({ids}). Viene mantenuta.',

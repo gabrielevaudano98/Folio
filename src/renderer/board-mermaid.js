@@ -47,7 +47,12 @@ export function parseMermaid(text) {
   let direction = 'TB', title = '', description = '', started = false;
   const add = (id, shape, label, line) => {
     const n = nodes.get(id);
-    if (n) { if (shape) { n.shape = shape; n.label = label; delete n.implicit; } return n; }
+    if (n) {
+      if (shape) { n.shape = shape; n.label = label; delete n.implicit; }
+      // as in Mermaid, a node named inside a subgraph belongs to it even when it was first named outside any
+      const top = stack.at(-1)?.id; if (top && !n.parent && top !== id) n.parent = top;
+      return n;
+    }
     const fresh = { id, shape: shape || 'rect', label: label ?? id, parent: stack.at(-1)?.id || null, line, ...(shape ? {} : { implicit: true }) };
     nodes.set(id, fresh); return fresh;
   };
@@ -191,7 +196,8 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     if (e.id) { const hit = model.edges.find((x) => x.id === e.id); if (hit) ex = take(hit); }
     else { const hit = pool.get(sig(e))?.find((x) => !x.id || !parsed.edges.some((p) => p.id === x.id)); if (hit) ex = take(hit); }
     if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}), ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(e.style ? { style: e.style } : {}) });
-    else if (ex.op !== e.op || (ex.label || '') !== (e.label || '')) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}) });
+    // matched by =id, the import may also have moved its ends
+    else if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}) });
   }
   if (replace) {
     for (const list of pool.values()) for (const e of list) ops.push({ op: 'disconnect', id: e.id || e.key });

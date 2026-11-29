@@ -400,7 +400,9 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'import_diagram': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
       let src = a.source, report = [];
-      const fmt = a.format || (/<svg[\s>]/.test(src) ? 'svg' : detectDiagram(src) || 'mermaid');
+      // detection is strict (paste must not turn prose into shapes); a tool call brings a diagram, so plain
+      // key: label lines that Mermaid cannot read are D2
+      const fmt = a.format || (/<svg[\s>]/.test(src) ? 'svg' : detectDiagram(src) || (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
       if (fmt === 'svg') { const s = sourceFromSvg(src); if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).'); src = s; }
       const reader = { d2: parseD2, dot: parseDot, canvas: parseCanvas }[fmt];
       let exists = true; try { await notes.read(a.path); } catch { exists = false; }

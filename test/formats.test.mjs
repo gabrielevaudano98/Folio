@@ -1832,6 +1832,26 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(out.edges, [{ id: 'e1', fromNode: 'n_8af3', toNode: 'f', fromSide: 'right', toSide: 'left', label: 'see' }, { id: 'e2', fromNode: 'f', toNode: 'l', toEnd: 'none' }]);
     assert.equal(F.boardToCanvas(loadBoard(F.boardFromImport(F.parseCanvas(F.boardToCanvas(M3).text)).text).model).text, F.boardToCanvas(M3).text, 'a canvas Folio wrote comes back byte for byte');
     assert.throws(() => F.parseCanvas('{"edges": []}'), /no nodes list/);
+    assert.ok(F.boardToCanvas({ ...M3, drawings: [{}] }).warnings.some((w) => /freehand drawing/.test(w)), 'drawings are warned, not dropped silently');
+    // a connector to a container goes to a node inside it, clipped at the cluster, and comes back to the container
+    {
+      const M = loadBoard('# C\n\n```board\ng: group "G"\nh: group "H" in g\nc: rect "C" in h\na: rect "A"\ne: group "E"\na -> g\ng -> a "back"\na -> e\n```\n').model;
+      const D = F.boardToDot(M);
+      assert.match(D.text, /^digraph "C" \{\n {2}compound=true;\n/); assert.ok(D.text.includes('  "a" -> "c" [lhead="cluster_g"];\n') && D.text.includes('  "c" -> "a" [ltail="cluster_g", label="back"];\n'), D.text);
+      assert.ok(D.warnings.some((w) => /a -> e: a connector to an empty container/.test(w)) && !/"g" ->|-> "g"/.test(D.text));
+      const back = F.parseDot(D.text);
+      assert.deepEqual(back.edges.map((x) => [x.from, x.to, x.label]), [['a', 'g', ''], ['g', 'a', 'back']]); assert.ok(!back.report.some((r) => /lhead|ltail/.test(r.text)), JSON.stringify(back.report));
+    }
+    // Mermaid: a node first named outside any subgraph and then inside one belongs to it
+    assert.equal(parseMermaid('flowchart LR\n  x --> a\n  subgraph S\n    a[A] --> b\n  end\n').nodes.find((n) => n.id === 'a').parent, 'S');
+    // a connector matched by its =id follows the import's new ends
+    {
+      const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const have = loadBoard('# E\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b =e1\n```\n').model;
+      const ops = mergeOpsFromMermaid(have, { nodes: [], edges: [{ id: 'e1', from: 'a', to: 'c', op: '->', label: '' }], report: [] });
+      assert.deepEqual(ops, [{ op: 'update_connector', id: 'e1', new_to: 'c' }]);
+      assert.deepEqual(applyOps(have, ops).model.edges.map((x) => [x.id, x.from, x.to]), [['e1', 'a', 'c']]);
+    }
     // DOT detection skips leading comments with a linear scan: inputs that made the old regex backtrack finish at once
     assert.equal(F.detectDiagram('/* a */\n// b\n# c\n  /* d\n e */ strict digraph G {a -> b}'), 'dot');
     for (const bad of ['/*' + '*//*'.repeat(100000), '//\n'.repeat(100000) + 'x', '/*'.repeat(100000), '# a\n/* b */'.repeat(50000) + 'graph']) {

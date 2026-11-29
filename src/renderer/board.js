@@ -1020,8 +1020,13 @@ export function mountBoard(host, ctx) {
     ctx.toast(r.warnings.length ? tr('board.copied-as-warn', { format: name, warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.copied-as', { format: name }));
   }
   async function exportCanvas() {
-    if (!hasContent()) return ctx.toast(tr('board.the-board-is-empty'));
-    try { const r = await ctx.saveBinary('canvas', new TextEncoder().encode(boardToCanvas(model).text)); if (r) ctx.toast(tr('board.canvas-exported')); }
+    // JSON Canvas holds cards and edges only: a board of drawings alone has nothing to write
+    if (!model.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
+    try {
+      const out = boardToCanvas(model);
+      const r = await ctx.saveBinary('canvas', new TextEncoder().encode(out.text));
+      if (r) ctx.toast(out.warnings.length ? tr('board.canvas-exported-warn', { warnings: out.warnings.slice(0, 2).join('; ') }) : tr('board.canvas-exported'));
+    }
     catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
 

@@ -271,12 +271,13 @@ export function parseDot(text) {
         const dir = ea.dir || (directed ? 'forward' : 'none');
         const tri = /empty|onormal/.test(ea.arrowhead || '');
         for (let k = 0; k + 1 < chain.length; k++) {
-          let from = idOf.get(chain[k]), to = idOf.get(chain[k + 1]);
+          // ltail/lhead (with compound=true) clip the edge at a cluster: on a board it joins that container
+          let from = (k === 0 && idOf.get(ea.ltail)) || idOf.get(chain[k]), to = (k + 2 === chain.length && idOf.get(ea.lhead)) || idOf.get(chain[k + 1]);
           if (dir === 'back') [from, to] = [to, from];
           const op = tri ? (dashed ? '..|>' : '-|>') : opFor({ line: dashed ? 'dashed' : 'solid', start: dir === 'both', end: dir !== 'none' });
           edges.push({ from, to, op, label: ea.label || '' });
         }
-        for (const k of Object.keys(ea)) if (!['label', 'style', 'dir', 'arrowhead'].includes(k)) report.push({ line, text: `${k}=${ea[k]}`, reason: `${k} on an edge is not part of a board` });
+        for (const k of Object.keys(ea)) if (!['label', 'style', 'dir', 'arrowhead', ...(idOf.has(ea[k]) ? ['ltail', 'lhead'] : [])].includes(k)) report.push({ line, text: `${k}=${ea[k]}`, reason: `${k} on an edge is not part of a board` });
         continue;
       }
       report.push({ line, text: t.v || t.t, reason: 'not understood' }); i++;
@@ -307,15 +308,25 @@ export function boardToDot(model) {
     lines.push(`${ind}${dotStr(n.id)} [label=${dotStr(n.label)}, shape=${sh || 'box'}${n.shape === 'rounded' ? ', style=rounded' : ''}];`);
   };
   for (const n of kids.get(null) || []) write(n, '  ');
+  // Graphviz edges join nodes: a connector to a container is drawn to a node inside it, clipped at the cluster (lhead/ltail)
+  const isBox = (id) => kids.has(id) || CONTAINERS.includes(model.nodes.find((n) => n.id === id)?.shape);
+  const inner = (id) => { for (const c of kids.get(id) || []) { const x = isBox(c.id) ? inner(c.id) : c.id; if (x) return x; } return null; };
+  let compound = false;
   for (const e of model.edges) {
     const a = [];
+    let from = e.from, to = e.to;
+    if (isBox(from)) { from = inner(e.from); a.push(`ltail=${dotStr('cluster_' + e.from)}`); }
+    if (isBox(to)) { to = inner(e.to); a.push(`lhead=${dotStr('cluster_' + e.to)}`); }
+    if (!from || !to) { warnings.push(`${e.from} ${e.op} ${e.to}: a connector to an empty container is not exported`); continue; }
+    if (a.length) compound = true;
     if (e.label) a.push(`label=${dotStr(e.label)}`);
     if (e.line === 'dashed') a.push('style=dashed'); else if (e.line === 'dotted') a.push('style=dotted');
     if (e.start && e.end) a.push('dir=both'); else if (!e.end && e.start) a.push('dir=back'); else if (!e.end) a.push('dir=none');
     if (e.end === 'triangle') a.push('arrowhead=empty'); else if (e.end && e.end !== 'arrow') warnings.push(`${e.from} ${e.op} ${e.to}: its end is drawn as an arrow`);
     if (e.start && e.start !== 'arrow') warnings.push(`${e.from} ${e.op} ${e.to}: its start is drawn as an arrow`);
-    lines.push(`  ${dotStr(e.from)} -> ${dotStr(e.to)}${a.length ? ` [${a.join(', ')}]` : ''};`);
+    lines.push(`  ${dotStr(from)} -> ${dotStr(to)}${a.length ? ` [${a.join(', ')}]` : ''};`);
   }
+  if (compound) lines.splice(1, 0, '  compound=true;');
   lines.push('}');
   if (model.nodes.some((n) => !n.auto || Object.keys(n.style || {}).length)) warnings.unshift('positions and styles (the view) are not exported; Graphviz lays the graph out itself');
   return { text: lines.join('\n') + '\n', warnings };
@@ -374,6 +385,7 @@ export function parseCanvas(source) {
 export function boardToCanvas(model) {
   const warnings = [];
   const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })), edges: model.edges };
+  if (model.drawings?.length) warnings.push(`${model.drawings.length} freehand drawing${model.drawings.length === 1 ? '' : 's'} (JSON Canvas has none)`);
   if (m.nodes.some((n) => n.x == null)) autoLayout(m, { dir: model.settings?.direction || 'LR' });
   const home = containerMap(m.nodes);
   // groups first: JSON Canvas draws in list order, so a group sits behind what is in it
