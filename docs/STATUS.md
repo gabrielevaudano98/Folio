@@ -131,7 +131,12 @@ Each is an open issue with its milestone. The ones that matter most for a first 
 - Signed and notarised builds for macOS ([#3](https://github.com/gabrielevaudano98/folio/issues/3)) and Windows
   ([#4](https://github.com/gabrielevaudano98/folio/issues/4)): **not possible for now, there are no certificates**; kept open only for the day they exist.
 - Auto-update ([#2](https://github.com/gabrielevaudano98/folio/issues/2)) is built, see [updates](explanation/updates.md); it needs a manual check on Windows after the first release that carries `latest.yml`.
-- Accessibility audit of the board canvas and the sheet grid ([#6](https://github.com/gabrielevaudano98/folio/issues/6)).
+- Accessibility of the board canvas and the spreadsheet ([#6](https://github.com/gabrielevaudano98/folio/issues/6)): audited against WCAG 2.2 AA
+  and fixed (keyboard creation, selection, resizing and connection of shapes, names for shapes and lines, focus kept in
+  the format panel, no keyboard trap on the board or the slide canvas; Univer's controls mended: no positive tabindex,
+  named buttons); results in [accessibility](explanation/accessibility.md). Cells of the canvas grid are still not exposed
+  to screen readers.
+  Left for a person: trying it with NVDA, JAWS and VoiceOver.
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
 - Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), background removal

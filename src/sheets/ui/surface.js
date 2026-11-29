@@ -61,6 +61,7 @@ export function mountSheet(host, ctx) {
   const U = startUniver(gridEl, { lang: locale(), dark: !!ctx.isDark?.(), worker: !workerOff, incremental: !incrementalOff, udf: (name, args) => udfImpl?.(name, args) ?? '#NAME?',
     onWorkerFailed: () => { try { localStorage.setItem('folio.sheets.worker', 'off'); } catch { /* private storage */ } ctx.toast(L('Formulas could not be computed in the background. Close and reopen the workbook to compute them here.'), { kind: 'error' }); } });
   const { api } = U;
+  const a11y = repairA11y(gridEl);
 
   // a recalculation that takes longer than ~0.4 s (big workbooks: Univer re-reads every formula) says so, so stale totals
   // are not mistaken for a broken sheet; short ones never flash it
@@ -533,6 +534,38 @@ export function mountSheet(host, ctx) {
     selectAtLine() {},
     setDark(on) { U.setDark(on); charts.refresh(); },
     surface,
-    dispose() { clearTimeout(settleTimer); kept.clear(); U.dispose(); },
+    dispose() { clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); U.dispose(); },
   };
+}
+
+/**
+ * Univer draws its own chrome; a few of its controls miss what WCAG 2.2 AA asks (#6). Mended in place as Univer renders:
+ * canvases with tabindex="1" (a positive tabindex reorders the page, 2.4.3) become 0; the add-sheet button and the
+ * cell-address box get names (4.1.2); a "type" attribute on links and divs and the invalid role "track" are dropped; menu and popover
+ * triggers drawn as links or divs get the role button.
+ */
+export function repairA11y(root) {
+  let queued = false;
+  const fix = () => {
+    queued = false;
+    for (const c of root.querySelectorAll('[tabindex]')) if (c.tabIndex > 0) c.tabIndex = 0;
+    for (const b of root.querySelectorAll('[data-u-comp="sheet-bar-append-button"]:not([aria-label])')) b.setAttribute('aria-label', L('Add sheet'));
+    for (const i of root.querySelectorAll('[data-u-comp="defined-name"] input:not([aria-label])')) i.setAttribute('aria-label', L('Cell address'));
+    for (const a of root.querySelectorAll('[data-u-comp="defined-name"] a[aria-haspopup]:not([aria-label])')) a.setAttribute('aria-label', L('Named ranges'));
+    for (const x of root.querySelectorAll('a[type], div[type]')) x.removeAttribute('type');
+    for (const t of root.querySelectorAll('[role="track"]')) t.removeAttribute('role');
+    // Radix popover and menu triggers drawn as a link act as buttons: say so, so aria-haspopup is allowed on them
+    for (const x of root.querySelectorAll('a[aria-haspopup]:not([role]):not([href])')) x.setAttribute('role', 'button');
+    // a menu trigger drawn as a div round a real button: the button says that it opens a menu, the wrapper says nothing
+    for (const d of root.querySelectorAll('div[aria-haspopup], div[data-haspopup][aria-expanded]')) {
+      const b = d.querySelector('button'); if (!b) continue;
+      d.dataset.haspopup = d.getAttribute('aria-haspopup') || d.dataset.haspopup;
+      b.setAttribute('aria-haspopup', d.dataset.haspopup); b.setAttribute('aria-expanded', d.getAttribute('aria-expanded') || 'false');
+      d.removeAttribute('aria-haspopup'); d.removeAttribute('aria-expanded');
+    }
+  };
+  const mo = new MutationObserver(() => { if (!queued) { queued = true; requestAnimationFrame(fix); } });
+  mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['tabindex', 'type', 'role', 'aria-haspopup', 'aria-expanded'] });
+  fix();
+  return mo;
 }

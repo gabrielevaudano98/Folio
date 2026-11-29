@@ -18,7 +18,7 @@ const STROKES = ['', '#1c1c1c', '#5c5c5c', '#9a9a9a', '#d0d0d0', '#ffffff'];
 const MARKERS = [['', tl('board', 'None')], ['arrow', tl('board', 'Arrow')], ['open', tl('board', 'Open arrow')], ['triangle', tl('board', 'Hollow triangle')], ['diamond', tl('board', 'Filled diamond')], ['diamondOpen', tl('board', 'Hollow diamond')], ['circle', tl('board', 'Circle')]];
 const HISTORY = 200;
 
-let measureCtx;
+let measureCtx, boards = 0;
 function wrap(text, width, font) {
   measureCtx ||= document.createElement('canvas').getContext('2d');
   measureCtx.font = font;
@@ -37,6 +37,7 @@ const emptyModel = () => ({ mode: 'split', settings: {}, nodes: [], edges: [], r
 
 export function mountBoard(host, ctx) {
   const { icons } = ctx;
+  const uid = `bd${++boards}`; // ids for aria-activedescendant and aria-describedby, unique per board surface
   host.innerHTML = `
     <div class="sf-toolbar" role="toolbar" aria-label="${tr('board.board')}">
       <button class="rb" type="button" data-b="undo" aria-label="${tr('board.undo')}" data-tip="Undo (${ctx.keyLabel('Mod+Z')})">${icons.undo}</button>
@@ -58,7 +59,9 @@ export function mountBoard(host, ctx) {
         <label class="sidebar-search bd-search"><span class="search-glyph">${icons.search}</span><input type="search" placeholder="${tr('board.search-shapes')}" aria-label="${tr('board.search-shapes')}"></label>
         <div class="bd-lib-list"></div>
       </aside>
-      <div class="bd-canvas" tabindex="0" aria-label="${tr('board.board-canvas-delete-removes-arrows-mov')}">
+      <div class="bd-canvas" tabindex="0" role="application" aria-roledescription="${tr('board.canvas-role')}" aria-label="${tr('board.canvas-name')}" aria-describedby="${uid}-keys">
+        <p class="visually-hidden" id="${uid}-keys">${tr('board.canvas-keys')}</p>
+        <div class="visually-hidden bd-live" aria-live="polite"></div>
         <svg class="bd-svg" xmlns="${NS}">
           <defs>
             <pattern id="bd-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" class="bd-dot"/></pattern>
@@ -89,6 +92,7 @@ export function mountBoard(host, ctx) {
   const docs = perDoc(undo, redo); let seen = false;
   const autoPos = new Map(); // where auto shapes were drawn, so they stay put while the board is edited
   let clipboard = null, found = [], foundAt = -1;
+  let linking = null; // connecting from the keyboard: { from: id, target: id | null }
   // the tab whose board this surface holds (ctx.docKey): every change names it, so one that lands after the tab changed
   // (the label field waits for a pause) reaches that board and no other
   let tabKey = null;
@@ -150,6 +154,23 @@ export function mountBoard(host, ctx) {
   }
   const node = (id) => model.nodes.find((n) => n.id === id);
   const edge = (key) => model.edges.find((e) => e.key === key);
+  /* ---------- names: what a screen reader says for a shape or a line ---------- */
+  const typeName = (shape) => LIBRARY.flatMap(([, l]) => l).find(([x]) => x === shape)?.[1] || shape;
+  const nameOf = (n) => { const l = String(n.label || '').trim(); return l && l !== n.id ? tr('board.shape-name', { label: l, type: typeName(n.shape) }) : `${typeName(n.shape)} ${n.id}`; };
+  const edgeName = (e) => { const a = node(e.from), b = node(e.to); const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }); return e.label ? `${t}, ${e.label}` : t; };
+  const live = host.querySelector('.bd-live');
+  /** say something politely; the same words twice in a row are said again */
+  function say(msg) { live.textContent = ''; requestAnimationFrame(() => { live.textContent = msg; }); }
+  const geoText = (n) => tr('board.say-geometry', { x: Math.round(n.x), y: Math.round(n.y), w: Math.round(n.w), h: Math.round(n.h) });
+  /** after a keyboard move through the board: what is selected and where */
+  function describe() {
+    const ns = selNodes();
+    if (sel.size > 1) return say(tr('board.say-many', { n: sel.size }));
+    if (ns.length === 1) { const n = ns[0]; const k = model.edges.filter((e) => e.from === n.id || e.to === n.id).length; return say(`${nameOf(n)}. ${geoText(n)}. ${tr('board.say-connectors', { count: k, n: k })}`); }
+    const e = edge(String([...sel][0] || '').slice(2)); if (e) say(edgeName(e));
+  }
+  /** the element id of a node or line, for aria-activedescendant */
+  const domId = (s) => { if (s == null) return null; if (s.startsWith('e:')) { const i = model.edges.indexOf(edge(s.slice(2))); return i < 0 ? null : `${uid}-e${i}`; } const i = model.nodes.indexOf(node(s)); return i < 0 ? null : `${uid}-n${i}`; };
   function newId(base) { const b = base.replace(/[^A-Za-z_]/g, '') || 'n'; let i = 1; while (node(b + i)) i++; return b + i; }
 
   /* ---------- render ---------- */
@@ -196,7 +217,8 @@ export function mountBoard(host, ctx) {
     }
     const notes = model.notes.filter((x) => x.on.includes(n.id)).length;
     if (notes) inner += `<g class="b-note-mark" transform="translate(${n.w - 6},-6)"><circle r="8"/><text text-anchor="middle" y="3.5" font-size="10">${notes}</text></g>`;
-    return `<g class="${cls}" data-id="${esc(n.id)}" transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
+    const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
+    return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
   function edgeMarkup(e) {
     const a = node(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = node(e.to) || ghosts.nodes.find((n) => n.id === e.to);
@@ -209,7 +231,7 @@ export function mountBoard(host, ctx) {
       return `<rect class="b-elabel-bg" x="${mid[0] - w / 2}" y="${mid[1] - 10}" width="${w}" height="20" rx="4"/><text class="b-text" x="${mid[0]}" y="${mid[1] + 4}" text-anchor="middle" font-size="12">${esc(e.label)}</text>`;
     })() : '';
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}"`} style="${vars}">
+    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.indexOf(e)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">
       <path class="b-edge-hit" d="${d}"/>
       <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
       ${label}</g>`;
@@ -220,6 +242,10 @@ export function mountBoard(host, ctx) {
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
     edgesG.innerHTML = [...model.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     applyView(); drawOverlay(); renderInspector(); renderBanner();
+    // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
+    const ad = domId([...sel][0]);
+    if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
+    if (linking) drawLinkTarget();
     host.querySelector('.bd-empty').hidden = model.nodes.length > 0;
     const hard = doc.errors.filter((e) => !e.soft); // an unknown kind is still drawn (as a rectangle): not an error here
     const errs = host.querySelector('.bd-errors');
@@ -295,7 +321,7 @@ export function mountBoard(host, ctx) {
     const n = { shape, w, h: h || 80, label: '', style: {}, body: shape === 'class' ? ['+ field', '--', '+ method()'] : shape === 'table' ? ['id uuid PK', 'name text'] : [], id: '' };
     fitAuto(n);
     const pad = 6;
-    return `<button class="bd-tile" type="button" draggable="true" data-shape="${shape}" aria-label="${esc(name)}" data-tip="${esc(name)}">
+    return `<button class="bd-tile" type="button" tabindex="-1" draggable="true" data-shape="${shape}" aria-label="${esc(name)}" data-tip="${esc(name)}">
       <svg viewBox="${-pad - 10} ${-pad} ${n.w + pad * 2 + 20} ${n.h + pad * 2}" width="44" height="34">${shapeSvg(n)}</svg></button>`;
   }
   function renderLib(q = '') {
@@ -304,7 +330,22 @@ export function mountBoard(host, ctx) {
       const items = list.filter(([s, name]) => !ql || name.toLowerCase().includes(ql) || s.includes(ql) || cat.toLowerCase().includes(ql));
       return items.length ? `<details class="bd-cat" open><summary>${esc(cat)}</summary><div class="bd-tiles">${items.map(([s, name]) => libTile(s, name)).join('')}</div></details>` : '';
     }).join('') || '<p class="side-empty">' + tr('board.no-shapes-match') + '</p>';
+    host.querySelector('.bd-lib-list .bd-tile')?.setAttribute('tabindex', '0');
   }
+  // the shape library is one stop in the Tab order: arrows (three tiles a row), Home and End move, Enter adds the shape
+  host.querySelector('.bd-lib-list').addEventListener('keydown', (e) => {
+    const t = e.target.closest('.bd-tile'); if (!t) return;
+    const tiles = [...host.querySelectorAll('.bd-lib-list details[open] .bd-tile')], i = tiles.indexOf(t);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 3, ArrowUp: i - 3, Home: 0, End: tiles.length - 1 }[e.key];
+    if (to === undefined || i < 0) return;
+    e.preventDefault();
+    const next = tiles[Math.max(0, Math.min(tiles.length - 1, to))];
+    tiles.forEach((x) => x.setAttribute('tabindex', '-1')); next.setAttribute('tabindex', '0'); next.focus();
+  });
+  host.querySelector('.bd-lib-list').addEventListener('focusin', (e) => {
+    const t = e.target.closest('.bd-tile'); if (!t) return;
+    host.querySelectorAll('.bd-lib-list .bd-tile[tabindex="0"]').forEach((x) => x !== t && x.setAttribute('tabindex', '-1')); t.setAttribute('tabindex', '0');
+  });
   function addShape(shape, at) {
     const [w, h] = defaultSize(shape);
     const [cx, cy] = at || (() => { const [x, y] = center(); return [(x - view.x) / view.k, (y - view.y) / view.k]; })();
@@ -367,6 +408,7 @@ export function mountBoard(host, ctx) {
   let drag = null, spaceDown = false;
   const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
   svg.addEventListener('pointerdown', (ev) => {
+    if (linking) stopLink();
     canvas.focus();
     if (!editorEl.hidden) return;
     const [mx, my] = toModel(ev);
@@ -512,6 +554,13 @@ export function mountBoard(host, ctx) {
   canvas.addEventListener('keydown', (e) => {
     if (e.target !== canvas) return;
     const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    if (linking) return linkKey(e);
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (e.key === 'Tab' && !m && !e.altKey) return walk(e);
+    if (arrow && e.altKey && !e.shiftKey && !m) { e.preventDefault(); return selectToward(arrow); }
+    if (arrow && e.altKey && e.shiftKey && !m) { e.preventDefault(); if (!doc.readOnly) resizeBy(arrow); return; }
+    if (arrow && !sel.size && !m) { e.preventDefault(); view.x -= arrow[0] * 40; view.y -= arrow[1] * 40; applyView(); drawOverlay(); return; }
+    if (k === 'c' && !m && !e.altKey && !doc.readOnly) { e.preventDefault(); return startLink(); }
     if (e.key === ' ') { spaceDown = true; canvas.classList.add('panning'); e.preventDefault(); return; }
     if (m && k === 'f') { e.preventDefault(); openFind(); return; }
     if (m && k === '0') { e.preventDefault(); fit(); return; }
@@ -538,8 +587,107 @@ export function mountBoard(host, ctx) {
       const ns = selNodes(); const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
       for (const n of ns) if (!n.locked) { n.x += dx; n.y += dy; pin(n); }
       commit();
+      if (ns.length === 1) { reveal(ns[0]); say(geoText(ns[0])); }
     }
   });
+  /** keyboard order of what can be selected: shapes as they are read (top to bottom, then left to right), then lines */
+  function order() {
+    const ns = [...model.nodes].sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
+    return [...ns, ...model.edges.map((e) => 'e:' + e.key)];
+  }
+  /** Tab and Shift+Tab walk the board; past either end the selection clears and focus leaves the canvas (no trap) */
+  function walk(e) {
+    const all = order(); if (!all.length) return;
+    const cur = sel.size ? all.indexOf([...sel].at(-1)) : -1;
+    const next = e.shiftKey ? (cur < 0 ? -2 : cur - 1) : cur + 1;
+    if (next < 0 || next >= all.length) { if (sel.size) { sel.clear(); render(); } return; }
+    e.preventDefault();
+    sel = new Set([all[next]]); render();
+    const n = node(all[next]); if (n) reveal(n);
+    describe();
+  }
+  /** Alt+arrow: select the nearest shape in that direction */
+  function selectToward([dx, dy]) {
+    const from = selNodes()[0];
+    const [cx, cy] = from ? [from.x + from.w / 2, from.y + from.h / 2] : (() => { const [x, y] = center(); return [(x - view.x) / view.k, (y - view.y) / view.k]; })();
+    const best = nearest(cx, cy, dx, dy, (n) => n !== from);
+    if (!best) return say(tr('board.say-nothing-there'));
+    sel = new Set([best.id]); render(); reveal(best); describe();
+  }
+  function nearest(cx, cy, dx, dy, ok) {
+    let best = null, score = Infinity;
+    for (const n of model.nodes) {
+      if (!ok(n)) continue;
+      const vx = n.x + n.w / 2 - cx, vy = n.y + n.h / 2 - cy;
+      const along = vx * dx + vy * dy, across = Math.abs(vx * dy - vy * dx);
+      if (along <= 0) continue;
+      const sc = along + 2 * across; if (sc < score) { score = sc; best = n; }
+    }
+    return best;
+  }
+  /** Alt+Shift+arrow: resize the selected shapes by one grid step (right and down grow, left and up shrink) */
+  function resizeBy([dx, dy]) {
+    const ns = selNodes(); if (!ns.length) return;
+    const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
+    for (const n of ns) if (!n.locked) { n.w = Math.max(20, n.w + dx * GRID); n.h = Math.max(8, n.h + dy * GRID); n.sized = true; pin(n); }
+    commit(); const one = selNodes(); if (one.length === 1) say(geoText(one[0]));
+  }
+  /** keep a shape the keyboard reached inside the visible canvas (it is never left hidden off screen) */
+  function reveal(n) {
+    const r = canvas.getBoundingClientRect(); if (!r.width) return;
+    const pad = 24, x0 = n.x * view.k + view.x, y0 = n.y * view.k + view.y, x1 = x0 + n.w * view.k, y1 = y0 + n.h * view.k;
+    let mx = 0, my = 0;
+    if (x1 > r.width - pad) mx = r.width - pad - x1; if (x0 + mx < pad) mx = pad - x0;
+    if (y1 > r.height - pad) my = r.height - pad - y1; if (y0 + my < pad) my = pad - y0;
+    if (mx || my) { view.x += mx; view.y += my; applyView(); drawOverlay(); if (linking) drawLinkTarget(); }
+  }
+
+  /* ---------- connecting from the keyboard: C, then choose the other shape, Enter ---------- */
+  const linkable = (n) => n && !CONTAINERS.includes(n.shape);
+  function startLink() {
+    const ns = selNodes();
+    if (ns.length !== 1 || !linkable(ns[0])) return say(tr('board.say-link-needs-one'));
+    if (!model.nodes.some((n) => n !== ns[0] && linkable(n))) return say(tr('board.say-link-nothing'));
+    linking = { from: ns[0].id, target: null };
+    canvas.classList.add('is-linking');
+    say(tr('board.say-link-start', { name: nameOf(ns[0]) }));
+  }
+  function stopLink(msg) { linking = null; canvas.classList.remove('is-linking'); overG.querySelectorAll('.bd-target').forEach((x) => x.remove()); if (msg) say(msg); }
+  function drawLinkTarget() {
+    overG.querySelectorAll('.bd-target').forEach((x) => x.remove());
+    const t = linking && node(linking.target); if (!t) return;
+    overG.insertAdjacentHTML('afterbegin', `<rect class="bd-target" x="${t.x - 4}" y="${t.y - 4}" width="${t.w + 8}" height="${t.h + 8}" rx="6" style="stroke-width:${2 / view.k}"/>`);
+  }
+  function linkKey(e) {
+    const a = node(linking.from); if (!a) return stopLink();
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (e.key === 'Escape') { e.preventDefault(); return stopLink(tr('board.say-link-cancelled')); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const b = node(linking.target); if (!b) return say(tr('board.say-link-choose'));
+      stopLink(); connect(a.id, b.id); return;
+    }
+    let next = null;
+    if (e.key === 'Tab') {
+      const list = order().filter((id) => !id.startsWith('e:') && id !== a.id && linkable(node(id)));
+      const i = list.indexOf(linking.target);
+      next = node(list[((e.shiftKey ? (i < 0 ? list.length - 1 : i - 1) : i + 1) + list.length) % list.length]);
+    } else if (arrow) {
+      const from = node(linking.target) || a;
+      next = nearest(from.x + from.w / 2, from.y + from.h / 2, arrow[0], arrow[1], (n) => n !== a && n !== from && linkable(n));
+      if (!next) { e.preventDefault(); return say(tr('board.say-nothing-there')); }
+    } else return; // other keys do nothing while connecting (the board is not changed by accident)
+    e.preventDefault();
+    linking.target = next.id; drawLinkTarget(); reveal(next);
+    say(tr('board.say-link-target', { name: nameOf(next) }));
+  }
+  /** a connector from a to b, from the side of each that faces the other (what dragging from a dot does) */
+  function connect(fromId, toId) {
+    const a = node(fromId), b = node(toId); if (!a || !b || a === b) return;
+    const side = (n, [x, y]) => Object.entries(ports(n)).sort((p, q) => Math.hypot(p[1][0] - x, p[1][1] - y) - Math.hypot(q[1][0] - x, q[1][1] - y))[0][0];
+    const ca = [a.x + a.w / 2, a.y + a.h / 2], cb = [b.x + b.w / 2, b.y + b.h / 2];
+    if (run([{ op: 'connect', from: a.id, fromPort: side(a, cb), to: b.id, toPort: side(b, ca) }])) say(tr('board.say-connected', { from: nameOf(a), to: nameOf(b) }));
+  }
   canvas.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; canvas.classList.remove('panning'); } });
 
   /* ---------- find on board ---------- */
@@ -665,8 +813,31 @@ export function mountBoard(host, ctx) {
   ]);
 
   /* ---------- inspector ---------- */
+  /** a grey's name from its lightness ("Grey 89 %"), so a screen reader does not read out a hex code */
+  function swatchName(c) {
+    if (!c) return tr('board.default');
+    const v = parseInt(c.slice(1, 3), 16) / 255;
+    return v >= 0.999 ? tr('board.white') : tr('board.grey', { pct: Math.round(v * 100) });
+  }
+  const FIELD_NAMES = { line: 'board.line-style', width: 'board.line-width', size: 'board.text-size', align: 'board.text-align' };
+  /** every control in the panel gets a name: a field's visible label is tied to its control, swatch rows become labelled groups */
+  function nameFields() {
+    inspector.querySelectorAll('.field').forEach((fd, i) => {
+      const lab = fd.querySelector(':scope > label'); if (!lab) return;
+      lab.id ||= `${uid}-f${i}`;
+      const ctl = fd.querySelector(':scope > input, :scope > select, :scope > textarea');
+      if (ctl) { ctl.id ||= `${uid}-c${i}`; lab.htmlFor = ctl.id; return; }
+      fd.querySelectorAll('.bd-swatches, .bd-xywh').forEach((g) => { g.setAttribute('role', 'group'); g.setAttribute('aria-labelledby', lab.id); });
+    });
+    inspector.querySelectorAll('select[data-n], select[data-e]').forEach((x) => { const k = FIELD_NAMES[x.dataset.n]; if (k && !x.labels?.length) x.setAttribute('aria-label', tr(k)); });
+  }
+  /** the control a redraw replaced, found again by what it does */
+  function controlKey(el) {
+    for (const a of ['n', 'e', 'ins', 'fill', 'stroke', 'estroke']) { const v = el.dataset?.[a]; if (v !== undefined) return `[data-${a}="${CSS.escape(v)}"]`; }
+    return el.matches?.('[data-connect]') ? '[data-connect]' : null;
+  }
   function swatches(list, cur, attr) {
-    return `<div class="bd-swatches">${list.map((c) => `<button type="button" class="bd-sw ${c ? '' : 'bd-sw-none'}" data-${attr}="${c}" aria-pressed="${(cur || '') === c}" aria-label="${c || 'Default'}" style="${c ? `background:${c}` : ''}"></button>`).join('')}</div>`;
+    return `<div class="bd-swatches">${list.map((c) => `<button type="button" class="bd-sw ${c ? '' : 'bd-sw-none'}" data-${attr}="${c}" aria-pressed="${(cur || '') === c}" aria-label="${esc(swatchName(c))}" style="${c ? `background:${c}` : ''}"></button>`).join('')}</div>`;
   }
   const dataText = (d) => Object.entries(d || {}).map(([k, v]) => (v === true ? k : `${k}: ${v}`)).join('\n');
   /** redraw the format panel; the field being typed in stays: focus, caret and its text are carried over (a commit
@@ -676,8 +847,11 @@ export function mountBoard(host, ctx) {
     const f = document.activeElement;
     const key = inspector.contains(f) && f.matches?.('input, textarea') ? (f.dataset.nLabel !== undefined ? '[data-n-label]' : f.dataset.eLabel !== undefined ? '[data-e-label]' : f.dataset.geo ? `[data-geo="${f.dataset.geo}"]` : null) : null;
     const was = key && { sel: [...sel].join('\u0001'), value: f.value, a: f.selectionStart, b: f.selectionEnd, dir: f.selectionDirection };
-    drawing = true; try { drawInspector(); } finally { drawing = false; }
-    if (!was || was.sel !== [...sel].join('\u0001')) return;
+    const inside = inspector.contains(f), other = inside && !key ? controlKey(f) : null;
+    drawing = true; try { drawInspector(); nameFields(); } finally { drawing = false; }
+    // a button or list that was redrawn keeps the focus; when it is gone (Delete), focus goes to the canvas, never to the page
+    if (inside && !key && !inspector.contains(document.activeElement)) { const g = other && inspector.querySelector(other); (g || canvas).focus({ preventScroll: true }); }
+    if (!was || was.sel !== [...sel].join('\u0001')) { if (key && document.activeElement === document.body) canvas.focus({ preventScroll: true }); return; }
     const g = inspector.querySelector(key); if (!g) return;
     g.value = was.value; g.focus({ preventScroll: true }); try { g.setSelectionRange(was.a, was.b, was.dir); } catch {}
     const p = pendingFields.get(f); if (p) { pendingFields.delete(f); pendingFields.set(g, p); p.field = g; }
@@ -686,12 +860,13 @@ export function mountBoard(host, ctx) {
     const ns = selNodes(), es = selEdges();
     if (!ns.length && !es.length) {
       inspector.innerHTML = `<h3 class="bd-ins-h">${tr('board.board')}</h3>
-        <p class="bd-ins-note">Double-click empty space to add a shape. Drag from the dots on a shape to connect it. Hold Space or the middle button to pan, ${esc(ctx.keyLabel('Mod'))} and scroll to zoom.</p>
+        <p class="bd-ins-note">${esc(tr('board.ins-mouse', { mod: ctx.keyLabel('Mod') }))}</p>
+        <p class="bd-ins-note">${esc(tr('board.ins-keys'))}</p>
         <div class="bd-ins-row"><button class="btn" type="button" data-ins="layout-lr">${tr('board.auto-layout-2')}</button><button class="btn" type="button" data-ins="layout-tb">${tr('board.auto-layout-3')}</button></div>
         ${doc.mode === 'inline' && !doc.readOnly ? `<h3 class="bd-ins-h">${tr('board.layout-in-code')}</h3><p class="bd-ins-note">${tr('board.separate-layout-help')}</p><div class="bd-ins-row"><button class="btn" type="button" data-ins="separate">${tr('board.separate-layout')}</button></div>` : ''}
         ${model.notes.length ? `<h3 class="bd-ins-h">${tr('board.notes')}</h3><ul class="bd-notes">${model.notes.map((x) => `<li><button type="button" class="bd-note" data-note="${esc(x.on[0] || '')}">${x.on.length ? `<b>${esc(x.on.join(', '))}</b> ` : ''}${esc(x.text)}${x.kind !== 'note' ? ` <span class="bd-note-kind">${esc(x.kind)}</span>` : ''}</button></li>`).join('')}</ul>` : ''}
-        <h3 class="bd-ins-h">${tr('board.in-code')}</h3>
-        <pre class="bd-cheat">api: component "Orders API"
+        <h3 class="bd-ins-h" id="${uid}-code">${tr('board.in-code')}</h3>
+        <pre class="bd-cheat" tabindex="0" role="region" aria-labelledby="${uid}-code">api: component "Orders API"
 db: cylinder "Orders DB" in backend
 a -> b "next"
 a -> b, c      ${tr('board.cheat-fanout')}
@@ -737,7 +912,8 @@ A o-- B   aggregation</pre>`;
       <div class="field"><label>${tr('board.text')}</label><div class="bd-ins-row"><select class="select" data-n="size"><option value="">${tr('board.13-pt')}</option>${[11, 12, 15, 18, 22, 28, 36].map((v) => `<option value="${v}">${v} pt</option>`).join('')}</select>
         <button class="rb" type="button" data-ins="bold" aria-pressed="${!!n.style.bold}" aria-label="${tr('board.bold')}">${icons.bold}</button>
         <select class="select" data-n="align"><option value="">${tr('board.center')}</option><option value="left">${tr('board.left')}</option><option value="right">${tr('board.right')}</option></select></div></div>
-      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span>${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${n.locked ? ' disabled' : ''}></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
+      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${n.locked ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
+      ${one && linkable(n) && !doc.readOnly ? `<div class="field"><label>${tr('board.connect-to')}</label><select class="select" data-connect><option value="">${tr('board.choose-a-shape')}</option>${model.nodes.filter((o) => o !== n && linkable(o)).map((o) => `<option value="${esc(o.id)}">${esc(nameOf(o))}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
       <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
@@ -767,6 +943,7 @@ A o-- B   aggregation</pre>`;
   });
   inspector.addEventListener('change', (e) => {
     const t = e.target;
+    if (t.matches('[data-connect]')) { const a = selNodes()[0]; if (a && t.value) connect(a.id, t.value); return; }
     if (doc.readOnly) return;
     if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
     if (t.matches('[data-n-parent]')) { const n = selNodes()[0]; return run([{ op: 'set_parent', id: n.id, parent: t.value || null }]); }
@@ -864,6 +1041,7 @@ A o-- B   aggregation</pre>`;
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) autoPos.clear();
+      if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
       const first = !text && !had, outside = !moved && had;

@@ -808,4 +808,7 @@ export default {
   "¥ Yen": "¥ Yen",
   "…": "…",
   "€ Euro": "€ Euro",
+  "Add sheet": "Aggiungi foglio",
+  "Cell address": "Indirizzo della cella",
+  "Named ranges": "Intervalli con nome",
 };

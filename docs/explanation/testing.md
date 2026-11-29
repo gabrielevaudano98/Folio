@@ -14,7 +14,7 @@ How Folio is checked, from a pure function to a packaged installer. Commands are
 | **MCP end to end** | Node and in-app | Every tool over stdio (and over HTTP with a running app), read-only switch, locked pages refuse AI writes (stdio direct, HTTP and relay, a lock set in the window applies at once), server version matches `package.json` | `mcp.test.mjs`, `mcp-gating.test.mjs`, `mcp-lock-app.test.mjs`, `stdio-binary.test.mjs` |
 | **Generated docs** | Node | `docs/reference/` matches the code; the source map lists every file | `scripts/docs-reference.mjs --check`, `docs-map.test.mjs` |
 | **In-app UI** | Electron under xvfb on Linux | Each feature driven in the real window, with the file on disk checked after | about 35 files: `pages`, `tables-ui`, `chips-ui`, `review-ui`, `canvas`, `arrange`, `text`, `motion`, `presenter`, `interop`, `templates`… |
-| **Accessibility** | In-app | axe-core on the shell; keyboard and names on the slide canvas | `a11y-ui.test.mjs`, `a11y-canvas.test.mjs` |
+| **Accessibility** | In-app | axe-core on the shell, the board and the spreadsheet; keyboard, names and no trap on the slide and board canvases ([audit](accessibility.md)) | `a11y-ui.test.mjs`, `a11y-canvas.test.mjs`, `a11y-board-sheet.test.mjs` |
 | **Performance** | In-app | 200-slide deck opens and edits within budget | `perf.test.mjs`; the full baseline is `scripts/perf.mjs` ([how-to](../how-to/measure-performance.md)) |
 | **Visual regression** | In-app, Linux only | Slide rendering, compared with pixelmatch against `test/visual/*.png` | `visual.test.mjs` |
 | **Smoke** | In-app | The app starts, opens every type, no console errors | `smoke.test.mjs` |
