@@ -327,6 +327,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   async function settle() { for (let i = 0; session && i < 360; i++) await new Promise((r) => setTimeout(r, 500)); }
 
   return {
+    installer,
     /** the display-media handler asks this: system sound is only given to the app page while it is starting a recording */
     allowLoopback: (frame) => !!session && (session.phase === 'starting' || session.phase === 'recording') && frame === getWin()?.webContents.mainFrame,
     active: () => !!session && ['starting', 'recording', 'transcribing'].includes(session.phase),

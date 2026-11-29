@@ -14,7 +14,7 @@ import { assertUnlocked } from '../locks.js';
 
 export const CLIENT = 'Folio chat';
 
-export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl }) {
+export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local }) {
   settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
   const keys = createKeyStore({ file: keyFile, safeStorage });
@@ -48,19 +48,26 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     allowWrite: () => !!settings.allowWrite, exists, isDir,
   });
 
-  function providerNow(key) {
+  async function providerNow(key) {
     const p = settings.chat.provider;
+    if (PROVIDERS[p].local) { // a model on this computer: the server is started on first use
+      const model = settings.chat.models.local;
+      if (!local || !model) throw new Error('Choose a model on this computer in Settings → AI.');
+      const { baseUrl, key: k } = await local.ensure(model);
+      return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl });
+    }
     return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl });
   }
   async function needKey() {
     const p = settings.chat.provider;
+    if (PROVIDERS[p].local) return '';
     const key = await keys.get(p);
     if (!key && !(p === 'openai' && settings.chat.openaiBase)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
     return key || '';
   }
 
   const state = async () => ({
-    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom }])),
+    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local }])),
     config: settings.chat, keys: await keys.status(), keychain: keys.available(), allowWrite: !!settings.allowWrite,
     busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null, conversations: settings.workspace ? await store.list() : [],
   });
@@ -75,10 +82,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (base !== undefined) c.openaiBase = base;
     saveSettings(); return state();
   });
-  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.set(provider, key); return state(); });
+  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); return state(); });
   h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); return state(); });
   h('chat:key-test', async () => {
-    const r = await providerNow(await needKey()).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
+    const r = await (await providerNow(await needKey())).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
@@ -97,7 +104,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null }; // reserved before any await, so two sends cannot both start
-    let provider; try { provider = providerNow(await needKey()); } catch (e) { run = null; throw e; }
+    let provider; try { provider = await providerNow(await needKey()); } catch (e) { run = null; throw e; }
     cur = cur || store.create();
     let system;
     try {

@@ -99,6 +99,13 @@ contextBridge.exposeInMainWorld('folio', {
   closeOk: () => ipcRenderer.send('app:close-ok'),
   closeCancel: () => ipcRenderer.send('app:close-cancel'),
   chat: {
+    local: {
+      state: () => call('chatlocal:state'),
+      install: (id, consent) => call('chatlocal:install', id, consent),
+      cancel: () => call('chatlocal:cancel'),
+      remove: (id) => call('chatlocal:remove', id),
+      choose: (id) => call('chatlocal:choose', id),
+    },
     state: () => call('chat:state'),
     config: (p) => call('chat:config', p),
     keySet: (p, k) => call('chat:key-set', p, k),

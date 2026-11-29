@@ -34,6 +34,7 @@ run('test/updater.test.mjs');
 run('test/mic-watch.test.mjs');
 run('test/threads.test.mjs');
 run('test/chat.test.mjs');
+run('test/chat-local.test.mjs');
 run('test/meeting.test.mjs'); // end to end; skips itself unless FOLIO_MEETING_E2E=1
 if (process.env.FOLIO_SKIP_UI !== '1' && (process.platform !== 'linux' || process.env.DISPLAY)) run('test/stdio-binary.test.mjs');
 if (process.env.FOLIO_SKIP_UI !== '1' && (process.platform !== 'linux' || process.env.DISPLAY)) run('test/canvas.test.mjs');

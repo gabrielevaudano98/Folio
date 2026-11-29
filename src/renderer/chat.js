@@ -103,7 +103,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <ul class="chat-ideas">${['chat.idea-1', 'chat.idea-2', 'chat.idea-3'].map((k) => `<li><button type="button" class="chat-idea" data-idea="${esc(tr(k))}">${esc(tr(k))}</button></li>`).join('')}</ul></div>`
       : `<div class="chat-empty"><h2>${esc(tr('chat.setup-title'))}</h2><p>${esc(tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
   }
-  const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
+  const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.providers[st.config.provider]?.local || st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
 
   /* ---------- state ---------- */
   function paintLayoutBtn() {
@@ -168,10 +168,49 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   };
 }
 
+/* ---------- Settings → AI chat: models on this computer ---------- */
+const gbOf = (b) => (b / 2 ** 30).toFixed(1);
+async function renderLocal(el, { folio, st, confirm, reload }) {
+  const L = await folio.chat.local.state();
+  const busy = L.models.some((m) => ['queued', 'downloading', 'verifying', 'unpacking'].includes(m.state));
+  const row = (m) => {
+    const rec = m.id === L.recommended, chosen = m.id === L.chosen && m.state === 'ready';
+    const fit = m.fit === 'slow' ? tr('chatlocal.slow') : '';
+    const action = m.state === 'ready' ? `<button class="btn ${chosen ? '' : 'btn-primary'}" type="button" data-use="${esc(m.id)}" ${chosen ? 'disabled' : ''}>${esc(chosen ? tr('chatlocal.in-use') : tr('chatlocal.use'))}</button><button class="btn" type="button" data-rm="${esc(m.id)}">${esc(tr('chatlocal.remove'))}</button>`
+      : ['queued', 'downloading', 'verifying', 'unpacking'].includes(m.state) ? `<button class="btn" type="button" data-cancel>${esc(tr('chatlocal.cancel'))}</button>`
+      : m.fit === 'no' ? `<span class="row-sub">${esc(tr('chatlocal.too-big'))}</span>`
+      : `<button class="btn ${rec ? 'btn-primary' : ''}" type="button" data-get="${esc(m.id)}">${esc(tr('chatlocal.get', { size: gbOf(m.bytes) }))}</button>`;
+    const pct = m.state === 'downloading' && m.done ? ` · ${Math.round((m.done / m.bytes) * 100)}%` : ''; // a number the code computed, then escaped like everything else
+    return `<div class="row"><div class="row-main"><span class="row-title">${esc(m.name)}${rec ? ` <span class="chip">${esc(tr('chatlocal.recommended'))}</span>` : ''}</span>
+      <span class="row-sub">${esc(m.note)} ${esc(tr('chatlocal.needs', { ram: m.ramGB, license: m.license }))} ${esc(fit)}${esc(pct)}</span></div>${action}</div>`;
+  };
+  el.innerHTML = `<h3>${esc(tr('chat.settings-title'))}</h3><p class="group-note">${esc(tr('chat.settings-note'))}</p><div class="rows">
+    <div class="row"><div class="row-main"><label class="row-title" for="cs-provider">${esc(tr('chat.provider'))}</label></div>
+      <select class="select" id="cs-provider">${Object.entries(st.providers).map(([id, v]) => `<option value="${id}" ${id === st.config.provider ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
+    <div class="row"><div class="row-main"><span class="row-title">${esc(tr('chatlocal.your-computer'))}</span><span class="row-sub">${esc(tr('chatlocal.facts', { cores: L.facts.cores, ram: L.facts.ramGB, disk: L.facts.freeDiskGB ?? '?' }))}</span></div></div>
+    ${L.models.map(row).join('') || `<div class="row"><span class="row-sub">${esc(tr('chatlocal.none'))}</span></div>`}
+    <div class="row"><div class="row-main"><span class="row-sub" id="cs-status" role="status" aria-live="polite"></span></div></div></div>
+    <p class="group-note">${esc(tr('chatlocal.privacy'))}</p>`;
+  const say = (m, bad) => { const s = el.querySelector('#cs-status'); s.textContent = m; s.dataset.bad = String(!!bad); };
+  const guard = async (fn) => { try { await fn(); } catch (e) { say(e.message, true); } };
+  el.querySelector('#cs-provider').onchange = (e) => guard(async () => { await folio.chat.config({ provider: e.target.value }); await reload(); });
+  el.querySelectorAll('[data-get]').forEach((b) => b.addEventListener('click', () => guard(async () => {
+    const m = L.models.find((x) => x.id === b.dataset.get);
+    if (!(await confirm({ title: tr('chatlocal.confirm-title', { name: m.name, size: gbOf(m.bytes) }), body: tr('chatlocal.confirm', { license: m.license }), action: tr('chatlocal.download') }))) return; // consent: nothing is downloaded without this
+    say(tr('chatlocal.downloading')); folio.chat.local.install(m.id, true).then(reload, (e) => say(e.message, true));
+    setTimeout(reload, 800);
+  })));
+  el.querySelectorAll('[data-use]').forEach((b) => b.addEventListener('click', () => guard(async () => { await folio.chat.local.choose(b.dataset.use); await reload(); })));
+  el.querySelectorAll('[data-rm]').forEach((b) => b.addEventListener('click', () => guard(async () => { await folio.chat.local.remove(b.dataset.rm); await reload(); })));
+  el.querySelector('[data-cancel]')?.addEventListener('click', () => guard(async () => { await folio.chat.local.cancel(); await reload(); }));
+  if (busy && el.isConnected) setTimeout(() => { if (el.isConnected && el.querySelector('[data-cancel]')) reload(); }, 1500); // progress while a download runs
+}
+
 /* ---------- Settings → AI chat ---------- */
-export async function renderSettings(el, { folio, toast }) {
+export async function renderSettings(el, { folio, toast, confirm }) {
   const load = async () => {
     const st = await folio.chat.state(); const c = st.config; const p = c.provider; const prov = st.providers[p]; const key = st.keys[p];
+    if (prov.local) return renderLocal(el, { folio, st, confirm, reload: load });
     el.innerHTML = `<h3>${esc(tr('chat.settings-title'))}</h3><p class="group-note">${esc(tr('chat.settings-note'))}</p><div class="rows">
       <div class="row"><div class="row-main"><label class="row-title" for="cs-provider">${esc(tr('chat.provider'))}</label></div>
         <select class="select" id="cs-provider">${Object.entries(st.providers).map(([id, v]) => `<option value="${id}" ${id === p ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>

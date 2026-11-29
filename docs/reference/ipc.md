@@ -94,6 +94,11 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `answer` | message | `ai:answer` | `src/main/main.js` |
 | `closeOk` | message | `app:close-ok` | `src/main/main.js` |
 | `closeCancel` | message | `app:close-cancel` | `src/main/main.js` |
+| `chat.state` | request | `chatlocal:state` | **missing** |
+| `chat.install` | request | `chatlocal:install` | **missing** |
+| `chat.cancel` | request | `chatlocal:cancel` | **missing** |
+| `chat.remove` | request | `chatlocal:remove` | **missing** |
+| `chat.choose` | request | `chatlocal:choose` | **missing** |
 | `chat.state` | request | `chat:state` | `src/main/chat/service.js` |
 | `chat.config` | request | `chat:config` | `src/main/chat/service.js` |
 | `chat.keySet` | request | `chat:key-set` | `src/main/chat/service.js` |

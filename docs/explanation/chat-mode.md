@@ -93,12 +93,19 @@ adds a subscription route only where the provider's own terms say it is fine.
 
 ## Local models (phase 2b)
 
-A simple flow to download a model and run it inside Folio, reusing the pinned-download and `llama-server` machinery of the
-meeting notes ([ADR 0005](../adr/0005-optional-components-are-downloaded.md), [ADR 0007](../adr/0007-llama-server-for-notes.md)).
-At first use Folio reads the computer's cores, RAM and free disk (no special permission), recommends a model, and asks before
-downloading. The catalogue holds at least 12 open models in quantised GGUF form, from a 1B-class model that runs on a dual-core
-PC with 8 GB of RAM up to larger ones for strong machines, each pinned by address and SHA-256, with licence shown. Tool
-calling quality drops with size, so small models start in a read-and-suggest mode and the UI says so. Tracked in [#115](https://github.com/gabrielevaudano98/folio/issues/115).
+Settings → AI → "On this computer" downloads a model and runs it inside Folio, reusing the pinned-download and `llama-server`
+machinery of the meeting notes ([ADR 0005](../adr/0005-optional-components-are-downloaded.md), [ADR 0007](../adr/0007-llama-server-for-notes.md)).
+Folio reads the computer's cores, RAM and free disk (no special permission, nothing sent anywhere), marks the models that fit,
+recommends one, and downloads only after the person confirms. The catalogue (`src/main/chat/local/catalog.js`) holds 15
+open models in Q4_K_M GGUF form, from 0.6B to 14B parameters; nine need 4 GB of memory or less, so they run on a dual-core PC
+with 8 GB. Each is pinned by an immutable Hugging Face revision, SHA-256 and size, with its licence shown; an entry that is not
+fully pinned is never offered. The pins were read from Hugging Face's own file records by a one-off script (in the history of PR #125, commit 'Pin chat models'); adding a model means pinning it the same way and reviewing the hash.
+
+The server is the chat's OpenAI-compatible provider `local`: it starts on the first question, listens on 127.0.0.1 only
+behind a random key, is reused, stops after ten idle minutes, when the model is removed and when Folio quits. Memory
+budget: 60% of installed memory, capped by what is free. The window may stay at 8k tokens of context, so long conversations
+are trimmed sooner than with cloud models. Small models are weaker at tool calls; the settings text says so, and every risky
+step still needs approval. Tracked in [#115](https://github.com/gabrielevaudano98/folio/issues/115).
 
 ## Experience
 

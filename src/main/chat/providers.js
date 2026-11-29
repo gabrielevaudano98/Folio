@@ -10,9 +10,10 @@ export const PROVIDERS = {
   google: { label: 'Google', host: 'https://generativelanguage.googleapis.com', models: [], custom: false },
   // OpenAI-compatible services with a fixed address: the same adapter, their own key
   openrouter: { label: 'OpenRouter', host: 'https://openrouter.ai/api/v1', models: [], custom: false, wire: 'openai' },
+  local: { label: 'On this computer', host: 'http://127.0.0.1', models: [], custom: false, wire: 'openai', local: true },
   xai: { label: 'xAI (Grok)', host: 'https://api.x.ai/v1', models: [], custom: false, wire: 'openai' },
 };
-export const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: '', google: '', openrouter: '', xai: '' };
+export const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: '', google: '', openrouter: '', xai: '', local: '' };
 
 export class ProviderError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 
