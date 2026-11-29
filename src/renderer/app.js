@@ -2599,7 +2599,7 @@ const COMMANDS = [
   { id: 'name-version', title: 'Name the current version…', key: 'Mod+Alt+Shift+S', run: () => nameCurrentVersion() },
   { id: 'export', title: 'Export…', key: 'Mod+Shift+E', run: () => openExport() },
   { id: 'export-docx', title: 'Export as Word…', run: () => exportAs('docx') },
-  { id: 'import-document', title: 'Import Word or HTML as a page…', run: () => importDocument() },
+  { id: 'import-document', title: 'Import a document or another app’s export (Word, HTML, Markdown, Notion, Evernote, OPML)…', run: () => importDocument() },
   { id: 'paste-plain', title: 'Paste as plain text', key: 'Mod+Shift+V', run: () => pastePlain() },
   { id: 'export-html', title: 'Export as HTML…', run: () => exportAs('html') },
   { id: 'export-md', title: 'Export as portable Markdown…', run: () => exportAs('md') },
@@ -2786,9 +2786,45 @@ function openExport() {
   sync(); d.showModal(); d.querySelector('button[type=submit]').focus();
 }
 const exportText = (t, o) => (o?.review === 'clean' ? cleanCm(t.text) : t.text);
+/** a new page at rel, or rel with " 2", " 3"… when that name is taken; returns the path written */
+async function createFree(rel, content) {
+  const stemRel = rel.replace(/\.md$/i, '');
+  for (let i = 1; i < 500; i++) { const p = i === 1 ? `${stemRel}.md` : `${stemRel} ${i}.md`; const made = await folio.create(p, content).catch((e) => (/already exists/i.test(e.message) ? null : Promise.reject(e))); if (made) return made; }
+  throw new Error(tr('app.could-not-create-the-page'));
+}
+/* exports of other apps (Evernote notes, a Notion workspace): a folder named after the file, one page per note or page */
+async function importMany(r) {
+  const dir = (await folio.mkdir(r.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Import').catch(() => r.name)); let first = null, n = 0;
+  if (r.notes) for (const note of r.notes) {
+    const { markdown } = htmlToMarkdown(note.html, { source: 'web' });
+    const head = note.created ? `---\ncreated: ${note.created}\n---\n\n` : '';
+    const p = await createFree(`${dir}/${note.name}.md`, `${head}# ${note.name}\n\n${markdown.trim()}\n`); first ||= p; n++;
+  }
+  if (r.pages) {
+    const files = new Map((r.files || []).map((f) => [f.path, f.bytes]));
+    for (const pg of r.pages) {
+      let body = /^#\s/.test(pg.markdown) ? pg.markdown : `# ${pg.path.split('/').pop().replace(/\.md$/i, '')}\n\n${pg.markdown}`;
+      const p = await createFree(`${dir}/${pg.path}`, body.endsWith('\n') ? body : body + '\n'); first ||= p; n++;
+      // pictures and files the page points at go into its .asset folder, as when they are dropped on it
+      const at = pg.path.split('/').slice(0, -1); let changed = false;
+      for (const m of [...body.matchAll(/(!?)\[[^\]\n]*\]\(([^)\s]+)\)/g)]) {
+        let rel; try { rel = decodeURI(m[2]); } catch { continue; }
+        const key = [...at, ...rel.split('/')].reduce((a, s) => (s === '..' ? a.slice(0, -1) : s === '.' ? a : [...a, s]), []).join('/');
+        const bytes = files.get(key); if (!bytes) continue;
+        const saved = await folio.saveImage(p, key.split('/').pop(), bytes).catch(() => null); if (!saved) continue;
+        body = body.split(`](${m[2]})`).join(`](${encodeURI(saved)})`); changed = true;
+      }
+      if (changed) await folio.write(p, body.endsWith('\n') ? body : body + '\n');
+    }
+  }
+  await refreshTree(); if (first) openFile(first);
+  toast(tr('app.imported-n-pages', { n, name: r.name }));
+}
 async function importDocument() {
   try {
     const r = await folio.importDocument(); if (!r) return;
+    if (r.notes || r.pages) return await importMany(r);
+    if (typeof r.markdown === 'string') { const body = /^\s*(---\n[\s\S]*?\n---\n\s*)?#\s/.test(r.markdown) ? r.markdown : `# ${r.name}\n\n${r.markdown}`; const p = await createFree(`${r.name}.md`, body.endsWith('\n') ? body : body + '\n'); await refreshTree(); openFile(p); return toast(`Imported ${r.name}.`); }
     const { markdown, images } = htmlToMarkdown(r.html, { source: 'web' });
     const rel = `${r.name}.md`; let md = markdown;
     const target = await folio.create(rel, `# ${r.name}\n\n`).catch(() => null);
@@ -3194,7 +3230,8 @@ function bindChrome() {
       { label: tr('app.duplicate'), run: () => duplicatePath(p, true) },
       { label: tr('app.move-to'), run: () => moveToPicker(p, true) }, '-',
       { label: tr('app.rename'), run: () => renamePath(p, true) },
-      { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) }, '-',
+      { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
+      { label: tr('app.export-folder'), run: () => folio.exportFolder(p).then((r) => r && toast(tr('app.exported-folder', { n: r.pages }))).catch((err) => toast(err.message, { kind: 'error' })) }, '-',
       { label: tr('app.move-to-trash'), danger: true, run: () => trashPath(p, true) }], at); }
     else if (S.workspace) showMenu(null, [{ label: tr('app.new-note'), run: () => newNote('') }, { label: tr('app.new-folder'), run: () => newFolder('') }], at);
   });

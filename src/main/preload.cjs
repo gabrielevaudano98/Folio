@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld('folio', {
   historyCreators: () => call('history:creators'),
   readClipboard: () => call('clipboard:read'),
   importDocument: () => call('import:document'),
+  exportFolder: (rel) => call('export:folder', rel),
   exportHtml: (p, html) => call('export:html', p, html),
   exportPdf: (p, html, o) => call('export:pdf', p, html, o),
   exportBinary: (p, ext, bytes) => call('export:binary', p, ext, bytes),

@@ -1,0 +1,47 @@
+// Importers (src/main/importers.js): WorkFlowy/OPML outlines, Evernote .enex notes, Notion Markdown & CSV zips. Local
+// files only; the app writes the pages. Each converter is checked on a small export of the real shape.
+import assert from 'node:assert/strict';
+import JSZip from 'jszip';
+import { opmlToMarkdown, enexNotes, notionPages, notionMarkdown, pageName } from '../src/main/importers.js';
+
+let n = 0; const ok = (m) => { n++; console.log('  ✓', m); };
+console.log('\nimporters');
+const opml = `<?xml version="1.0"?><opml version="2.0"><head><title>Trip &amp; plans</title></head><body>
+<outline text="Book flights" _complete="true"/><outline text="Pack" _note="Light bag&#10;Two shirts"><outline text="Passport"/><outline text="Charger"><outline text="USB-C"/></outline></outline><outline text="Hotel"/></body></opml>`;
+assert.deepEqual(opmlToMarkdown(opml), { name: 'Trip & plans', markdown: '# Trip & plans\n\n- [x] Book flights\n- Pack\n  Light bag\n  Two shirts\n  - Passport\n  - Charger\n    - USB-C\n- Hotel\n' });
+ok('OPML: the outline becomes a nested list, notes under their item, completed items done to-dos');
+
+const enex = `<?xml version="1.0"?><en-export><note><title>Shopping / week 3</title><created>20240131T101500Z</created><content><![CDATA[<?xml version="1.0"?><!DOCTYPE en-note><en-note><div><en-todo checked="true"/>Milk</div><div><en-todo/>Bread</div><p>See <b>this</b></p><en-media type="image/png" hash="ab"/></en-note>]]></content></note><note><title></title><content><![CDATA[<en-note>Plain</en-note>]]></content></note></en-export>`;
+const notes = enexNotes(enex);
+assert.equal(notes.length, 2); assert.equal(notes[0].name, 'Shopping week 3'); assert.equal(notes[0].created, '2024-01-31');
+assert.match(notes[0].html, /<ul><li><input type="checkbox" checked>Milk<\/li><\/ul><ul><li><input type="checkbox">Bread<\/li><\/ul><p>See <b>this<\/b><\/p>/);
+assert.match(notes[0].html, /1 attachment not imported/); assert.doesNotMatch(notes[0].html, /en-media|en-todo/);
+assert.deepEqual([notes[1].name, notes[1].html], ['Untitled', 'Plain']);
+ok('ENEX: one page per note, named by its title (no path characters), its date, to-dos as task items, attachments said not imported');
+
+assert.equal(notionMarkdown('See [Child](Plan%200123456789abcdef0123456789abcdef/Child%20fedcba9876543210fedcba9876543210.md), [web](https://x.org/a.md) and ![p](Plan%200123456789abcdef0123456789abcdef/photo.png)'),
+  'See [[Child]], [web](https://x.org/a.md) and ![p](Plan/photo.png)');
+assert.equal(notionMarkdown('[Other name](Other%200000000000000000000000000000000a.md)'), '[[Other|Other name]]');
+const zip = new JSZip();
+zip.file('Plan 0123456789abcdef0123456789abcdef.md', '# Plan\n\nGo to [Child](Plan%200123456789abcdef0123456789abcdef/Child%20fedcba9876543210fedcba9876543210.md).\n\n![p](Plan%200123456789abcdef0123456789abcdef/photo.png)\n');
+zip.file('Plan 0123456789abcdef0123456789abcdef/Child fedcba9876543210fedcba9876543210.md', '# Child\n\nHi\n');
+zip.file('Plan 0123456789abcdef0123456789abcdef/photo.png', new Uint8Array([137, 80, 78, 71]));
+zip.file('../evil.md', 'x');
+const r = await notionPages(await JSZip.loadAsync(await zip.generateAsync({ type: 'uint8array' })));
+assert.deepEqual(r.pages.map((p) => p.path).sort(), ['Plan.md', 'Plan/Child.md', 'evil.md']); // ../ is dropped: the page lands inside the import folder
+assert.equal(r.pages.find((p) => p.path === 'Plan.md').markdown, '# Plan\n\nGo to [[Child]].\n\n![p](Plan/photo.png)\n');
+assert.deepEqual(r.files.map((f) => [f.path, f.bytes.length]), [['Plan/photo.png', 4]]);
+const outer = new JSZip(); outer.file('Export-1.zip', await zip.generateAsync({ type: 'uint8array' }));
+assert.equal((await notionPages(await JSZip.loadAsync(await outer.generateAsync({ type: 'uint8array' })))).pages.length, 3);
+const many = new JSZip(); for (let i = 0; i < 6; i++) many.file(`p${i}.md`, 'x');
+await assert.rejects(notionPages(await JSZip.loadAsync(await many.generateAsync({ type: 'uint8array' })), { maxFiles: 5 }), /more than 5/);
+ok('Notion zip: names lose their ids, sub-pages keep their folder, links between pages become [[wiki links]], pictures their new path; nested zip read, ../ kept inside, size and count capped');
+assert.equal(pageName('  a/b:c*?  '), 'a b c'); assert.equal(pageName('...'), 'Untitled');
+ok('page names carry no path characters');
+const { linkPages, folderIndex } = await import('../src/main/folder-export.js');
+const pages = ['Plan.md', 'Plan/Child.md', 'Notes/Ideas.md'];
+assert.equal(linkPages('See [[Child]], [[Ideas|my ideas]], [[Plan#Next steps]], ![[Child]] and [[Elsewhere]].', 'Plan/Child.md', pages),
+  'See [Child](Child.md), [my ideas](../Notes/Ideas.md), [Plan](../Plan.md#next-steps), ![[Child]] and [[Elsewhere]].');
+assert.equal(folderIndex('Work', pages), '# Work\n\n- Notes\n  - [Ideas](Notes/Ideas.md)\n- [Plan](Plan.md)\n  - [Child](Plan/Child.md)\n');
+ok('folder export: [[links]] to exported pages become relative links (others and embeds stay); the index nests sub-pages, folders without a page are plain items');
+console.log(`${n} importer checks passed`);

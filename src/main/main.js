@@ -24,6 +24,8 @@ import { startQa, pollQa, stopQa } from './qa.js';
 import { mayUse } from './permissions.js';
 import { assertPublicHost } from './netguard.js';
 import { fetchBookmark } from './bookmark.js';
+import { opmlToMarkdown, enexNotes, notionPages } from './importers.js';
+import { exportFolder } from './folder-export.js';
 import { pageIconOf } from '../renderer/page-icon-of.js';
 import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
@@ -536,13 +538,18 @@ h('fs:save-copy', async (rel) => {
 h('shell:open-file', async (rel) => { const abs = notes.resolve(rel, { allowAsset: true }); if (!mayOpenWithSystem(abs)) throw new Error('Folio opens documents and media only, not programs or scripts.'); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.'); const err = await shell.openPath(abs); if (err) throw new Error(err); return true; });
 h('clipboard:write', (text) => clipboard.writeText(text));
 h('clipboard:read', async () => ({ text: await clipboard.readText(), html: typeof clipboard.readHTML === 'function' ? clipboard.readHTML() : '' })); // Electron 45: readText is async, readHTML is gone
-/* Word and HTML documents become pages: Word is read here with mammoth, the renderer turns the HTML into Markdown */
+/* Word and HTML documents become pages: Word is read here with mammoth, the renderer turns the HTML into Markdown. Exports
+   of other apps too (importers.js): WorkFlowy .opml, Evernote .enex, Notion .zip, Dropbox Paper and Quip .md */
 h('import:document', async () => {
-  const pick = !app.isPackaged && process.env.FOLIO_IMPORT_FILE ? { filePaths: [process.env.FOLIO_IMPORT_FILE] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Import a document'), properties: ['openFile'], filters: [{ name: tl('dlg', 'Documents'), extensions: ['docx', 'html', 'htm'] }] });
+  const pick = !app.isPackaged && process.env.FOLIO_IMPORT_FILE ? { filePaths: [process.env.FOLIO_IMPORT_FILE] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Import a document'), properties: ['openFile'], filters: [{ name: tl('dlg', 'Documents'), extensions: ['docx', 'html', 'htm', 'md', 'markdown', 'opml', 'enex', 'zip'] }] });
   const f = pick.filePaths?.[0]; if (pick.canceled || !f) return null;
   const st = await fs.stat(f); if (st.size > 60 * 1024 * 1024) throw new Error('That file is larger than 60 MB.');
-  const name = path.basename(f).replace(/\.(docx|html?)$/i, '');
+  const name = path.basename(f).replace(/\.(docx|html?|md|markdown|opml|enex|zip)$/i, '');
   if (/\.html?$/i.test(f)) return { name, html: await fs.readFile(f, 'utf8'), messages: [] };
+  if (/\.(md|markdown)$/i.test(f)) return { name, markdown: await fs.readFile(f, 'utf8'), messages: [] };
+  if (/\.opml$/i.test(f)) return { ...opmlToMarkdown(await fs.readFile(f, 'utf8')), messages: [] };
+  if (/\.enex$/i.test(f)) return { name, notes: enexNotes(await fs.readFile(f, 'utf8')), messages: [] };
+  if (/\.zip$/i.test(f)) { const { default: JSZip } = await import('jszip'); return { name, ...(await notionPages(await JSZip.loadAsync(await fs.readFile(f)))), messages: [] }; }
   const { default: mammoth } = await import('mammoth');
   const r = await mammoth.convertToHtml({ buffer: await fs.readFile(f) }, {
     styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => p > em:fresh", "p[style-name='Quote'] => blockquote > p:fresh", "p[style-name='Intense Quote'] => blockquote > p:fresh", "r[style-name='Code'] => code", "p[style-name='Code'] => pre:separator('\\n')", 'highlight => mark'],
@@ -551,6 +558,18 @@ h('import:document', async () => {
   return { name, html: r.value, messages: r.messages.filter((m) => m.type === 'warning').slice(0, 5).map((m) => m.message) };
 });
 
+/* a folder and its sub-pages as plain Markdown files with an index.md (folder-export.js), into a new folder the person picks */
+h('export:folder', async (rel) => {
+  const abs = notes.resolve(rel, { notRoot: true }); if (!(await fs.stat(abs)).isDirectory()) throw new Error('That is not a folder.');
+  const name = path.basename(abs);
+  const parent = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? process.env.FOLIO_EXPORT_DIR : (await dialog.showOpenDialog(win, { title: tl('dlg', 'Export folder'), properties: ['openDirectory', 'createDirectory'] })).filePaths?.[0];
+  if (!parent) return null;
+  let dest = path.join(parent, name); for (let i = 2; fss.existsSync(dest); i++) dest = path.join(parent, `${name} ${i}`);
+  if (dest === abs || dest.startsWith(abs + path.sep)) throw new Error('Pick a folder outside the one you export.');
+  const n = await exportFolder(abs, dest, name);
+  if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(path.join(dest, 'index.md'));
+  return { dest, pages: n };
+});
 h('export:html', async (rel, html) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: rel.replace(/\.\w+$/, '.html').split('/').pop(), filters: [{ name: 'HTML', extensions: ['html'] }] });
   if (r.canceled) return null;
