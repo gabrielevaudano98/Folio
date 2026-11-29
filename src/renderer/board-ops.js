@@ -1,10 +1,11 @@
 // Folio — operations on a board model, addressed by id. The canvas, the code view, MCP (apply_board_ops) and undo all
 // speak this one language: applyOps(model, ops) → { model, inverse, created }. A batch is all or nothing: the first
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
-import { SHAPES, ARROWS, CONTAINERS, defaultSize, fitAuto, autoLayout, LAYOUT_ENGINE } from './board-core.js';
+import { ENGINES } from './board-layout.js';
+import { SHAPES, ARROWS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'draw', 'update_drawing', 'erase', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'restore'];
 const MARKERS = ['arrow', 'open', 'triangle', 'diamond', 'diamondOpen', 'circle'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -222,6 +223,12 @@ export function applyOps(model, ops, opts = {}) {
       }
       case 'set_parent': { const n = nodeOf(op.id); touchN(n.id); n.parent = parentOk(n.id, op.parent ?? op.in ?? null); break; }
       case 'lock': for (const id of ids(op.id ?? op.ids)) { const n = nodeOf(id); touchN(n.id); n.locked = op.locked !== false; } break;
+      case 'collapse': {
+        // a collapsed container is drawn small with a count; what is in it keeps its place, so expanding gives it back
+        const list = ids(op.id ?? op.ids); if (!list.length) fail('name the container with id or ids');
+        for (const id of list) { const n = nodeOf(id); if (!CONTAINERS.includes(n.shape)) fail(`${id} is a ${n.shape}, not a container`); touchN(n.id); n.collapsed = op.collapsed !== false; }
+        break;
+      }
       case 'set_data': { const n = nodeOf(op.id); touchN(n.id); n.data = op.replace ? attrs(op.data, {}, 'data') : attrs(op.data, n.data, 'data'); break; }
       case 'front': case 'back': {
         const pick = new Set(ids(op.id ?? op.ids).map((id) => nodeOf(id).id));
@@ -237,15 +244,17 @@ export function applyOps(model, ops, opts = {}) {
       case 'layout': {
         const dir = op.dir || m.settings?.direction || 'LR';
         if (!['LR', 'RL', 'TB', 'BT'].includes(dir)) fail('dir is LR, RL, TB or BT');
+        const engine = op.engine || 'dagre';
+        if (!ENGINES[engine]) fail(`Unknown layout "${engine}"; use ${Object.keys(ENGINES).join(', ')}`, nearest(String(engine), Object.keys(ENGINES)));
         const all = op.scope !== 'auto';
         const pinnedLocked = m.nodes.filter((n) => n.locked && !opts.force);
         for (const n of m.nodes) touchN(n.id);
         const keep = new Map(pinnedLocked.map((n) => [n.id, [n.x, n.y, n.auto]]));
         const wasAuto = new Set(m.nodes.filter((n) => n.auto || n.x == null).map((n) => n.id));
-        autoLayout(m, { dir, all });
+        autoLayout(m, { dir, all, engine });
         for (const [id, [x, y, auto]] of keep) { const n = m.nodes.find((q) => q.id === id); n.x = x; n.y = y; n.auto = auto; }
         if (!all) for (const n of m.nodes) if (wasAuto.has(n.id) && !keep.has(n.id)) pin(n);
-        if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine: LAYOUT_ENGINE.engine, version: LAYOUT_ENGINE.version, dir }; }
+        if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine, version: ENGINES[engine].version, dir }; }
         break;
       }
       case 'draw': case 'update_drawing': case 'erase': {
@@ -320,7 +329,7 @@ export function summarize(before, after) {
   const bE = new Map(before.edges.map((e) => [e.key, e])), aE = new Map(after.edges.map((e) => [e.key, e]));
   const J = (v) => JSON.stringify(v ?? null);
   const s = { added: [], removed: [], changed: [], moved: [], connected: [], disconnected: [], reconnected: [] };
-  for (const [id, n] of aN) { const b = bN.get(id); if (!b) s.added.push(id); else { if (['shape', 'label', 'parent', 'tags', 'data', 'body', 'style', 'locked'].some((f) => J(n[f]) !== J(b[f]))) s.changed.push(id); if (!n.auto && (n.x !== b.x || n.y !== b.y || n.w !== b.w || n.h !== b.h || b.auto)) s.moved.push(id); } }
+  for (const [id, n] of aN) { const b = bN.get(id); if (!b) s.added.push(id); else { if (['shape', 'label', 'parent', 'tags', 'data', 'body', 'style', 'locked', 'collapsed'].some((f) => J(n[f]) !== J(b[f]))) s.changed.push(id); if (!n.auto && (n.x !== b.x || n.y !== b.y || n.w !== b.w || n.h !== b.h || b.auto)) s.moved.push(id); } }
   for (const id of bN.keys()) if (!aN.has(id)) s.removed.push(id);
   const name = (e) => `${e.from} ${e.op} ${e.to}${e.id ? ` (=${e.id})` : ''}`;
   for (const [k, e] of aE) { const b = bE.get(k); if (!b) s.connected.push(name(e)); else if (['from', 'to', 'op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via', 'id'].some((f) => J(e[f]) !== J(b[f]))) s.reconnected.push(name(e)); }

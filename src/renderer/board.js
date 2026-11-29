@@ -2,10 +2,10 @@
 // (board-doc.js) and the line-preserving writer saves only what changed: moving a shape touches its view line, renaming
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
-import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg } from './board-render.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { perDoc } from './history.js';
 
@@ -234,6 +234,7 @@ export function mountBoard(host, ctx) {
     }
     const notes = model.notes.filter((x) => x.on.includes(n.id)).length;
     if (notes) inner += `<g class="b-note-mark" transform="translate(${n.w - 6},-6)"><circle r="8"/><text text-anchor="middle" y="3.5" font-size="10">${notes}</text></g>`;
+    if (n.hiddenCount) inner += countBadge(n);
     const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
     return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
@@ -253,31 +254,37 @@ export function mountBoard(host, ctx) {
     return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
   }
   let seqOf = new Map();
+  let vis = new Map(), hiddenIds = new Set(), obstacles = [];
+  const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
   function edgeMarkup(e) {
-    const a = node(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = node(e.to) || ghosts.nodes.find((n) => n.id === e.to);
+    const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
     if (!a || !b) return '';
     const s = styleOf(e);
-    const { d, mid } = edgePath(a, b, { ...e, style: s, seq: seqOf.get(e.key) });
+    const { d, mid } = edgePath(a, b, { ...e, style: s, seq: seqOf.get(e.key) }, obstacles);
     const label = e.label ? (() => {
       measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '12px -apple-system, "Segoe UI", sans-serif';
       const w = measureCtx.measureText(e.label).width + 10;
       return `<rect class="b-elabel-bg" x="${mid[0] - w / 2}" y="${mid[1] - 10}" width="${w}" height="20" rx="4"/><text class="b-text" x="${mid[0]}" y="${mid[1] + 4}" text-anchor="middle" font-size="12">${esc(e.label)}</text>`;
     })() : '';
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.indexOf(e)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">
+    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.findIndex((x) => x.key === e.key)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">
       <path class="b-edge-hit" d="${d}"/>
       <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
       ${label}</g>`;
   }
   function render() {
     // messages between lifelines are laid out at draw time (lifelines drawn longer, activation bars on top)
-    const drawn = { nodes: [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' ? { ...n } : n)), edges: model.edges.map((e) => ({ ...e })) };
+    // a collapsed container hides what is in it and is drawn small; its connectors end at it
+    const drawn = { nodes: [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: model.edges.map((e) => ({ ...e })) };
+    hiddenIds = applyCollapse(drawn) || new Set();
+    vis = new Map(drawn.nodes.map((n) => [n.id, n]));
+    obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
     seqOf = new Map(drawn.edges.filter((e) => e.seq).map((e) => [e.key, e.seq]));
     const all = drawn.nodes;
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
-    edgesG.innerHTML = [...model.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
+    edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = model.drawings.map(drawingMarkup).join('');
     applyView(); drawOverlay(); renderInspector(); renderBanner();
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
@@ -314,18 +321,18 @@ export function mountBoard(host, ctx) {
   }
   function drawOverlay(hoverId) {
     let h = '';
-    const nodesSel = [...sel].filter((s) => !s.startsWith('e:')).map(node).filter(Boolean);
+    const nodesSel = [...sel].filter((s) => !s.startsWith('e:') && !s.startsWith('d:') && !hiddenIds.has(s)).map(vnode).filter(Boolean);
     if (nodesSel.length === 1) {
       const n = nodesSel[0], hs = 7 / view.k;
       h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
-      if (!n.locked) for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
+      if (!n.locked && !n.collapsed) for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
     } else for (const n of nodesSel) h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
     for (const n of nodesSel.filter((x) => x.locked)) h += `<g class="bd-lock" transform="translate(${n.x + n.w + 4 / view.k},${n.y - 14 / view.k}) scale(${1 / view.k})"><rect x="0" y="5" width="10" height="8" rx="1.5"/><path d="M2.5,5 V3.5 a2.5,2.5 0 0 1 5,0 V5"/></g>`;
     for (const s of sel) if (s.startsWith('d:')) { const d = model.drawings.find((x) => x.id === s.slice(2)); if (d) { const b = drawingBox(d); h += `<rect class="bd-sel" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" style="stroke-width:${1.5 / view.k}"/>`; } }
     // one selected connector: its ends (drag to reconnect), waypoints (drag; double-click removes) and a + on each segment (drag to add)
     const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
-    if (es.length === 1 && !nodesSel.length && !doc.readOnly && !seqOf.has(es[0].key) && node(es[0].from) && node(es[0].to)) {
-      const e = es[0], pts = edgeAnchors(node(e.from), node(e.to), e), r = 5 / view.k, sw = `stroke-width:${1.5 / view.k}`;
+    if (es.length === 1 && !nodesSel.length && !doc.readOnly && !seqOf.has(es[0].key) && node(es[0].from) && node(es[0].to) && !hiddenIds.has(es[0].from) && !hiddenIds.has(es[0].to)) {
+      const e = es[0], pts = edgeAnchors(vnode(e.from), vnode(e.to), e), r = 5 / view.k, sw = `stroke-width:${1.5 / view.k}`;
       for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
       pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
       for (const [end, [x, y]] of [['from', pts[0]], ['to', pts.at(-1)]]) h += `<circle class="bd-end" data-end="${end}" cx="${x}" cy="${y}" r="${r * 1.2}" style="${sw}"><title>${esc(tr('board.connector-reconnect'))}</title></circle>`;
@@ -420,7 +427,7 @@ export function mountBoard(host, ctx) {
     if (!n && !ed) return;
     let box;
     if (n) { const lb = ['class', 'interface', 'table', 'note'].includes(n.shape) ? { x: 0, y: 0, w: n.w, h: Math.max(n.h, 80) } : labelBox(n); box = { x: n.x + lb.x, y: n.y + lb.y, w: Math.max(lb.w, 120), h: Math.max(lb.h, 36) }; }
-    else { const { mid } = edgePath(node(ed.from), node(ed.to), { ...ed, style: styleOf(ed), seq: seqOf.get(ed.key) }); box = { x: mid[0] - 70, y: mid[1] - 16, w: 140, h: 32 }; }
+    else { const { mid } = edgePath(vnode(ed.from), vnode(ed.to), { ...ed, style: styleOf(ed), seq: seqOf.get(ed.key) }, obstacles); box = { x: mid[0] - 70, y: mid[1] - 16, w: 140, h: 32 }; }
     Object.assign(editorEl.style, { left: `${box.x * view.k + view.x}px`, top: `${box.y * view.k + view.y}px`, width: `${box.w * view.k}px`, height: `${box.h * view.k}px`, fontSize: `${13 * view.k}px` });
     editorEl.value = n ? (n.body.length ? [n.label, ...n.body].join('\n') : n.label) : ed.label;
     editorEl.hidden = false; editorEl.focus(); editorEl.select();
@@ -732,7 +739,7 @@ export function mountBoard(host, ctx) {
   });
   /** keyboard order of what can be selected: shapes as they are read (top to bottom, then left to right), then lines */
   function order() {
-    const ns = [...model.nodes].sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
+    const ns = model.nodes.filter((n) => !hiddenIds.has(n.id)).sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
     return [...ns, ...model.edges.map((e) => 'e:' + e.key), ...model.drawings.map((d) => 'd:' + d.id)];
   }
   /** Tab and Shift+Tab walk the board; past either end the selection clears and focus leaves the canvas (no trap) */
@@ -911,7 +918,7 @@ export function mountBoard(host, ctx) {
     for (const n of ns) { const [x, y] = before.get(n.id); if (n.x !== x || n.y !== y) pin(n); }
     commit();
   }
-  function layoutAll(dir) { if (run([{ op: 'layout', dir }])) fit(); }
+  function layoutAll(dir, engine) { if (run([{ op: 'layout', dir, ...(engine ? { engine } : {}) }])) fit(); }
   function separate() {
     const next = separateLayout(text);
     if (next === text) return;
@@ -939,7 +946,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="fit"]').onclick = fit;
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
-  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }]);
+  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
   host.querySelector('[data-b="pen"]').onclick = () => setPen(!penOn);
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;
@@ -1069,7 +1076,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
       <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
-      <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button><button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+      <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
     if (one) { inspector.querySelector('[data-n="shape"]').value = n.shape; inspector.querySelector('[data-n-parent]').value = n.parent && containers.some((c) => c.id === n.parent) ? n.parent : ''; }
     inspector.querySelector('[data-n="line"]').value = n.style.line || (n.style.dashed ? 'dashed' : '');
     inspector.querySelector('[data-n="width"]').value = n.style.width || '';
@@ -1091,6 +1098,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (a === 'delete') remove(); if (a === 'front') zorder(1); if (a === 'back') zorder(-1);
     if (a === 'lock') toggleLock(); if (a === 'separate') separate();
     if (a === 'bold') { const on = !selNodes()[0]?.style.bold; setStyle('bold', on ? true : ''); }
+    if (a === 'collapse') { const c = selNodes()[0]; if (c) run([{ op: 'collapse', id: c.id, collapsed: !c.collapsed }]); }
     if (a === 'bend') { const ed = selEdges()[0]; if (ed) addBend(ed); }
     if (a === 'unbend') run(selEdges().filter((ed) => ed.via?.length).map((ed) => ({ op: 'update_connector', id: ed.key, via: null })));
     if (a === 'swap') { for (const ed of selEdges()) { [ed.from, ed.to] = [ed.to, ed.from]; [ed.fromPort, ed.toPort] = [ed.toPort, ed.fromPort]; [ed.start, ed.end] = [ed.end, ed.start]; } commit(); }

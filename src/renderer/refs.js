@@ -1,7 +1,7 @@
 // Folio references — resolve a reference to a value or an embed, and fill placeholders in rendered HTML.
 import { parseRef, resolveTarget, docKind } from './refs-syntax.js';
 import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } from './sheet-core.js';
-import { autoLayout, applySequence, shapeSvg, edgePath, labelBox, drawingBox } from './board-core.js';
+import { CONTAINERS, autoLayout, applySequence, applyCollapse, shapeSvg, edgePath, labelBox, drawingBox } from './board-core.js';
 import { loadBoard } from './board-doc.js';
 import { effectiveStyle, drawingSvg } from './board-render.js';
 
@@ -53,6 +53,7 @@ export function boardSvg(text, part = '') {
   const { model } = loadBoard(text); // positions come from the code line or the board-view section
   if (!model.nodes.length && !model.drawings.length) throw new RefError('the board is empty');
   if (model.nodes.some((n) => n.auto || n.x == null)) autoLayout(model, { dir: model.settings.direction || 'LR' });
+  applyCollapse(model); // collapsed containers hide what is in them
   const bars = applySequence(model); // messages between lifelines, top to bottom, and their activation bars (the model is this function's own copy)
   let nodes = model.nodes, edges = model.edges;
   if (part) { const n = nodes.find((x) => x.id === part); if (!n) throw new RefError(`no shape ${part}`); }
@@ -64,7 +65,7 @@ export function boardSvg(text, part = '') {
   // pen strokes as drawn; a picture is a frame here (an embed has no way to load the note's files by a relative path)
   const draws = model.drawings.map((d) => (d.kind === 'pen' ? drawingSvg(d) : `<rect class="ref-image" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}"><title>${esc(d.src)}</title></rect>`)).join('');
   const shapes = nodes.map((n) => { const lb = labelBox(n); return `<g transform="translate(${n.x},${n.y})"${part === n.id ? ' class="ref-hit"' : ''}>${shapeSvg({ ...n, style: effectiveStyle(model, n) })}<text x="${lb.x + lb.w / 2}" y="${lb.y + (lb.valign === 'top' ? 16 : lb.h / 2 + 5)}" text-anchor="middle" class="ref-board-label">${esc(n.label)}</text></g>`; }).join('');
-  const lines = edges.filter((e) => by[e.from] && by[e.to]).map((e) => { try { return `<path class="b-edge" d="${edgePath(by[e.from], by[e.to], { ...e, style: effectiveStyle(model, e) }).d}"/>`; } catch { return ''; } }).join('');
+  const lines = edges.filter((e) => by[e.from] && by[e.to]).map((e) => { try { return `<path class="b-edge" d="${edgePath(by[e.from], by[e.to], { ...e, style: effectiveStyle(model, e) }, nodes.filter((n) => !CONTAINERS.includes(n.shape))).d}"/>`; } catch { return ''; } }).join('');
   return `<svg class="ref-board" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board">${lines}${shapes}${acts}${draws}</svg>`;
 }
 

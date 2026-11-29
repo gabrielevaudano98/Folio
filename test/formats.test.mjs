@@ -1634,6 +1634,70 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(emb.includes('class="ref-act"') && emb.includes('class="b-pen"'), emb);
     ok('board-md v1: drawings merge per id, ids stay unique, locked drawings do not move, lifelines keep clear of auto shapes, embeds draw bars and strokes');
   }
+  // #109 layout: engines behind one interface, pinned shapes stay, collapsed containers, routing around shapes
+  {
+    const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
+    const { ENGINES } = await import('../src/renderer/board-layout.js');
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'tree', 'radial', 'circle', 'grid']);
+    // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
+    let code = '```board\n', view = '<!-- board-view\n';
+    for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }
+    for (let i = 0; i < 30; i++) code += `a${i}: rect\n`;
+    for (let i = 0; i < 29; i++) code += `a${i} -> a${i + 1}\n`;
+    code += 'p0 -> a0\n```\n\n'; view += '-->\n';
+    const big = loadBoard(code + view).model;
+    const after = applyOps(big, [{ op: 'layout', scope: 'auto' }]).model;
+    for (let i = 0; i < 10; i++) { const n = after.nodes.find((x) => x.id === `p${i}`); assert.deepEqual([n.x, n.y], [i * 150, 0]); }
+    assert.ok(after.nodes.filter((n) => n.id.startsWith('a')).every((n) => !n.auto && n.x != null));
+    // adding one shape moves no other
+    const added = edit(code + view, [{ op: 'add', id: 'z', kind: 'rect' }]);
+    assert.equal(added.split('<!-- board-view')[1], ('\n' + view.split('<!-- board-view\n')[1]).replace(/^\n/, '\n'), 'the view is unchanged');
+    // tree: a parent above its children, children side by side in connector order; the view records the engine
+    const tsrc = '```board\nr: rect\nb1: rect\nb2: rect\nc1: rect\nr -> b1\nr -> b2\nb1 -> c1\n```\n';
+    const tr = edit(tsrc, [{ op: 'layout', engine: 'tree', dir: 'TB' }]);
+    assert.match(tr, /\nlayout tree 1 TB\n/);
+    const T = Object.fromEntries(loadBoard(tr).model.nodes.map((n) => [n.id, n]));
+    assert.ok(T.r.y < T.b1.y && T.b1.y === T.b2.y && T.b1.x < T.b2.x && T.c1.y > T.b1.y, JSON.stringify(T));
+    assert.ok(Math.abs((T.r.x + 60) - ((T.b1.x + T.b2.x) / 2 + 60)) <= 10, 'the parent is centred over its children');
+    // circle: everyone at the same distance from the middle; grid: rows; radial: the root in the middle
+    const C = loadBoard(edit(tsrc, [{ op: 'layout', engine: 'circle' }])).model.nodes;
+    const cx = C.reduce((s, n) => s + n.x + 60, 0) / 4, cy = C.reduce((s, n) => s + n.y + 30, 0) / 4, ds = C.map((n) => Math.hypot(n.x + 60 - cx, n.y + 30 - cy));
+    assert.ok(Math.max(...ds) - Math.min(...ds) <= 15, JSON.stringify(ds));
+    const G = loadBoard(edit(tsrc, [{ op: 'layout', engine: 'grid' }])).model.nodes; assert.equal(new Set(G.map((n) => n.y)).size, 2);
+    const R = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'radial' }])).model.nodes.map((n) => [n.id, n]));
+    const rc = [R.r.x + 60, R.r.y + 30], d1 = Math.hypot(R.b1.x + 60 - rc[0], R.b1.y + 30 - rc[1]), d2 = Math.hypot(R.c1.x + 60 - rc[0], R.c1.y + 30 - rc[1]);
+    assert.ok(d2 > d1 && d1 > 50, JSON.stringify([d1, d2]));
+    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /Unknown layout "elk"/);
+    // a group moves with what is in it under another engine
+    const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
+    const gg = grp.find((n) => n.id === 'g');
+    for (const id of ['x', 'y']) { const n = grp.find((q) => q.id === id); assert.ok(n.x >= gg.x && n.y >= gg.y && n.x + n.w <= gg.x + gg.w && n.y + n.h <= gg.y + gg.h, id); }
+    // collapse: one view word; drawn small with a count, connectors end at it; expanding gives back the same bytes
+    const csrc = '```board\ng: group "G"\nx: rect in g\ny: rect in g\nz: rect\nx -> y\nx -> z\n```\n\n<!-- board-view\ng @0,0 400x200\nx @20,40\ny @200,40\nz @600,40\n-->\n';
+    const col = edit(csrc, [{ op: 'collapse', id: 'g' }]);
+    assert.ok(col.includes('\ng @0,0 400x200 collapsed\n'), col);
+    assert.equal(edit(col, [{ op: 'collapse', id: 'g', collapsed: false }]), csrc);
+    assert.throws(() => edit(csrc, [{ op: 'collapse', id: 'z' }]), /not a container/);
+    const drawn = loadBoard(col).model; const hidden = applyCollapse(drawn);
+    assert.deepEqual([...hidden].sort(), ['x', 'y']);
+    assert.deepEqual(drawn.nodes.map((n) => n.id), ['g', 'z']); assert.equal(drawn.nodes[0].hiddenCount, 2); assert.equal(drawn.nodes[0].h, 44);
+    assert.deepEqual(drawn.edges.map((e) => `${e.from}>${e.to}`), ['g>z'], 'x -> y is inside, x -> z now leaves the group');
+    assert.ok(renderBoardSvg(loadBoard(col).model).includes('+2'));
+    // routing: 200 connectors over a grid of shapes, none crosses a shape that is not its end
+    const nodes = []; for (let r = 0; r < 12; r++) for (let c = 0; c < 15; c++) nodes.push({ id: `n${r}_${c}`, shape: 'rect', x: c * 200, y: r * 140, w: 100, h: 50 });
+    let seed = 7; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
+    let worst = 0, total = 0, routed = 0;
+    for (let i = 0; i < 200; i++) {
+      const a = nodes[rnd(nodes.length)]; let b = nodes[rnd(nodes.length)]; if (b === a) b = nodes[(nodes.indexOf(a) + 7) % nodes.length];
+      const t0 = performance.now(); const p = edgePath(a, b, { style: {} }, nodes); const dt = performance.now() - t0;
+      total += dt; worst = Math.max(worst, dt);
+      assert.ok(!pathHits(p.pts.slice(1, -1), blockers(a, b, nodes)), `${a.id} -> ${b.id} crosses a shape: ${JSON.stringify(p.pts)}`);
+      if (pathHits(edgePath(a, b, { style: {} }).pts.slice(1, -1), blockers(a, b, nodes))) routed++;
+    }
+    assert.ok(routed > 20, `some connectors had to go around (${routed})`);
+    assert.ok(total / 200 < 2, `one connector routes in under 2 ms on average (${(total / 200).toFixed(2)} ms, worst ${worst.toFixed(1)})`);
+    ok('board layout: engines (dagre, tree, radial, circle, grid), pinned shapes stay, collapse round-trips, 200 connectors routed around shapes');
+  }
   }
 }
 console.log(`\n${n} format checks passed`);

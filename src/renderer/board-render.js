@@ -2,7 +2,7 @@
 // in, byte-identical SVG out (text is measured with a fixed character-width table unless the caller passes a measure).
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
-import { CONTAINERS, shapeSvg, labelBox, edgePath, autoLayout, applySequence, drawingBox } from './board-core.js';
+import { CONTAINERS, shapeSvg, labelBox, edgePath, autoLayout, applySequence, applyCollapse, drawingBox } from './board-core.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const SOURCE_NS = 'https://folio.md/board';
@@ -49,6 +49,11 @@ export function cleanStyle(style) {
   }
   return out;
 }
+/** the "+N" a collapsed container shows (inside its group, which is translated to the container's corner) */
+export function countBadge(n) {
+  const t = `+${n.hiddenCount}`, w = 12 + t.length * 7;
+  return `<g class="b-count" transform="translate(${r2(n.w - w - 6)},${r2((n.h - 20) / 2)})"><rect width="${w}" height="20" rx="10"/><text x="${r2(w / 2)}" y="14" text-anchor="middle" font-size="11">${esc(t)}</text></g>`;
+}
 /** an image or pen stroke; `href` is where the picture is loaded from (the file's relative path by default) */
 export function drawingSvg(d, href = d.src) {
   if (d.kind === 'image') return `<image class="b-image" href="${esc(href)}" x="${r2(d.x)}" y="${r2(d.y)}" width="${r2(d.w)}" height="${r2(d.h)}" preserveAspectRatio="xMidYMid meet"/>`;
@@ -77,7 +82,7 @@ const THEMES = {
   dark: { bg: '#161616', ink: '#e8e8e8', muted: '#9a9a9a', fill: '#232323', container: 'rgba(255,255,255,.04)', cstroke: '#6e6e6e', labelBg: '#161616' },
 };
 function css(t) {
-  return `.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
+  return `.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
 export function markerDefs() {
   const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="m-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
@@ -158,7 +163,7 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
   for (const e of edges) {
     const a = by.get(e.from), c = by.get(e.to);
     if (!e.label || !a || !c || a.x == null || c.x == null) continue;
-    const { mid } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) });
+    const { mid } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) }, nodes.filter((n) => !CONTAINERS.includes(n.shape)));
     const lw = measure(e.label, 12) + 10;
     grow(mid[0] - lw / 2, mid[1] - 10, mid[0] + lw / 2, mid[1] + 10);
   }
@@ -173,6 +178,7 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
 export function renderBoardSvg(model, opts = {}) {
   const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })), edges: model.edges.map((e) => ({ ...e })) };
   if (m.nodes.some((n) => n.x == null || n.y == null)) autoLayout(m);
+  applyCollapse(m); // collapsed containers: drawn small, what is in them left out
   const bars = applySequence(m); // messages between lifelines, and their activation bars
   let nodes = m.nodes, edges = m.edges;
   const drawings = opts.ids?.length ? [] : m.drawings || []; // images and pen strokes, on top (not part of a selection by ids)
@@ -186,11 +192,12 @@ export function renderBoardSvg(model, opts = {}) {
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }
   const title = opts.title ?? model.title ?? '';
   const desc = opts.description || describeForReaders({ nodes, edges });
-  const drawNode = (n) => { const s = effectiveStyle(m, n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(n, s, measure)}</g>`; };
+  const drawNode = (n) => { const s = effectiveStyle(m, n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}</g>`; };
+  const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape)); // connectors are routed around the shapes
   const drawEdge = (e) => {
     const a = by.get(e.from), c = by.get(e.to); if (!a || !c) return '';
     const s = effectiveStyle(m, e);
-    const { d, mid } = edgePath(a, c, { ...e, style: s });
+    const { d, mid } = edgePath(a, c, { ...e, style: s }, obstacles);
     const lw = e.label ? measure(e.label, 12) + 10 : 0;
     const label = e.label ? `<rect class="b-elabel-bg" x="${r2(mid[0] - lw / 2)}" y="${r2(mid[1] - 10)}" width="${r2(lw)}" height="20" rx="4"/><text class="b-text" x="${r2(mid[0])}" y="${r2(mid[1] + 4)}" text-anchor="middle" font-size="12">${esc(e.label)}</text>` : '';
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));

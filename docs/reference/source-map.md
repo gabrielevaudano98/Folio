@@ -163,7 +163,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 
 | File | Kind | Responsibility |
 |---|---|---|
-| `board-core.js` | core | board-md: shapes, connectors, library, auto-layout (dagre), SVG of each shape. |
+| `board-core.js` | core | board-md: shapes, connectors, library, auto-layout (engines in board-layout.js), collapsed containers, orthogonal routing around shapes, SVG of each shape. |
+| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), tree, radial, circle and grid; each returns a centre per shape. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
