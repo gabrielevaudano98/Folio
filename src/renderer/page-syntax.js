@@ -463,7 +463,7 @@ export function mediaKind(src = '') {
 }
 const PROVIDERS = [
   ['YouTube', /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i, (id) => `https://img.youtube.com/vi/${id}/hqdefault.jpg`],
-  ['Vimeo', /vimeo\.com\/(\d+)/i], ['Loom', /loom\.com\/(?:share|embed)\/(\w+)/i], ['Figma', /figma\.com\/(?:file|design|proto|board)\//i],
+  ['Vimeo', /vimeo\.com\/(\d+)/i], ['Loom', /^https?:\/\/(?:www\.)?loom\.com\/(?:share|embed)\/(\w+)(?:[/?#]|$)/i], ['Figma', /figma\.com\/(?:file|design|proto|board)\//i],
   ['Google Maps', /(?:google\.[a-z.]+\/maps|maps\.app\.goo\.gl)/i], ['Google Drive', /(?:docs|drive)\.google\.com\//i], ['Miro', /miro\.com\/app\/board/i],
   ['X', /(?:twitter|x)\.com\/\w+\/status\/\d+/i], ['CodePen', /codepen\.io\/[\w-]+\/pen\//i], ['GitHub Gist', /gist\.github\.com\//i], ['Spotify', /open\.spotify\.com\//i],
   ['SoundCloud', /soundcloud\.com\//i], ['Excalidraw', /excalidraw\.com\//i], ['Canva', /canva\.com\/design\//i],
