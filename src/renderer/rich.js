@@ -937,7 +937,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
+export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -992,7 +992,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       CalloutUI.configure({ icons }),
       HeadingFold.configure({ icons }),
       PageLockGuard,
-        BlockHandles.configure({ keyLabel, onTurnIntoPage: (range) => turnIntoPage(range), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
+        BlockHandles.configure({ keyLabel, onTurnIntoPage: (range, o) => (o?.each ? turnIntoPages(range) : turnIntoPage(range)), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
       MarkdownLinkInput, TodoInput, NestKeys,
       Decorate.configure({ onWikiLink, resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
       Markdown.configure({ markedOptions: { gfm: true } }),
@@ -1041,6 +1041,24 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
         }
         if (keep.length) { let end = tr.doc.content.size; const last = tr.doc.lastChild; if (last?.type.name === 'paragraph' && !last.content.size) end -= last.nodeSize; tr.insert(end, keep); }
         if (!tr.doc.childCount) tr.insert(0, schema.nodes.paragraph.create());
+        editor.view.dispatch(tr.scrollIntoView()); return true;
+      } catch { return false; }
+    });
+  }
+  /* one page per block (Notion, a multi-line selection): each chosen block becomes its own page and a [[link]] line takes its
+     place, all in one undo step once every file exists */
+  function turnIntoPages({ from, to }) {
+    if (!onTurnIntoPages || editor.storage.pageLock?.on) return;
+    const doc = editor.state.doc; const parts = [];
+    doc.nodesBetween(from, to, (n, pos) => { if (pos >= from && pos + n.nodeSize <= to) parts.push({ pos, node: n }); return false; });
+    if (parts.length < 2) return turnIntoPage({ from, to });
+    let mds;
+    try { mds = parts.map(({ node }) => codec.save(codec.load(''), editor.state.schema.topNodeType.create(null, Fragment.from(node)))); } catch { return onError?.(new Error(tl('rich', 'These blocks cannot become a page.'))); }
+    onTurnIntoPages(mds, (names) => {
+      if (editor.state.doc !== doc || names.length !== parts.length) return false;
+      try {
+        const { schema } = editor.state; const tr = editor.state.tr;
+        for (let i = parts.length - 1; i >= 0; i--) tr.replaceWith(parts[i].pos, parts[i].pos + parts[i].node.nodeSize, schema.nodes.paragraph.create(null, schema.text(`[[${names[i]}]]`)));
         editor.view.dispatch(tr.scrollIntoView()); return true;
       } catch { return false; }
     });

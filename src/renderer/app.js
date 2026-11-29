@@ -164,6 +164,7 @@ async function boot() {
     keyLabel,
     onCopyCode: (text) => { folio.copy(text); toast(tr('app.copied')); },
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
+    onTurnIntoPages: (mds, apply) => turnIntoPages(mds, apply),
     appearanceDefaults: () => pageDefaults(),
     onUnlock: () => setPageLock(S.active, false),
     reviewDock: $('#dock-review'),
@@ -1702,21 +1703,39 @@ async function duplicatePath(p, isDir) {
   } catch (e) { toast(e.message, { kind: 'error' }); }
 }
 /** Turn into page: the blocks become a new page next to this one (named after the first heading or line), a [[link]] replaces them */
-async function turnIntoPage(md, apply) {
-  if (!S.active || !S.workspace) return;
+/** the name and file of a page made from blocks: the first heading or line, numbered when taken (also by `extra` names) */
+function pageFromBlocks(md, extra = []) {
   const lines = md.split('\n'); const first = lines.find((l) => l.trim()) || '';
   const head = /^#{1,6}\s+(.+)$/.exec(first.trim());
   let title = (head ? head[1] : first).replace(/\[\^[^\]\s]+\]|\^\[[^\]]*\]/g, '').replace(/^[>*_`~\-\s#]+/, '').replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[.\s]+$/, ''); // a trailing dot is not part of a file name on Windows
   if (!title) title = tr('app.untitled-page');
-  const dir = dirOf(S.active); const taken = (n) => S.files.some((f) => f.toLowerCase() === ((dir ? dir + '/' : '') + n + '.md').toLowerCase());
+  const dir = dirOf(S.active); const taken = (n) => [...S.files, ...extra].some((f) => f.toLowerCase() === ((dir ? dir + '/' : '') + n + '.md').toLowerCase());
   let name = title, i = 2; while (taken(name)) name = `${title} ${i++}`;
-  const file = (dir ? dir + '/' : '') + name + '.md';
+  return { name, file: (dir ? dir + '/' : '') + name + '.md', text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}` };
+}
+async function turnIntoPage(md, apply) {
+  if (!S.active || !S.workspace) return;
+  const { name, file, text } = pageFromBlocks(md);
   try {
-    const p = await folio.create(file, head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}`);
+    const p = await folio.create(file, text);
     if (!apply(name)) { await trashRaw(p).catch(() => {}); await refreshTree(); return toast(tr('app.turn-into-page-failed'), { kind: 'error' }); }
     await refreshTree();
     toast(tr('app.turned-into-page', { name }), { action: [tr('app.open'), () => openFile(p)] });
   } catch (e) { toast(e.message, { kind: 'error' }); }
+}
+/** one page per block: every file is made first; the blocks are replaced only if all of them exist and the page is unchanged */
+async function turnIntoPages(mds, apply) {
+  if (!S.active || !S.workspace) return;
+  const made = [];
+  try {
+    for (const md of mds) { const pg = pageFromBlocks(md, made.map((m) => m.file)); made.push({ ...pg, path: await folio.create(pg.file, pg.text) }); }
+    if (!apply(made.map((m) => m.name))) throw new Error(tr('app.turn-into-page-failed'));
+    await refreshTree();
+    toast(tr('app.turned-into-pages', { n: made.length }));
+  } catch (e) {
+    for (const m of made) if (m.path) await trashRaw(m.path).catch(() => {});
+    await refreshTree(); toast(e.message, { kind: 'error' });
+  }
 }
 function allDirs(nodes = S.tree || [], out = []) { for (const n of nodes) if (n.type === 'dir') { out.push(n.path); allDirs(n.children, out); } return out; }
 /** Move to…: the quick switcher, listing the folders the item can go to */

@@ -2209,4 +2209,8 @@ export default {
   "rich.media-download": "Scarica",
   "rich.media-options": "Opzioni del file",
   "app.media-saved": "Copia salvata come {name}.",
+  "blk.turn-into-pages_one": "Trasforma in {n} pagina (una per blocco)",
+  "blk.turn-into-pages_other": "Trasforma in {n} pagine (una per blocco)",
+  "app.turned-into-pages_one": "Creata {n} pagina; un link prende il posto di ogni blocco.",
+  "app.turned-into-pages_other": "Create {n} pagine; un link prende il posto di ogni blocco.",
 };

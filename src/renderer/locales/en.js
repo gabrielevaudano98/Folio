@@ -2213,4 +2213,8 @@ export default {
   "rich.media-download": "Download",
   "rich.media-options": "Media options",
   "app.media-saved": "Saved a copy as {name}.",
+  "blk.turn-into-pages_one": "Turn into {n} page (one per block)",
+  "blk.turn-into-pages_other": "Turn into {n} pages (one per block)",
+  "app.turned-into-pages_one": "Made {n} page; a link takes each block's place.",
+  "app.turned-into-pages_other": "Made {n} pages; a link takes each block's place.",
 };
