@@ -250,7 +250,8 @@ const Decorate = Extension.create({
           const link = n.firstChild.marks.find((m) => m.type.name === 'link'); const href = link?.attrs.href || '';
           if (link && href && !/\.(md|markdown)(#.*)?$/i.test(href)) {
             const web = /^https?:/i.test(href);
-            deco.push(Decoration.node(pos, pos + n.nodeSize, { class: web ? 'rich-bookmark' : 'rich-filecard', 'data-host': web ? href.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') : href.split('/').pop() }));
+            const host = web ? href.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') : href.split('/').pop();
+            deco.push(Decoration.node(pos, pos + n.nodeSize, { class: web ? 'rich-bookmark' : 'rich-filecard', 'data-host': web && link.attrs.title ? `${link.attrs.title} · ${host}` : host }));
           }
         }
         if (n.isText) {
@@ -938,7 +939,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, onPeek = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
+export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, onPeek = null, onFetchBookmark = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -993,7 +994,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       CalloutUI.configure({ icons }),
       HeadingFold.configure({ icons }),
       PageLockGuard,
-        BlockHandles.configure({ keyLabel, onTurnIntoPage: (range, o) => (o?.each ? turnIntoPages(range) : turnIntoPage(range, o)), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
+        BlockHandles.configure({ keyLabel, onBookmark: onFetchBookmark ? (pos) => fillBookmark(pos) : null, onTurnIntoPage: (range, o) => (o?.each ? turnIntoPages(range) : turnIntoPage(range, o)), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
       MarkdownLinkInput, TodoInput, NestKeys,
       Decorate.configure({ onWikiLink, onPeek: (n) => onPeek?.(n), resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
       Markdown.configure({ markedOptions: { gfm: true } }),
@@ -1047,6 +1048,17 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
         editor.view.dispatch(tr.scrollIntoView()); return true;
       } catch { return false; }
     });
+  }
+  /* a bookmark's title and description (asked for from the block menu; the app reads the page in the main process): the
+     link text becomes the title, the description its Markdown link title: [Title](https://… "Description") */
+  async function fillBookmark(pos) {
+    const node = editor.state.doc.nodeAt(pos); const link = node?.firstChild?.marks.find((m) => m.type.name === 'link'); if (!link) return;
+    const meta = await onFetchBookmark(link.attrs.href); if (!meta) return;
+    if (editor.state.doc.nodeAt(pos) !== node || editor.storage.pageLock?.on) return; // the page changed meanwhile: nothing is written
+    const title = String(meta.title || '').replace(/[[\]\\]/g, ' ').replace(/\s+/g, ' ').trim() || link.attrs.href;
+    const desc = String(meta.description || '').replace(/["\\]/g, '').replace(/\s+/g, ' ').trim() || null;
+    const { schema } = editor.state;
+    editor.view.dispatch(editor.state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, schema.text(title, [schema.marks.link.create({ ...link.attrs, title: desc })])));
   }
   /* one page per block (Notion, a multi-line selection): each chosen block becomes its own page and a [[link]] line takes its
      place, all in one undo step once every file exists */

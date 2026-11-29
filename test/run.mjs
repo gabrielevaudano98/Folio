@@ -20,6 +20,7 @@ run('test/duplicate.test.mjs');
 run('test/i18n.test.mjs');
 run('test/sheets-i18n.test.mjs');
 run('test/dates.test.mjs');
+run('test/bookmark.test.mjs');
 run('test/search.test.mjs');
 run('test/reminders.test.mjs');
 run('test/git-log.test.mjs');

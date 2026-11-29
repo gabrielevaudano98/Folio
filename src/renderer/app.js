@@ -168,6 +168,7 @@ async function boot() {
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
     onTurnIntoPages: (mds, apply) => turnIntoPages(mds, apply),
     onPeek: (name) => peekPage(name),
+    onFetchBookmark: (url) => folio.fetchBookmark(url).catch((e) => { toast(tr('app.bookmark-failed', { message: e.message }), { kind: 'error' }); return null; }),
     appearanceDefaults: () => pageDefaults(),
     onUnlock: () => setPageLock(S.active, false),
     reviewDock: $('#dock-review'),

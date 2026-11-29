@@ -2238,4 +2238,6 @@ export default {
   "blk.turn-into-synced": "Trasforma in blocco sincronizzato",
   "app.peek-picture": "Immagine",
   "blk.rtl": "Da destra a sinistra",
+  "blk.bookmark-fetch": "Prendi titolo e descrizione",
+  "app.bookmark-failed": "Impossibile leggere la pagina: {message}",
 };

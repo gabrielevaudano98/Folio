@@ -299,6 +299,14 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
     assert.equal(portableMarkdown(src), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n');
     ok('text direction {dir=rtl} (alone or with {align=…}) round-trips, edits only its block, reads in the Read view and leaves portable Markdown');
   }
+  { // wave 3: a bookmark's fetched title and description are the link's text and Markdown title
+    const src = '# Title\n\n[https://site.com/a](https://site.com/a)\n';
+    const o = open(src); const s = o.kids[1].type.schema; const link = o.kids[1].firstChild.marks.find((m) => m.type.name === 'link');
+    const k = o.kids.slice(); k[1] = k[1].type.create(k[1].attrs, s.text('Site page', [s.marks.link.create({ ...link.attrs, title: 'What it is about' })]));
+    const out = codec.save(o.m, withKids(k)); assert.equal(out, '# Title\n\n[Site page](https://site.com/a "What it is about")\n');
+    const back = open(out); assert.equal(codec.save(back.m, back.doc), out); assert.equal(back.kids[1].firstChild.marks.find((m) => m.type.name === 'link').attrs.title, 'What it is about');
+    ok('a bookmark with its fetched title and description is written [Title](url "Description") and round-trips');
+  }
   { // F1: formatting in a toggle title is written as inline HTML inside <summary> and comes back as marks
     const lit = '<details>\n<summary>**Bold** title</summary>\n\nBody text\n\n</details>\n';
     const l = open(lit); assert.equal(l.kids[0].child(0).textContent, '**Bold** title'); assert.equal(codec.save(l.m, l.doc), lit);

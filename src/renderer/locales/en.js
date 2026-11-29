@@ -2242,4 +2242,6 @@ export default {
   "blk.turn-into-synced": "Turn into synced block",
   "app.peek-picture": "Picture",
   "blk.rtl": "Right to left",
+  "blk.bookmark-fetch": "Get title and description",
+  "app.bookmark-failed": "Could not read that page: {message}",
 };
