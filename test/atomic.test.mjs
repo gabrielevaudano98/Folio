@@ -30,6 +30,12 @@ await t('expect: replaces only a file that still holds the expected text', async
   fs.writeFileSync(f, 'changed outside');
   await assert.rejects(writeAtomic(f, 'mine', { expect: 'next' }), (e) => e.code === 'CHANGED_ON_DISK');
   assert.equal(fs.readFileSync(f, 'utf8'), 'changed outside'); assert.deepEqual(leftovers(), []);
+  // two writes from Folio that both expect the same text: they run one after another, so exactly one wins
+  const r = await Promise.allSettled([writeAtomic(f, 'first', { expect: 'changed outside' }), writeAtomic(f, 'second', { expect: 'changed outside' })]);
+  assert.deepEqual(r.map((x) => x.status), ['fulfilled', 'rejected']); assert.equal(r[1].reason.code, 'CHANGED_ON_DISK');
+  assert.equal(fs.readFileSync(f, 'utf8'), 'first'); assert.deepEqual(leftovers(), []);
+  // a file that does not exist does not hold the expected text
+  await assert.rejects(writeAtomic(path.join(dir, 'gone.md'), 'x', { expect: '' }), (e) => e.code === 'CHANGED_ON_DISK');
 });
 if (process.platform !== 'win32') await t('the file keeps its mode; a read-only file is refused', async () => {
   const f = path.join(dir, 'private.md'); fs.writeFileSync(f, 'a'); fs.chmodSync(f, 0o600);

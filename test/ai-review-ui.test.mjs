@@ -24,14 +24,16 @@ const edit = async () => {
   return res.status + ' ' + (await res.text()).slice(0, 300);
 };
 // retry until the app's MCP server answers (a slow start must not lose the edit); the edit itself succeeds only once
-const tryEdit = async (n = 0) => { try { const r = await edit(); if (r.includes('Edited')) return; } catch { /* not listening yet */ } if (n < 20) setTimeout(() => tryEdit(n + 1), 700); };
+const tryEdit = async (n = 0) => { try { const r = await edit(); if (r.includes('Edited')) return; } catch { /* not listening yet */ } if (n < 40) setTimeout(() => tryEdit(n + 1), 700); };
 setTimeout(() => tryEdit(), 2500);
 
 const D = '#sheet-diff';
 const hunkCount = log(`document.querySelectorAll('${D} .diff-hunk').length`);
 // Mod is Command on macOS and Ctrl elsewhere: send the one the platform's users press
 const MOD = process.platform === 'darwin' ? 'metaKey' : 'ctrlKey';
-const key = (k, mod = false) => step(`const t=document.querySelector('${D} .diff-hunk-edit textarea');t.dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},${MOD}:${mod},bubbles:true,cancelable:true}))`, 1200);
+// only these two keys, written out as literals: no outside value is ever pasted into the code the window runs
+const KEY = { Enter: "'Enter'", Escape: "'Escape'" };
+const key = (k, mod = false) => step(`const t=document.querySelector('${D} .diff-hunk-edit textarea');t.dispatchEvent(new KeyboardEvent('keydown',{key:${KEY[k]},${MOD}:${mod ? 'true' : 'false'},bubbles:true,cancelable:true}))`, 1200);
 // at that step the window writes a marker note; the test then changes a filler line of Review.md from outside Folio
 // (the watcher reloads the clean tab while the review is open)
 const outside = step(`folio.write('outside-marker.md','go')`, 50);
@@ -42,7 +44,8 @@ const poll = setInterval(() => {
   fs.writeFileSync(`${w.ws}/Review.md`, w.read('Review.md').replace('Filler 7.', 'Filler 7 outside.'));
 }, 40);
 const r = await runApp(w, [{ size: [1300, 900], wait: 1200 }, open('Review.md'),
-  { js: '1', wait: 4000 },
+  // wait for the assistant's edit to land (the MCP server may start slowly on a busy machine), at most 30 s
+  { js: "new Promise((done) => { const t0 = Date.now(); (function poll() { if (!document.querySelector('#ai-banner').hidden || Date.now() - t0 > 30000) done(1); else setTimeout(poll, 200); })(); })", wait: 600 },
   step(`document.querySelector('#ai-banner-review').click()`, 600),
   hunkCount,
   // 1. reject the first change; Keep changes, Close and Esc pressed while that write runs do nothing
