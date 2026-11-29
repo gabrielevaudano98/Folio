@@ -607,8 +607,11 @@ function renderTree() {
     return;
   }
   // a page "Plan.md" and a folder "Plan" beside it are one row: the page, with the folder's contents as its sub-pages
-  const subOf = (list, n) => n.type !== 'dir' && docTypeAny(n.path) === 'md' && list.find((d) => d.type === 'dir' && d.name.toLowerCase() === stem(n.name).toLowerCase());
-  const rows = (list, depth) => list.filter((n) => !(n.type === 'dir' && list.some((f) => subOf(list, f) === n))).map((n) => row(n, depth, subOf(list, n))).join('');
+  const rows = (list, depth) => {
+    const dirs = new Map(list.filter((d) => d.type === 'dir').map((d) => [d.name.toLowerCase(), d])); const paired = new Set(); // folders by name, once per level
+    const subs = list.map((n) => { const d = n.type !== 'dir' && docTypeAny(n.path) === 'md' ? dirs.get(stem(n.name).toLowerCase()) : null; if (d) paired.add(d); return d || null; });
+    return list.map((n, i) => (paired.has(n) ? '' : row(n, depth, subs[i]))).join('');
+  };
   const row = (n, depth, sub = null) => {
     if (n.type === 'dir') {
       const open = S.expanded.has(n.path);
@@ -1808,8 +1811,11 @@ async function movePath(from, to, isDir) {
       await saveTab(t).catch(() => {});
       if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) }));
     }
-    const n = await moveRaw(from, to);
-    actions.push({ scope: S.workspace, label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`, undo: () => moveRaw(to, from), redo: () => moveRaw(from, to) });
+    // a page with sub-pages (the folder of the same name beside it) takes them along
+    const noExt = (p) => p.replace(/\.[^./]+$/, ''); const sub = !isDir && docType(from) === 'md' ? noExt(from) : null, subTo = sub && noExt(to);
+    const withSub = !!sub && sub !== subTo && S.files.some((f) => f.startsWith(sub + '/')) && !S.files.some((f) => f.startsWith(subTo + '/'));
+    let n = await moveRaw(from, to); if (withSub) n += await moveRaw(sub, subTo);
+    actions.push({ scope: S.workspace, label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`, undo: async () => { if (withSub) await moveRaw(subTo, sub); return moveRaw(to, from); }, redo: async () => { const k = await moveRaw(from, to); if (withSub) await moveRaw(sub, subTo); return k; } });
     const what = isDir ? base(from) : stem(from);
     toast(n ? tr('app.updated-links-in-n-documents', { n }) : tr(dirOf(from) === dirOf(to) ? 'app.renamed-what' : 'app.moved-what', { what }), { action: [tr('app.undo'), () => fileUndo('undo')] });
     updateHistoryButtons();
@@ -1894,7 +1900,7 @@ function pageFromBlocks(md, extra = []) {
   const head = /^#{1,6}\s+(.+)$/.exec(first.trim());
   let title = (head ? head[1] : first).replace(/\[\^[^\]\s]+\]|\^\[[^\]]*\]/g, '').replace(/^[>*_`~\-\s#]+/, '').replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[.\s]+$/, ''); // a trailing dot is not part of a file name on Windows
   if (!title) title = tr('app.untitled-page');
-  const parent = stem(S.active); const dir = (dirOf(S.active) ? dirOf(S.active) + '/' : '') + parent; const taken = (n) => [...S.files, ...extra].some((f) => f.toLowerCase() === `${dir}/${n}.md`.toLowerCase());
+  const parent = stem(S.active); const dir = (dirOf(S.active) ? dirOf(S.active) + '/' : '') + parent; const taken = (n) => [...S.files, ...extra].some((f) => f.replace(/\.[^./]+$/, '').toLowerCase() === `${dir}/${n}`.toLowerCase()); // any extension: [[Plan/Name]] must find only the new page
   let name = title, i = 2; while (taken(name)) name = `${title} ${i++}`;
   return { name, link: `${parent}/${name}`, dir, file: `${dir}/${name}.md`, text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}` };
 }
@@ -3311,14 +3317,15 @@ function bindChrome() {
   // drag to move
   let dragPath = null;
   /* a folder row drops into that folder; a note row drops into the folder that holds the note (not the root) */
-  const dropDir = (t) => { const row = t.closest('.tree-row'); if (row?.dataset.file) { const dir = dirOf(row.dataset.file); return dir ? $$('[data-dir]', tree).find((x) => x.dataset.dir === dir) || null : null; } return t.closest('[data-dir]'); };
+  // where a drop lands: a folder row, a page with sub-pages (its folder), or the folder (or sub-page parent) of the row under it
+  const dropDir = (t) => { const row = t.closest('.tree-row'); if (row?.dataset.sub) return row; if (row?.dataset.file) { const dir = dirOf(row.dataset.file); return dir ? $$('[data-dir], [data-sub]', tree).find((x) => (x.dataset.dir || x.dataset.sub) === dir) || null : null; } return t.closest('[data-dir]'); };
   tree.addEventListener('dragstart', (e) => { const r = e.target.closest('.tree-row'); dragPath = r?.dataset.file || r?.dataset.dir; e.dataTransfer.effectAllowed = 'move'; });
   tree.addEventListener('dragover', (e) => { const d = dropDir(e.target); if (!dragPath) return; e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')); d?.classList.add('drop-target'); });
   tree.addEventListener('dragleave', (e) => $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')));
   tree.addEventListener('drop', (e) => {
     e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
-    const d = dropDir(e.target); const to = d ? d.dataset.dir : '';
-    if (!dragPath || to === dragPath || to.startsWith(dragPath + '/') || dirOf(dragPath) === to) return (dragPath = null);
+    const d = dropDir(e.target); const to = d ? d.dataset.dir || d.dataset.sub : '';
+    if (!dragPath || to === dragPath || to.startsWith(dragPath + '/') || dirOf(dragPath) === to || (d?.dataset.sub && d.dataset.file === dragPath)) return (dragPath = null); // a page onto itself: not into its own sub-pages
     const isDir = !!tree.querySelector(`[data-dir="${CSS.escape(dragPath)}"]`);
     movePath(dragPath, (to ? to + '/' : '') + base(dragPath), isDir); if (to) S.expanded.add(to); dragPath = null;
   });

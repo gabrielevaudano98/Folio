@@ -40,6 +40,10 @@ const steps = [
   { js: hover('p', 0), wait: 200 },
   { js: "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"pages\"]'); if (!b) return null; const t = b.textContent; b.click(); return t; })()", log: true, wait: 2000 },
   { js: "[...document.querySelectorAll('#tree [data-sub]')].map((r) => [r.dataset.file, r.dataset.sub, r.getAttribute('aria-expanded'), r.nextElementSibling.querySelectorAll('[data-file]').length]).concat(document.querySelector('#tree [data-dir=\"pages/a\"]') ? [['folder row shown']] : [])", log: true, wait: 100 },
+  // renaming a page with sub-pages renames their folder too
+  { js: "document.querySelector('[data-file=\"pages/f.md\"]').click(); 1", wait: 1200 },
+  { js: "window.__folioRun('rename'); 1", wait: 600 },
+  { js: "const i = document.querySelector('#prompt-input'); i.value = 'Facts'; i.closest('form').requestSubmit(); 1", wait: 2000 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // after the last assertion, however it ends
@@ -53,7 +57,8 @@ child.on('close', () => {
   console.log('\nturn into page ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
   assert.equal(logs.length, 10, out.slice(-2000)); assert.deepEqual(logs.at(-1), []);
   assert.match(logs[0], /Turn into page/);
-  assert.deepEqual(fs.readdirSync(pages).sort(), ['a', 'a.md', 'f', 'f.md', 'g', 'g.md']);
+  assert.deepEqual(fs.readdirSync(pages).sort(), ['Facts', 'Facts.md', 'a', 'a.md', 'g', 'g.md']); assert.deepEqual(fs.readdirSync(path.join(pages, 'Facts')), ['Moved claim and shared.md']);
+  console.log('  ✓ renaming a page with sub-pages renames their folder with it');
   assert.deepEqual(fs.readdirSync(path.join(pages, 'a')).sort(), ['Alpha line.md', 'Bravo line.md', 'Charlie line.md', 'Notes for Ada.md']);
   assert.deepEqual(logs[8], [['pages/a.md', 'pages/a', 'true', 4], ['pages/f.md', 'pages/f', 'true', 1], ['pages/g.md', 'pages/g', 'true', 2]]);
   console.log('  ✓ each new page is a sub-page: in the folder named after the source page, shown under it in the sidebar (no separate folder row)');
@@ -63,8 +68,8 @@ child.on('close', () => {
   console.log('  ✓ the new page holds the block (a heading stays the title, other text gets a title line)');
   assert.equal(fs.readFileSync(path.join(pages, 'a.md'), 'utf8'), '# Plan\n\n[[a/Alpha line]]\n\n[[a/Notes for Ada]]\n\n[[a/Bravo line]]\n\n![[a/Charlie line]]\n');
   console.log('  ✓ a [[link]] takes the block’s place; the rest of the source page is unchanged');
-  assert.equal(fs.readFileSync(path.join(pages, 'f', 'Moved claim and shared.md'), 'utf8'), '# Moved claim and shared\n\nMoved claim[^1] and shared[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
-  assert.equal(fs.readFileSync(path.join(pages, 'f.md'), 'utf8'), '# Notes\n\n[[f/Moved claim and shared]]\n\nStays here[^2].\n\n[^2]: Second source.\n');
+  assert.equal(fs.readFileSync(path.join(pages, 'Facts', 'Moved claim and shared.md'), 'utf8'), '# Moved claim and shared\n\nMoved claim[^1] and shared[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
+  assert.equal(fs.readFileSync(path.join(pages, 'Facts.md'), 'utf8'), '# Notes\n\n[[pages/Facts/Moved claim and shared]]\n\nStays here[^2].\n\n[^2]: Second source.\n');
   assert.deepEqual(logs[4], [true, 'Alpha line', true, true, true]);
   console.log('  ✓ Shift-click on a page link peeks at it in a panel beside the page; Escape closes it');
   assert.match(logs[5], /synced/);
