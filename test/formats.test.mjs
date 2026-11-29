@@ -1292,4 +1292,225 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   ok('app-wide appearance defaults: a page follows Settings for font, small text and full width, and writes `font: sans` or `small-text: false` only when it differs; back to the default restores the file byte for byte');
 }
 
+
+// board-md v1: code (meaning), board-view (layout), notes; the line-preserving writer
+{
+  const { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, mergeBoards, loadBoard } = await import('../src/renderer/board-doc.js');
+  const { applyOps, restoreOp, textHunk, revertHunk } = await import('../src/renderer/board-ops.js');
+  const { renderBoardSvg, sourceFromSvg, pngWithText, pngText } = await import('../src/renderer/board-render.js');
+  const { parseMermaid, boardFromMermaid, boardToMermaid } = await import('../src/renderer/board-mermaid.js');
+  const edit = (text, ops) => { const doc = parseBoardDoc(text); return writeBoardDoc(doc, applyOps(boardModel(doc), ops).model); };
+  const changed = (a, b) => { const A = a.split('\n'), B = b.split('\n'); const out = []; for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) out.push(i); return out; };
+  const split = '# Flow\n\nSome prose.\n\n```board\nstart: terminator "Start"\nidea: rect "Write   the idea"  #draft {owner: me}  // keep me\nok: diamond "Clear?"\n\nstart -> idea\nidea -> ok, start\nok -> idea "no" =retry\n```\n\n<!-- board-view\nstart @40,60\nidea @230,55 160x60\nok @430,45 {fill: #e3e3e3}\nretry {route: orthogonal} from=bottom to=bottom\n-->\n\n## Notes\n\n- [ok] Is this the right question? (question)\n';
+
+  // opening writes nothing: old inline boards, split boards, a board with no positions, a broken view section
+  for (const t of [boardText, split, split.replace(/\n<!-- board-view[\s\S]*?-->\n/, ''), split.replace('-->\n', ''), split.replace(/\n/g, '\r\n')]) {
+    const doc = parseBoardDoc(t); assert.equal(writeBoardDoc(doc, boardModel(doc)), t);
+  }
+  ok('board-md v1: opening a board (inline, split, unplaced, truncated view, CRLF) writes nothing back');
+  const sm = loadBoard(split);
+  assert.equal(sm.doc.mode, 'split'); assert.equal(loadBoard(boardText).doc.mode, 'inline');
+  assert.deepEqual(sm.model.nodes.find((n) => n.id === 'idea').data, { owner: 'me' }); assert.deepEqual(sm.model.nodes.find((n) => n.id === 'idea').tags, ['draft']);
+  assert.equal(sm.model.edges.length, 4); assert.equal(sm.model.edges.find((e) => e.id === 'retry').style.route, 'orthogonal');
+  assert.equal(sm.model.edges.find((e) => e.id === 'retry').fromPort, 'bottom');
+  assert.equal(sm.model.nodes.find((n) => n.id === 'ok').style.fill, '#e3e3e3');
+  assert.deepEqual(sm.model.notes.map((x) => [x.on, x.kind]), [[['ok'], 'question']]);
+  ok('board-md v1: code holds ids, kinds, labels, #tags, {data}, fan-out and =id; the view holds places and styles; notes are a Markdown list');
+
+  // the minimal diff
+  let out = edit(split, [{ op: 'update', id: 'ok', label: 'Clear enough?' }]);
+  assert.deepEqual(changed(split, out), [7]); assert.match(out.split('\n')[7], /^ok: diamond "Clear enough\?"$/);
+  out = edit(split, [{ op: 'update', id: 'idea', label: 'Idea' }]);
+  assert.equal(out.split('\n')[6], 'idea: rect "Idea"  #draft {owner: me}  // keep me');
+  ok('board-md v1: renaming a shape changes exactly its code line, keeping the spacing, tags, data and comment around the label');
+  out = edit(split, [{ op: 'move', id: 'idea', x: 300, y: 80 }]);
+  assert.deepEqual(changed(split, out), [16]); assert.equal(out.split('\n')[16], 'idea @300,80 160x60');
+  out = edit(split.replace(/\n<!-- board-view[\s\S]*?-->\n/, ''), [{ op: 'move', id: 'ok', x: 400, y: 100 }]);
+  assert.ok(out.includes('```\n\n<!-- board-view\nok @400,100\n-->\n\n## Notes'), 'a board with no places gets a view section with one line');
+  out = edit(boardText, [{ op: 'move', id: 'api', x: 410, y: 100 }]);
+  assert.deepEqual(changed(boardText, out), [9]); assert.equal(out.split('\n')[9], 'api: component "Orders API" @410,100');
+  ok('board-md v1: moving a shape touches only its board-view line (or, on an old inline board, only its position)');
+  out = edit(split, [{ op: 'update_connector', from: 'idea', to: 'start', label: 'back' }]);
+  assert.equal(out.replace('idea -> ok\nidea -> start "back"\n', 'idea -> ok, start\n'), split);
+  out = edit(split, [{ op: 'connect', from: 'ok', to: 'start', label: 'yes' }]);
+  assert.deepEqual(out.replace('ok -> start "yes"\n', ''), split);
+  ok('board-md v1: a fan-out keeps its other targets; a new connector adds one line and leaves the others alone');
+  out = edit(split, [{ op: 'front', ids: ['start'] }]);
+  assert.equal(changed(split, out).length, 3); assert.match(out, /ok @430,45 \{fill: #e3e3e3\}\nstart @40,60\n/);
+  ok('board-md v1: bring to front moves one view line');
+  // auto shapes are not pinned by an edit elsewhere
+  const unplaced = split.replace(/\n<!-- board-view[\s\S]*?-->\n/, '');
+  out = edit(unplaced, [{ op: 'update', id: 'start', label: 'Begin' }]);
+  assert.ok(!out.includes('board-view') && !/@\d/.test(out), 'auto-placed shapes stay unplaced');
+  out = edit(unplaced, [{ op: 'layout', dir: 'TB' }]);
+  assert.match(out, /<!-- board-view\nlayout dagre [\d.]+ TB\n/); assert.equal(loadBoard(out).model.nodes.filter((n) => n.auto).length, 0);
+  ok('board-md v1: an edit never pins auto-placed shapes; an explicit layout pins them and records the engine');
+  // locks
+  out = edit(split, [{ op: 'lock', ids: ['ok'], locked: true }]);
+  assert.match(out, /\nok @430,45 \{fill: #e3e3e3\} locked\n/);
+  assert.throws(() => edit(out, [{ op: 'move', id: 'ok', x: 0, y: 0 }]), /locked/);
+  assert.equal(edit(out, [{ op: 'lock', ids: ['ok'], locked: false }]), split);
+  ok('board-md v1: lock is a view word; a locked shape refuses to move; unlocking restores the bytes');
+  // versions and unknown lines
+  const v2 = '---\nboard: { version: 2 }\n---\n' + split;
+  assert.equal(parseBoardDoc(v2).readOnly, true); assert.throws(() => edit(v2, [{ op: 'update', id: 'ok', label: 'x' }]), /newer|read-only/i);
+  const orphan = split.replace('-->\n', 'gone @1,1\n-->\n');
+  assert.ok(parseBoardDoc(orphan).warnings.some((w) => w.kind === 'orphan'));
+  assert.match(edit(orphan, [{ op: 'move', id: 'start', x: 50, y: 60 }]), /\ngone @1,1\n/);
+  const bad = split.replace('ok: diamond "Clear?"', 'ok diamond "Clear?"');
+  assert.match(parseBoardDoc(bad).errors[0].fix || '', /ok: /);
+  assert.ok(edit(bad, [{ op: 'move', id: 'start', x: 50, y: 60 }]).includes('ok diamond "Clear?"'), 'an unreadable line is kept byte for byte');
+  ok('board-md v1: a newer version opens read-only; orphan view lines and unreadable lines are kept; errors say how to fix them');
+  // Separate layout
+  const sep = separateLayout(boardText);
+  assert.ok(!/@\d/.test(sep.split('<!-- board-view')[0])); assert.equal(separateLayout(sep), sep);
+  const pic = (t) => { const m = loadBoard(t).model; return JSON.stringify([m.nodes.map((n) => [n.id, n.label, n.x, n.y, n.w, n.h, n.style]), m.edges.map((e) => [e.from, e.to, e.label, e.line, e.start, e.end, e.style, e.fromPort, e.toPort])]); };
+  assert.equal(pic(sep), pic(boardText)); assert.equal(revertHunk(sep, textHunk(boardText, sep)), boardText);
+  ok('board-md v1: Separate layout moves places and styles under the block without changing the picture; undo restores the bytes');
+  // undo: exact by hunk, by inverse ops when the text moved on
+  let t = split; const hist = [];
+  for (let i = 0; i < 100; i++) { const next = edit(t, [{ op: 'move', id: 'idea', x: 230 + i * 10, y: 55 }]); hist.push(textHunk(t, next)); t = next; }
+  while (hist.length) t = revertHunk(t, hist.pop());
+  assert.equal(t, split);
+  const d0 = parseBoardDoc(split), m0 = boardModel(d0), t1 = edit(split, [{ op: 'remove', ids: ['ok'] }]), m1 = loadBoard(t1).model;
+  const back = loadBoard(writeBoardDoc(parseBoardDoc(t1), applyOps(m1, [restoreOp(m0, m1)]).model)).model;
+  assert.deepEqual(back.nodes.map((n) => [n.id, n.label, n.x, n.y]).sort(), m0.nodes.map((n) => [n.id, n.label, n.x, n.y]).sort());
+  assert.equal(back.edges.length, m0.edges.length);
+  ok('board-md v1: 100 moves undo to the original bytes; when the text moved on, the inverse ops bring the removed shape and its connectors back');
+  // merge
+  const mine = edit(split, [{ op: 'update', id: 'ok', label: 'Mine' }]), theirs = edit(split, [{ op: 'move', id: 'ok', x: 500, y: 45 }]);
+  let mg = mergeBoards(split, mine, theirs);
+  assert.deepEqual(mg.conflicts, []); assert.match(mg.text, /ok: diamond "Mine"/); assert.match(mg.text, /ok @500,45/);
+  mg = mergeBoards(split, mine, edit(split, [{ op: 'update', id: 'ok', label: 'Theirs' }]));
+  assert.equal(mg.conflicts.length, 1); assert.match(mg.text, /"Theirs"/);
+  assert.equal(mergeBoards(split, mine.replace('Some prose.', 'Edited prose.'), theirs).text, null);
+  ok('board-md v1: unsaved edits merge per field with a change on disk; the same field on both sides keeps the file and reports it');
+  // Mermaid
+  const mer = parseMermaid('flowchart TD\n  A[Start] --> B{Ok?}\n  B -->|yes| C(Done)\n  B -.-> A\n  subgraph S [Group]\n    C\n  end\n  classDef hot fill:#f00\n');
+  assert.deepEqual(mer.nodes.map((n) => [n.id, n.shape]), [['A', 'rect'], ['B', 'diamond'], ['C', 'rounded'], ['S', 'group']]);
+  assert.equal(mer.nodes.find((n) => n.id === 'C').parent, 'S'); assert.ok(mer.report.some((r) => /classDef/.test(r.text)));
+  const fromM = boardFromMermaid('flowchart LR\n  a --> b\n', { title: 'M' });
+  assert.equal(loadBoard(fromM.text).model.edges.length, 1);
+  assert.match(boardToMermaid(loadBoard(split).model).text, /^flowchart LR\n/);
+  ok('board-md v1: Mermaid flowcharts import (shapes, labels, subgraphs as groups, a report of what is skipped) and export');
+  // images carry their board
+  const svg1 = renderBoardSvg(sm.model, { title: 'Flow', source: split }), svg2 = renderBoardSvg(loadBoard(split).model, { title: 'Flow', source: split });
+  assert.equal(svg1, svg2); assert.match(svg1, /<title[^>]*>Flow<\/title>/); assert.match(svg1, /<desc[^>]*>3 shapes/); assert.equal(sourceFromSvg(svg1), split);
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
+  assert.equal(pngText(pngWithText(png, 'folio-board', split)), split);
+  ok('board-md v1: SVG export is byte-identical, accessible, and carries the board; a PNG carries it in an iTXt chunk');
+  // quoting: a backslash is escaped, so a label never ends in \" that eats its own closing quote
+  {
+    const { quote } = await import('../src/renderer/board-doc.js');
+    for (const label of ['a\\', 'a\\"b', 'x\\ny', 'line\nbreak', '"q"', 'back\\\\slash']) {
+      assert.equal(loadBoard('```board\nn: rect ' + quote(label) + '\n```\n').model.nodes[0].label, label, quote(label));
+    }
+    assert.equal(quote('a\\b"c\nd'), '"a\\\\b\\"c\\nd"');
+    assert.equal(loadBoard('```board\nn: rect "C:\\dir"\n```\n').model.nodes[0].label, 'C:\\dir', 'a lone backslash from an older file is kept');
+    ok('board-md v1: labels escape backslashes, quotes and line breaks and read back the same; a lone backslash is kept');
+  }
+  // the view comment ends where HTML ends it: --> or --!>
+  {
+    const bang = split.replace(/\n-->\n/, '\n--!>\n');
+    const bd = parseBoardDoc(bang);
+    assert.equal(bd.viewTruncated, false); assert.equal(boardModel(bd).nodes.find((n) => n.id === 'ok').x, 430);
+    assert.equal(writeBoardDoc(bd, boardModel(bd)), bang);
+    const moved = edit(bang, [{ op: 'move', id: 'start', x: 50, y: 60 }]);
+    assert.deepEqual(changed(bang, moved), [15]); assert.ok(moved.includes('\n--!>\n'));
+    const early = split.replace('idea @230,55 160x60\n', 'idea @230,55 160x60 --!>\n');
+    assert.equal(loadBoard(early).model.nodes.find((n) => n.id === 'ok').auto, true, 'lines after the comment closed are not view lines');
+    assert.throws(() => edit(split, [{ op: 'update', id: 'ok', style: { fill: '#fff-->' } }]), /cannot contain --/);
+    assert.throws(() => edit(split, [{ op: 'update_connector', id: 'retry', style: { stroke: 'a--!>' } }]), /cannot contain --/);
+    ok('board-md v1: the view section closes at --> or --!> as in HTML, and a style that would close it is refused');
+  }
+  // connector heads are scanned without a pattern built from the operators
+  {
+    const heads = (t) => loadBoard('```board\n' + t + '\n```\n').model.edges.map((e) => `${e.from}${e.fromPort ? '.' + e.fromPort : ''} ${e.op} ${e.to}`);
+    assert.deepEqual(heads('a->b'), ['a -> b']);
+    assert.deepEqual(heads('a-b --> c-d'), ['a-b --> c-d']);
+    assert.deepEqual(heads('A o-- B'), ['A o-- B']);
+    assert.deepEqual(heads('a.right <-> b , c'), ['a.right <-> b', 'a.right <-> c']);
+    assert.deepEqual(heads('x ..|> y -|> z'), ['x ..|> y', 'y -|> z']);
+    ok('board-md v1: connector heads (operators, ports, fan-out, chains, ids with dashes) are read by a scanner');
+  }
+  // review fixes: resizing a locked shape is refused; an empty board takes a Mermaid flowchart's direction; muted export text is legible
+  {
+    const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+    const locked = edit(split, [{ op: 'lock', ids: ['ok'], locked: true }]);
+    for (const geo of [{ w: 300 }, { h: 90 }, { x: 0, y: 0 }]) assert.throws(() => edit(locked, [{ op: 'update', id: 'ok', ...geo }]), /locked/);
+    const empty = loadBoard('# M\n\n```board\n```\n');
+    const tb = applyOps(empty.model, mergeOpsFromMermaid(empty.model, parseMermaid('flowchart TB\n  a --> b\n'))).model;
+    const [a, b] = ['a', 'b'].map((id) => tb.nodes.find((n) => n.id === id));
+    assert.ok(b.y > a.y && b.x === a.x && !a.auto && !b.auto, 'top to bottom');
+    assert.ok(!mergeOpsFromMermaid(sm.model, parseMermaid('flowchart TB\n  x --> y\n')).some((o) => o.op === 'layout'), 'a board with shapes keeps its own direction');
+    const muted = renderBoardSvg(loadBoard('```board\nt: table "T" [\n  id uuid PK\n]\n```\n').model).match(/\.b-muted\{fill:(#[0-9a-f]{6})\}/)[1];
+    const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
+    ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
+  }
+  // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
+  {
+    const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');
+    const { cleanStyle } = await import('../src/renderer/board-render.js');
+    const { mergeOpsFromMermaid, importFromBoard } = await import('../src/renderer/board-mermaid.js');
+    // a shape named only by a connector, then declared, gets its own line
+    const prom = edit('```board\na -> b\n```\n', [{ op: 'add', id: 'b', kind: 'diamond', label: 'B' }]);
+    assert.ok(prom.includes('b: diamond "B"'), prom); assert.ok(!loadBoard(prom).model.nodes.find((x) => x.id === 'b').implicit);
+    // a view section without its closing --> loses a removed shape's line once, with no copy of the tail
+    const trunc = '```board\na: rect\nb: rect\n```\n\n<!-- board-view\na @10,20\nb @30,40\n';
+    const tr = edit(trunc, [{ op: 'remove', ids: ['b'] }]);
+    assert.equal(tr.split('a @10,20').length, 2, tr); assert.ok(!tr.includes('b @'), tr);
+    assert.equal(edit(trunc, []), trunc);
+    // a view comment opened and closed on one line
+    const one = '```board\na: rect\n```\n\n<!-- board-view --> after\n';
+    assert.equal(edit(one, []), one);
+    const om = edit(one, [{ op: 'move', id: 'a', x: 5, y: 6 }]);
+    assert.ok(om.includes('a @5,6') && om.includes('after'), om); assert.equal(loadBoard(om).model.nodes[0].x, 5);
+    // merge: local comments and unreadable lines are not dropped; a connector deleted here but edited there is a conflict
+    const mb = '```board\na: rect "A"\nb: rect\na -> b "x"\n```\n';
+    const ex = mergeBoards(mb, mb.replace('b: rect\n', 'b: rect // mine\n'), mb.replace('"A"', '"Theirs"'));
+    assert.equal(ex.text, null); assert.equal(ex.extras, true);
+    assert.equal(mergeBoards(mb, mb.replace('b: rect\n', 'b: rect\n???\n'), mb.replace('"A"', '"Theirs"')).extras, true);
+    const dc = mergeBoards(mb, mb.replace('a -> b "x"\n', ''), mb.replace('"x"', '"y"'));
+    assert.ok(dc.conflicts.some((c) => c.field === 'deleted-locally'), JSON.stringify(dc.conflicts));
+    // containers in a cycle: refused by ops, reported by lint, laid out without hanging, still listed
+    const cyc = '```board\ng1: group in g2\ng2: group in g1\nx: rect in g1\n```\n';
+    const cm = loadBoard('```board\ng1: group\ng2: group in g1\n```\n');
+    assert.throws(() => applyOps(cm.model, [{ op: 'set_parent', id: 'g1', parent: 'g2' }]), /cycle|inside|contain/i);
+    const cy = loadBoard(cyc);
+    assert.ok(boardIssues(cy.doc, cy.model).some((i) => i.code === 'parent-cycle'));
+    const d = describeBoard(cy.model); for (const id of ['g1:', 'g2:', 'x:']) assert.ok(d.includes(id), d);
+    // style values outside the whitelist never reach the SVG
+    assert.deepEqual(cleanStyle({ fill: '#fff" onload="x', bold: false, line: 'wavy', width: '2' }), { width: '2' });
+    const inj = loadBoard('```board\na: rect\n```\n'); inj.model.nodes[0].style = { fill: 'red"/><script>', stroke: '#123456' };
+    const svgI = renderBoardSvg(inj.model); assert.ok(!svgI.includes('<script>') && svgI.includes('#123456'));
+    // a shape in a group inside a placed container is laid out inside it, and the container grows
+    const nest = loadBoard('```board\nbox: frame @0,0\ng: group in box\nk1: rect in g\nk2: rect in g\nk1 -> k2\n```\n').model;
+    autoLayout(nest); const nb = (id) => nest.nodes.find((x) => x.id === id);
+    for (const id of ['k1', 'k2']) assert.ok(nb(id).x >= nb('box').x && nb(id).y >= nb('box').y && nb(id).x + nb(id).w <= nb('box').x + nb('box').w && nb(id).y + nb(id).h <= nb('box').y + nb('box').h, id);
+    // Mermaid: bare ::: reported, a failed statement leaves no half shapes, a-b and a_b stay apart, --o keeps its circle end
+    const bare = parseMermaid('flowchart LR\n  a[A]:::\n  b --> c\n');
+    assert.ok(bare.report.length >= 1, JSON.stringify(bare.report));
+    const bad = parseMermaid('flowchart LR\n  p[P] --> q[Q --> \n  z --> y\n');
+    assert.ok(!bad.nodes.some((x) => x.id === 'q'), JSON.stringify(bad.nodes));
+    const ids2 = boardToMermaid(loadBoard('```board\na-b: rect\na_b: rect\na-b -> a_b\n```\n').model).text;
+    const used = [...ids2.matchAll(/^\s+([\w]+)\[/gm)].map((x) => x[1]); assert.equal(new Set(used).size, 2, ids2); assert.ok(used.includes('a_b'), ids2);
+    const circ = loadBoard('```board\n```\n');
+    const co = applyOps(circ.model, mergeOpsFromMermaid(circ.model, parseMermaid('flowchart LR\n  a --o b\n'))).model;
+    assert.equal(co.edges[0].end, 'circle', JSON.stringify(co.edges[0]));
+    // the board source survives a literal </folio:board> in a label
+    const lit = loadBoard('```board\na: rect "x </folio:board> y"\n```\n');
+    assert.equal(sourceFromSvg(renderBoardSvg(lit.model, { source: lit.doc.text })), lit.doc.text);
+    // remove and move need ids; a shape without a position cannot be nudged
+    assert.throws(() => applyOps(sm.model, [{ op: 'remove' }]), /id/);
+    assert.throws(() => applyOps(loadBoard('```board\na: rect\n```\n').model, [{ op: 'move', id: 'a', dx: 5 }]), /no position yet/);
+    // a plain line has no direction for reachability
+    const rl = loadBoard('# R\n\n```board\ns: initial\nm: rect\nz: rect\ns -> m "go"\nz -- m "x"\n```\n');
+    assert.ok(!boardIssues(rl.doc, rl.model).some((i) => i.code === 'unreachable'));
+    // importing a board keeps placed positions
+    const ib = importFromBoard(loadBoard('```board\na: rect @100,200\nb: rect\na -> b\n```\n').model);
+    assert.equal(ib.nodes.find((x) => x.id === 'a').x, 100); assert.equal(ib.nodes.find((x) => x.id === 'b').x, undefined);
+    ok('board-md v1: declared implicit shapes, truncated and one-line view sections, merge extras and deletions, container cycles, style whitelist, nested layout, Mermaid edge cases, SVG source with a literal end tag');
+  }
+}
 console.log(`\n${n} format checks passed`);

@@ -317,7 +317,7 @@ Optional label
 
 ## board-md
 
-One fenced block named `board`. Each line is a shape or a connector.
+One fenced block named `board`. Each line is a shape or a connector. This is the inline form, where places and styles sit on the code lines; version 1 also has a split form, below.
 
 ````markdown
 ```board
@@ -350,6 +350,53 @@ Order *-- Line "1..*"
 - Connector style: `route: orthogonal|straight|curved`, `stroke`, `width`, `line`, `start`, `end` (arrow, open, triangle, diamond, diamondOpen, circle, none).
 - Class and table bodies go between `[` and `]`; `--` separates class compartments; table rows are `name type KEY`.
 
+
+### Version 1: meaning in the block, layout under it
+
+A board file has up to three parts. The `board` block says **what** is on the board. A `<!-- board-view -->` comment right after the block says **where** things are drawn and how they look. A `## Notes` section holds comments and decisions. A Markdown viewer shows the block as code and hides the view, so the file reads well on GitHub.
+
+````markdown
+# Checkout
+
+```board
+start: terminator "Start"
+cart: rect "Review cart" #critical {owner: web}
+pay: rect "Pay" in backend
+ok: diamond "Paid?"
+backend: group "Backend"
+
+start -> cart -> pay          // a chain: two connectors
+pay -> ok, start              // fan-out: one source, two targets
+ok.bottom -> cart "no" =retry // =id names a connector, so the view can style it
+```
+
+<!-- board-view
+layout dagre 3.1.3 LR
+start @40,60
+cart @230,55 160x60 {fill: #e3e3e3}
+pay @430,55 locked
+retry {route: orthogonal} from=bottom to=left via 300,200
+#critical {stroke: #1c1c1c; width: 2}
+layer drafts hidden
+-->
+
+## Notes
+
+- [pay] Should a failed payment retry automatically? (question)
+- [ok, cart] Retries stay manual for 1.8. (decision)
+````
+
+- **Block (meaning).** `id: kind "Label"`, then any of `in container`, `#tags`, `{key: value; other: value}` data, and a class or table body in `[` `]`. Connectors: `a -> b "label"`, chains `a -> b -> c`, fan-out `a -> b, c`, ports `a.right`, and `=id`. A connector needs an `=id` before the view can style it; the editor adds `=e1`, `=e2`… when you style one. An `=id` on a line that draws several connectors is an error. A name used only by connectors is a shape of its own, drawn as a rectangle.
+- **View (layout).** One line per element, by id: `id @x,y WxH {style} locked`; for connectors `id {style} from=port to=port via x,y …`. Also `#tag {style}` (style by tag, under the element's own), `layer name hidden|locked` (read and kept; putting shapes on layers is not in 1.8 yet), and `layout engine version direction`, which an explicit auto layout records. The order of the lines is the drawing order: front and back move one line.
+- **Auto and pinned.** A shape with no view line is *auto*: it is placed when drawn and never written. Moving it, or running Auto layout, pins it (writes its line). An edit elsewhere never pins auto shapes.
+- **Lock.** `locked` on a view line. A locked shape cannot be moved, resized or removed, by the canvas or by an assistant, until it is unlocked. An MCP write can pass `force: true` to change a locked shape on purpose; the canvas has no such override.
+- **Old inline boards.** `@x,y WxH {style}` on code lines (the form above) still reads and is written back the same way. Nothing is converted on open. *Separate layout* (in Arrange, or the Format panel) moves places and styles into a view section on request; undo puts the bytes back.
+- **Front matter.** `board: { version: 1, direction: LR }`. Unknown keys are kept with a warning. A higher `version` opens read-only.
+- **Writing.** A change rewrites only what changed: renaming a shape changes its code line (spacing and `//` comments around the label stay), moving it changes its view line, opening a board writes nothing. Line endings (also mixed), unknown lines and view lines for shapes no longer in the code are kept as they are. A view section without its `-->` is drawn as far as it goes and closed on the next edit. As in HTML, the section ends at the first `-->` or `--!>`, so a style value cannot contain `--`.
+- **Unsaved edits and a change on disk** merge per element and field (`mergeBoards`). The same field changed on both sides keeps the file's value and says which.
+- **Images.** An SVG export carries the board source in `<metadata><folio:board xmlns:folio="https://folio.md/board">`, a PNG in an `iTXt` chunk with the key `folio-board`. Dropped on a board, either gives the board back. The SVG has `role="img"`, `<title>` and `<desc>`.
+- **Mermaid.** Flowcharts import (pasted on the canvas or through `import_diagram`): shapes, labels, links, subgraphs as groups. Styling, classes and clicks are listed in a report, never silently lost. *Copy as Mermaid* exports.
+- **Not in the format, on purpose.** No includes, macros, variables or loops: a board is data a reader can follow line by line.
 ## Charts
 
 A chart is a fenced block named `chart`, the same in pages and slides (inside a box or as slide content). A sheet keeps

@@ -158,26 +158,82 @@ export function applyEdgeStyle(e) {
 }
 
 /* ---------- layout ---------- */
-export function autoLayout(model, { dir = 'LR', all = false } = {}) {
-  const need = all ? model.nodes : model.nodes.filter((n) => n.x == null || n.y == null);
-  if (!need.length) return false;
-  const g = new dagre.graphlib.Graph();
+export const LAYOUT_ENGINE = { engine: 'dagre', version: dagre.version || null };
+const isFree = (n) => n.auto || n.x == null || n.y == null;
+/**
+ * The container each shape is drawn in: its `in`, unless that names no shape or the chain of containers comes back to
+ * the shape (a file can say `a in b` and `b in a`); then none. Every walk up the containers goes through this.
+ */
+export function containerMap(nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n])), out = new Map();
+  for (const n of nodes) {
+    let ok = !!(n.parent && byId.has(n.parent));
+    for (let q = n, seen = new Set(); ok && q.parent && byId.has(q.parent); q = byId.get(q.parent)) { if (seen.has(q.id)) { ok = false; break; } seen.add(q.id); }
+    out.set(n.id, ok ? n.parent : null);
+  }
+  return out;
+}
+function dagreRun(nodes, edges, dir, parentOf) {
+  const compound = !!parentOf;
+  const g = new dagre.graphlib.Graph({ compound });
   g.setGraph({ rankdir: dir, nodesep: 50, ranksep: 80, marginx: 40, marginy: 40 });
   g.setDefaultEdgeLabel(() => ({}));
-  const free = new Set(need.map((n) => n.id));
-  for (const n of model.nodes) if (free.has(n.id) && !CONTAINERS.includes(n.shape)) g.setNode(n.id, { width: n.w, height: n.h });
-  for (const e of model.edges) if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to);
+  const ids = new Set(nodes.map((n) => n.id));
+  const inSet = (n) => (compound && parentOf.get(n.id) && ids.has(parentOf.get(n.id)) ? parentOf.get(n.id) : null);
+  const parents = new Set(nodes.map(inSet).filter(Boolean));
+  for (const n of nodes) g.setNode(n.id, parents.has(n.id) ? { paddingTop: 40 } : { width: n.w, height: n.h });
+  for (const n of nodes) if (inSet(n)) g.setParent(n.id, inSet(n));
+  // dagre cannot route edges that touch a cluster; those are left out of the ranking
+  for (const e of edges) if (ids.has(e.from) && ids.has(e.to) && e.from !== e.to && !parents.has(e.from) && !parents.has(e.to)) g.setEdge(e.from, e.to);
   dagre.layout(g);
-  let ox = 0;
-  if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
-  for (const n of model.nodes) {
-    if (!free.has(n.id)) continue;
-    const p = g.node(n.id);
-    if (p) { n.x = Math.round((p.x - n.w / 2 + ox) / 10) * 10; n.y = Math.round((p.y - n.h / 2) / 10) * 10; }
-    else { n.x = ox + 40; n.y = 40; }
+  return { g, parents };
+}
+/**
+ * Place shapes with dagre. By default only auto shapes (no stored position) are placed, to the right of the placed
+ * ones, and stay auto (they are drawn there, never written). all: true lays out everything and pins the result.
+ * Shapes `in` a container are laid out inside it, at any depth. A placed container whose size is not stored grows to
+ * hold what is laid out in it; one with a stored size keeps it (get_board_issues reports what falls outside).
+ */
+export function autoLayout(model, { dir = 'LR', all = false } = {}) {
+  const need = all ? model.nodes : model.nodes.filter(isFree);
+  if (!need.length) return false;
+  const free = new Set(need.map((n) => n.id));
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const parentOf = containerMap(model.nodes);
+  const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
+  const lay = (list, ox, oy) => {
+    const { g, parents } = dagreRun(list, model.edges, dir, parentOf);
+    for (const n of list) {
+      const q = g.node(n.id);
+      if (!q) continue;
+      if (parents.has(n.id)) { if (!n.sized) { n.w = Math.round(q.width); n.h = Math.round(q.height); } set(n, q.x - q.width / 2 + ox, q.y - q.height / 2 + oy); }
+      else set(n, q.x - n.w / 2 + ox, q.y - n.h / 2 + oy);
+    }
+  };
+  // the free shapes under a placed container (through free containers too) are laid out inside it
+  const placedHome = (n) => { for (let p = parentOf.get(n.id); p; p = parentOf.get(p)) { const c = byId.get(p); if (!free.has(p)) return CONTAINERS.includes(c.shape) ? c : null; } return null; };
+  const inside = new Map();
+  for (const n of need) { const home = placedHome(n); if (home) (inside.get(home.id) || inside.set(home.id, []).get(home.id)).push(n); }
+  for (const [pid, kids] of inside) {
+    const p = byId.get(pid);
+    lay(kids, p.x - 20, p.y);
+    for (const n of kids) free.delete(n.id);
+    if (!p.sized) { // grow to hold them
+      p.w = Math.max(p.w, ...kids.map((n) => n.x + n.w + 20 - p.x));
+      p.h = Math.max(p.h, ...kids.map((n) => n.y + n.h + 20 - p.y));
+    }
   }
+  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
+  const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
+  let ox = 0;
+  if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
+  lay(rest, ox, 0);
+  // empty containers (and anything dagre did not place) go in a row below
+  let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));
+  for (const n of lone) { set(n, lx, ly); lx += n.w + 40; }
   return true;
 }
+
 
 /* ---------- geometry ---------- */
 export function ports(n) {
@@ -199,6 +255,14 @@ export function edgePath(a, b, e) {
   const [fp, tp] = pickPorts(a, b, e);
   const [x1, y1] = ports(a)[fp], [x2, y2] = ports(b)[tp];
   const route = e.style.route || 'orthogonal';
+  if (e.via?.length) {
+    // waypoints: straight segments through each point, leaving and entering on the sides facing the first and last point
+    const pt = (p) => ({ x: p[0], y: p[1], w: 0, h: 0 });
+    const [fp2] = pickPorts(a, pt(e.via[0]), { fromPort: e.fromPort }), [, tp2] = pickPorts(pt(e.via.at(-1)), b, { toPort: e.toPort });
+    const pts = [ports(a)[fp2], ...e.via, ports(b)[tp2]];
+    const k = Math.floor((pts.length - 1) / 2);
+    return { d: 'M' + pts.map((p) => p.join(',')).join(' L'), mid: [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2] };
+  }
   if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y] }; }
   if (route === 'straight') return { d: `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2] };
   if (route === 'curved') {

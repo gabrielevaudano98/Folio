@@ -11,6 +11,7 @@ import { INSERTS } from './inserts.js';
 import { portableMarkdown } from './page-syntax.js';
 import { NEW_DECK, renderSlide, parseFrontmatter } from './slides-core.js';
 import { hydrateRefs, resolveRef } from './refs.js';
+import { mergeBoards } from './board-doc.js';
 import { parseRef, resolveTarget, docKind, findMentions, linkMention, linkAllMentions } from './refs-syntax.js';
 import { openDatePicker } from './page-date-ui.js';
 import { whenLabel } from './page-when.js';
@@ -49,7 +50,7 @@ const stem = (p) => base(p).replace(/(\.(slides|board|sheet))?\.(md|markdown|mdx
 const SURFACES = { slides: () => import('./slides.js').then((m) => m.mountSlides), board: () => import('./board.js').then((m) => m.mountBoard), sheet: () => import('../sheets/ui/surface.js').then((m) => m.mountSheet) }; // Folio Sheets (src/sheets, docs/sheets)
 const surfaceMods = {};
 const loadSurface = (type) => (surfaceMods[type] ||= SURFACES[type]().then((mount) => { surfaceMods[type].mount = mount; return mount; }, (e) => { delete surfaceMods[type]; throw e; }));
-const NEW_BOARD = (t) => `# ${t}\n\nA board in board-md. Shapes: \`id: shape "Label" @x,y\`. Connectors: \`a -> b "label"\`.\n\n\`\`\`board\nstart: terminator "Start" @40,60\nidea: rect "Write the idea" @230,55\nok: diamond "Clear?" @430,45\ndone: terminator "Share" @620,60\nnote: note "Double-click to edit, drag from the dots to connect" @220,190 200x80\n\nstart -> idea\nidea -> ok\nok -> done "yes"\nok.bottom -> idea.bottom "no" {route: orthogonal}\n\`\`\`\n`;
+const NEW_BOARD = (t) => `# ${t}\n\nA board in board-md. The block says what is on the board: shapes (\`id: shape "Label"\`) and connectors (\`a -> b "label"\`). Where things are drawn lives in the board-view comment under it, which the canvas keeps for you.\n\n\`\`\`board\nstart: terminator "Start"\nidea: rect "Write the idea"\nok: diamond "Clear?"\ndone: terminator "Share"\nnote: note "Double-click to edit, drag from the dots to connect"\n\nstart -> idea\nidea -> ok\nok -> done "yes"\nok.bottom -> idea.bottom "no" =retry\n\`\`\`\n\n<!-- board-view\nstart @40,60\nidea @230,55\nok @430,45\ndone @620,60\nnote @220,190 200x80\nretry {route: orthogonal}\n-->\n`;
 const NEW_SHEET = (t) => `# ${t}\n\n## Sheet1\n\n| Item | Quantity | Price | Total |\n| --- | --- | --- | --- |\n| Notebooks | 4 | 3.5 | =B2*C2 |\n| Pens | 12 | 1.2 | =B3*C3 |\n| Folders | 6 | 2.1 | =B4*C4 |\n| Total |  |  | =SUM(D2:D4) |\n\n<!-- sheet: {"cols":{"C":{"format":"currency"},"D":{"format":"currency"}}} -->\n`;
 const NEW_CONTENT = { md: (t) => `# ${t}\n\n`, slides: () => NEW_DECK, board: NEW_BOARD, sheet: NEW_SHEET };
 const TYPE_INFO = { md: 1, slides: 1, board: 1, sheet: 1 }; // names and descriptions: app.type-<id> and app.typedesc-<id>
@@ -811,7 +812,7 @@ async function partsOf(path) {
   const kind = docKind(path);
   if (kind === 'sheet') { const { parseWorkbook } = await import('./sheet-core.js'); return parseWorkbook(text).filter((b) => b.type === 'sheet').map((b) => ({ value: `${b.name}!A1`, label: tr('app.sheet-name-edit-the-cell-or-range', { name: b.name }) })); }
   if (kind === 'slides') { const { parseDeck } = await import('./slides-core.js'); return parseDeck(text).slides.map((sl, i) => ({ value: String(i + 1), label: tr('app.slide-i-title', { i: i + 1, title: sl.title ? ': ' + sl.title : '' }) })); }
-  if (kind === 'board') { const { splitBoardDoc, parseBoard } = await import('./board-core.js'); return parseBoard(splitBoardDoc(text).code).nodes.filter((n) => !n.implicit).map((n) => ({ value: n.id, label: `${n.label} (${n.id})` })); }
+  if (kind === 'board') { const { loadBoard } = await import('./board-doc.js'); return loadBoard(text).model.nodes.filter((n) => !n.implicit).map((n) => ({ value: n.id, label: `${n.label} (${n.id})` })); }
   return headings(text).map((h) => ({ value: h.text.replace(/[*_`]/g, ''), label: `${'  '.repeat(h.level - 1)}${h.text}` }));
 }
 function pickRef({ kind = 'link' } = {}) {
@@ -1807,6 +1808,29 @@ function lineChanges(before, after) {
   }
   return { changed: [...new Set(changed)], added, removed, parts };
 }
+/**
+ * A board with unsaved changes changed on disk (or through an assistant): the local edits are merged per shape and per
+ * field onto the new file. Returns true when the tab now holds the merge; the same field changed on both sides keeps the
+ * file's value and says which. Prose edited locally, or a board this Folio cannot write, is left to the usual choice.
+ */
+function mergeBoardTab(t, theirs, who) {
+  if (docKind(t.path) !== 'board') return false;
+  let r;
+  try { r = mergeBoards(t.saved, t.text, theirs); } catch { return false; }
+  if (r.text == null || r.readOnly) return false;
+  // a conflict keeps the file's value: the draft as it was goes into the version history first, so nothing typed is lost
+  if (r.conflicts.length) folio.historySnapshot(t.path, t.text, 'before-merge', true).catch(() => false);
+  t.saved = theirs;
+  if (t.path === S.active) { setActiveText(r.text); renderPreview(); renderOutline(); } else t.text = r.text;
+  const name = stem(t.path);
+  if (r.conflicts.length) toast(tr('app.board-merged-conflicts', { who, name, n: r.conflicts.length, list: r.conflicts.slice(0, 4).map((c) => `${c.id} (${c.field})`).join(', ') }), { kind: 'error' });
+  else toast(tr('app.board-merged', { who, name }));
+  // the merge is written at once, behind any save still running (one that took the draft before the change on disk
+  // lands first, then this one writes the merge over it)
+  saveTab(t).then(() => renderTabs()).catch(() => {});
+  renderTabs();
+  return true;
+}
 function onAiEdit({ path: p, before, after, client, created, orphans, aiKept = true }) {
   if (orphans?.length) { const pend = pendingAssets.get(p) || new Map(); for (const o of orphans) pend.set(o.path, o.bytes); pendingAssets.set(p, pend); clearTimeout(assetTimer); assetTimer = setTimeout(askAssetRemoval, 4000); }
   const prior = S.aiEdits.get(p);
@@ -1814,7 +1838,9 @@ function onAiEdit({ path: p, before, after, client, created, orphans, aiKept = t
   rec.stats = lineChanges(rec.before, after);
   S.aiEdits.set(p, rec);
   const t = tabOf(p);
-  if (t) {
+  if (t && t.text !== t.saved && mergeBoardTab(t, after, client)) {
+    if (p === S.active) { highlightAi(p, { fresh: true }); showAiBanner(p); }
+  } else if (t) {
     const userDirty = t.text !== t.saved;
     t.saved = after;
     if (userDirty && p !== S.active) {
@@ -3074,6 +3100,7 @@ function bindIpc() {
     if (p !== S.active && /\{\{|!\[\[|```chart/.test(activeTab()?.text || '')) { renderPreview(); curSurface()?.refresh?.(); }
     const t = tabOf(p); if (!t || content === t.saved) return;
     if (t.text === t.saved) { t.saved = content; if (p === S.active) { setActiveText(content); renderPreview(); renderOutline(); } else t.text = content; }
+    else if (mergeBoardTab(t, content, tr('app.the-file'))) { /* merged */ }
     else toast(tr('app.p-changed-on-disk-while-you-were-editi', { p: stem(p) }), { action: [tr('app.use-disk-version'), () => { t.saved = content; if (p === S.active) setActiveText(content); else t.text = content; }] });
   });
   folio.onAiEdit(onAiEdit);
