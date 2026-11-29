@@ -1813,7 +1813,8 @@ async function movePath(from, to, isDir) {
     }
     // a page with sub-pages (the folder of the same name beside it) takes them along
     const noExt = (p) => p.replace(/\.[^./]+$/, ''); const sub = !isDir && docType(from) === 'md' ? noExt(from) : null, subTo = sub && noExt(to);
-    const withSub = !!sub && sub !== subTo && S.files.some((f) => f.startsWith(sub + '/')) && !S.files.some((f) => f.startsWith(subTo + '/'));
+    const withSub = !!sub && sub !== subTo && S.files.some((f) => f.startsWith(sub + '/'));
+    if (withSub && S.files.some((f) => f.startsWith(subTo + '/'))) throw new Error(tr('app.subpages-folder-taken', { name: base(subTo) })); // never leave the sub-pages behind
     let n = await moveRaw(from, to); if (withSub) n += await moveRaw(sub, subTo);
     actions.push({ scope: S.workspace, label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`, undo: async () => { if (withSub) await moveRaw(subTo, sub); return moveRaw(to, from); }, redo: async () => { const k = await moveRaw(from, to); if (withSub) await moveRaw(sub, subTo); return k; } });
     const what = isDir ? base(from) : stem(from);

@@ -2323,4 +2323,5 @@ export default {
   "set.open-at-login": "Start at sign-in, without a window",
   "set.open-at-login-hint": "Only with Keep running for reminders.",
   "app.new-sub-page": "New sub-page",
+  "app.subpages-folder-taken": "A folder named “{name}” is already there, so this page’s sub-pages could not go with it. Nothing was moved.",
 };

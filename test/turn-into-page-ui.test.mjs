@@ -11,6 +11,7 @@ fs.mkdirSync(pages, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47615 }));
 fs.writeFileSync(path.join(pages, 'a.md'), '# Plan\n\nAlpha line\n\n## Notes for Ada\n\nBravo line\n\nCharlie line\n');
 // footnotes: [^1] is cited only by the block that becomes a page (its definition moves); [^2] also by a block that stays (kept in both)
+fs.mkdirSync(path.join(pages, 'Taken')); fs.writeFileSync(path.join(pages, 'Taken', 'x.md'), '# X\n'); // a folder name a rename must not take over
 fs.writeFileSync(path.join(pages, 'g.md'), '# G\n\nOne[^a]\n\nTwo[^b]\n\nThree[^b]\n\n[^a]: Note A.\n\n[^b]: Note B.\n');
 fs.writeFileSync(path.join(pages, 'f.md'), '# Notes\n\nMoved claim[^1] and shared[^2].\n\nStays here[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
 const P = "document.querySelector('.rich-prose')";
@@ -43,7 +44,12 @@ const steps = [
   // renaming a page with sub-pages renames their folder too
   { js: "document.querySelector('[data-file=\"pages/f.md\"]').click(); 1", wait: 1200 },
   { js: "window.__folioRun('rename'); 1", wait: 600 },
-  { js: "const i = document.querySelector('#prompt-input'); i.value = 'Facts'; i.closest('form').requestSubmit(); 1", wait: 2000 },
+  { js: "{ const i = document.querySelector('#prompt-input'); i.value = 'Facts'; i.closest('form').requestSubmit(); } 1", wait: 2000 },
+  // a page with sub-pages cannot take a name whose folder is already there: refused, nothing moves
+  { js: "document.querySelector('[data-file=\"pages/g.md\"]').click(); 1", wait: 1200 },
+  { js: "window.__folioRun('rename'); 1", wait: 600 },
+  { js: "{ const i = document.querySelector('#prompt-input'); i.value = 'Taken'; i.closest('form').requestSubmit(); } 1", wait: 1500 },
+  { js: "[...document.querySelectorAll('.toast')].map((t) => t.textContent).join(' | ')", log: true, wait: 100 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true })); // after the last assertion, however it ends
@@ -55,9 +61,11 @@ child.on('close', () => {
   clearTimeout(timer);
   const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nturn into page ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 10, out.slice(-2000)); assert.deepEqual(logs.at(-1), []);
+  assert.equal(logs.length, 11, out.slice(-2000)); assert.deepEqual(logs.at(-1), []);
   assert.match(logs[0], /Turn into page/);
-  assert.deepEqual(fs.readdirSync(pages).sort(), ['Facts', 'Facts.md', 'a', 'a.md', 'g', 'g.md']); assert.deepEqual(fs.readdirSync(path.join(pages, 'Facts')), ['Moved claim and shared.md']);
+  assert.deepEqual(fs.readdirSync(pages).sort(), ['Facts', 'Facts.md', 'Taken', 'a', 'a.md', 'g', 'g.md']);
+  assert.match(logs[9], /folder named “Taken” is already there/); assert.deepEqual(fs.readdirSync(path.join(pages, 'Taken')), ['x.md']); assert.deepEqual(fs.readdirSync(path.join(pages, 'g')).sort(), ['One.md', 'Two.md']);
+  console.log('  ✓ a rename whose sub-page folder name is taken is refused with a message; nothing moves'); assert.deepEqual(fs.readdirSync(path.join(pages, 'Facts')), ['Moved claim and shared.md']);
   console.log('  ✓ renaming a page with sub-pages renames their folder with it');
   assert.deepEqual(fs.readdirSync(path.join(pages, 'a')).sort(), ['Alpha line.md', 'Bravo line.md', 'Charlie line.md', 'Notes for Ada.md']);
   assert.deepEqual(logs[8], [['pages/a.md', 'pages/a', 'true', 4], ['pages/f.md', 'pages/f', 'true', 1], ['pages/g.md', 'pages/g', 'true', 2]]);
