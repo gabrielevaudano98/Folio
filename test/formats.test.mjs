@@ -1886,6 +1886,123 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual([d2, dot, JSON.stringify(canvas), 'flowchart LR\na-->b', 'just some prose.', '<svg></svg>'].map(F.detectDiagram), ['d2', 'dot', 'canvas', 'mermaid', null, 'svg']);
     ok('board-md v1: D2, Graphviz DOT and JSON Canvas import (with a report) and export; out and back in keeps the meaning, a canvas keeps places, sizes and sides');
   }
+  // #110 draw.io and Excalidraw: in (with a report), out, and back in with the same meaning, places and sizes
+  {
+    const F = await import('../src/renderer/board-formats.js');
+    const I = await import('../src/renderer/board-interop.js');
+    const geo = (m) => JSON.stringify([m.nodes.map((n) => [n.id, n.shape, n.label, n.parent || null, n.x, n.y, n.w, n.h, n.style?.stroke || null]).sort(), m.edges.map((e) => [e.from, e.to, e.op, e.label || '', e.fromPort || null, e.toPort || null]), (m.drawings || []).map((d) => [d.kind, d.x, d.y, d.src])]);
+    const xml = `<?xml version="1.0"?><mxfile host="drawio"><diagram id="p1" name="One"><mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/>
+<mxCell id="grp" value="Backend" style="swimlane;startSize=24;" vertex="1" parent="1"><mxGeometry x="100" y="100" width="300" height="200" as="geometry"/></mxCell>
+<mxCell id="2" value="&lt;b&gt;Orders&lt;/b&gt;&lt;br&gt;API" style="rounded=1;whiteSpace=wrap;html=1;strokeColor=#ff0000;" vertex="1" parent="grp"><mxGeometry x="20" y="40" width="120" height="60" as="geometry"/></mxCell>
+<object label="DB" link="https://example.com/db" owner="me" id="db"><mxCell style="shape=cylinder3;" vertex="1" parent="1"><mxGeometry x="500" y="140" width="80" height="80" as="geometry"/></mxCell></object>
+<mxCell id="fn" value="Fn" style="shape=mxgraph.aws4.lambda;" vertex="1" parent="1"><mxGeometry x="500" y="300" width="60" height="60" as="geometry"/></mxCell>
+<mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;dashed=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="2" target="db"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="lab" value="reads" style="edgeLabel;" vertex="1" connectable="0" parent="e1"><mxGeometry x="-0.1" relative="1" as="geometry"/></mxCell>
+<mxCell id="e2" style="endArrow=block;endFill=0;" edge="1" parent="1" source="fn" target="db"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="e3" style="startArrow=diamondThin;startFill=0;endArrow=none;" edge="1" parent="1" source="db" target="grp"><mxGeometry relative="1" as="geometry"/></mxCell>
+<mxCell id="loose" value="x" edge="1" parent="1" source="db"><mxGeometry relative="1" as="geometry"/></mxCell>
+</root></mxGraphModel></diagram><diagram id="p2" name="Two"><mxGraphModel><root/></mxGraphModel></diagram></mxfile>`;
+    const D = await I.readDrawio(xml);
+    assert.deepEqual(D.nodes.map((n) => [n.id, n.shape, n.label, n.parent, n.x, n.y, n.w, n.h]), [['grp', 'swimlane', 'Backend', null, 100, 100, 300, 200], ['db', 'cylinder', 'DB', null, 500, 140, 80, 80], ['fn', 'rect', 'Fn', null, 500, 300, 60, 60], ['n_2', 'rounded', 'Orders\nAPI', 'grp', 120, 140, 120, 60]]);
+    assert.deepEqual([D.nodes[3].style, D.nodes[1].data], [{ stroke: '#ff0000' }, { link: 'https://example.com/db' }]);
+    assert.deepEqual(D.edges.map((e) => [e.from, e.op, e.to, e.label, e.fromPort || null, e.toPort || null, e.style?.route || null]), [['n_2', '-->', 'db', 'reads', 'right', 'left', 'orthogonal'], ['fn', '-|>', 'db', '', null, null, null], ['db', 'o--', 'grp', '', null, null, null]]);
+    for (const re of [/1 more page is not imported/, /shape mxgraph\.aws4\.lambda drawn as a rectangle/, /loose end/, /custom properties/]) assert.ok(D.report.some((r) => re.test(r.reason)), `${re} in ${JSON.stringify(D.report)}`);
+    // a compressed page (raw deflate of the URI-encoded model, base64) reads the same
+    const model = xml.slice(xml.indexOf('<mxGraphModel>'), xml.indexOf('</mxGraphModel>') + 15);
+    const packed = Buffer.from(await new Response(new Blob([encodeURIComponent(model)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64');
+    const Z = await I.readDrawio(`<mxfile><diagram id="z" name="Z">${packed}</diagram></mxfile>`);
+    assert.deepEqual([Z.nodes, Z.edges], [D.nodes, D.edges], 'a compressed page reads like a plain one');
+    // a compressed page is inflated up to a limit: a small deflate bomb is refused, not expanded
+    await assert.rejects(I.readDrawio(`<mxfile><diagram id="z">${packed}</diagram></mxfile>`, { maxPage: 512 }), /expands to more than/);
+    const bomb = Buffer.from(await new Response(new Blob([new Uint8Array(32 * 1024 * 1024)]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()).toString('base64');
+    assert.ok(bomb.length < 100000); await assert.rejects(I.readDrawio(`<mxfile><diagram id="b">${bomb}</diagram></mxfile>`), /expands to more than 20 MB/);
+    // a diamond start with an end arrow: aggregation kept, the end arrow reported (draw.io and Excalidraw)
+    const dia = await I.readDrawio(xml.replace('startArrow=diamondThin;startFill=0;endArrow=none;', 'startArrow=diamondThin;startFill=0;endArrow=classic;'));
+    assert.equal(dia.edges.find((e) => e.from === 'db').op, 'o--'); assert.ok(dia.report.some((r) => r.text === 'e3' && /end arrow of an aggregation/.test(r.reason)));
+    // board → draw.io → board keeps meaning, places, sizes and colours; a file Folio wrote comes back byte for byte
+    const B = loadBoard(F.boardFromImport(D, { title: 'Drawio' }).text).model;
+    const out = I.boardToDrawio(B);
+    assert.ok(out.text.startsWith('<mxfile host="Folio">') && out.text.includes('style="shape=cylinder3;whiteSpace=wrap;folio=cylinder;"') && out.text.includes('<UserObject id="db" label="DB" link="https://example.com/db">'), out.text);
+    assert.ok(out.text.includes('value="Orders&#10;API"') && out.text.includes('parent="grp"><mxGeometry x="20" y="40" width="120" height="60"'), 'children are placed relative to their container');
+    const B2 = loadBoard(F.boardFromImport(await I.readDrawio(out.text), { title: "Drawio" }).text).model;
+    assert.equal(geo(B2), geo(B), 'draw.io out and back in keeps the board');
+    assert.equal(I.boardToDrawio(B2).text, out.text);
+    // a .drawio.svg: Folio's picture with the draw.io file inside
+    const svg = I.drawioSvg('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>', out.text);
+    assert.equal(F.detectDiagram(svg), 'drawio');
+    assert.equal(geo(loadBoard(F.boardFromImport(await I.readDrawio(svg)).text).model), geo(B));
+    await assert.rejects(I.readDrawio('<svg></svg>'), /carries no draw.io diagram/);
+    await assert.rejects(I.readDrawio('<html></html>'), /no mxGraphModel/);
+    // Excalidraw: shapes with bound text, bound arrows, frames, freehand
+    const base = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', isDeleted: false, groupIds: [] };
+    const scene = { type: 'excalidraw', version: 2, elements: [
+      { ...base, id: 'fr', type: 'frame', x: 0, y: 0, width: 400, height: 300, name: 'Team' },
+      { ...base, id: 'r1', type: 'rectangle', x: 20, y: 40, width: 160, height: 80, roundness: { type: 3 }, frameId: 'fr', backgroundColor: '#ffec99', boundElements: [{ id: 't1', type: 'text' }] },
+      { ...base, id: 't1', type: 'text', x: 30, y: 60, width: 100, height: 25, text: 'Hello', originalText: 'Hello', containerId: 'r1' },
+      { ...base, id: 'el', type: 'ellipse', x: 500, y: 40, width: 100, height: 100, strokeColor: '#e03131' },
+      { ...base, id: 'note', type: 'text', x: 500, y: 200, width: 80, height: 25, text: 'free text' },
+      { ...base, id: 'a1', type: 'arrow', x: 180, y: 80, width: 320, height: 10, points: [[0, 0], [320, 10]], startBinding: { elementId: 'r1' }, endBinding: { elementId: 'el' }, startArrowhead: null, endArrowhead: 'triangle_outline', strokeStyle: 'dashed' },
+      { ...base, id: 'at', type: 'text', x: 300, y: 70, width: 40, height: 25, text: 'is a', containerId: 'a1' },
+      { ...base, id: 'f1', type: 'freedraw', x: 50, y: 400, width: 30, height: 10, points: [[0, 0], [10, 5], [30, 10]], strokeWidth: 2 },
+      { ...base, id: 'l1', type: 'arrow', x: 0, y: 500, width: 50, height: 0, points: [[0, 0], [50, 0]], groupIds: ['g'] },
+      { ...base, id: 'img', type: 'image', x: 700, y: 0, width: 50, height: 50 },
+      { ...base, id: 'gone', type: 'rectangle', x: 0, y: 0, width: 5, height: 5, isDeleted: true },
+    ] };
+    const X = I.parseExcalidraw(JSON.stringify(scene));
+    assert.deepEqual(X.nodes.map((n) => [n.id, n.shape, n.label, n.parent, n.x, n.y, n.w, n.h]), [['fr', 'frame', 'Team', null, 0, 0, 400, 300], ['el', 'ellipse', '', null, 500, 40, 100, 100], ['note', 'text', 'free text', null, 500, 200, 80, 25], ['img', 'rect', '', null, 700, 0, 50, 50], ['r1', 'rounded', 'Hello', 'fr', 20, 40, 160, 80]]);
+    assert.deepEqual([X.nodes[4].style, X.nodes[1].style], [{ fill: '#ffec99' }, { stroke: '#e03131' }]);
+    assert.deepEqual(X.edges, [{ from: 'r1', to: 'el', op: '..|>', label: 'is a', id: 'a1' }]);
+    assert.deepEqual(X.drawings.map((d) => [d.id, d.x, d.y, d.src]), [['f1', 50, 400, 'M0,0 l10,5 20,5'], ['l1', 0, 500, 'M0,0 l50,0']]);
+    for (const re of [/image is drawn as an empty rectangle/, /not bound to two shapes/, /groups have no box/]) assert.ok(X.report.some((r) => re.test(r.reason)), `${re} in ${JSON.stringify(X.report)}`);
+    assert.throws(() => I.parseExcalidraw('{"type":"excalidraw"}'), /no elements list/);
+    // board → Excalidraw → board keeps shapes, connectors and pen strokes; a scene Folio wrote comes back byte for byte
+    const XB = loadBoard(F.boardFromImport(X, { title: 'Ex' }).text).model;
+    assert.equal(XB.drawings.length, 2, 'freehand arrives in the pen layer');
+    const xs = I.boardToExcalidraw(XB), sc = JSON.parse(xs.text);
+    assert.equal(sc.type, 'excalidraw'); assert.ok(sc.elements.find((e) => e.id === 'r1').boundElements.some((b) => b.type === 'text'));
+    const arrow = sc.elements.find((e) => e.type === 'arrow');
+    assert.deepEqual([arrow.startBinding.elementId, arrow.endBinding.elementId, arrow.endArrowhead, arrow.strokeStyle, arrow.points[0], arrow.x], ['r1', 'el', 'triangle_outline', 'dashed', [0, 0], 180]);
+    const XB2 = loadBoard(F.boardFromImport(I.parseExcalidraw(xs.text)).text).model;
+    assert.equal(geo(XB2), geo(XB), 'Excalidraw out and back in keeps the board');
+    assert.equal(I.boardToExcalidraw(XB2).text, xs.text);
+    // label elements never take an id the scene already uses (a shape named a_label, an arrow, another label)
+    {
+      const CB = loadBoard('# L\n\n```board\na: rect "A"\na_label: rect "B"\na -> a_label "go" =a_label_2\n```\n').model;
+      const ids = JSON.parse(I.boardToExcalidraw(CB).text).elements.map((e) => e.id);
+      assert.equal(new Set(ids).size, ids.length, ids.join(' ')); assert.deepEqual(ids, ['a', 'a_label_3', 'a_label', 'a_label_label', 'a_label_2', 'a_label_2_label']);
+    }
+    // a board of pen strokes alone still makes a scene (Excalidraw holds freehand)
+    assert.deepEqual(JSON.parse(I.boardToExcalidraw({ ...XB, nodes: [], edges: [] }).text).elements.map((e) => e.type), ['freedraw', 'freedraw']);
+    // a dotted arrow has no board equivalent: drawn dashed, and the report says so
+    const dotted = I.parseExcalidraw({ elements: [...scene.elements.filter((e) => e.id !== 'a1'), { ...scene.elements.find((e) => e.id === 'a1'), strokeStyle: 'dotted' }] });
+    const comp = I.parseExcalidraw({ elements: [...scene.elements.filter((e) => e.id !== 'a1'), { ...scene.elements.find((e) => e.id === 'a1'), startArrowhead: 'diamond', endArrowhead: 'arrow', strokeStyle: 'solid' }] });
+    assert.equal(comp.edges[0].op, '*--'); assert.ok(comp.report.some((r) => r.text === 'a1' && /end arrow of an aggregation/.test(r.reason)));
+    // a Folio board merged from its SVG brings tags, data, member lines, connector ports and style, and its drawings
+    {
+      const { importFromBoard, mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const src = loadBoard('# S\n\n```board\nc: class "Order" #core {owner: me} [\n  +id: int\n]\nd: rect "D"\nc.right -> d #flow {kind: calls}\n```\n').model;
+      const withPen = applyOps(src, [{ op: 'draw', kind: 'pen', id: 'p1', x: 5, y: 6, src: 'M0,0 l4,2', style: { stroke: '#ff0000' } }]).model;
+      const empty = loadBoard('# E\n\n```board\n```\n').model;
+      const got = applyOps(empty, mergeOpsFromMermaid(empty, importFromBoard(withPen))).model;
+      const c = got.nodes.find((n) => n.id === 'c');
+      assert.deepEqual([c.tags, c.data, c.body], [['core'], { owner: 'me' }, ['+id: int']]);
+      assert.deepEqual([got.edges[0].fromPort, got.edges[0].tags, got.edges[0].data], ['right', ['flow'], { kind: 'calls' }]);
+      assert.deepEqual(got.drawings.map((d) => [d.id, d.kind, d.x, d.y, d.src, d.style.stroke]), [['p1', 'pen', 5, 6, 'M0,0 l4,2', '#ff0000']]);
+    }
+    assert.equal(dotted.edges[0].op, '..|>'); assert.ok(dotted.report.some((r) => r.text === 'a1' && /dotted arrow is drawn dashed/.test(r.reason)));
+    // HTML labels: markup goes in one scan, so nested or broken tags cannot leave a tag behind
+    for (const [html, text] of [['<scr<script>ipt>alert(1)</script>', 'ipt>alert(1)'], ['<b>a</b><br>b<div>c</div>', 'a\nbc'], ['x<<img src=x onerror=1>>y', 'x>y'], ['a<script', 'a'], ['&lt;b&gt; &amp; 1', '<b> & 1']]) assert.equal(I.htmlText(html), text, html);
+    for (const p of ['<scr<script>ipt>', '<<script>script>', '<sc<!-- -->ript>', '<</script>/script>']) assert.ok(!/<\s*\/?\s*script/i.test(I.htmlText(p)), p);
+    const evil = await I.readDrawio('<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="v" value="&lt;scr&lt;script&gt;ipt&gt;x" style="html=1;" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>');
+    assert.equal(evil.nodes[0].label, 'ipt>x');
+    assert.deepEqual(I.penPoints('M0,0 l10,5 20,5 L3-4'), [[0, 0], [10, 5], [30, 10], [3, -4]]);
+    assert.deepEqual([JSON.stringify(scene), xml, out.text].map(F.detectDiagram), ['excalidraw', 'drawio', 'drawio']);
+    // the XML reader scans linearly: inputs built to make a regex backtrack finish at once
+    for (const bad of ['<a ' + 'b="'.repeat(100000), '<!--'.repeat(100000), '<a b=' + "'".repeat(100000), '<'.repeat(100000), '&#'.repeat(100000) + ';']) {
+      const t0 = performance.now(); I.parseXml(bad); assert.ok(performance.now() - t0 < 500, `parseXml took ${performance.now() - t0} ms`);
+    }
+    ok('board-md v1: draw.io (.drawio, compressed, .drawio.svg) and Excalidraw import with a report and export; out and back in keeps shapes, places, connectors and pen strokes');
+  }
   }
 }
 console.log(`\n${n} format checks passed`);
