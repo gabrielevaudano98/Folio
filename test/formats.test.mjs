@@ -1958,6 +1958,11 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const XB2 = loadBoard(F.boardFromImport(I.parseExcalidraw(xs.text)).text).model;
     assert.equal(geo(XB2), geo(XB), 'Excalidraw out and back in keeps the board');
     assert.equal(I.boardToExcalidraw(XB2).text, xs.text);
+    // HTML labels: markup goes in one scan, so nested or broken tags cannot leave a tag behind
+    for (const [html, text] of [['<scr<script>ipt>alert(1)</script>', 'ipt>alert(1)'], ['<b>a</b><br>b<div>c</div>', 'a\nbc'], ['x<<img src=x onerror=1>>y', 'x>y'], ['a<script', 'a'], ['&lt;b&gt; &amp; 1', '<b> & 1']]) assert.equal(I.htmlText(html), text, html);
+    for (const p of ['<scr<script>ipt>', '<<script>script>', '<sc<!-- -->ript>', '<</script>/script>']) assert.ok(!/<\s*\/?\s*script/i.test(I.htmlText(p)), p);
+    const evil = await I.readDrawio('<mxGraphModel><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="v" value="&lt;scr&lt;script&gt;ipt&gt;x" style="html=1;" vertex="1" parent="1"><mxGeometry width="80" height="40" as="geometry"/></mxCell></root></mxGraphModel>');
+    assert.equal(evil.nodes[0].label, 'ipt>x');
     assert.deepEqual(I.penPoints('M0,0 l10,5 20,5 L3-4'), [[0, 0], [10, 5], [30, 10], [3, -4]]);
     assert.deepEqual([JSON.stringify(scene), xml, out.text].map(F.detectDiagram), ['excalidraw', 'drawio', 'drawio']);
     // the XML reader scans linearly: inputs built to make a regex backtrack finish at once

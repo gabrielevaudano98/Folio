@@ -92,7 +92,23 @@ const DRAWIO_OUT = {
 };
 const KINDS = new Set([...Object.keys(DRAWIO_OUT), 'class', 'interface', 'usecase', 'state', 'initial', 'final', 'activity', 'fork', 'server', 'queue', 'browser', 'mobile', 'connector']);
 /** an HTML label (html=1) as plain text: line breaks kept, tags dropped */
-const htmlText = (s) => xmlText(String(s).replace(/<br\s*\/?>/gi, '\n').replace(/<\/(div|p|li)>/gi, '\n').replace(/<[^<>]*>/g, '')).replace(/\n{2,}/g, '\n').trim();
+// One scan: everything from a < to the next > is markup and goes, whatever it holds, so no tag can be rebuilt from
+// pieces (<scr<script>ipt> leaves "ipt>"); an unclosed < ends the text. No < survives the scan; entities are decoded
+// after it, and the label is plain text from then on (escaped wherever it is drawn).
+export function htmlText(s) {
+  const src = String(s); let out = '', i = 0;
+  while (i < src.length) {
+    const lt = src.indexOf('<', i);
+    if (lt < 0) { out += src.slice(i); break; }
+    out += src.slice(i, lt);
+    const gt = src.indexOf('>', lt);
+    if (gt < 0) break;
+    const tag = src.slice(lt + 1, gt).trim().toLowerCase();
+    if (/^(br|\/div|\/p|\/li)\b/.test(tag)) out += '\n';
+    i = gt + 1;
+  }
+  return xmlText(out).replace(/\n{2,}/g, '\n').trim();
+}
 const SIDE_OF = (x, y) => (x === '0' ? 'left' : x === '1' ? 'right' : y === '0' ? 'top' : y === '1' ? 'bottom' : null);
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
 
