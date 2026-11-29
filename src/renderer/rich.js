@@ -588,7 +588,7 @@ const TodoInput = Extension.create({
 /* images keep their relative src in Markdown, the view resolves it to a file URL */
 /* images and media (page-syntax.js): an image you can resize and caption; video and audio players; PDF, file and web cards */
 const FolioImage = PageImage.extend({
-  addOptions() { return { ...this.parent?.(), resolve: null, openFile: null, openUrl: null, blocked: null }; },
+  addOptions() { return { ...this.parent?.(), resolve: null, openFile: null, openUrl: null, blocked: null, replace: null, download: null }; },
   addNodeView() {
     return ({ node, editor, getPos }) => {
       const opts = this.options;
@@ -647,11 +647,34 @@ const FolioImage = PageImage.extend({
         input.addEventListener('blur', () => done(true));
       });
       paintCap();
-      dom.append(body, cap);
+      /* the options of a picture or media file (Notion): Alt text, Replace, Open, Download. Shown while it is selected.
+         Alt text is the text in ![…]; Replace keeps alt, size and caption and points at a new file in .asset. */
+      const tools = document.createElement('div'); tools.className = 'rich-media-bar'; tools.setAttribute('role', 'toolbar'); tools.setAttribute('aria-label', tl('rich', 'Media options'));
+      const web = /^https?:/i.test(node.attrs.src || '');
+      tools.innerHTML = [['alt', tr('rich.media-alt')], ...(web ? [] : [['replace', tr('rich.media-replace')]]), ['open', tr('rich.media-open')], ...(web ? [] : [['download', tr('rich.media-download')]])]
+        .map(([a, l]) => `<button type="button" class="rich-media-tool" data-media="${a}">${escHtml(l)}</button>`).join('');
+      const editAlt = () => {
+        const input = document.createElement('input'); input.className = 'rich-src-input rich-alt-input'; input.value = node.attrs.alt || ''; input.placeholder = tr('rich.media-alt-placeholder'); input.setAttribute('aria-label', tr('rich.media-alt'));
+        tools.replaceChildren(input); input.focus(); input.select();
+        let settled = false;
+        const done = (save) => { if (settled) return; settled = true; if (save && input.value.replace(/[\[\]\n|]/g, ' ').trim() !== (node.attrs.alt || '')) commit({ alt: input.value.replace(/[\[\]\n|]/g, ' ').trim() }); else { tools.innerHTML = paintTools; editor.commands.focus(); } };
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } if (e.key === 'Escape') { e.preventDefault(); done(false); } });
+        input.addEventListener('blur', () => done(true));
+      };
+      const paintTools = tools.innerHTML;
+      tools.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+      tools.addEventListener('click', async (e) => {
+        const a = e.target.closest('[data-media]')?.dataset.media; if (!a) return;
+        if (a === 'alt') return editAlt();
+        if (a === 'open') return web ? opts.openUrl?.(node.attrs.src) : opts.openFile?.(node.attrs.src);
+        if (a === 'download') return opts.download?.(node.attrs.src);
+        if (a === 'replace' && !editor.storage.pageLock?.on) { const src = await opts.replace?.(kind); if (src) commit({ src }); }
+      });
+      dom.append(tools, body, cap);
       return {
         dom,
         selectNode() { dom.classList.add('media-selected'); }, deselectNode() { dom.classList.remove('media-selected'); },
-        stopEvent: (e) => !!e.target.closest?.('.rich-img-resize, .rich-caption input, video, audio'),
+        stopEvent: (e) => !!e.target.closest?.('.rich-img-resize, .rich-caption input, video, audio, .rich-media-bar'),
         ignoreMutation: () => true,
         destroy() { gone = true; if (retry) opts.blocked?.delete(retry); retry = null; },
       };
@@ -914,7 +937,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, appearanceDefaults = () => ({}) }) {
+export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -954,7 +977,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     extensions: [
       ...pageExtensions({
         codeBlock: FolioCodeBlock.configure({ readNote, isDark, onTemplateButton: (b, pos) => onTemplate?.(b, pos), onCopy: (t) => onCopyCode?.(t), plusIcon: icons.plus, HTMLAttributes: { spellcheck: 'false' } }),
-        image: FolioImage.configure({ resolve: resolveImage, blocked, inline: false, allowBase64: true, openFile: (src) => openMedia?.(src), openUrl: (u) => openMedia?.(u) }),
+        image: FolioImage.configure({ resolve: resolveImage, blocked, inline: false, allowBase64: true, openFile: (src) => openMedia?.(src), openUrl: (u) => openMedia?.(u), replace: (kind) => (kind === 'image' ? onPickImage?.() : pickMedia?.(kind)), download: (src) => downloadMedia?.(src) }),
         raw: RawBlock,
         views: [InlineMathView, BlockMathView, FootnoteRefView, FootnoteInlineView, FootnoteDefView, NoAlignKeys, TocView, BreadcrumbView.configure({ html: breadcrumb }), PageBreakView],
       }),

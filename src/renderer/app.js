@@ -184,6 +184,7 @@ async function boot() {
     pickMedia: (kind) => folio.pickMedia(S.active, kind).catch((e) => { toast(e.message, { kind: 'error' }); return null; }),
     askUrl: (title) => prompt({ title, label: tr('app.address'), placeholder: tr('app.https'), action: tr('app.insert') }).then((u) => { u = (u || '').trim(); if (!u) return null; return /^[a-z][\w+.-]*:/i.test(u) ? u : 'https://' + u; }),
     openMedia: (src) => openMedia(src),
+    downloadMedia: (src) => downloadMedia(src),
     createDoc: createDocHere,
     onCommand: (id) => { if (id === 'template') return insertTemplateCmd(); if (id === 'daily-note') return openDailyNote(todayKey()); if (id === 'template-button') return insertTemplateButton(); if (id === 'help') return openHelp(); if (id === 'link-health') return openLinkHealth(); if (id === 'focus') toggleFocus(); else if (id === 'outline') toggleOutline(); else if (id === 'spellcheck') { const v = !S.settings.spellcheck; saveSetting({ spellcheck: v }); editor.setSpellcheck(v); rich.editor.view.dom.setAttribute('spellcheck', String(v)); } },
     isOn: (id) => (id === 'focus' ? app.classList.contains('focus') : id === 'outline' ? app.dataset.outline === 'open' : id === 'spellcheck' ? !!S.settings.spellcheck : false),
@@ -790,6 +791,12 @@ function openMedia(src) {
   if (/^(https?|mailto):/i.test(src)) return folio.openExternal(src);
   const d = dirOf(S.active || ''); const rel = normalize(d ? `${d}/${decodeURI(src).replace(/^\.\//, '')}` : decodeURI(src));
   return folio.openFile(rel).catch((e) => toast(tr('app.could-not-open-rel-message', { rel: base(rel), message: e.message }), { kind: 'error' }));
+}
+/** Download (picture and media options): a copy of the file, saved where the person chooses */
+async function downloadMedia(src) {
+  if (!src || /^[a-z][\w+.-]*:/i.test(src)) return;
+  const d = dirOf(S.active || ''); let rel; try { rel = normalize(d ? `${d}/${decodeURI(src).replace(/^\.\//, '')}` : decodeURI(src)); } catch { return; }
+  try { const to = await folio.saveCopy(rel); if (to) toast(tr('app.media-saved', { name: base(to) })); } catch (e) { toast(tr('app.could-not-open-rel-message', { rel: base(rel), message: e.message }), { kind: 'error' }); }
 }
 /* [BREADCRUMB]: where this page sits in the workspace */
 function breadcrumbHtml(p) {

@@ -50,6 +50,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `assetsUsage` | request | `assets:usage` | `src/main/main.js` |
 | `assetsMigrate` | request | `assets:migrate` | `src/main/main.js` |
 | `openFile` | request | `shell:open-file` | `src/main/main.js` |
+| `saveCopy` | request | `fs:save-copy` | `src/main/main.js` |
 | `fetchTemplate` | request | `templates:fetch` | `src/main/main.js` |
 | `importTemplateFiles` | request | `templates:import-files` | `src/main/main.js` |
 | `pickOffice` | request | `fs:pick-office` | `src/main/main.js` |

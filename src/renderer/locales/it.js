@@ -2202,4 +2202,11 @@ export default {
   "app.page-backlinks-expanded": "Espansi",
   "app.page-backlinks-count": "Come numero",
   "app.page-backlinks-off": "Nascosti",
+  "rich.media-alt": "Testo alternativo",
+  "rich.media-alt-placeholder": "Descrivi l'immagine per chi usa un lettore di schermo",
+  "rich.media-replace": "Sostituisci",
+  "rich.media-open": "Apri",
+  "rich.media-download": "Scarica",
+  "rich.media-options": "Opzioni del file",
+  "app.media-saved": "Copia salvata come {name}.",
 };

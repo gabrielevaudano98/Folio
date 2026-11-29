@@ -507,6 +507,14 @@ h('templates:import-files', async () => {
   for (const f of r.filePaths.slice(0, 50)) { const st = await fs.stat(f); if (st.size > TEMPLATE_MAX) continue; out.push({ name: path.basename(f).replace(/\.(md|markdown|txt)$/i, ''), text: await fs.readFile(f, 'utf8') }); }
   return out;
 });
+/* Download in a picture's or media file's options: a copy of a workspace file, where the person chooses (FOLIO_EXPORT_DIR in tests) */
+h('fs:save-copy', async (rel) => {
+  const abs = notes.resolve(rel, { allowAsset: true }); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.');
+  const name = path.basename(abs).replace(/^[0-9a-f]{8}-(?=.)/, '');
+  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, name) } : await dialog.showSaveDialog(win, { defaultPath: name });
+  if (r.canceled || !r.filePath) return null;
+  await fs.copyFile(abs, r.filePath); return r.filePath;
+});
 h('shell:open-file', async (rel) => { const abs = notes.resolve(rel, { allowAsset: true }); if (!mayOpenWithSystem(abs)) throw new Error('Folio opens documents and media only, not programs or scripts.'); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.'); const err = await shell.openPath(abs); if (err) throw new Error(err); return true; });
 h('clipboard:write', (text) => clipboard.writeText(text));
 h('clipboard:read', async () => ({ text: await clipboard.readText(), html: typeof clipboard.readHTML === 'function' ? clipboard.readHTML() : '' })); // Electron 45: readText is async, readHTML is gone

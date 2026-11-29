@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld('folio', {
   assetsUsage: () => call('assets:usage'),
   assetsMigrate: () => call('assets:migrate'),
   openFile: (rel) => call('shell:open-file', rel),
+  saveCopy: (rel) => call('fs:save-copy', rel),
   fetchTemplate: (url) => call('templates:fetch', url),
   importTemplateFiles: () => call('templates:import-files'),
   pickOffice: () => call('fs:pick-office'),

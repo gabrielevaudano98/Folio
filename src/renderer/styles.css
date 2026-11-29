@@ -2375,3 +2375,12 @@ img.remote-blocked { display: inline-block; min-width: 8em; min-height: 3em; out
 .page-bl-link { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px 3px 6px; border-radius: var(--radius-xs); color: var(--color-ink-2); text-decoration: none; }
 .page-bl-link span { text-decoration: underline; text-decoration-color: var(--color-rule-strong); text-underline-offset: 3px; }
 .page-bl-link:hover { background: var(--color-hover); color: var(--color-ink); }
+
+/* picture and media options: Alt text, Replace, Open, Download, shown on the selected figure */
+.rich-figure { position: relative; }
+.rich-media-bar { position: absolute; top: 6px; right: 6px; z-index: var(--z-raised); display: none; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--color-paper); box-shadow: var(--shadow-pop); }
+.rich-figure.media-selected .rich-media-bar, .rich-media-bar:focus-within { display: flex; }
+.rich-media-tool { height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-xs); background: transparent; color: var(--color-ink-2); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+.rich-media-tool:hover { background: var(--color-hover); color: var(--color-ink); }
+.rich-media-tool:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.rich-alt-input { width: min(320px, 60vw); height: 24px; }
