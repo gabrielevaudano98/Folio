@@ -1041,6 +1041,7 @@ A o-- B   aggregation</pre>`;
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) autoPos.clear();
+      if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
       const first = !text && !had, outside = !moved && had;

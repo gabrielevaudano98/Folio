@@ -18,6 +18,8 @@ const r = await runApp(w, [
   log("[parseFloat(document.querySelector('.sl-frame').style.width), document.querySelector('.sl-zoom-pct').textContent, document.querySelector('.sl-stage').classList.contains('is-zoomed')]"),
   step("document.querySelector('.sl-zoom-pct').click()", 500), log("document.querySelector('.sl-zoom-pct').textContent"),
   pick('a'), step(`${fireAlt}const r=document.querySelector('.sl-frame .sl-obj[data-id=a]').getBoundingClientRect();const x=r.x+r.width/2,y=r.y+r.height/2;__fa('mousedown',x,y);for(let i=1;i<=8;i++)__fa('mousemove',x+i*8,y+i*12);__fa('mouseup',x+64,y+96)`, 1200),
+  // a link on the slide keeps the browser's Tab order: its Tab is not taken by the object walk
+  log("(()=>{const a=document.createElement('a');a.href='#x';a.textContent='x';document.querySelector('.sl-frame').append(a);const ok=a.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true}));a.remove();return ok})()"),
   errors,
 ]);
 console.log('\ncanvas keyboard and view'); if (process.env.DEBUG) console.log(JSON.stringify(r.js));
@@ -28,3 +30,4 @@ assert.deepEqual(back, [true, []]); console.log('  ✓ Tab and Shift+Tab walk th
 assert(zoomed[0] > w0 * 1.2); assert.equal(zoomed[1], '125%'); assert.equal(zoomed[2], true); assert.equal(fit, '100%'); console.log('  ✓ Ctrl+= zooms the canvas (it scrolls), the percentage fits it back');
 const text = w.read('Motion.slides.md');
 assert.match(text, /::: box #a x=100 y=200 w=300 h=120 fill=#e8e8e8\nFirst\n:::/); assert.match(text, /::: box #box-1 x=2\d\d y=3\d\d w=300 h=120 fill=#e8e8e8\nFirst\n:::/); console.log('  ✓ Alt-drag leaves the original and drops a copy with a new id');
+assert.equal(r.js.at(-2), true, 'Tab from a link on the slide is left to the browser'); console.log('  ✓ Tab from a link on the slide moves focus on, as usual');
