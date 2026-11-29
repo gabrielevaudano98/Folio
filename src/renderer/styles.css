@@ -2399,3 +2399,9 @@ button.page-crumb:hover { background: var(--color-hover); color: var(--color-ink
 button.page-crumb:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .page-crumb.is-current { color: var(--color-ink); }
 .page-star[aria-pressed="true"] { color: var(--color-ink); }
+
+/* Settings search */
+.settings-search { padding: 0 var(--space-lg) var(--space-sm); }
+.settings-search .input { width: 100%; }
+.settings-none { margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+.sheet-body .row[hidden], .sheet-body .group[hidden] { display: none; }

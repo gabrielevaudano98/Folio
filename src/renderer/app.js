@@ -22,7 +22,8 @@ import { moveSection, shiftSection } from './page-outline.js';
 import { docInfo, infoRows } from './page-info.js';
 import { t as tr, setLocale, locale, applyStatic, LOCALES, tl } from './i18n.js';
 import { helpSections } from './page-help.js';
-import { renameTag, setTypeOverrides } from './page-props.js';
+import { renameTag, setTypeOverrides, setProp, removeProp } from './page-props.js';
+import { openEmojiPicker } from './page-icon.js';
 import { listTemplates, fillTemplate, askVars, splitTemplate, intoPage, mergeProps, buttonSource, TEMPLATE_DIR, DAILY, CURSOR, STARTERS, templateMeta, withoutMeta, setMeta, communityItems, templateFileName } from './page-templates.js';
 import { openGallery } from './template-gallery.js';
 import { popupMenu } from './page-table.js';
@@ -122,7 +123,7 @@ const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const S = {
-  platform: 'darwin', settings: {}, dark: false, workspace: null, tree: [], files: [],
+  platform: 'darwin', settings: {}, dark: false, workspace: null, tree: [], files: [], treeSel: new Set(),
   tabs: [], active: null, expanded: new Set(JSON.parse(localStorageGet('folio.expanded') || '[]')),
   mcp: null, aiEdits: new Map(), cursor: { line: 1, col: 1, selection: '' }, saving: false,
 };
@@ -502,6 +503,97 @@ async function refreshTree() {
     $('#tree').innerHTML = `<div class="side-empty">${esc(tr('app.could-not-read-folder', { message: e.message }))}<br><button class="btn" type="button" data-act="choose">${tr('app.choose-another-folder')}</button></div>`;
   }
 }
+/* several sidebar items at once (Notion): Ctrl/⌘-click and Shift-click pick rows; the menu then moves, trashes or sets an icon on all */
+let treeAnchor = null;
+function pickRow(row, range) {
+  const p = row.dataset.file || row.dataset.dir;
+  if (!S.treeSel.size && S.active && S.active !== p && $(`#tree [data-file="${CSS.escape(S.active)}"]`)?.offsetParent) S.treeSel.add(S.active); // the open page counts as picked, as in Finder and Notion
+  if (range && treeAnchor) {
+    const rows = $$('#tree .tree-row').filter((r) => r.offsetParent).map((r) => r.dataset.file || r.dataset.dir);
+    const a = rows.indexOf(treeAnchor), b = rows.indexOf(p);
+    if (a >= 0 && b >= 0) for (const q of rows.slice(Math.min(a, b), Math.max(a, b) + 1)) S.treeSel.add(q);
+  } else { if (S.treeSel.has(p)) S.treeSel.delete(p); else S.treeSel.add(p); treeAnchor = p; }
+  $('#tree').setAttribute('aria-multiselectable', String(S.treeSel.size > 0));
+  renderTree(); $(`#tree [data-${row.dataset.file ? 'file' : 'dir'}="${CSS.escape(p)}"]`)?.focus();
+}
+/** the picked items, outermost only (a page inside a picked folder goes with the folder), with whether each is a folder */
+function pickedItems() {
+  const dirs = new Set(allDirs()); const all = [...S.treeSel].filter((p) => dirs.has(p) || S.files.includes(p));
+  return all.filter((p) => !all.some((q) => q !== p && dirs.has(q) && p.startsWith(q + '/'))).map((p) => ({ p, isDir: dirs.has(p) }));
+}
+function bulkMenuItems() {
+  const list = pickedItems(); const pages = list.filter((x) => !x.isDir && docType(x.p) === 'md');
+  return [
+    { head: tr('app.n-items-picked', { n: list.length }) },
+    { label: tr('app.bulk-move'), run: () => openPalette('move', { list }) },
+    ...(pages.length ? [{ label: tr('app.bulk-icon', { n: pages.length }), run: () => bulkIcon(pages.map((x) => x.p)) }] : []),
+    '-',
+    { label: tr('app.bulk-trash', { n: list.length }), danger: true, run: () => bulkTrash() },
+  ];
+}
+async function saveOpenFirst(paths) {
+  if (isRich()) rich.flush?.();
+  for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved && paths.some((p) => x.path === p || x.path.startsWith(p + '/')))) {
+    await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) }));
+  }
+}
+/** move every picked item into one folder: one undo step */
+async function moveMany(list, dir) {
+  const todo = list.filter(({ p, isDir }) => dirOf(p) !== dir && !(isDir && (dir === p || dir.startsWith(p + '/'))));
+  if (!todo.length) return;
+  try {
+    if (isRich()) rich.flush?.();
+    for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved)) { await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) })); } // links are rewritten in other pages too
+    const done = [];
+    for (const { p } of todo) { const to = (dir ? dir + '/' : '') + base(p); await moveRaw(p, to); done.push([p, to]); }
+    if (dir) S.expanded.add(dir);
+    S.treeSel.clear(); renderTree();
+    actions.push({ scope: S.workspace, label: `moved ${done.length} items`, undo: async () => { for (const [f, t] of done.slice().reverse()) await moveRaw(t, f); }, redo: async () => { for (const [f, t] of done) await moveRaw(f, t); } });
+    toast(tr('app.moved-n-items', { n: done.length }), { action: [tr('app.undo'), () => fileUndo('undo')] });
+    updateHistoryButtons();
+  } catch (e) { toast(e.message, { kind: 'error' }); }
+}
+async function bulkTrash() {
+  const list = pickedItems(); if (!list.length) return;
+  if (!(await confirmSheet({ title: tr('app.bulk-trash-title', { n: list.length }), body: tr('app.you-can-undo-this-or-restore-it-from-the-system-trash'), action: tr('app.move-to-trash'), danger: true }))) return;
+  const recs = [];
+  try {
+    for (const { p } of list) recs.push({ p, rec: await trashRaw(p) });
+    S.treeSel.clear(); renderTree();
+    actions.push({ scope: S.workspace, label: `moved ${recs.length} items to the Trash`, undo: async () => { for (const r of recs.slice().reverse()) await untrashRaw(r.rec); }, redo: async () => { for (const r of recs) r.rec = await trashRaw(r.p); } });
+    toast(tr('app.trashed-n-items', { n: recs.length }), { action: [tr('app.undo'), () => fileUndo('undo')] });
+    updateHistoryButtons();
+  } catch (e) { toast(e.message, { kind: 'error' }); if (recs.length) { actions.push({ scope: S.workspace, label: `moved ${recs.length} items to the Trash`, undo: async () => { for (const r of recs.slice().reverse()) await untrashRaw(r.rec); }, redo: async () => {} }); updateHistoryButtons(); } }
+}
+/** the same page icon (front matter icon:) on every picked page; only that line changes in each file. One undo step. */
+function bulkIcon(paths) {
+  const anchor = $(`#tree .is-picked`) || $('#tree');
+  const apply = async (fn) => {
+    const before = new Map();
+    try {
+      await saveOpenFirst(paths);
+      for (const p of paths) {
+        if (isLocked(p)) continue;
+        const tab = tabOf(p); const text = tab ? tab.text : await folio.read(p); const next = fn(text); if (next === text) continue;
+        before.set(p, text); await writePageText(p, next);
+      }
+      const restore = async (m) => { for (const [p, t] of m) await writePageText(p, t); };
+      const after = new Map(); for (const p of before.keys()) after.set(p, tabOf(p)?.text ?? await folio.read(p));
+      S.treeSel.clear(); renderTree();
+      actions.push({ scope: S.workspace, label: `changed the icon of ${before.size} pages`, undo: () => restore(before), redo: () => restore(after) });
+      toast(tr('app.icon-set-n', { n: before.size }), { action: [tr('app.undo'), () => fileUndo('undo')] });
+      updateHistoryButtons();
+    } catch (e) { toast(e.message, { kind: 'error' }); }
+  };
+  openEmojiPicker(anchor, { onPick: (emoji) => apply((t) => setProp(t, 'icon', emoji, 'text')), onRemove: () => apply((t) => removeProp(t, 'icon')) });
+}
+/** write a page's text, through its tab when it is open (so the editor shows it) */
+async function writePageText(p, text) {
+  const tab = tabOf(p);
+  if (tab) { tab.text = text; if (S.active === p) setActiveText(text); if (!(await saveTab(tab))) throw new Error(tr('app.move-not-saved', { name: stem(p) })); }
+  else await folio.write(p, text);
+  if (docType(p) === 'md') notePageIcon(p, text);
+}
 function flatten(nodes, out = []) { for (const n of nodes) { if (n.type === 'file') out.push(n.path); else flatten(n.children, out); } return out; }
 
 function renderTree() {
@@ -513,12 +605,12 @@ function renderTree() {
   const row = (n, depth) => {
     if (n.type === 'dir') {
       const open = S.expanded.has(n.path);
-      return `<div role="none"><button class="tree-row" type="button" role="treeitem" data-dir="${esc(n.path)}" aria-expanded="${open}" style="--depth:${depth}" draggable="true">
+      return `<div role="none"><button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-dir="${esc(n.path)}" aria-expanded="${open}"${S.treeSel.size ? ` aria-selected="${S.treeSel.has(n.path)}"` : ''} style="--depth:${depth}" draggable="true">
         <span class="twisty">${icons.chevron}</span><span class="glyph">${icons.folder}</span><span class="label">${esc(n.name)}</span></button>
         <div class="tree-children" role="group" ${open ? '' : 'hidden'}>${n.children.map((c) => row(c, depth + 1)).join('')}</div></div>`;
     }
     const ai = S.aiEdits.has(n.path) ? '<span class="ai-tag">' + tr('app.ai') + '</span>' : '';
-    return `<button class="tree-row" type="button" role="treeitem" data-file="${esc(n.path)}" aria-selected="${n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
+    return `<button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-file="${esc(n.path)}" aria-selected="${S.treeSel.size ? S.treeSel.has(n.path) : n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
       <span class="twisty"></span><span class="glyph${pageIcons.has(n.path) ? ' is-emoji' : ''}">${pageIcons.has(n.path) ? esc(pageIcons.get(n.path)) : typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>`;
   };
   host.innerHTML = S.tree.map((n) => row(n, 0)).join('');
@@ -2154,12 +2246,31 @@ function activityHtml() {
 }
 
 /* ============ settings sheet ============ */
+/* Settings search (Notion): rows whose title, help or section name contain every word typed stay; empty sections hide.
+   Sections drawn later (optional features, chat) are filtered as they appear. */
+function bindSettingsSearch(d) {
+  const input = $('#settings-search', d), body = $('#settings-body', d); if (!input || !body) return;
+  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const apply = () => {
+    const words = norm(input.value).split(/\s+/).filter(Boolean); let any = false;
+    for (const g of body.querySelectorAll('.group')) {
+      const head = norm(g.querySelector('h3')?.textContent || ''); let shown = 0;
+      for (const r of g.querySelectorAll('.row')) { const text = head + ' ' + norm(r.textContent + ' ' + [...r.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' ')); const ok = words.every((w) => text.includes(w)); r.hidden = !ok; if (ok) shown++; }
+      g.hidden = words.length > 0 && !shown && !words.every((w) => head.includes(w)); if (!g.hidden) any = true;
+    }
+    $('#settings-none', d).hidden = any || !words.length;
+  };
+  input.addEventListener('input', apply);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; apply(); } });
+  new MutationObserver(() => { if (input.value) apply(); }).observe(body, { childList: true, subtree: true });
+}
 function openSettings(which) {
   const s = S.settings;
   const d = $('#sheet-settings');
   d.innerHTML = `
     <div class="sheet-head"><div><h2 id="settings-title">${tr('app.settings-2')}</h2><p>${tr('app.saved-on-this-computer')}</p></div><button class="icon-btn" type="button" data-close-sheet aria-label="${tr('app.close')}">${icons.close}</button></div>
-    <div class="sheet-body">
+    <div class="settings-search"><input class="input" type="search" id="settings-search" autocomplete="off" spellcheck="false" placeholder="${esc(tr('app.settings-search'))}" aria-label="${esc(tr('app.settings-search'))}" aria-controls="settings-body"><p class="settings-none" id="settings-none" role="status" hidden>${esc(tr('app.settings-none'))}</p></div>
+    <div class="sheet-body" id="settings-body">
       <section class="group"><h3>${tr('app.appearance')}</h3><div class="rows">
         <div class="row"><div class="row-main"><label class="row-title" for="set-theme">${tr('app.theme')}</label></div>
           <select class="select" id="set-theme" data-setting="theme"><option value="system">${tr('app.match-system')}</option><option value="light">${tr('app.light')}</option><option value="dark">${tr('app.dark')}</option></select></div>
@@ -2202,6 +2313,7 @@ function openSettings(which) {
     </div>`;
   $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-page-font', d).value = s.pageFont || ''; $('#set-page-small', d).checked = s.pageSmallText === true; $('#set-page-full', d).checked = s.pageFullWidth === true; $('#set-date', d).value = s.dateStyle || 'relative'; $('#set-week', d).value = s.weekStart || 'auto'; $('#set-backlinks', d).value = pageBacklinkMode();
   if (!d.open) d.showModal();
+  bindSettingsSearch(d);
   $(`#${document.activeElement?.id && d.contains(document.activeElement) ? document.activeElement.id : 'set-theme'}`, d)?.focus();
   paintUpdates();
   chatMod().then(({ m }) => m.renderSettings($('#set-chat', d), { folio, toast })).then(() => { $('#set-chat', d).removeAttribute('aria-busy'); if (which === 'chat') $('#set-chat', d).scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
@@ -2572,7 +2684,7 @@ function openPalette(mode = 'commands', move = null) {
   pal = { mode, items: [], sel: 0, opener: document.activeElement, move };
   const input = $('#palette-input');
   input.value = mode === 'commands' ? '>' : '';
-  input.placeholder = mode === 'move' ? tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) }) : tr(mode === 'commands' ? 'app.type-a-command' : 'app.go-to-note');
+  input.placeholder = mode === 'move' ? (move.list ? tr('app.move-n-to', { n: move.list.length }) : tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) })) : tr(mode === 'commands' ? 'app.type-a-command' : 'app.go-to-note');
   $('#palette-hint').textContent = mode === 'move' ? tr('app.move-to-hint') : mode === 'commands' ? 'Delete the > to search notes instead.' : 'Type > for commands.';
   $('#palette').hidden = false;
   $$('#app, .toasts').forEach((e) => (e.inert = true));
@@ -2585,12 +2697,12 @@ function updatePalette() {
   const isCmd = pal.mode !== 'move' && raw.startsWith('>');
   const q = isCmd ? raw.slice(1).trim() : raw.trim();
   if (pal.mode === 'move') {
-    const { p, isDir } = pal.move; const root = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : tr('app.workspace-folder');
-    const dirs = ['', ...allDirs()].filter((d) => d !== dirOf(p) && !(isDir && (d === p || d.startsWith(p + '/'))));
+    const list = pal.move.list || [pal.move]; const { p, isDir } = list[0]; const root = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : tr('app.workspace-folder');
+    const dirs = ['', ...allDirs()].filter((d) => (pal.move.list || d !== dirOf(p)) && !list.some((x) => x.isDir && (d === x.p || d.startsWith(x.p + '/'))));
     pal.items = dirs.map((d) => ({ d, label: d || root, f: q ? fuzzy(q, d || root) : { score: 0, marks: [] } })).filter((x) => x.f)
       .sort((a, b) => b.f.score - a.f.score).slice(0, 80)
       .map(({ d, label, f }) => ({ html: `${icons.folder}<span class="palette-title">${highlight(label, f.marks)}</span>${d ? '' : `<span class="palette-sub">${esc(tr('app.top-of-the-folder'))}</span>`}`,
-        run: () => { if (d) S.expanded.add(d); return movePath(p, (d ? d + '/' : '') + base(p), isDir); } }));
+        run: () => { if (d) S.expanded.add(d); return pal.move.list ? moveMany(list, d) : movePath(p, (d ? d + '/' : '') + base(p), isDir); } }));
   } else if (isCmd) {
     pal.items = COMMANDS.map((c) => ({ c, f: fuzzy(q, c.title) || (c.en && c.en !== c.title ? fuzzy(q, c.en) : null) })).filter((x) => x.f).sort((a, b) => b.f.score - a.f.score)
       .map(({ c, f }) => ({ html: `<span class="palette-title">${highlight(c.title, f.marks)}</span>${c.key ? `<kbd>${esc(keyLabel(c.key))}</kbd>` : ''}`, run: c.run }));
@@ -3025,6 +3137,9 @@ function bindChrome() {
   const tree = $('#tree');
   tree.addEventListener('click', (e) => {
     const f = e.target.closest('[data-file]'), d = e.target.closest('[data-dir]');
+    const row = f || d;
+    if (row && (e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); return pickRow(row, e.shiftKey); } // several pages: Ctrl/⌘ adds, Shift adds a range (Notion)
+    if (S.treeSel.size) { S.treeSel.clear(); renderTree(); }
     if (f) openFile(f.dataset.file).catch((er) => toast(er.message, { kind: 'error' }));
     else if (d) { const p = d.dataset.dir; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); $(`[data-dir="${CSS.escape(p)}"]`)?.focus(); }
   });
@@ -3032,6 +3147,9 @@ function bindChrome() {
     const f = e.target.closest('[data-file]'), d = e.target.closest('[data-dir]');
     e.preventDefault();
     const at = { x: e.clientX, y: e.clientY };
+    const hit = (f || d) && (f ? f.dataset.file : d.dataset.dir);
+    if (hit && S.treeSel.size > 1 && S.treeSel.has(hit)) return showMenu(null, bulkMenuItems(f || d), at);
+    if (hit && S.treeSel.size && !S.treeSel.has(hit)) { S.treeSel.clear(); renderTree(); }
     if (f) { const p = f.dataset.file; showMenu(null, [
       { label: tr('app.open'), run: () => openFile(p) }, '-',
       { label: tr('app.duplicate'), run: () => duplicatePath(p, false) },
@@ -3062,6 +3180,8 @@ function bindChrome() {
     else if (e.key === 'ArrowRight' && el.dataset.dir && !S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
     else if (e.key === 'ArrowLeft' && el.dataset.dir && S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
     else if (e.key === 'F2' || (e.key === 'Enter' && S.platform === 'darwin' && el.dataset.file && !e.metaKey)) { e.preventDefault(); renamePath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
+    else if (e.key === 'Escape' && S.treeSel.size) { e.preventDefault(); S.treeSel.clear(); renderTree(); el.focus(); }
+    else if (((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') && S.treeSel.size > 1) { e.preventDefault(); bulkTrash(); }
     else if ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') { e.preventDefault(); trashPath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
   });
   // drag to move
