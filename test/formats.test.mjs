@@ -297,6 +297,7 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
     assert.equal(codec.save(o.m, withKids(k2)), src.replace('مرحبا بالعالم\n{dir=rtl}', 'مرحبا بالعالم'));
     const h = markdownIt.render(src); assert.match(h, /<p dir="rtl"[^>]*>مرحبا/); assert.match(h, /<p data-align="center" dir="rtl"[^>]*>שלום/); assert.match(h, /<h2[^>]*dir="rtl"[^>]*>כותרת<\/h2>/); assert.doesNotMatch(h, /\{dir=/);
     assert.equal(portableMarkdown(src), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n');
+    assert.equal(portableMarkdown(src.replace(/\n/g, '\r\n')), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n'.replace(/\n/g, '\r\n'));
     ok('text direction {dir=rtl} (alone or with {align=…}) round-trips, edits only its block, reads in the Read view and leaves portable Markdown');
   }
   { // wave 3: a bookmark's fetched title and description are the link's text and Markdown title

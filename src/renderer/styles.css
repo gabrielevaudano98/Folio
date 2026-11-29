@@ -2414,3 +2414,6 @@ button.page-crumb:focus-visible { outline: 2px solid var(--color-focus); outline
 .peek-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
 .peek-body { flex: 1; overflow: auto; padding: var(--space-md) var(--space-lg); font-size: var(--text-sm); }
 .peek-img { color: var(--color-muted); font-style: italic; }
+
+/* Read view: a paragraph or heading without {dir=…} takes its direction from its own text (as dir="auto" in the editor) */
+#preview :is(p, h1, h2, h3, h4, h5, h6):not([dir]) { unicode-bidi: plaintext; }

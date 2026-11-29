@@ -612,7 +612,7 @@ const FolioImage = PageImage.extend({
       const name = (node.attrs.src || '').split(/[/?#]/).filter(Boolean).pop()?.replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, '') || 'file';
       let body;
       if (kind === 'video' || kind === 'audio') {
-        body = document.createElement(kind); body.controls = true; body.preload = 'metadata'; body.className = 'rich-media-el'; setSrc(body, node.attrs.src || '', () => body.classList.add('remote-blocked'));
+        body = document.createElement(kind); body.controls = true; body.preload = 'metadata'; body.className = 'rich-media-el'; if (node.attrs.alt) body.setAttribute('aria-label', node.attrs.alt); setSrc(body, node.attrs.src || '', () => body.classList.add('remote-blocked'));
       } else if (kind === 'image') {
         body = document.createElement('div'); body.className = 'rich-img-wrap';
         const img = document.createElement('img'); img.alt = node.attrs.alt || ''; img.decoding = 'async'; setSrc(img, node.attrs.src || '', () => { img.classList.add('remote-blocked'); img.alt = img.alt || tl('rich', 'Image not loaded'); });
@@ -1067,13 +1067,25 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     const doc = editor.state.doc; const parts = [];
     doc.nodesBetween(from, to, (n, pos) => { if (pos >= from && pos + n.nodeSize <= to) parts.push({ pos, node: n }); return false; });
     if (parts.length < 2) return turnIntoPage({ from, to });
+    // footnotes travel as with Turn into page: each new page gets the definitions its block cites (the first one in the page)
+    const firstDef = new Map(); doc.descendants((n, pos) => { if (n.type.name === 'footnoteDef') { if (!firstDef.has(n.attrs.label)) firstDef.set(n.attrs.label, { node: n, pos }); return false; } return true; });
     let mds;
-    try { mds = parts.map(({ node }) => codec.save(codec.load(''), editor.state.schema.topNodeType.create(null, Fragment.from(node)))); } catch { return onError?.(new Error(tl('rich', 'These blocks cannot become a page.'))); }
+    try {
+      mds = parts.map(({ node }) => {
+        const own = node.type.name === 'footnoteDef' ? new Set([node.attrs.label]) : new Set();
+        const carried = [...footnoteLabels(Fragment.from(node))].filter((l) => !own.has(l) && firstDef.has(l)).map((l) => firstDef.get(l).node);
+        return codec.save(codec.load(''), editor.state.schema.topNodeType.create(null, Fragment.from([node, ...carried])));
+      });
+    } catch { return onError?.(new Error(tl('rich', 'These blocks cannot become a page.'))); }
     onTurnIntoPages(mds, (names) => {
       if (editor.state.doc !== doc || names.length !== parts.length) return false;
       try {
         const { schema } = editor.state; const tr = editor.state.tr;
         for (let i = parts.length - 1; i >= 0; i--) tr.replaceWith(parts[i].pos, parts[i].pos + parts[i].node.nodeSize, schema.nodes.paragraph.create(null, schema.text(`[[${names[i]}]]`)));
+        const left = footnoteLabels(tr.doc.content); const gone = [];
+        tr.doc.descendants((n, pos) => { if (n.type.name === 'footnoteDef') { if (!left.has(n.attrs.label) && [...firstDef.values()].some((d) => d.node === n)) gone.push({ pos, size: n.nodeSize }); return false; } return true; });
+        for (const g of gone.reverse()) tr.delete(g.pos, g.pos + g.size); // a definition no longer cited here moved with its text
+        if (!tr.doc.childCount) tr.insert(0, schema.nodes.paragraph.create());
         editor.view.dispatch(tr.scrollIntoView()); return true;
       } catch { return false; }
     });

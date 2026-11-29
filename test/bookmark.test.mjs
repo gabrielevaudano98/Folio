@@ -22,6 +22,7 @@ ok('reads the title of an https page, following redirects');
 
 await assert.rejects(fetchBookmark('http://example.org/', { lookup: publicDns, fetcher: fetcher({}) }), /https/);
 await assert.rejects(fetchBookmark('https://intranet.example/', { lookup: privateDns, fetcher: fetcher({}) }), /private/);
+await assert.rejects(fetchBookmark('https://[::ffff:127.0.0.1]/', { lookup: publicDns, fetcher: fetcher({}) }), /private/); // the URL parser writes it ::ffff:7f00:1
 await assert.rejects(fetchBookmark('https://127.0.0.1/', { lookup: publicDns, fetcher: fetcher({}) }), /private/);
 await assert.rejects(fetchBookmark('https://example.org/x', { lookup: publicDns, fetcher: fetcher({ 'https://example.org/x': () => new Response(null, { status: 302, headers: { location: 'http://example.org/' } }) }) }), /https/);
 await assert.rejects(fetchBookmark('https://example.org/i', { lookup: publicDns, fetcher: fetcher({ 'https://example.org/i': () => page('PNG', { type: 'image/png' }) }) }), /not a web page/);

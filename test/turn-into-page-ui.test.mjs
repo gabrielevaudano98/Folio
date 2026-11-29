@@ -11,7 +11,7 @@ fs.mkdirSync(pages, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47615 }));
 fs.writeFileSync(path.join(pages, 'a.md'), '# Plan\n\nAlpha line\n\n## Notes for Ada\n\nBravo line\n\nCharlie line\n');
 // footnotes: [^1] is cited only by the block that becomes a page (its definition moves); [^2] also by a block that stays (kept in both)
-fs.writeFileSync(path.join(pages, 'g.md'), '# G\n\nOne\n\nTwo\n\nThree\n');
+fs.writeFileSync(path.join(pages, 'g.md'), '# G\n\nOne[^a]\n\nTwo[^b]\n\nThree[^b]\n\n[^a]: Note A.\n\n[^b]: Note B.\n');
 fs.writeFileSync(path.join(pages, 'f.md'), '# Notes\n\nMoved claim[^1] and shared[^2].\n\nStays here[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
 const P = "document.querySelector('.rich-prose')";
 const hover = (sel, n) => `(() => { const a = ${P}.querySelectorAll(':scope > ${sel}')[${n}]; const r = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 })); return true; })()`;
@@ -67,8 +67,8 @@ child.on('close', () => {
   assert.equal(fs.readFileSync(path.join(pages, 'Charlie line.md'), 'utf8'), '# Charlie line\n\nCharlie line\n');
   console.log('  ✓ Turn into synced block moves the block to its own page and embeds it with ![[…]]');
   assert.match(logs[7], /2 pages/);
-  assert.equal(fs.readFileSync(path.join(pages, 'g.md'), 'utf8'), '# G\n\n[[One]]\n\n[[Two]]\n\nThree\n');
-  assert.equal(fs.readFileSync(path.join(pages, 'One.md'), 'utf8'), '# One\n\nOne\n'); assert.equal(fs.readFileSync(path.join(pages, 'Two.md'), 'utf8'), '# Two\n\nTwo\n');
-  console.log('  ✓ with several blocks selected, Turn into pages makes one page per block and a link line for each');
+  assert.equal(fs.readFileSync(path.join(pages, 'g.md'), 'utf8'), '# G\n\n[[One]]\n\n[[Two]]\n\nThree[^b]\n\n[^b]: Note B.\n');
+  assert.equal(fs.readFileSync(path.join(pages, 'One.md'), 'utf8'), '# One\n\nOne[^a]\n\n[^a]: Note A.\n'); assert.equal(fs.readFileSync(path.join(pages, 'Two.md'), 'utf8'), '# Two\n\nTwo[^b]\n\n[^b]: Note B.\n');
+  console.log('  ✓ with several blocks selected, Turn into pages makes one page per block and a link line for each, each page with the footnotes its block cites');
   console.log('  ✓ footnotes go with the blocks: a definition moves to the new page and stays in the source only while the source still cites it');
 });

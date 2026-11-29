@@ -543,17 +543,18 @@ async function saveOpenFirst(paths) {
 async function moveMany(list, dir) {
   const todo = list.filter(({ p, isDir }) => dirOf(p) !== dir && !(isDir && (dir === p || dir.startsWith(p + '/'))));
   if (!todo.length) return;
+  const done = [];
   try {
     if (isRich()) rich.flush?.();
     for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved)) { await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) })); } // links are rewritten in other pages too
-    const done = [];
     for (const { p } of todo) { const to = (dir ? dir + '/' : '') + base(p); await moveRaw(p, to); done.push([p, to]); }
     if (dir) S.expanded.add(dir);
     S.treeSel.clear(); renderTree();
-    actions.push({ scope: S.workspace, label: `moved ${done.length} items`, undo: async () => { for (const [f, t] of done.slice().reverse()) await moveRaw(t, f); }, redo: async () => { for (const [f, t] of done) await moveRaw(f, t); } });
     toast(tr('app.moved-n-items', { n: done.length }), { action: [tr('app.undo'), () => fileUndo('undo')] });
-    updateHistoryButtons();
   } catch (e) { toast(e.message, { kind: 'error' }); }
+  finally { // the moves that happened are one undo step, even when a later one failed
+    if (done.length) { actions.push({ scope: S.workspace, label: `moved ${done.length} items`, undo: async () => { for (const [f, t] of done.slice().reverse()) await moveRaw(t, f); }, redo: async () => { for (const [f, t] of done) await moveRaw(f, t); } }); updateHistoryButtons(); }
+  }
 }
 async function bulkTrash() {
   const list = pickedItems(); if (!list.length) return;
@@ -562,10 +563,11 @@ async function bulkTrash() {
   try {
     for (const { p } of list) recs.push({ p, rec: await trashRaw(p) });
     S.treeSel.clear(); renderTree();
-    actions.push({ scope: S.workspace, label: `moved ${recs.length} items to the Trash`, undo: async () => { for (const r of recs.slice().reverse()) await untrashRaw(r.rec); }, redo: async () => { for (const r of recs) r.rec = await trashRaw(r.p); } });
     toast(tr('app.trashed-n-items', { n: recs.length }), { action: [tr('app.undo'), () => fileUndo('undo')] });
-    updateHistoryButtons();
-  } catch (e) { toast(e.message, { kind: 'error' }); if (recs.length) { actions.push({ scope: S.workspace, label: `moved ${recs.length} items to the Trash`, undo: async () => { for (const r of recs.slice().reverse()) await untrashRaw(r.rec); }, redo: async () => {} }); updateHistoryButtons(); } }
+  } catch (e) { toast(e.message, { kind: 'error' }); }
+  finally { // the items that went to the Trash are one undo step (redo trashes them again), even when a later one failed
+    if (recs.length) { actions.push({ scope: S.workspace, label: `moved ${recs.length} items to the Trash`, undo: async () => { for (const r of recs.slice().reverse()) await untrashRaw(r.rec); }, redo: async () => { for (const r of recs) r.rec = await trashRaw(r.p); } }); updateHistoryButtons(); }
+  }
 }
 /** the same page icon (front matter icon:) on every picked page; only that line changes in each file. One undo step. */
 function bulkIcon(paths) {

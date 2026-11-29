@@ -209,8 +209,8 @@ export const Align = TextAlign.configure({ types: ['heading', 'paragraph'], alig
 export function portableMarkdown(md) {
   return md
     .replace(new RegExp(`\\[((?:\\\\.|[^\\[\\]\\\\\\n])+)\\]\\{(?:\\s*(?:color|bg)=(?:${COLORS.join('|')}))+\\s*\\}`, 'g'), '$1')
-    .replace(new RegExp(`\\n${ATTRS}[ \\t]*(?=\\n|$)`, 'g'), '')
-    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*$`, 'gm'), '$1');
+    .replace(new RegExp(`\\r?\\n${ATTRS}[ \\t]*(?=\\r?\\n|$)`, 'g'), '')
+    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*(?=\\r?$)`, 'gm'), '$1'); // CRLF files keep their line ends
 }
 
 /* toggle (Notion) = <details>; a toggle heading puts the heading in the summary: <summary><h2>Title</h2></summary> */
