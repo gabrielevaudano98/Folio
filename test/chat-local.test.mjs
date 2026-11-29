@@ -5,6 +5,7 @@ import { plan, fit, ramBudgetGB } from '../src/main/chat/local/system.js';
 import { createLocal, modelComponents, CID } from '../src/main/chat/local/service.js';
 import { createInstaller } from '../src/main/features/installer.js';
 import { EventEmitter } from 'node:events';
+import path from 'node:path';
 
 console.log('\nchat local models');
 const GB = 1024 ** 3;
@@ -41,9 +42,9 @@ const GB = 1024 ** 3;
   const comps = modelComponents();
   assert.ok(comps[CID('qwen3-4b')] && comps[CID('qwen3-4b')].files[0].sha256.length === 64);
   const { COMPONENTS } = await import('../src/main/features/catalog.js');
-  const inst = createInstaller({ root: '/tmp/x', platformKey: 'linux-x64', fetch: async () => { throw new Error('no network'); } });
+  const inst = createInstaller({ root: 'components-test-root', platformKey: 'linux-x64', fetch: async () => { throw new Error('no network'); } });
   inst.register(comps); inst.register({ 'llama-server': { bogus: true } });
-  assert.equal(inst.pathOf(CID('qwen3-4b')), '/tmp/x/' + CID('qwen3-4b'));
+  assert.equal(inst.pathOf(CID('qwen3-4b')), path.join('components-test-root', CID('qwen3-4b')));
   assert.equal(COMPONENTS[CID('qwen3-4b')], undefined, 'the shared catalogue is not changed');
   assert.ok(COMPONENTS['llama-server'].platforms, 'a known id is never replaced');
   console.log('  ✓ models become installer components; the shared catalogue is untouched');
@@ -57,7 +58,7 @@ const GB = 1024 ** 3;
     async install(ids) { installs.push(ids); ids.forEach((i) => ready.add(i)); }, cancel() {}, async uninstall(id) { ready.delete(id); }, pathOf: (id) => '/m/' + id,
   };
   const spawn = (bin, args) => { const c = new EventEmitter(); c.stderr = new EventEmitter(); c.kill = () => { c.killed = true; setImmediate(() => c.emit('exit', 0)); }; spawned.push({ bin, args, c }); return c; };
-  const local = createLocal({ installer, h: (n, f) => { handlers[n] = f; }, settings, saveSettings: () => saved++, dir: () => '/tmp', spawn, fetchImpl: async () => ({ ok: true }), exe: '', idleMs: 50 });
+  const local = createLocal({ installer, h: (n, f) => { handlers[n] = f; }, settings, saveSettings: () => saved++, dir: () => '.', spawn, fetchImpl: async () => ({ ok: true }), exe: '', idleMs: 50 });
   const st = await handlers['chatlocal:state']();
   assert.ok(st.models.length >= 12 && st.recommended && st.runtime.state === 'not-installed');
   await assert.rejects(handlers['chatlocal:install']('qwen3-4b', false), /Confirm/);
