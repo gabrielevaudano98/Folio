@@ -52,7 +52,7 @@ export function enexNotes(xml) {
 
 // "Plan 0123…cdef.md": Notion adds the page id to every name
 const notionName = (s) => s.replace(/[ ]?[0-9a-f]{32}$/i, '').trim();
-const cleanPath = (p) => p.split('/').map((part) => { const ext = /\.[a-z0-9]+$/i.exec(part)?.[0] || ''; return pageName(notionName(part.slice(0, part.length - ext.length)), 'Untitled') + ext; }).join('/');
+const cleanPath = (p) => p.split('/').map((part) => { if (part === '.' || part === '..') return part; /* relative steps stay */ const ext = /\.[a-z0-9]+$/i.exec(part)?.[0] || ''; return pageName(notionName(part.slice(0, part.length - ext.length)), 'Untitled') + ext; }).join('/');
 /** a Notion "Markdown & CSV" export (zip entries) -> { pages: [{ path, markdown }], files: [{ path, bytes }] }: names lose their
  *  ids, links between exported pages become [[wiki links]], pictures keep relative paths to the copied files */
 /** an entry's bytes, read as a stream that stops as soon as it passes `room` bytes (a zip can lie about its sizes) */

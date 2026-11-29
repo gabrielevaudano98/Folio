@@ -350,9 +350,10 @@ h('fs:write', async (rel, content, opts = {}) => {
 });
 h('fs:create', async (rel, content = '') => {
   const abs = notes.resolve(rel, { mustBeNote: true });
-  if (fss.existsSync(abs)) throw new Error('A note with that name already exists.');
-  ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
+  // claim the name first with an exclusive create, so two creations of one name cannot both succeed (the later atomic rename would win)
+  try { await (await fs.open(abs, 'wx')).close(); } catch (e) { if (e.code === 'EEXIST') throw new Error('A note with that name already exists.'); throw e; }
+  ownWrites.set(abs, content);
   await writeAtomic(abs, content);
   keep(notes.relOf(abs), content, { reason: 'created', force: true });
   return notes.relOf(abs);

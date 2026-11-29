@@ -2799,7 +2799,10 @@ async function createFree(rel, content) {
 }
 /* exports of other apps (Evernote notes, a Notion workspace): a folder named after the file, one page per note or page */
 async function importMany(r) {
-  const dir = (await folio.mkdir(r.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Import').catch(() => r.name)); let first = null, n = 0, missed = 0;
+  const want = r.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Import'; let dir = null;
+  for (let i = 1; !dir && i < 100; i++) dir = await folio.mkdir(i === 1 ? want : `${want} ${i}`).catch(() => null); // a name a file already holds: the next one
+  if (!dir) throw new Error(tr('app.could-not-create-the-page'));
+  let first = null, n = 0, missed = 0;
   if (r.notes) for (const note of r.notes) {
     const { markdown } = htmlToMarkdown(note.html, { source: 'web' });
     const head = note.created ? `---\ncreated: ${note.created}\n---\n\n` : '';

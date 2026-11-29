@@ -47,5 +47,18 @@ const pages = ['Plan.md', 'Plan/Child.md', 'Notes/Ideas.md'];
 assert.equal(linkPages('See [[Child]], [[Ideas|my ideas]], [[Plan#Next steps]], ![[Child]] and [[Elsewhere]].', 'Plan/Child.md', pages),
   'See [Child](Child.md), [my ideas](../Notes/Ideas.md), [Plan](../Plan.md#next-steps), ![[Child]] and [[Elsewhere]].');
 assert.equal(folderIndex('Work', pages), '# Work\n\n- Notes\n  - [Ideas](Notes/Ideas.md)\n- [Plan](Plan.md)\n  - [Child](Plan/Child.md)\n');
-ok('folder export: [[links]] to exported pages become relative links (others and embeds stay); the index nests sub-pages, folders without a page are plain items');
+assert.equal(linkPages('[[Ideas]]', 'Plan/Child.md', ['Notes/Ideas.md', 'Plan/Ideas.md', 'Plan/Child.md']), '[Ideas](Ideas.md)'); // the page beside it, not the first found
+assert.equal(notionMarkdown('![p](../Assets%200123456789abcdef0123456789abcdef/photo.png)'), '![p](../Assets/photo.png)');
+{ // the export: .mdx pages too, no .asset/.trash, an index that never replaces a page
+  const fsp = await import('node:fs/promises'); const os = await import('node:os'); const pth = await import('node:path');
+  const src = await fsp.mkdtemp(pth.join(os.tmpdir(), 'folio-fx-')); const { exportFolder } = await import('../src/main/folder-export.js');
+  await fsp.mkdir(pth.join(src, 'w', '.asset', '.trash'), { recursive: true });
+  await fsp.writeFile(pth.join(src, 'w', 'index.md'), '# Index page\n'); await fsp.writeFile(pth.join(src, 'w', '_index.md'), '# Other\n'); await fsp.writeFile(pth.join(src, 'w', 'doc.mdx'), '# Doc\n');
+  await fsp.writeFile(pth.join(src, 'w', '.asset', 'kept.png'), 'k'); await fsp.writeFile(pth.join(src, 'w', '.asset', '.trash', '1~gone.png'), 'g');
+  assert.equal(await exportFolder(pth.join(src, 'w'), pth.join(src, 'out'), 'w'), 3);
+  assert.deepEqual((await fsp.readdir(pth.join(src, 'out'))).sort(), ['.asset', '__index.md', '_index.md', 'doc.mdx', 'index.md']);
+  assert.equal(await fsp.readFile(pth.join(src, 'out', 'index.md'), 'utf8'), '# Index page\n'); assert.deepEqual(await fsp.readdir(pth.join(src, 'out', '.asset')), ['kept.png']);
+  await fsp.rm(src, { recursive: true, force: true });
+}
+ok('folder export: [[links]] to exported pages become relative links (others and embeds stay); the index nests sub-pages, folders without a page are plain items; the nearest page of a name wins; .mdx exported, .asset/.trash not, the index never replaces a page; Notion ../ links kept');
 console.log(`${n} importer checks passed`);
