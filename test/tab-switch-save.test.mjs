@@ -105,13 +105,13 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   { js: 'document.activeElement?.blur();1', wait: 1000 },
   // board: a line's label typed, and an AI edit deletes an earlier line within 300 ms: the label stays on its own line
   { js: `${click('Board6.board.md')};1`, wait: 2000 },
-  { js: `${shown('.b-edge[data-e="2"]')}.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
+  { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: `{const l=${shown('[data-e-label]')};l.focus();l.value='SQL v2';l.dispatchEvent(new Event('input',{bubbles:true}))};1`, tool: aiEdit('Board6.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
   // board: a line selected, and an AI edit deletes an earlier line: the same line stays selected (not the one now at its index)
   { js: `${click('Board8.board.md')};1`, wait: 2000 },
-  { js: `${shown('.b-edge[data-e="2"]')}.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
+  { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: '1', tool: aiEdit('Board8.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
-  log(`({ selectedLine: ${shown('.b-edge.selected')}?.dataset.e ?? null, panel: ${shown('[data-e-label]')}?.value ?? null })`),
+  log(`({ selectedLine: ${shown('.b-edge.selected')}?.textContent.trim() ?? null, panel: ${shown('[data-e-label]')}?.value ?? null })`),
   // board: the format panel is redrawn after the label's pause; the field keeps focus, so later keys still count
   { js: `${click('Board7.board.md')};1`, wait: 2000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
@@ -159,7 +159,7 @@ assert.equal(w.read('Deck9.slides.md'), withNotes(orig.pitch, 'First notes')); o
 assert.equal(w.read('Board4.board.md'), orig.board); ok('Undo right after typing a label takes the label back, and it does not come back');
 assert.equal(w.read('Board5.board.md'), withLabel(orig.board, 'Kept label').replace('"Customer"', '"Client"')); ok('a label being typed on the canvas and an AI edit made meanwhile are both kept');
 assert.equal(w.read('Board6.board.md'), orig.board.replace('user -> web "browses"\n', '').replace('api -> db "SQL"', 'api -> db "SQL v2"')); ok('a line label still waiting stays on its own line when an earlier line is deleted');
-assert.deepEqual(r.js.find((x) => x && typeof x === 'object' && 'selectedLine' in x), { selectedLine: '1', panel: 'SQL' });
+assert.deepEqual(r.js.find((x) => x && typeof x === 'object' && 'selectedLine' in x), { selectedLine: 'SQL', panel: 'SQL' });
 assert.equal(w.read('Board8.board.md'), orig.board.replace('user -> web "browses"\n', '')); ok('a selected line stays selected when an AI edit deletes an earlier line');
 assert.deepEqual(r.js.find((x) => x && typeof x === 'object' && 'focused' in x), { focused: true, value: 'Ab' });
 assert.equal(w.read('Board7.board.md'), withLabel(orig.board, 'Abc')); ok('the label field keeps focus when the panel is redrawn, so keys typed after the pause still count');
