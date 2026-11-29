@@ -72,6 +72,13 @@ await t('writeNew creates a file and never replaces one', async () => {
   const f = path.join(dir, 'new.md'); await writeNew(f, 'first');
   await assert.rejects(writeNew(f, 'second'), (e) => e.code === 'EEXIST');
   assert.equal(fs.readFileSync(f, 'utf8'), 'first'); assert.deepEqual(leftovers(), []);
+  // in the order they were called, every time: the queue is taken before the path is resolved (it once raced in CI)
+  for (let i = 0; i < 40; i++) {
+    fs.writeFileSync(f, 'base');
+    const q = await Promise.allSettled([writeAtomic(f, 'a', { expect: 'base' }), writeAtomic(f, 'b', { expect: 'base' }), writeAtomic(f, 'c')]);
+    assert.deepEqual(q.map((x) => x.status), ['fulfilled', 'rejected', 'fulfilled'], `round ${i}`); assert.equal(fs.readFileSync(f, 'utf8'), 'c');
+  }
+  assert.deepEqual(leftovers(), []);
 });
 if (process.platform !== 'win32') await t('an explicit mode replaces a wider one (the bridge file holds the token)', () => {
   const f = path.join(dir, 'bridge.json'); fs.writeFileSync(f, '{}'); fs.chmodSync(f, 0o644);
