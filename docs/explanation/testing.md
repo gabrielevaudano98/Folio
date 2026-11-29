@@ -51,8 +51,9 @@ document. Give each test file its own port so they can run in parallel.
 
 | Workflow | When | What |
 |---|---|---|
-| `ci.yml` | Push to `main`, pull requests **targeting `main`**, manual | `npm ci`, `xvfb-run -a npm test`, attribution check (AGPL 7(b)); on push also packages Windows and macOS, checks Electron fuses and talks MCP to the packaged binary, uploads the installers as artifacts |
-| `release.yml` | Push to `main` that changes `package.json` (or `release.yml`), a `v*` tag, manual | Tests again, builds Windows (NSIS x64/arm64, portable) and macOS (universal DMG and ZIP), publishes a GitHub release `v<version>` ([how-to](../how-to/release.md)) |
+| `ci.yml` | Push to `main`, pull requests **targeting `main`**, manual | The suite in 4 parallel shards (`tests.yml`, below), then the check `Test (formats, MCP, UI smoke)` (all shards green + attribution check, AGPL 7(b)). On push it also packages Windows, macOS and Linux in parallel with the tests, checks Electron fuses and talks MCP to the packaged binary, uploads the installers; packaging is skipped when only docs, templates or repository settings changed |
+| `tests.yml` | Called by `ci.yml` and `release.yml` | `FOLIO_SHARD=i/4 xvfb-run -a npm test` on 4 machines. `test/run.mjs` deals its steps out round-robin; `FOLIO_SHARD=2/4 FOLIO_LIST=1 node test/run.mjs` lists a shard's steps. Add a test file to the `STEPS` list in `test/run.mjs` |
+| `release.yml` | Push to `main` that changes `package.json` (or `release.yml`), a `v*` tag, manual | Tests again (same shards), builds Windows (NSIS x64/arm64, portable) and macOS (universal DMG and ZIP), publishes a GitHub release `v<version>` ([how-to](../how-to/release.md)) |
 | `codeql.yml` | Push to `main`, pull requests targeting `main`, weekly (Monday 04:23 UTC) | GitHub CodeQL security analysis |
 | `roadmap.yml` | Push to `main` changing `.github/roadmap.json` | Creates labels, milestones and issues listed there (skips titles that exist) |
 | `claude.yml` | `@claude` in an issue or a PR | Claude Code answers, reviews or opens a fix (needs `ANTHROPIC_API_KEY`) |

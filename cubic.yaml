@@ -6,7 +6,7 @@ reviews:
   sensitivity: medium
   incremental_commits: true
   check_drafts: false
-  architecture_diagrams: true
+  architecture_diagrams: false
   external_contributors_require_manual_review: false
   resolve_threads_when_addressed: true
   auto_approve_behavior: disabled
@@ -66,7 +66,7 @@ reviews:
         - CONTRIBUTING.md
 
 pr_descriptions:
-  generate: true
+  generate: false
   instructions: |
     Say which document types are affected (page, slides, board, sheet, MCP) and how the change was tested.
   skip_if_author_description: true
