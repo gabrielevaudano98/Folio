@@ -12,9 +12,15 @@ const END = '<!-- auto:end -->';
 const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'folio-memory-sync' };
 if (process.env.GITHUB_TOKEN) headers.Authorization = `Bearer ${process.env.GITHUB_TOKEN}`;
 const get = async (path) => {
-  const res = await fetch(`https://api.github.com/repos/${repo}/${path}`, { headers });
-  if (!res.ok) throw new Error(`${path}: ${res.status}`);
-  return res.json();
+  const all = [];
+  for (let page = 1; page <= 10; page++) {
+    const res = await fetch(`https://api.github.com/repos/${repo}/${path}${path.includes('?') ? '&' : '?'}per_page=100&page=${page}`, { headers });
+    if (!res.ok) throw new Error(`${path}: ${res.status}`);
+    const rows = await res.json();
+    all.push(...rows);
+    if (rows.length < 100) break;
+  }
+  return all;
 };
 // Titles come from the network and anyone can write them: keep letters, digits and plain punctuation only, so a title
 // can never add HTML, a comment end marker, a link or any other Markdown to the file.
@@ -23,8 +29,8 @@ const clean = (t) => String(t).replace(/[^\p{L}\p{N} .,:;()/#+&'?!-]+/gu, ' ').r
 const branch = (t) => String(t).replace(/[^\w./-]+/g, '').slice(0, 80);
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const prs = await get('pulls?state=open&per_page=50');
-const issues = (await get('issues?state=open&per_page=100')).filter((i) => !i.pull_request);
+const prs = await get('pulls?state=open');
+const issues = (await get('issues?state=open')).filter((i) => !i.pull_request);
 
 const byMilestone = new Map();
 for (const i of issues) {
