@@ -348,13 +348,16 @@ h('fs:write', async (rel, content, opts = {}) => {
   reminders.update(notes.relOf(abs), content); // our own writes are not echoed by the watcher
   return true;
 });
+const creating = new Set(); // names being created right now: two creations of one name from the app cannot both succeed
 h('fs:create', async (rel, content = '') => {
   const abs = notes.resolve(rel, { mustBeNote: true });
-  await fs.mkdir(path.dirname(abs), { recursive: true });
-  // claim the name first with an exclusive create, so two creations of one name cannot both succeed (the later atomic rename would win)
-  try { await (await fs.open(abs, 'wx')).close(); } catch (e) { if (e.code === 'EEXIST') throw new Error('A note with that name already exists.'); throw e; }
-  ownWrites.set(abs, content);
-  await writeAtomic(abs, content);
+  if (creating.has(abs) || fss.existsSync(abs)) throw new Error('A note with that name already exists.');
+  creating.add(abs);
+  try {
+    ownWrites.set(abs, content);
+    await fs.mkdir(path.dirname(abs), { recursive: true });
+    await writeAtomic(abs, content);
+  } catch (e) { if (ownWrites.get(abs) === content) ownWrites.delete(abs); throw e; } finally { creating.delete(abs); }
   keep(notes.relOf(abs), content, { reason: 'created', force: true });
   return notes.relOf(abs);
 });
@@ -546,7 +549,7 @@ h('import:document', async () => {
   const f = pick.filePaths?.[0]; if (pick.canceled || !f) return null;
   // one handle: the size is checked and the bytes read from the same open file (no check-then-read by path)
   const fh = await fs.open(f, 'r'); let buf;
-  try { const st = await fh.stat(); if (!st.isFile()) throw new Error('That is not a file.'); if (st.size > 60 * 1024 * 1024) throw new Error('That file is larger than 60 MB.'); buf = await fh.readFile(); } finally { await fh.close(); }
+  try { const st = await fh.stat(); if (!st.isFile()) throw new Error('That is not a file.'); const max = /\.zip$/i.test(f) ? 300 : 60; if (st.size > max * 1024 * 1024) throw new Error(`That file is larger than ${max} MB.`); /* a Notion zip: up to 300 MB, as unpacked */ buf = await fh.readFile(); } finally { await fh.close(); }
   const text = () => buf.toString('utf8');
   const name = path.basename(f).replace(/\.(docx|html?|md|markdown|opml|enex|zip)$/i, '');
   if (/\.html?$/i.test(f)) return { name, html: text(), messages: [] };
@@ -568,8 +571,8 @@ h('export:folder', async (rel) => {
   const name = path.basename(abs);
   const parent = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? process.env.FOLIO_EXPORT_DIR : (await dialog.showOpenDialog(win, { title: tl('dlg', 'Export folder'), properties: ['openDirectory', 'createDirectory'] })).filePaths?.[0];
   if (!parent) return null;
-  const parentAbs = path.resolve(parent);
-  if (parentAbs === abs || parentAbs.startsWith(abs + path.sep)) throw new Error('Pick a folder outside the one you export.');
+  const [parentAbs, realAbs] = await Promise.all([fs.realpath(parent), fs.realpath(abs)]); // links followed: a link into the folder is inside it
+  if (parentAbs === realAbs || parentAbs.startsWith(realAbs + path.sep)) throw new Error('Pick a folder outside the one you export.');
   let dest = null; // a new folder, made here and now: "Name", else "Name 2"… (mkdir fails on one that exists, so no check-then-create)
   for (let i = 1; !dest && i < 1000; i++) { const d = path.join(parentAbs, i === 1 ? name : `${name} ${i}`); try { await fs.mkdir(d); dest = d; } catch (e) { if (e.code !== 'EEXIST') throw e; } }
   if (!dest) throw new Error('Could not make the export folder.');

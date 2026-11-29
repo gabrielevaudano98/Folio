@@ -232,7 +232,8 @@ const steps = [
   { js: "(() => { const favs = [...document.querySelectorAll('.tg-card .tg-card-name')].map((x) => x.textContent).join('|'); [...document.querySelectorAll('.tg-nav-item')].find((b) => b.textContent.includes('Browse online')).click(); return favs; })()", log: true, wait: 2000 },
   { js: "(() => { const c = [...document.querySelectorAll('.tg-card')].find((x) => x.textContent.includes('Lean canvas')); if (!c) return document.querySelector('.tg-main').textContent.slice(0, 200); c.click(); return document.querySelectorAll('.tg-card').length; })()", log: true, wait: 1500 },
   { js: "document.querySelector('[data-act=save]').click(); true", wait: 1500 },
-  { js: "[document.querySelector('.tg-nav-item[aria-current]')?.textContent, [...document.querySelectorAll('.tg-card .tg-card-name')].map((x) => x.textContent).join('|')]", log: true, wait: 200 },
+  // the download goes to a local server and can take longer than a fixed wait: poll until the gallery moved to My templates (8 s at most)
+  { js: "new Promise((res) => { const t0 = Date.now(); const read = () => [document.querySelector('.tg-nav-item[aria-current]')?.textContent, [...document.querySelectorAll('.tg-card .tg-card-name')].map((x) => x.textContent).join('|')]; (function poll() { const r = read(); if ((/All of mine/.test(r[0] || '') && r[1].includes('Lean canvas')) || Date.now() - t0 > 8000) res(r); else setTimeout(poll, 150); })(); })", log: true, wait: 200 },
   { js: "document.querySelector('[data-act=close]').click(); true", wait: 600 },
   // D11: paste from Word and the web, paste Markdown, export Word, import Word
   { js: "document.querySelector('[data-file=\"pages/d11.md\"]').click()", wait: 1500 },

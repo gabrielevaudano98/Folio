@@ -25,12 +25,12 @@ export async function listFolder(abs, rel = '') {
 /** [[Name]], [[Name|label]], [[Name#Part]] -> [label](relative.md#part) when Name is a page of the export */
 export function linkPages(md, from, pages) {
   const dir = path.posix.dirname(from);
-  const byName = new Map(); // name -> pages with that name; a path ("Plan/Child") names one page
-  for (const p of pages) for (const n of [p.split('/').pop().replace(PAGE, '').toLowerCase(), p.replace(PAGE, '').toLowerCase()]) byName.set(n, [...(byName.get(n) || []), p]);
-  const near = (list) => list?.slice().sort((a, b) => path.posix.relative(dir, a).split('/').length - path.posix.relative(dir, b).split('/').length || a.localeCompare(b))[0]; // the same folder first, then the closest
+  // the page Folio itself opens for the link (refs-syntax.js resolveTarget): beside the page, then by path from the top, then the first of that name
+  const noExt = (p) => p.replace(PAGE, '').toLowerCase();
+  const resolve = (t) => { const exact = (c) => pages.find((p) => noExt(p) === c || p.toLowerCase() === c); return (dir !== '.' && exact(`${dir}/${t}`.toLowerCase())) || exact(t) || pages.find((p) => noExt(p).split('/').pop() === t) || null; };
   return md.replace(/(!?)\[\[([^\]|#\n]+)(#[^\]|\n]*)?(?:\|([^\]\n]+))?\]\]/g, (all, bang, name, part, label) => {
     if (bang) return all; // an embedded page stays a Folio embed
-    const to = near(byName.get(name.trim().toLowerCase())); if (!to) return all;
+    const to = resolve(name.trim().toLowerCase()); if (!to) return all;
     const rel = path.posix.relative(dir === '.' ? '' : dir, to) || to.split('/').pop();
     const anchor = part ? '#' + part.slice(1).trim().toLowerCase().replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-') : '';
     return `[${(label || name).trim()}](${enc(rel)}${anchor})`;
@@ -56,7 +56,8 @@ export async function exportFolder(srcAbs, destAbs, title = path.basename(srcAbs
   await fs.mkdir(destAbs, { recursive: true });
   for (const p of pages) { const to = path.join(destAbs, ...p.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.writeFile(to, linkPages(await fs.readFile(path.join(srcAbs, ...p.split('/')), 'utf8'), p, pages), { encoding: 'utf8', flag: 'wx' }); } // new files only: the export folder is new
   for (const a of assets) { const to = path.join(destAbs, ...a.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(path.join(srcAbs, ...a.split('/')), to, C.COPYFILE_EXCL); }
-  let indexName = 'index.md'; while (pages.includes(indexName)) indexName = '_' + indexName; // never over a page of the folder
+  const taken = new Set(pages.map((p) => p.toLowerCase())); // case-insensitive, as on macOS and Windows volumes
+  let indexName = 'index.md'; while (taken.has(indexName)) indexName = '_' + indexName; // never over a page of the folder
   await fs.writeFile(path.join(destAbs, indexName), folderIndex(title, pages), { encoding: 'utf8', flag: 'wx' });
   return pages.length;
 }

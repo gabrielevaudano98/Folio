@@ -2788,19 +2788,20 @@ function openExport() {
 const exportText = (t, o) => (o?.review === 'clean' ? cleanCm(t.text) : t.text);
 /** save open pages under `dir` before something reads them from disk (folder export); throws when one cannot be saved */
 async function saveDirtyUnder(dir) {
-  if (isRich()) rich.flush?.();
+  if (isRich()) rich.flush?.(); else flushSurface(); // a board or slides surface hands its edits to the tab first
   for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved && x.path.startsWith(dir + '/'))) { await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) })); }
 }
 /** a new page at rel, or rel with " 2", " 3"… when that name is taken; returns the path written */
 async function createFree(rel, content) {
   const stemRel = rel.replace(/\.md$/i, '');
-  for (let i = 1; i < 500; i++) { const p = i === 1 ? `${stemRel}.md` : `${stemRel} ${i}.md`; const made = await folio.create(p, content).catch((e) => (/already exists/i.test(e.message) ? null : Promise.reject(e))); if (made) return made; }
+  for (let i = 1; i < 10000; i++) { const p = i === 1 ? `${stemRel}.md` : `${stemRel} ${i}.md`; const made = await folio.create(p, content).catch((e) => (/already exists/i.test(e.message) ? null : Promise.reject(e))); if (made) return made; }
   throw new Error(tr('app.could-not-create-the-page'));
 }
 /* exports of other apps (Evernote notes, a Notion workspace): a folder named after the file, one page per note or page */
 async function importMany(r) {
   const want = r.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Import'; let dir = null;
-  for (let i = 1; !dir && i < 100; i++) dir = await folio.mkdir(i === 1 ? want : `${want} ${i}`).catch(() => null); // a name a file already holds: the next one
+  const used = (d) => S.files.some((f) => f.toLowerCase() === d.toLowerCase() || f.toLowerCase().startsWith(d.toLowerCase() + '/')); // an existing folder (or file) of that name
+  for (let i = 1; !dir && i < 1000; i++) { const d = i === 1 ? want : `${want} ${i}`; if (!used(d)) dir = await folio.mkdir(d).catch(() => null); } // a new folder, never merged into one there
   if (!dir) throw new Error(tr('app.could-not-create-the-page'));
   let first = null, n = 0, missed = 0;
   if (r.notes) for (const note of r.notes) {

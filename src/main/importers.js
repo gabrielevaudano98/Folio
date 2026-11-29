@@ -39,7 +39,7 @@ export function enexNotes(xml) {
     const inner = /<en-note[^>]*>([\s\S]*)<\/en-note>/i.exec(content)?.[1] ?? content;
     const media = (inner.match(/<en-media\b/gi) || []).length;
     const html = inner
-      .replace(/<div>\s*<en-todo\b([^>]*)\/?>(?:<\/en-todo>)?([\s\S]*?)<\/div>/gi, (m, a, text) => `<ul><li><input type="checkbox"${/checked\s*=\s*["']true/i.test(a) ? ' checked' : ''}>${text}</li></ul>`) // a to-do line: a task item
+      .replace(/<div\b[^>]*>\s*<en-todo\b([^>]*)\/?>(?:<\/en-todo>)?([\s\S]*?)<\/div>/gi, (m, a, text) => `<ul><li><input type="checkbox"${/checked\s*=\s*["']true/i.test(a) ? ' checked' : ''}>${text}</li></ul>`) // a to-do line: a task item
       .replace(/<en-todo\b[^>]*checked\s*=\s*["']true["'][^>]*\/?>(?:<\/en-todo>)?/gi, '<input type="checkbox" checked> ')
       .replace(/<en-todo\b[^>]*\/?>(?:<\/en-todo>)?/gi, '<input type="checkbox"> ')
       .replace(/<en-media\b[^>]*\/?>(?:<\/en-media>)?/gi, '')
