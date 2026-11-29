@@ -2,6 +2,7 @@
 // their .asset files, and an index.md that lists the pages as a nested list. [[Wiki links]] to pages inside the export
 // become relative Markdown links so the copy reads anywhere; links to pages outside it stay as written. The source is not changed.
 import fs from 'node:fs/promises';
+import { constants as C } from 'node:fs';
 import path from 'node:path';
 
 const PAGE = /\.(md|markdown)$/i;
@@ -51,9 +52,9 @@ export function folderIndex(title, pages) {
 export async function exportFolder(srcAbs, destAbs, title = path.basename(srcAbs)) {
   const { pages, assets } = await listFolder(srcAbs);
   await fs.mkdir(destAbs, { recursive: true });
-  for (const p of pages) { const to = path.join(destAbs, ...p.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.writeFile(to, linkPages(await fs.readFile(path.join(srcAbs, ...p.split('/')), 'utf8'), p, pages), 'utf8'); }
-  for (const a of assets) { const to = path.join(destAbs, ...a.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(path.join(srcAbs, ...a.split('/')), to); }
+  for (const p of pages) { const to = path.join(destAbs, ...p.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.writeFile(to, linkPages(await fs.readFile(path.join(srcAbs, ...p.split('/')), 'utf8'), p, pages), { encoding: 'utf8', flag: 'wx' }); } // new files only: the export folder is new
+  for (const a of assets) { const to = path.join(destAbs, ...a.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(path.join(srcAbs, ...a.split('/')), to, C.COPYFILE_EXCL); }
   const indexName = pages.includes('index.md') ? '_index.md' : 'index.md';
-  await fs.writeFile(path.join(destAbs, indexName), folderIndex(title, pages), 'utf8');
+  await fs.writeFile(path.join(destAbs, indexName), folderIndex(title, pages), { encoding: 'utf8', flag: 'wx' });
   return pages.length;
 }

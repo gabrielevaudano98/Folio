@@ -543,15 +543,18 @@ h('clipboard:read', async () => ({ text: await clipboard.readText(), html: typeo
 h('import:document', async () => {
   const pick = !app.isPackaged && process.env.FOLIO_IMPORT_FILE ? { filePaths: [process.env.FOLIO_IMPORT_FILE] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Import a document'), properties: ['openFile'], filters: [{ name: tl('dlg', 'Documents'), extensions: ['docx', 'html', 'htm', 'md', 'markdown', 'opml', 'enex', 'zip'] }] });
   const f = pick.filePaths?.[0]; if (pick.canceled || !f) return null;
-  const st = await fs.stat(f); if (st.size > 60 * 1024 * 1024) throw new Error('That file is larger than 60 MB.');
+  // one handle: the size is checked and the bytes read from the same open file (no check-then-read by path)
+  const fh = await fs.open(f, 'r'); let buf;
+  try { const st = await fh.stat(); if (!st.isFile()) throw new Error('That is not a file.'); if (st.size > 60 * 1024 * 1024) throw new Error('That file is larger than 60 MB.'); buf = await fh.readFile(); } finally { await fh.close(); }
+  const text = () => buf.toString('utf8');
   const name = path.basename(f).replace(/\.(docx|html?|md|markdown|opml|enex|zip)$/i, '');
-  if (/\.html?$/i.test(f)) return { name, html: await fs.readFile(f, 'utf8'), messages: [] };
-  if (/\.(md|markdown)$/i.test(f)) return { name, markdown: await fs.readFile(f, 'utf8'), messages: [] };
-  if (/\.opml$/i.test(f)) return { ...opmlToMarkdown(await fs.readFile(f, 'utf8')), messages: [] };
-  if (/\.enex$/i.test(f)) return { name, notes: enexNotes(await fs.readFile(f, 'utf8')), messages: [] };
-  if (/\.zip$/i.test(f)) { const { default: JSZip } = await import('jszip'); return { name, ...(await notionPages(await JSZip.loadAsync(await fs.readFile(f)))), messages: [] }; }
+  if (/\.html?$/i.test(f)) return { name, html: text(), messages: [] };
+  if (/\.(md|markdown)$/i.test(f)) return { name, markdown: text(), messages: [] };
+  if (/\.opml$/i.test(f)) return { ...opmlToMarkdown(text()), messages: [] };
+  if (/\.enex$/i.test(f)) return { name, notes: enexNotes(text()), messages: [] };
+  if (/\.zip$/i.test(f)) { const { default: JSZip } = await import('jszip'); return { name, ...(await notionPages(await JSZip.loadAsync(buf))), messages: [] }; }
   const { default: mammoth } = await import('mammoth');
-  const r = await mammoth.convertToHtml({ buffer: await fs.readFile(f) }, {
+  const r = await mammoth.convertToHtml({ buffer: buf }, {
     styleMap: ["p[style-name='Title'] => h1:fresh", "p[style-name='Subtitle'] => p > em:fresh", "p[style-name='Quote'] => blockquote > p:fresh", "p[style-name='Intense Quote'] => blockquote > p:fresh", "r[style-name='Code'] => code", "p[style-name='Code'] => pre:separator('\\n')", 'highlight => mark'],
     convertImage: mammoth.images.imgElement((img) => img.read('base64').then((b) => ({ src: `data:${img.contentType};base64,${b}` }))),
   });
@@ -564,8 +567,11 @@ h('export:folder', async (rel) => {
   const name = path.basename(abs);
   const parent = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? process.env.FOLIO_EXPORT_DIR : (await dialog.showOpenDialog(win, { title: tl('dlg', 'Export folder'), properties: ['openDirectory', 'createDirectory'] })).filePaths?.[0];
   if (!parent) return null;
-  let dest = path.join(parent, name); for (let i = 2; fss.existsSync(dest); i++) dest = path.join(parent, `${name} ${i}`);
-  if (dest === abs || dest.startsWith(abs + path.sep)) throw new Error('Pick a folder outside the one you export.');
+  const parentAbs = path.resolve(parent);
+  if (parentAbs === abs || parentAbs.startsWith(abs + path.sep)) throw new Error('Pick a folder outside the one you export.');
+  let dest = null; // a new folder, made here and now: "Name", else "Name 2"… (mkdir fails on one that exists, so no check-then-create)
+  for (let i = 1; !dest && i < 1000; i++) { const d = path.join(parentAbs, i === 1 ? name : `${name} ${i}`); try { await fs.mkdir(d); dest = d; } catch (e) { if (e.code !== 'EEXIST') throw e; } }
+  if (!dest) throw new Error('Could not make the export folder.');
   const n = await exportFolder(abs, dest, name);
   if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(path.join(dest, 'index.md'));
   return { dest, pages: n };
