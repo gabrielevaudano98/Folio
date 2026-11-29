@@ -505,7 +505,13 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
       assert.equal(codec.save(ao.m, withKids(ao.kids.map((n, i) => (i === ak ? n.type.create({ ...n.attrs, align: null }) : n)))), al.replace('![Logo|right]', '![Logo]'));
       const { markdownIt: mdi } = await import('../src/renderer/markdown.js'); const ah = mdi.render(al); assert.match(ah, /<figure class="md-figure" data-align="center"><img src="a.png" alt="Team" title="Cap" style="width:400px" data-align="center">/); assert.match(ah, /<img src="b.png" alt="Logo" data-align="right">/);
       assert.equal(portableMarkdown(al), al.replace('|center]', ']').replace('|right]', ']').replace('![|center]', '![]'));
-      ok('image alignment ![Alt|400|center](…) round-trips, clearing it rewrites one line, reads in the Read view and leaves portable Markdown');
+      const kept = '```md\n![Code|center](a.png)\n```\n\n~~~\n![Tilde|right](a.png)\n~~~\n\nSee `![Span|left](a.png)` and ![Clip|right](clip.mp4)\n\n![Out|center](a.png)\n';
+      assert.equal(portableMarkdown(kept), kept.replace('![Out|center]', '![Out]'));
+      assert.equal(portableMarkdown('   ## Indented {align=center}\n'), '   ## Indented\n');
+      const mo = open('![Clip|right](clip.mp4)\n\n![Talk|200|left](talk.mp3)\n'); const mi = []; mo.doc.descendants((n) => { if (n.type.name === 'image') mi.push([n.attrs.alt, n.attrs.size, n.attrs.align]); });
+      assert.deepEqual(mi, [['Clip|right', null, null], ['Talk|200|left', null, null]]); assert.equal(codec.save(mo.m, mo.doc), '![Clip|right](clip.mp4)\n\n![Talk|200|left](talk.mp3)\n');
+      assert.match(mdi.render('![Wide|400x300](w.png)'), /<img src="w.png" alt="Wide" style="width:400px">/);
+      ok('image alignment ![Alt|400|center](…) round-trips, clearing it rewrites one line, reads in the Read view and leaves portable Markdown (code and media kept; width only, as in the editor)');
     }
     const { markdownIt } = await import('../src/renderer/markdown.js'); const h = markdownIt.render(fx('pages/media.md'));
     assert.match(h, /<figure class="md-figure"><img src="assets\/team.png" alt="Team photo" title="The team in Turin" style="width:400px"><figcaption>The team in Turin<\/figcaption><\/figure>/);

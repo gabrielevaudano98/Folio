@@ -1219,7 +1219,8 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .rich-prose .ProseMirror-selectednode:not(.rich-raw):not(.rich-math):not(.rich-fn) { outline: 1.5px solid var(--color-select); outline-offset: 2px; border-radius: var(--radius-xs); background: color-mix(in oklch, var(--color-select) 45%, transparent); }
 /* media in the Write view */
 .rich-figure { margin: 0 0 1em; }
-.rich-figure[data-align=left] { text-align: left; } .rich-figure[data-align=center] { text-align: center; } .rich-figure[data-align=right] { text-align: right; }
+/* a picture is as wide as itself (.rich-media-image), so alignment moves the figure */
+.rich-figure[data-align=center] { margin-inline: auto; } .rich-figure[data-align=right] { margin-inline-start: auto; margin-inline-end: 0; }
 .rich-media-image { width: fit-content; max-width: 100%; }
 .rich-figure.media-selected .rich-img-wrap img, .rich-figure.media-selected .rich-card, .rich-figure.media-selected .rich-media-el { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .rich-img-wrap { position: relative; display: inline-block; max-width: 100%; }
