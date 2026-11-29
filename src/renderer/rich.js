@@ -9,7 +9,7 @@ import Suggestion, { exitSuggestion } from '@tiptap/suggestion';
 import { filterInserts, runInsert, INSERTS, turnIdAtSelection } from './inserts.js';
 import { mentionEntries, TAG, FIELD, statusClass } from './page-mentions.js';
 import { highlight } from './fuzzy.js';
-import { BlockHandles, blockCmd, currentBlock } from './page-blocks.js';
+import { BlockHandles, NestKeys, blockCmd, currentBlock } from './page-blocks.js';
 import { CalloutUI, HeadingFold, HFOLD, TocView, BreadcrumbView, PageBreakView } from './page-ui.js';
 import { buildRibbon, wireRibbon, COMPACT_INSERTS } from './page-ribbon.js';
 import { TableHandles, tableCmd, tableAt, popupMenu, tableMenuItems, sheetFromTable } from './page-table.js';
@@ -570,6 +570,21 @@ const MarkdownLinkInput = Extension.create({
   },
 });
 
+/* [] at the start of a line becomes a to-do (Notion); "[ ] " and "[x] " already do through the task list. Undo brings the text back. */
+const TodoInput = Extension.create({
+  name: 'todoInput',
+  addInputRules() {
+    return [new InputRule({
+      find: /^\[\]$/,
+      handler: ({ state, range, chain }) => {
+        const $f = state.doc.resolve(range.from);
+        if ($f.parent.type.name !== 'paragraph') return null;
+        for (let d = $f.depth; d > 0; d--) if (/^(listItem|taskItem|tableCell|tableHeader)$/.test($f.node(d).type.name)) return null; // inside a list or a table the brackets stay text
+        chain().deleteRange(range).toggleTaskList().run();
+      },
+    })];
+  },
+});
 /* images keep their relative src in Markdown, the view resolves it to a file URL */
 /* images and media (page-syntax.js): an image you can resize and caption; video and audio players; PDF, file and web cards */
 const FolioImage = PageImage.extend({
@@ -955,7 +970,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       HeadingFold.configure({ icons }),
       PageLockGuard,
         BlockHandles.configure({ keyLabel, onTurnIntoPage: (range) => turnIntoPage(range), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
-      MarkdownLinkInput,
+      MarkdownLinkInput, TodoInput, NestKeys,
       Decorate.configure({ onWikiLink, resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
       Markdown.configure({ markedOptions: { gfm: true } }),
       Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'heading' ? 'Heading' : tl('rich', 'Write, or press / for commands')) }),

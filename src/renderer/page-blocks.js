@@ -5,9 +5,88 @@ import { t as tr, tl } from './i18n.js';
 import { Extension } from '@tiptap/core';
 import { Plugin, PluginKey, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { Fragment } from '@tiptap/pm/model';
 import { INSERTS, remember, turnIdOfNode } from './inserts.js';
+import { MAX_COLUMNS } from './page-syntax.js';
 
 const ITEM = new Set(['listItem', 'taskItem']);
+const LIST = new Set(['bulletList', 'orderedList', 'taskList']);
+
+/*
+ * Nesting (Notion's Tab and drag to the right): a block goes inside the block above it when that one can hold blocks in
+ * Markdown: a list (into its last item, as a nested paragraph, or as a nested item when it is an item itself), a toggle
+ * (its content) or a quote or callout. A paragraph or heading cannot hold blocks in Markdown, so nothing nests under it.
+ * host: { pos, node }; node: the block to nest; listType: the list a moved item came from (its kind is kept).
+ * Returns { at, content } (where to insert, what) or null.
+ */
+export function nestTarget(state, host, node, listType = null) {
+  if (!host?.node || !node) return null;
+  let { pos, node: h } = host;
+  while (LIST.has(h.type.name) && h.childCount) { const last = h.lastChild; pos = pos + h.nodeSize - 1 - last.nodeSize; h = last; } // a list: its last item, deepest first level only
+  const { schema } = state; const item = ITEM.has(node.type.name);
+  const wrap = (n) => (item ? (n.type.name === 'taskItem' ? schema.nodes.taskList : listType && listType !== schema.nodes.taskList ? listType : schema.nodes.bulletList).create(null, n) : n);
+  let container = null, at = 0;
+  if (ITEM.has(h.type.name)) {
+    const last = h.lastChild;
+    if (item && last && LIST.has(last.type.name) && last.firstChild?.type === node.type && (!listType || last.type === listType || node.type.name === 'taskItem')) {
+      const end = pos + h.nodeSize - 2; // inside the nested list, after its last item
+      return last.canReplace(last.childCount, last.childCount, Fragment.from(node)) ? { at: end, content: node } : null;
+    }
+    container = h; at = pos + h.nodeSize - 1;
+  } else if (h.type.name === 'details' && h.lastChild?.type.name === 'detailsContent') { container = h.lastChild; at = pos + h.nodeSize - 2; }
+  else if (h.type.name === 'blockquote') { container = h; at = pos + h.nodeSize - 1; }
+  if (!container) return null;
+  const content = wrap(node);
+  return container.canReplace(container.childCount, container.childCount, Fragment.from(content)) ? { at, content } : null;
+}
+/** Tab on a block that is not a list item: it goes inside the block above (see nestTarget). One undo step. */
+export function indentBlock(editor) {
+  const { state } = editor; const { $from } = state.selection;
+  for (let d = $from.depth; d > 0; d--) if (/^(listItem|taskItem|tableCell|tableHeader|codeBlock)$/.test($from.node(d).type.name)) return false; // lists, tables and code keep their own Tab
+  if ($from.parent.type.spec.code) return false;
+  const b = currentBlock(state); if (!b || ITEM.has(b.node.type.name)) return false;
+  const $b = state.doc.resolve(b.pos); const i = $b.index(); if (i === 0) return false;
+  const prev = $b.parent.child(i - 1);
+  const t = nestTarget(state, { pos: b.pos - prev.nodeSize, node: prev }, b.node); if (!t) return false;
+  const off = state.selection.from - b.pos;
+  const tr = state.tr.delete(b.pos, b.pos + b.node.nodeSize).insert(t.at, t.content);
+  tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(t.at + off, tr.doc.content.size)))).scrollIntoView();
+  editor.view.dispatch(tr); return true;
+}
+/** Shift+Tab on a block nested in a list item (not its first line), a toggle or a quote: it comes out, after that block. Only
+    the last block comes out, so the order of the text never changes. */
+export function outdentBlock(editor) {
+  const { state } = editor; const { $from } = state.selection;
+  for (let d = $from.depth - 1; d > 0; d--) {
+    const c = $from.node(d), name = c.type.name;
+    if (/^(tableCell|tableHeader|column)$/.test(name)) return false;
+    if (!/^(listItem|taskItem|detailsContent|blockquote)$/.test(name)) continue;
+    const idx = $from.index(d); const child = c.child(idx);
+    if (ITEM.has(name) && idx === 0) return false; // the item's own line: the list's Shift+Tab lifts the item
+    if (idx !== c.childCount - 1) return false;
+    // the block that comes out lands after the outer block: the list for an item (when the item is its last), the toggle, the quote
+    let outer = d;
+    if (ITEM.has(name)) { if ($from.index(d - 1) !== $from.node(d - 1).childCount - 1) return false; outer = d - 1; }
+    else if (name === 'detailsContent') outer = d - 1;
+    const childPos = $from.before(d + 1); const after = $from.after(outer);
+    const off = state.selection.from - childPos;
+    const tr = state.tr.insert(after, child);
+    if (c.childCount === 1) tr.replaceWith(childPos, childPos + child.nodeSize, state.schema.nodes.paragraph.create()); // a toggle or quote keeps one empty line
+    else tr.delete(childPos, childPos + child.nodeSize);
+    const land = tr.mapping.slice(1).map(after, 1); // where the inserted block starts once the original is gone
+    tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(land + off, tr.doc.content.size)))).scrollIntoView();
+    editor.view.dispatch(tr); return true;
+  }
+  return false;
+}
+/* Tab and Shift+Tab for blocks, ahead of the list's own keys (which still handle list items) */
+export const NestKeys = Extension.create({
+  name: 'nestKeys',
+  priority: 120,
+  addKeyboardShortcuts() {
+    return { Tab: () => (this.editor.isEditable ? indentBlock(this.editor) : false), 'Shift-Tab': () => (this.editor.isEditable ? outdentBlock(this.editor) : false) };
+  },
+});
 
 /* the block that contains $pos */
 export function blockAt($pos) {
@@ -242,18 +321,39 @@ export const BlockHandles = Extension.create({
         const grip = bar.querySelector('.block-grip');
         const line = document.createElement('div'); line.className = 'block-drop'; line.hidden = true; page.append(line);
         let tinted = null;
-        const clearDrop = () => { line.hidden = true; tinted?.classList.remove('is-drop-target'); tinted = null; dnd.to = null; };
+        const clearDrop = () => { line.hidden = true; line.classList.remove('is-nest'); tinted?.classList.remove('is-drop-target'); tinted = null; dnd.to = null; };
         dnd.over = (ev) => {
           const from = dnd.from; if (!from) return false;
           let b = fromPoint(ev.clientX, ev.clientY); if (!b) return true;
           const item = ITEM.has(from.node.type.name);
+          // drag to the right of the block above (Notion): the block goes inside it, when it can hold blocks
+          {
+            let host = b; if (!ITEM.has(host.node.type.name)) { const $h = view.state.doc.resolve(Math.min(host.pos + 1, view.state.doc.content.size)); if ($h.depth >= 1) { const p = $h.before(1); host = { pos: p, node: view.state.doc.nodeAt(p), depth: 1 }; } }
+            const hdom = host.node && view.nodeDOM(host.pos);
+            const inside = host.node && host.pos < from.pos + from.node.nodeSize && host.pos + host.node.nodeSize > from.pos;
+            if (hdom instanceof HTMLElement && !inside) {
+              const r = hdom.getBoundingClientRect();
+              if (ev.clientX > r.left + 48 && ev.clientY > r.top + r.height / 2) {
+                const t = nestTarget(view.state, host, from.node, view.state.doc.resolve(from.pos).parent.type);
+                if (t) {
+                  const pr = page.getBoundingClientRect();
+                  dnd.to = { ...host, side: 'nest', at: t.at, content: t.content };
+                  line.hidden = false; line.classList.remove('is-vertical'); line.classList.add('is-nest');
+                  Object.assign(line.style, { left: `${r.left - pr.left + 28}px`, top: `${r.bottom - pr.top - 2}px`, width: `${Math.max(40, r.width - 28)}px`, height: '3px' });
+                  if (tinted !== hdom) { tinted?.classList.remove('is-drop-target'); tinted = hdom; hdom.classList.add('is-drop-target'); }
+                  return true;
+                }
+              }
+            }
+            line.classList.remove('is-nest');
+          }
           if (item && b.node.type !== from.node.type) { clearDrop(); return true; } // a list item only lands among items of its own kind
           if (!item || !ITEM.has(b.node.type.name)) { const $b = view.state.doc.resolve(Math.min(b.pos + 1, view.state.doc.content.size)); if ($b.depth >= 1) { const p = $b.before(1); b = { pos: p, node: view.state.doc.nodeAt(p), depth: 1 }; } }
           if (!b.node || (b.pos >= from.pos && b.pos < from.pos + from.node.nodeSize)) { clearDrop(); return true; }
           const dom = view.nodeDOM(b.pos); if (!(dom instanceof HTMLElement)) return true;
           const pr = page.getBoundingClientRect(), r = dom.getBoundingClientRect();
           const cols = b.node.type.name === 'columns';
-          const side = !item && b.depth === 1 && ev.clientX > r.right - 24 && (!cols || b.node.childCount < 5) && view.state.schema.nodes.columns ? 'right' : ev.clientY < r.top + r.height / 2 ? 'before' : 'after';
+          const side = !item && b.depth === 1 && ev.clientX > r.right - 24 && (!cols || b.node.childCount < MAX_COLUMNS) && view.state.schema.nodes.columns ? 'right' : ev.clientY < r.top + r.height / 2 ? 'before' : 'after';
           dnd.to = { ...b, side };
           line.hidden = false; line.classList.toggle('is-vertical', side === 'right');
           if (side === 'right') Object.assign(line.style, { left: `${r.right - pr.left + 4}px`, top: `${r.top - pr.top}px`, width: '3px', height: `${r.height}px` });
@@ -269,7 +369,11 @@ export const BlockHandles = Extension.create({
           try {
             tr.delete(from.pos, from.pos + node.nodeSize);
             const at = tr.mapping.map(to.pos); const tnode = tr.doc.nodeAt(at);
-            if (to.side === 'right' && tnode) {
+            if (to.side === 'nest') {
+              const at2 = tr.mapping.map(to.at, -1);
+              tr.insert(at2, to.content);
+              const p = to.content === node ? at2 : at2 + 1; tr.setSelection(NodeSelection.create(tr.doc, p));
+            } else if (to.side === 'right' && tnode) {
               const { columns, column } = state.schema.nodes;
               const next = tnode.type === columns ? tnode.copy(tnode.content.addToEnd(column.create(null, node))) : columns.create(null, [column.create(null, tnode), column.create(null, node)]);
               tr.replaceWith(at, at + tnode.nodeSize, next);

@@ -371,15 +371,17 @@ export const Column = Node.create({
   renderMarkdown: (node, h) => `::: column\n${h.renderChildren(node.content || [], '\n\n').trim()}\n:::`,
   markdownTokenizer: containerTokenizer('column', (raw, inner, lexer) => ({ type: 'column', raw, tokens: lexer.blockTokens(inner.replace(/^\n+|\s+$/g, '')) })),
 });
+/* how many columns a row can hold: Notion has no small limit; past eight a column is too narrow to read */
+export const MAX_COLUMNS = 8;
 export const Columns = Node.create({
-  name: 'columns', group: 'block', content: 'column{2,5}', isolating: true,
+  name: 'columns', group: 'block', content: `column{2,${MAX_COLUMNS}}`, isolating: true,
   parseHTML() { return [{ tag: 'div[data-columns]' }]; },
   renderHTML() { return ['div', { 'data-columns': '', class: 'rich-columns' }, 0]; },
   parseMarkdown: (token, h) => h.createNode('columns', null, h.parseChildren(token.tokens || [])),
   renderMarkdown: (node, h) => `:::: columns\n${h.renderChildren(node.content || [], '\n').trim()}\n::::`,
   markdownTokenizer: containerTokenizer('columns', (raw, inner, lexer) => {
     const tokens = lexer.blockTokens(inner.trim());
-    return tokens.filter((t) => t.type !== 'space').every((t) => t.type === 'column') && tokens.filter((t) => t.type === 'column').length >= 2 ? { type: 'columns', raw, tokens: tokens.filter((t) => t.type === 'column') } : undefined;
+    return tokens.filter((t) => t.type !== 'space').every((t) => t.type === 'column') && tokens.filter((t) => t.type === 'column').length >= 2 && tokens.filter((t) => t.type === 'column').length <= MAX_COLUMNS ? { type: 'columns', raw, tokens: tokens.filter((t) => t.type === 'column') } : undefined;
   }),
 });
 
