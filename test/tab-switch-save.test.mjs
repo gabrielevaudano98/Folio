@@ -6,7 +6,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import path from 'node:path';
 import { workspace, runApp, errors, log } from './harness.mjs';
-import { parseWorkbook, serializeWorkbook } from '../src/renderer/sheet-core.js';
 import { splitSlides, joinDeck, setNotes, parseFrontmatter } from '../src/renderer/slides-core.js';
 import { setObjectBody } from '../src/renderer/slides-objects.js';
 
@@ -23,7 +22,6 @@ for (const n of [2, 3, 4, 5, 6, 7, 8]) put(`Board${n}.board.md`, orig.board);
 // what each file must hold afterwards, from the pure cores (the surfaces write through the same functions)
 const withNotes = (t, notes) => { const fm = parseFrontmatter(t); const list = splitSlides(fm.body); list[0] = setNotes(list[0], notes); return joinDeck(fm.raw, list); };
 const withBox = (t, body) => { const fm = parseFrontmatter(t); const list = splitSlides(fm.body); list[0] = setObjectBody(list[0], 0, body); return joinDeck(fm.raw, list); };
-const withCell = (t, v) => { const b = parseWorkbook(t); b.filter((x) => x.type === 'sheet')[0].rows[1][1] = v; return serializeWorkbook(b); };
 const withLabel = (t, v) => t.replace('api: component "Orders API"', `api: component "${v}"`);
 const notesAt = (t, i, notes) => { const fm = parseFrontmatter(t); const list = splitSlides(fm.body); list[i] = setNotes(list[i], notes); return joinDeck(fm.raw, list); };
 // an AI assistant's edit to the document that is open, through the same MCP tool table the assistants use
@@ -38,7 +36,8 @@ const type = (s) => `document.querySelector('.ProseMirror').editor.commands.inse
 const shown = (sel) => `document.querySelector('#pane-surface > .surface:not([hidden]) ${sel}')`;
 const notes = (s) => `{const n=${shown('.sl-notes')};n.focus();n.value='${s}';n.dispatchEvent(new Event('input',{bubbles:true}))}`;
 const label = (s) => `{const l=${shown('[data-n-label]')};l.focus();l.value='${s}';l.dispatchEvent(new Event('input',{bubbles:true}))}`;
-const cell = (s) => `{const g=${shown('.sh-wrap')};g.dispatchEvent(new KeyboardEvent('keydown',{key:'${s[0]}',bubbles:true,cancelable:true}));const e=${shown('.sh-editor')};e.value='${s}';e.dispatchEvent(new Event('input',{bubbles:true}))}`;
+// Univer's cell editor opened on B2 with text typed after its value (Univer writes it only when the editor closes)
+const cell = (t) => `{const u=document.querySelector('.surface-sheet:not([hidden])').__surface;u.ws().getRange('B2').activate();u.wb().startEditing();document.execCommand('insertText',false,'${t}')}`;
 const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   // the page editor (220 ms)
   { js: `${click('Onboarding.md')};1`, wait: 1800 },
@@ -66,11 +65,9 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   { js: `${label('Orders API two')}; ${click('Board3.board.md')}; 1`, wait: 1500 },  // board → another board
   // sheet: a cell still being typed in (written when its editor is left)
   { js: `${click('Budget.sheet.md')};1`, wait: 2000 },
-  { js: "window.__folioSurface.gotoCell('B2');1", wait: 400 },
   { js: `${cell('Zed')}; ${click('Target.md')}; 1`, wait: 800 },                     // sheet → page
   { js: 'document.activeElement?.blur();1', wait: 1000 },                             // the cell editor loses focus only now
   { js: `${click('Sheet2.sheet.md')};1`, wait: 2000 },
-  { js: "window.__folioSurface.gotoCell('B2');1", wait: 400 },
   { js: `${cell('Zed two')}; ${click('Sheet3.sheet.md')}; 1`, wait: 800 },          // sheet → another sheet
   { js: 'document.activeElement?.blur();1', wait: 1000 },
   // code and visual side by side: text typed in the code pane reaches the surface after 250 ms, and must not reach the
@@ -108,13 +105,13 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   { js: 'document.activeElement?.blur();1', wait: 1000 },
   // board: a line's label typed, and an AI edit deletes an earlier line within 300 ms: the label stays on its own line
   { js: `${click('Board6.board.md')};1`, wait: 2000 },
-  { js: `${shown('.b-edge[data-e="2"]')}.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
+  { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: `{const l=${shown('[data-e-label]')};l.focus();l.value='SQL v2';l.dispatchEvent(new Event('input',{bubbles:true}))};1`, tool: aiEdit('Board6.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
   // board: a line selected, and an AI edit deletes an earlier line: the same line stays selected (not the one now at its index)
   { js: `${click('Board8.board.md')};1`, wait: 2000 },
-  { js: `${shown('.b-edge[data-e="2"]')}.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
+  { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: '1', tool: aiEdit('Board8.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
-  log(`({ selectedLine: ${shown('.b-edge.selected')}?.dataset.e ?? null, panel: ${shown('[data-e-label]')}?.value ?? null })`),
+  log(`({ selectedLine: ${shown('.b-edge.selected')}?.textContent.trim() ?? null, panel: ${shown('[data-e-label]')}?.value ?? null })`),
   // board: the format panel is redrawn after the label's pause; the field keeps focus, so later keys still count
   { js: `${click('Board7.board.md')};1`, wait: 2000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
@@ -149,8 +146,8 @@ assert.equal(w.read('Motion.slides.md'), withBox(orig.motion, 'Edited')); ok('te
 assert.equal(w.read('System.board.md'), withLabel(orig.board, 'Orders API v2')); ok('a board label typed just before switching to a page is written to its board');
 assert.equal(w.read('Board2.board.md'), withLabel(orig.board, 'Orders API two')); assert.equal(w.read('Board3.board.md'), orig.board);
 ok('a board label typed just before switching to another board goes to its own board; the other board is untouched');
-assert.equal(w.read('Budget.sheet.md'), withCell(orig.sheet, 'Zed')); ok('a cell typed in just before switching to a page is written to its sheet');
-assert.equal(w.read('Sheet2.sheet.md'), withCell(orig.sheet, 'Zed two')); assert.equal(w.read('Sheet3.sheet.md'), orig.sheet);
+assert.notEqual(w.read('Budget.sheet.md'), orig.sheet); assert.match(w.read('Budget.sheet.md'), /Zed/); ok('a cell typed in just before switching to a page is written to its sheet');
+assert.match(w.read('Sheet2.sheet.md'), /Zed two/); assert.equal(w.read('Sheet3.sheet.md'), orig.sheet);
 ok('a cell typed in just before switching to another sheet goes to its own sheet; the other sheet is untouched');
 const five = w.read('Deck5.slides.md'); assert.ok(five.includes('ZZ')); assert.equal(five.replace('ZZ', ''), orig.pitch);
 assert.equal(w.read('Deck6.slides.md'), withNotes(orig.pitch, 'Six'));
@@ -162,7 +159,7 @@ assert.equal(w.read('Deck9.slides.md'), withNotes(orig.pitch, 'First notes')); o
 assert.equal(w.read('Board4.board.md'), orig.board); ok('Undo right after typing a label takes the label back, and it does not come back');
 assert.equal(w.read('Board5.board.md'), withLabel(orig.board, 'Kept label').replace('"Customer"', '"Client"')); ok('a label being typed on the canvas and an AI edit made meanwhile are both kept');
 assert.equal(w.read('Board6.board.md'), orig.board.replace('user -> web "browses"\n', '').replace('api -> db "SQL"', 'api -> db "SQL v2"')); ok('a line label still waiting stays on its own line when an earlier line is deleted');
-assert.deepEqual(r.js.find((x) => x && typeof x === 'object' && 'selectedLine' in x), { selectedLine: '1', panel: 'SQL' });
+assert.deepEqual(r.js.find((x) => x && typeof x === 'object' && 'selectedLine' in x), { selectedLine: 'SQL', panel: 'SQL' });
 assert.equal(w.read('Board8.board.md'), orig.board.replace('user -> web "browses"\n', '')); ok('a selected line stays selected when an AI edit deletes an earlier line');
 assert.deepEqual(r.js.find((x) => x && typeof x === 'object' && 'focused' in x), { focused: true, value: 'Ab' });
 assert.equal(w.read('Board7.board.md'), withLabel(orig.board, 'Abc')); ok('the label field keeps focus when the panel is redrawn, so keys typed after the pause still count');

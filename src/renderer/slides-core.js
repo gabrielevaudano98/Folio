@@ -7,7 +7,7 @@ import mark from 'markdown-it-mark';
 import katex from '@vscode/markdown-it-katex';
 import hljs from 'highlight.js/lib/common';
 import DOMPurify from 'dompurify';
-import { extractObjects, geometry, textStyle, linePoints, linePath, fillCss, fillSvg, frameCss, flipCss, adjustCss, safeColor, parsePoints, pointsPath } from './slides-objects.js';
+import { extractObjects, scanObjects, addObject, nextId, geometry, textStyle, linePoints, linePath, fillCss, fillSvg, frameCss, flipCss, adjustCss, safeColor, parsePoints, pointsPath } from './slides-objects.js';
 import { shapeSvg } from './board-core.js';
 import { refsPlugin } from './refs-syntax.js';
 import { smartArt, parseItems } from './slides-smartart.js';
@@ -20,6 +20,7 @@ export const LAYOUTS = [
 export const THEMES = [['folio', 'Folio'], ['graphite', 'Graphite'], ['paper', 'Paper']];
 /** slide sizes: name → [width, height] in px */
 import { parseAnim } from './slides-motion.js';
+import { spanPlugin, effectCss, columnsCss } from './slides-span.js';
 export const SIZES = { '16:9': [1280, 720], '4:3': [960, 720], '1:1': [1080, 1080], '9:16': [720, 1280], '16:10': [1280, 800], A4: [1123, 794], 'A4-portrait': [794, 1123] };
 /** theme tokens a deck (or its template) may set in front matter, and the CSS variable each one drives */
 // pictures in slide text keep their address in data-src, so nothing is requested until the view checks it (workspace boundary, web-image setting)
@@ -43,10 +44,42 @@ const md = new MarkdownIt({
   },
 }).use(taskLists).use(mark).use(katex.default || katex, { throwOnError: false });
 md.use(refsPlugin, { escape });
+md.use(spanPlugin); // [word]{color=red size=48 outline=#111 …}
+// code blocks render through highlight(), which writes its own <pre>: the block's number for Place goes onto that <pre>
+for (const rule of ['fence', 'code_block']) {
+  const base = md.renderer.rules[rule];
+  md.renderer.rules[rule] = (tokens, i, opts, env, self) => {
+    const html = base(tokens, i, opts, env, self); const k = tokens[i].attrGet('data-flow');
+    return k == null ? html : html.replace(/^<pre(?![^>]*\sdata-flow=)/, `<pre data-flow="${k}"`);
+  };
+}
 // URI schemes are case-insensitive: DATA:/HTTPS: become data:/https:, so the sanitizer and the image checks see one spelling
 { const base = md.normalizeLink.bind(md); md.normalizeLink = (url) => base(url.replace(/^([a-z][a-z0-9+.-]+):/i, (m) => m.toLowerCase())); }
 for (const name of ['left', 'right', 'columns', 'column', 'card', 'center', 'note', 'small', 'big', 'box', 'shape']) {
   md.use(container.default || container, name, { render: (t, i) => (t[i].nesting === 1 ? `<div class="sx-${name}">\n` : '</div>\n') });
+}
+
+// Marp fragmented lists: `*` bullets and `1)` numbers build one item per click when presenting (`-`, `+` and `1.` do not)
+const FRAGMENT = (t) => t.type === 'list_item_open' && (t.markup === '*' || t.markup === ')');
+md.core.ruler.push('folio_fragments', (state) => { for (const t of state.tokens) if (FRAGMENT(t)) t.attrSet('data-fragment', ''); });
+// the slide text's top-level blocks carry data-flow="k" (their order), so the canvas can point at one and Place it
+const FLOW_BLOCK = /^(paragraph|heading|bullet_list|ordered_list|blockquote|table)_open$|^(fence|code_block)$/;
+const TOP = (t) => t.level === 0 && (t.nesting === 1 || t.nesting === 0) && t.type !== 'inline';
+md.core.ruler.push('folio_flow_index', (state) => {
+  if (!state.env?.flow) return;
+  // env.flow: true numbers the blocks from 0; an array maps each local block to its number in the whole slide text
+  const map = Array.isArray(state.env.flow) ? state.env.flow : null;
+  let k = 0; for (const t of state.tokens) if (TOP(t)) { const n = map ? map[k] : k; if (FLOW_BLOCK.test(t.type) && n != null) t.attrSet('data-flow', String(n)); k++; }
+});
+/** how many list items of a slide build one by one: its flow text and its own boxes and shapes (masters never build) */
+/** ids of the objects (and 'body', the slide text) whose first animation is an entrance: their incremental items appear with them, not one per click */
+export function enteringIds(anims = []) { const first = new Map(); for (const a of anims || []) if (!first.has(a.target)) first.set(a.target, a); return new Set([...first].filter(([, a]) => a.kind === 'entrance').map(([t]) => t)); }
+export function fragmentCount(s) {
+  if (!s || s.master) return 0;
+  const enters = enteringIds(s.animations);
+  const texts = [enters.has('body') ? '' : s.content || '', ...(s.objects || []).filter((o) => (o.kind === 'box' || o.kind === 'shape') && !enters.has(o.id)).map((o) => o.body || '')];
+  // a quick look first (a * or 1) item, in a quote too), then the parse decides
+  return texts.reduce((n, t) => n + (/^[ \t>]*(\*|\d{1,9}\))[ \t]/m.test(t) ? md.parse(t, {}).filter(FRAGMENT).length : 0), 0);
 }
 
 /* ---------- parse ---------- */
@@ -160,7 +193,7 @@ export function parseDeck(text, { template = null } = {}) {
     const title = ((content.trim() || withObjects).match(/^\s*#{1,6}\s+(.+)$/m) || [])[1]?.replace(/[*_`]/g, '') || '';
     const mParts = directives.master != null ? String(directives.master).trim().split(/\s+/).filter(Boolean) : null;
     const master = mParts ? (mParts[0] || 'all') : null; const only = !!mParts && mParts.includes('only');
-    return { index: i, src, content: content.trim(), objects, directives, notes, comments, bgs, layout, classes: cls, eff, title, master, only, hidden: directives.hidden != null, section: directives.section || null, animations: anims.map(parseAnim), transition: directives.transition ?? null, advance: directives.advance ?? null };
+    return { index: i, src, content: content.trim(), objects, directives, notes, comments, bgs, layout, classes: cls, eff, title, master, only, hidden: directives.hidden != null, section: directives.section || null, animations: anims.map(parseAnim), transition: directives.transition ?? directives._transition ?? null, advance: directives.advance ?? null };
   });
   let n = 0; for (const sl of slides) sl.number = sl.master ? null : ++n;
   const masters = [...(tpl ? tpl.masters.map((m) => ({ ...m, fromTemplate: true })) : []), ...slides.filter((sl) => sl.master)];
@@ -189,23 +222,25 @@ export function renderSlide(deck, s, { number = true } = {}) {
   const bgs = [...s.bgs, ...(bgImg ? [{ src: bgImg, fit: 'cover', side: null, filters: [] }] : [])];
   const full = bgs.filter((b) => !b.side), side = bgs.filter((b) => b.side);
   const sideW = side[0]?.size || 50;
-  const clean = (m) => lazySrc(DOMPurify.sanitize(md.render(m), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // body, placeholders: pictures wait for the resolver
+  const clean = (m, env = {}) => lazySrc(DOMPurify.sanitize(md.render(m, env), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // body, placeholders: pictures wait for the resolver
   const ph = s.master ? {} : placeholdersFor(deck, s);
   let html, phHtml = '';
   if (ph.title || ph.body || ph.subtitle) {
     const { title, rest } = splitTitle(s.content);
     const parts = { title: ph.title ? title : '', body: ph.body ? rest : '', subtitle: !ph.body && ph.subtitle ? rest : '' };
     const flow = [ph.title ? '' : title, ph.body || ph.subtitle ? '' : rest].filter(Boolean).join('\n\n');
-    html = clean(flow);
+    // number the blocks as the whole slide text numbers them, so Place finds them in placeholders too
+    const fm = phFlowMap(s.content, title, rest); const envOf = (r) => ({ flow: r === 'title' ? fm.title : fm.rest });
+    html = clean(flow, flow === title ? envOf('title') : flow === rest ? envOf('rest') : {});
     phHtml = ROLES.filter((r) => ph[r] && parts[r]).map((r) => {
       const o = ph[r], g = geometry(o), a = o.attrs;
       const st = [`left:${g.x}px`, `top:${g.y}px`, `width:${g.w}px`, `height:${g.h}px`, ...textStyle(a)];
       if (safeColor(a.color)) st.push(`color:${safeColor(a.color)}`);
       const bg = fillCss(a.fill); if (bg) st.push(`background:${bg}`);
       if (a.radius) st.push(`border-radius:${parseFloat(a.radius) || 0}px`);
-      return `<div class="sl-ph sl-ph-${r}${a.fit === 'shrink' ? ' sl-obj is-fit' : ''}" style="${st.join(';')}">${clean(parts[r])}</div>`;
+      return `<div class="sl-ph sl-ph-${r}${a.fit === 'shrink' ? ' sl-obj is-fit' : ''}" style="${st.join(';')}">${clean(parts[r], envOf(r === 'title' ? 'title' : 'rest'))}</div>`;
     }).join('');
-  } else html = clean(s.content);
+  } else html = clean(s.content, { flow: true });
   const placed = placedHtml(deck, s, zoomDepth ? { inert: true } : undefined);
   const img = (b) => `<img class="sl-img" data-src="${escape(b.src)}" alt="" style="object-fit:${b.fit === 'none' ? 'none' : /%$/.test(b.fit) ? 'contain' : b.fit};${b.filters.length ? `filter:${b.filters.join(' ')};` : ''}">`;
   const theme = MARP_THEME[e.theme] || (THEMES.some(([t]) => t === e.theme) ? e.theme : deck.theme);
@@ -270,7 +305,11 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
     const ts = textStyle(a);
     if (a.fit === 'shrink') cls.push('is-fit');
     if (o.kind === 'box') st.push(...ts);
-    const inner = lazySrc(DOMPurify.sanitize(md.render(o.body || ''), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // text boxes too
+    // WordArt-style effects on the whole text (outline, glow, shadow, gradient fill), and text columns
+    const fx = effectCss(a); if (fx.css.length || fx.grad) { ts.push(...fx.css); if (o.kind === 'box') st.push(...fx.css); }
+    if (fx.grad) { cls.push('has-tgrad'); (o.kind === 'box' ? st : ts).push(`--tgrad:${fx.grad}`); }
+    let inner = lazySrc(DOMPurify.sanitize(md.render(o.body || ''), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // text boxes too
+    const cols = (o.kind === 'box' || o.kind === 'shape') && columnsCss(a); if (cols) inner = `<div class="sl-cols" style="${cols}">${inner}</div>`;
     if (o.kind === 'icon') {
       return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><span class="sl-icon-svg" data-icon="${escape(a.name || 'circle')}" data-sw="${escape(a.weight || '2')}"></span></div>`;
     }
@@ -323,6 +362,17 @@ export function placeholdersFor(deck, s) {
   return out;
 }
 /** split a slide's flow text into title (first heading) and the rest */
+/**
+ * the block numbers (as flowBlocks counts them in the whole slide text) of the title splitTitle takes out and of the rest,
+ * or nulls (no numbering) where taking the title out changes how the rest parses
+ */
+export function phFlowMap(content, title, rest) {
+  const tops = (src) => md.parse(src, {}).filter(TOP);
+  const all = tops(content.trim()); const lines = content.trim().split('\n'); const ti = title ? lines.indexOf(title) : -1;
+  const tk = ti < 0 ? -1 : all.findIndex((t) => t.map && t.map[0] <= ti && ti < t.map[1]);
+  const others = all.map((_, k) => k).filter((k) => k !== tk);
+  return { title: tk >= 0 && all[tk].map[1] - all[tk].map[0] === 1 ? [tk] : null, rest: tops(rest).length === others.length ? others : null };
+}
 export function splitTitle(content) {
   const lines = content.split('\n'); let fence = false;
   for (let i = 0; i < lines.length; i++) {
@@ -356,6 +406,82 @@ function lineHtml(o, n, byId, inert = false) {
   const heads = (/arrow/.test(a.head || '') ? head([x2, y2], seg[0]) : '') + (/arrow/.test(a.tail || '') ? head([x1, y1], seg[1]) : '');
   const dash = a.dash === 'true' ? ` stroke-dasharray="${sw * 3} ${sw * 2}"` : '';
   return `<div class="sl-obj sl-line${['true', '1', 'yes'].includes(String(a.lock || '').toLowerCase()) ? ' is-locked' : ''}${a.from || a.to ? ' is-connector' : ''}${inert ? ' is-master' : ''}"${inert ? '' : ` data-obj="${n}"${o.id ? ` data-id="${escape(o.id)}"` : ''}`} data-x1="${x1}" data-y1="${y1}" data-x2="${x2}" data-y2="${y2}" style="left:${bx}px;top:${by}px;width:${bw}px;height:${bh}px;z-index:${10 + g.z}"><svg width="${bw}" height="${bh}" viewBox="${bx} ${by} ${bw} ${bh}"><path class="sl-line-hit" d="${d}"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash}/>${heads}</svg></div>`;
+}
+
+/* ---------- the slide text's blocks, and placing one as a free box (P2) ---------- */
+/**
+ * the top-level blocks of a slide's flow text, numbered as renderSlide numbers them (data-flow), with their line range in
+ * the chunk: [{ k, type, from, to, clean }]. The flow is rebuilt the way parseDeck builds it (comments, `![bg]` pictures and
+ * placed objects taken out), remembering where each character came from. clean is false when the block's lines also hold
+ * something that is not part of it (a comment, an object, a background), so they cannot be moved on their own.
+ */
+/**
+ * text without its HTML comments (each `<!--` up to the first `-->`), or null when a comment is left open: lines with an
+ * unterminated comment hold more than a block, so they are never moved
+ */
+export function withoutComments(text) {
+  let out = ''; let i = 0;
+  for (;;) {
+    const a = text.indexOf('<!--', i); if (a < 0) { out += text.slice(i); return out.includes('<!--') ? null : out; }
+    const b = text.indexOf('-->', a + 4); if (b < 0) return null;
+    out += text.slice(i, a); i = b + 3;
+  }
+}
+export function flowBlocks(chunk) {
+  let t = chunk; let at = Array.from({ length: chunk.length }, (_, i) => i);
+  const cut = (ranges) => {
+    let out = ''; const o = []; let last = 0;
+    for (const [a, b] of ranges) { if (a < last) continue; out += t.slice(last, a); for (let i = last; i < a; i++) o.push(at[i]); last = b; }
+    out += t.slice(last); for (let i = last; i < t.length; i++) o.push(at[i]); t = out; at = o;
+  };
+  cut([...t.matchAll(/<!--[\s\S]*?-->/g)].map((m) => [m.index, m.index + m[0].length]));
+  cut([...t.matchAll(/!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g)].filter((m) => m[1].trim().split(/\s+/)[0]?.toLowerCase() === 'bg').map((m) => [m.index, m.index + m[0].length]));
+  {
+    const lines = t.split('\n'); const starts = []; let p = 0; for (const l of lines) { starts.push(p); p += l.length + 1; }
+    cut(scanObjects(t).map((o) => (o.close + 1 < lines.length ? [starts[o.open], starts[o.close + 1]] : [Math.max(0, starts[o.open] - 1), t.length])));
+  }
+  const lead = t.length - t.trimStart().length; const content = t.trim(); const origin = at.slice(lead, lead + content.length);
+  const nl = [0]; for (let i = 0; i < chunk.length; i++) if (chunk.charCodeAt(i) === 10) nl.push(i + 1);
+  const lineOf = (off) => { let lo = 0, hi = nl.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (nl[mid] <= off) lo = mid; else hi = mid - 1; } return lo; };
+  const cLines = content.split('\n'); const cStarts = []; { let p = 0; for (const l of cLines) { cStarts.push(p); p += l.length + 1; } }
+  const src = chunk.split('\n'); const out = []; let k = 0;
+  for (const tk of md.parse(content, {})) {
+    if (!TOP(tk)) continue;
+    if (tk.map && FLOW_BLOCK.test(tk.type)) {
+      const [l0, l1] = tk.map; let last = Math.max(l0, l1 - 1);
+      while (last > l0 && !cLines[last].trim()) last--; // a list's range runs over the blank lines after it
+      const a = cStarts[l0], b = cStarts[last] + Math.max(0, cLines[last].length - 1);
+      const from = lineOf(origin[a]), to = lineOf(origin[Math.min(b, origin.length - 1)]);
+      // its lines hold the block and at most whole comments or backgrounds (they mean the same anywhere on the slide), never an object
+      const lines = src.slice(from, to + 1).join('\n'); const bare = withoutComments(lines);
+      const own = bare == null ? null : bare.replace(/!\[\s*bg\b[^\]]*\]\([^)]*\)/gi, '');
+      const norm = (x) => x.replace(/[ \t]+$/gm, '').replace(/\n{2,}/g, '\n').trim();
+      const clean = own != null && norm(own) === norm(cLines.slice(l0, last + 1).join('\n')) && !scanObjects(lines).length;
+      out.push({ k, type: tk.type.replace(/_open$/, ''), from, to, clean });
+    }
+    k++;
+  }
+  return out;
+}
+/**
+ * move block k of the slide text into a free `::: box` at geom ({ x, y, w, h } in slide px), in one edit: its lines leave
+ * the flow and come back unchanged as the body of a new box at the end of the slide. A block that cannot be moved on its
+ * own leaves the chunk as it was.
+ */
+export function placeFlowBlock(chunk, k, geom, attrs = {}) {
+  // a slide written with CRLF: work on LF, give the result back with CRLF, so no line gets the other ending
+  if (chunk.includes('\r\n') && !/(^|[^\r])\n/.test(chunk)) { const out = placeFlowBlockLF(chunk.replace(/\r\n/g, '\n'), k, geom, attrs); return out == null ? chunk : out.replace(/\n/g, '\r\n'); }
+  return placeFlowBlockLF(chunk, k, geom, attrs) ?? chunk;
+}
+function placeFlowBlockLF(chunk, k, geom, attrs) {
+  const b = flowBlocks(chunk).find((x) => x.k === k); if (!b || !b.clean) return null;
+  const lines = chunk.split('\n'); const body = lines.slice(b.from, b.to + 1);
+  lines.splice(b.from, b.to - b.from + 1);
+  // the gap the block leaves: never two blank lines in a row where it was
+  if (b.from > 0 && b.from < lines.length && !lines[b.from - 1].trim() && !lines[b.from].trim()) lines.splice(b.from, 1);
+  const r = Math.round; const id = nextId(chunk, 'box');
+  const extra = Object.entries(attrs).filter(([, v]) => v != null && v !== '').map(([key, v]) => ` ${key}=${/[\s"']/.test(String(v)) ? `"${String(v).replace(/"/g, '')}"` : v}`).join('');
+  return addObject(lines.join('\n'), `::: box #${id} x=${r(geom.x)} y=${r(geom.y)} w=${r(geom.w)} h=${r(geom.h)}${extra}\n${body.join('\n')}\n:::`);
 }
 
 /* ---------- synced copies ---------- */

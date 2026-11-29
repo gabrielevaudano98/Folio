@@ -218,6 +218,14 @@ animate: body appear by=paragraph
 - `animate:` lines live in one comment at the end of the slide, in build order. Each line: target (`#id` or `body` for the slide text), effect, then in any order: trigger `click` (default), `with` (with the previous) or `after` (after the previous ends); a duration; `delay=`; `repeat=2` or `repeat=loop`; `by=paragraph` (one click per paragraph or list item); `path=dx,dy` for `path-custom`.
 - Effects. Entrance: `appear`, `fade-in`, `zoom-in`, `grow-in`, `fly-in-left|right|up|down`, `float-in`, `wipe-in`, `spin-in`, `bounce-in`. Emphasis: `pulse`, `spin`, `grow`, `teeter`, `flash`, `shake`. Exit: `disappear`, `fade-out`, `zoom-out`, `fly-out-left|right|up|down`, `wipe-out`. Motion paths: `path-left|right|up|down|arc|custom`.
 - Objects whose first animation is an entrance start hidden. An unchanged line is written back exactly as typed. Marp ignores both (they are comments).
+- **Incremental lists** (Marp fragmented lists): list items written with `*` bullets or `1)` numbers appear one per click when presenting, in reading order (the slide text, then its boxes and shapes, nested items too); items written with `-`, `+` or `1.` are always shown. They build before the slide's `animate:` lines (lines that start with the slide, `with` or `after` before any click, still do), and appear as one paragraph build each in PowerPoint (a loose item's paragraphs together). Items inside an object whose first animation is an entrance appear with that object instead. The editing canvas, thumbnails, PDF and handouts show every item. The on-canvas text editor keeps a box's `*` and `1)` markers (a box that mixes `*` with `-`, or `1)` with `1.`, is edited in the Markdown instead).
+
+  ```markdown
+  * Shown on the first click
+  * Then this one
+  - Always visible
+  ```
+- **Marp transition names** play as the nearest Folio transition and export the same way: `push`, `slide`, `swipe`, `swoosh` → `push-left`; `cover` → `cover-left`; `pull` → `uncover-left`; `wipe` → `wipe-left`; `melt` → `wipe-down`; `iris-in`, `iris-out`, `diamond`, `star` → `iris`; `clockwise`, `counterclockwise`, `wiper` → `clock`; `coverflow`, `cylinder`, `swap` → `cube`; `drop`, `pivot` → `fall`; `explosion` → `zoom`; `implode`, `in-out` → `zoom-out`; `fade-out` → `fade-black`; `overlap` → `dissolve`; `glow` → `fade`; `rotate` → `flip`. The file keeps the name as written. `<!-- _transition: … -->` means the same as `<!-- transition: … -->` (this slide only); unlike Marp, a transition directive on a slide does not carry over to the following slides (use front matter for the deck default).
 
 ### Links, zooms and how a show runs
 
@@ -290,6 +298,8 @@ Optional label
 - `#id` is optional and stable; animations, links and tools refer to it. Without an id an object is addressed by its order.
 - Attributes: `x y w h` (px), `rotate` (degrees), `z` (stacking, default 0), `fill`, `color` (text), `radius`, `border`, `stroke`, `opacity` (0..1). Images take them in curly braces after the image; `crop=x,y,w,h` is the visible part as fractions of the picture; `fit=cover|contain`. Unknown attributes are kept.
 - Text attributes (boxes and shape labels): `font` (`sans`, `serif`, `mono`, `rounded` or a font name), `size` (px), `color`, `align` (`left`, `center`, `right`, `justify`), `valign` (`top`, `middle`, `bottom`), `line` (line height, e.g. `1.4`), `fit=shrink` (shrink text until it fits). Bold, italic, lists, headings and links are ordinary Markdown in the body.
+- Styled words (any slide text, boxes and labels): the page syntax `[text]{color=red bg=yellow}` with more keys: `size=48` (px), `outline=#111,2` (colour, width in px), `glow=yellow,10` (colour, radius in px), `text-shadow=soft|medium|hard`, `gradient=red,blue,90` (2 to 6 colours, then an optional angle in degrees as in CSS). Colours are the author palette (gray, brown, orange, yellow, green, blue, purple, pink, red: the `--content-*` tokens, light values on light slides and dark values on dark ones) or `#hex`. Keys are written in any order and kept as written; a bracket with an unknown key or a bad value is ordinary text. Marp shows the brackets as text.
+- Text effects and columns (boxes and shape labels): the same `outline=`, `glow=`, `text-shadow=` and `gradient=` keys on the opener apply to the whole text (WordArt), and `columns=2..6 gap=px` (default gap 32) flows the text into columns. PowerPoint export carries each one natively: run colour and size, `<a:ln>` outline, glow, outer shadow and gradient fill on the runs, and `numCol`/`spcCol` columns on the text body.
 - Lines and connectors: `::: line #id x=100 y=100 w=300 h=0 head=arrow :::` draws from (x, y) to (x+w, y+h); `w` and `h` may be negative. `from=` and `to=` attach an end to another object by id, optionally with a side (`from=a.right to=b.left`); without a side Folio picks the facing sides, and the line follows when the objects move. Options: `head=arrow`, `tail=arrow`, `stroke=#111`, `width=3`, `dash=true`, `route=elbow`.
 - Icons: `::: icon #id name=rocket x= y= w= h= color=#111 weight=2 :::` (any [Lucide](https://lucide.dev) icon name).
 - Video and audio: `::: media #id src=assets/clip.mp4 x= y= w= h= poster=assets/still.jpg loop=true muted=true :::`.
@@ -301,11 +311,13 @@ Optional label
 - Arrange attributes: `group=name` (objects with the same group are selected and moved together), `lock=true` (cannot be selected on the canvas).
 - Only top-level objects are placed. Containers nested in a box (`::: note`, `::: card`) are ordinary content. Objects inside code fences are text.
 - Editing the canvas rewrites only the opener line (or the image line) of the moved object. Everything else is untouched.
+- Place as free box (Arrange menu, or right-click a block of the slide text; with nothing picked the Arrange menu lists the slide's blocks): any block of the slide text, in a layout placeholder too, a code block included; the block's lines move unchanged into a new `::: box #box-N x= y= w= h=` at the end of the slide, sized and positioned where the block was drawn (`align=` is added when the text was centred, right-aligned or justified). Nothing else in the slide changes. The slide's line endings are kept (CRLF stays CRLF). A block that shares its lines with a placed object, or with an unterminated comment, is not moved.
+- Rulers and guides are view state: guides dragged out of the rulers (or added with Enter on a ruler, moved with the arrow keys, removed with Delete) snap objects while they move, are kept per open deck for the session, and are never written to the file.
 - Marp shows boxes as ordinary content in reading order, without positioning.
 
 ## board-md
 
-One fenced block named `board`. Each line is a shape or a connector.
+One fenced block named `board`. Each line is a shape or a connector. This is the inline form, where places and styles sit on the code lines; version 1 also has a split form, below.
 
 ````markdown
 ```board
@@ -338,6 +350,53 @@ Order *-- Line "1..*"
 - Connector style: `route: orthogonal|straight|curved`, `stroke`, `width`, `line`, `start`, `end` (arrow, open, triangle, diamond, diamondOpen, circle, none).
 - Class and table bodies go between `[` and `]`; `--` separates class compartments; table rows are `name type KEY`.
 
+
+### Version 1: meaning in the block, layout under it
+
+A board file has up to three parts. The `board` block says **what** is on the board. A `<!-- board-view -->` comment right after the block says **where** things are drawn and how they look. A `## Notes` section holds comments and decisions. A Markdown viewer shows the block as code and hides the view, so the file reads well on GitHub.
+
+````markdown
+# Checkout
+
+```board
+start: terminator "Start"
+cart: rect "Review cart" #critical {owner: web}
+pay: rect "Pay" in backend
+ok: diamond "Paid?"
+backend: group "Backend"
+
+start -> cart -> pay          // a chain: two connectors
+pay -> ok, start              // fan-out: one source, two targets
+ok.bottom -> cart "no" =retry // =id names a connector, so the view can style it
+```
+
+<!-- board-view
+layout dagre 3.1.3 LR
+start @40,60
+cart @230,55 160x60 {fill: #e3e3e3}
+pay @430,55 locked
+retry {route: orthogonal} from=bottom to=left via 300,200
+#critical {stroke: #1c1c1c; width: 2}
+layer drafts hidden
+-->
+
+## Notes
+
+- [pay] Should a failed payment retry automatically? (question)
+- [ok, cart] Retries stay manual for 1.8. (decision)
+````
+
+- **Block (meaning).** `id: kind "Label"`, then any of `in container`, `#tags`, `{key: value; other: value}` data, and a class or table body in `[` `]`. Connectors: `a -> b "label"`, chains `a -> b -> c`, fan-out `a -> b, c`, ports `a.right`, and `=id`. A connector needs an `=id` before the view can style it; the editor adds `=e1`, `=e2`… when you style one. An `=id` on a line that draws several connectors is an error. A name used only by connectors is a shape of its own, drawn as a rectangle.
+- **View (layout).** One line per element, by id: `id @x,y WxH {style} locked`; for connectors `id {style} from=port to=port via x,y …`. Also `#tag {style}` (style by tag, under the element's own), `layer name hidden|locked` (read and kept; putting shapes on layers is not in 1.8 yet), and `layout engine version direction`, which an explicit auto layout records. The order of the lines is the drawing order: front and back move one line.
+- **Auto and pinned.** A shape with no view line is *auto*: it is placed when drawn and never written. Moving it, or running Auto layout, pins it (writes its line). An edit elsewhere never pins auto shapes.
+- **Lock.** `locked` on a view line. A locked shape cannot be moved, resized or removed, by the canvas or by an assistant, until it is unlocked. An MCP write can pass `force: true` to change a locked shape on purpose; the canvas has no such override.
+- **Old inline boards.** `@x,y WxH {style}` on code lines (the form above) still reads and is written back the same way. Nothing is converted on open. *Separate layout* (in Arrange, or the Format panel) moves places and styles into a view section on request; undo puts the bytes back.
+- **Front matter.** `board: { version: 1, direction: LR }`. Unknown keys are kept with a warning. A higher `version` opens read-only.
+- **Writing.** A change rewrites only what changed: renaming a shape changes its code line (spacing and `//` comments around the label stay), moving it changes its view line, opening a board writes nothing. Line endings (also mixed), unknown lines and view lines for shapes no longer in the code are kept as they are. A view section without its `-->` is drawn as far as it goes and closed on the next edit. As in HTML, the section ends at the first `-->` or `--!>`, so a style value cannot contain `--`.
+- **Unsaved edits and a change on disk** merge per element and field (`mergeBoards`). The same field changed on both sides keeps the file's value and says which.
+- **Images.** An SVG export carries the board source in `<metadata><folio:board xmlns:folio="https://folio.md/board">`, a PNG in an `iTXt` chunk with the key `folio-board`. Dropped on a board, either gives the board back. The SVG has `role="img"`, `<title>` and `<desc>`.
+- **Mermaid.** Flowcharts import (pasted on the canvas or through `import_diagram`): shapes, labels, links, subgraphs as groups. Styling, classes and clicks are listed in a report, never silently lost. *Copy as Mermaid* exports.
+- **Not in the format, on purpose.** No includes, macros, variables or loops: a board is data a reader can follow line by line.
 ## Charts
 
 A chart is a fenced block named `chart`, the same in pages and slides (inside a box or as slide content). A sheet keeps
@@ -369,6 +428,7 @@ y2title: Margin (%)
 - Axis titles: `xtitle` (horizontal axis), `ytitle` (vertical axis), `y2title` (secondary axis of a combo). On a `bar` chart the horizontal axis holds the values, so `xtitle` names the values and `ytitle` the categories. Pies and donuts have no axes.
 - Lossless: a block is drawn, never rewritten. The page chart bar (type, value labels) rewrites only the line of the key it changes, and adds a new key just before `data:`. Copy from a sheet writes the keys in the order above.
 - Export to PowerPoint makes native charts: a donut is a doughnut chart, a combo is one chart with a bar group and a line group (the line group on a secondary axis when asked), and axis titles and value labels become PowerPoint's own. Blank cells stay gaps, and a pie or donut exports its first series, as Folio draws it. Importing a `.pptx` turns a doughnut chart into `type: donut`, and a scatter chart keeps its x values (first series column).
+- Folio Sheets (the Univer grid) draws every key above in a sheet's charts (`src/sheets/ui/charts.js`, panel `src/sheets/ui/panels/chart.js`); `type: doughnut`, as earlier sheet files spelled it, reads as `donut`. Radar and funnel are Sheets-only types.
 - Round-trip and drawing: `test/formats.test.mjs` (charts), `test/charts-ui.test.mjs`, `test/charts-pptx.test.mjs`.
 
 ## sheet-md
@@ -389,6 +449,32 @@ Each `## Heading` followed by a Markdown table is one sheet. Row 1 (the header r
 - A cell that starts with `=` is a formula, Excel syntax: `SUM`, `AVERAGE`, `IF`, `IFS`, `IFERROR`, `COUNTIF`, `SUMIF`, `VLOOKUP`, `HLOOKUP`, `XLOOKUP`, `INDEX`, `MATCH`, `ROUND`, `TEXTJOIN`, dates, finance and about 380 more. `$` locks a reference. Write a pipe inside a cell as `\|`.
 - The optional `<!-- sheet: {...} -->` comment right after a table holds formatting: `cols` and `cells` with `format` (`number`, `integer`, `currency`, `usd`, `percent`, `date`, `text`), `bold`, `italic`, `align`, `width`; `view: "kanban"` and `kanbanBy` (column index) for the Kanban view; `charts`, a list of the sheet's own charts. Each is an object with `range` (required, cells of this same sheet, e.g. `"A1:G5"`) and the display keys of [Charts](#charts): `type`, `title`, `by`, `stacked`, `lines`, `secondary`, `labels`, `xtitle`, `ytitle`, `y2title` (booleans as JSON `true`; a key that is off is left out). A sheet chart has no `source`, `sheet` or `data`: it always reads its own range. *Copy for slides or pages* turns it into a ` ```chart ` block with `source` and `sheet` filled in.
 - Values are not stored, only formulas. Through MCP, `get_sheet_values` returns the computed values.
+- Text that would otherwise read as something else keeps one apostrophe in front, as in Excel and Google Sheets:
+  `'42` is the text "42", `'TRUE` the text "TRUE", `'=A1` the text "=A1" (an apostrophe before plain text is just
+  text: `'hello`). A line break inside a cell is `<br>`; a literal `<br>` is written `&lt;br>`; blanks at either end of
+  a cell, which a Markdown table trims, are written as `&#32;` (or `&#9;` for a tab); `&lt;`, `&amp;` and `&#n;` are
+  read as their characters, so an `&` that would start one is written `&amp;`.
+
+#### sheet-md v2 (Folio Sheets)
+
+The same file carries everything Folio Sheets edits; a file written by hand in the v1 style stays valid, and opening
+it never rewrites it. Full reference: [docs/sheets/README.md](sheets/README.md).
+
+- In the sheet comment, besides `cols`, `cells` and `rows`: `merges` (`["A5:C5"]`), `freeze` (`{"rows":1,"cols":0}`),
+  `tab` (colour), `hidden`, `gridlines`, `zoom`, `validation` (`[{"range":"B2:B9","type":"list","formula1":"EU,US"}]`),
+  `cf` (conditional formatting rules), `notes` (`{"F5":"Grand total"}`), `filter` (`{"range":"A1:F9"}`), `charts`
+  (`[{"type":"column","range":"C1:D9","title":"…","at":{"x":420,"y":40,"w":480,"h":300}}]`), `slicers`, `buttons`,
+  `protect` (`{"allow":["B2:B9"],"password":{…}}`), `encrypted` (AES-GCM boxes of encrypted ranges).
+- Cell keys add `font`, `size`, `color`, `fill`, `underline`, `strike`, `valign`, `wrap`, `rotate`, `border`
+  (`{"top":"thin #1f1f1f"}`), `numfmt` (any Excel pattern) and `data` (a rich data type: `{"type":"place","name":"Turin"}`).
+- One `<!-- workbook: {…} -->` comment holds workbook settings: `names` (defined names), `scenarios`, `print`
+  (page setup), `loads` (where query and pivot results were written), `scripts` (`{"hooks":true}`), `source` (the
+  original .xlsx/.xlsm kept as an asset for export).
+- Fenced blocks are part of the workbook: ```` ```fql Name ```` (queries and data models, [FQL](sheets/FQL.md)),
+  ```` ```pivot Name ```` (`source:`, `rows:`, `columns:`, `values: sum(Total)`, `filter:`, `place:`),
+  ```` ```script Name ```` ([Folio Script](sheets/SCRIPT.md)) and ```` ```python Name ````.
+- A signed workbook ends with `<!-- signature: {…} -->`: RSA-SHA256 over the rest of the file, with the public key.
+- Unknown keys and blocks are kept as written.
 
 ### Templates
 

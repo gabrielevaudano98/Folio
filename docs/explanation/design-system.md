@@ -67,9 +67,9 @@ not from `tokens.css`, because a deck is content.
 
 ## Accessibility
 
-WCAG 2.2 AA is the aim. Menus, switches and listboxes carry ARIA roles; the slide canvas, the board canvas and the sheet
-grid are operable from the keyboard with names announced and no keyboard trap (`test/a11y-canvas.test.mjs`,
-`test/a11y-board-sheet.test.mjs`); the shell, the board and the sheet are checked with axe-core for serious and critical
+WCAG 2.2 AA is the aim. Menus, switches and listboxes carry ARIA roles; the slide canvas and the board canvas
+are operable from the keyboard with names announced and no keyboard trap (`test/a11y-canvas.test.mjs`,
+`test/a11y-board-sheet.test.mjs`); the shell, the board and the spreadsheet are checked with axe-core for serious and critical
 violations (`test/a11y-ui.test.mjs`). The audit per criterion, and what is still open, is in [accessibility](accessibility.md).
 
 ## How to check a change
