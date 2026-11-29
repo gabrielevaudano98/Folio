@@ -3,9 +3,9 @@
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
 import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
-import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE } from './board-doc.js';
+import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'restore'];
 const MARKERS = ['arrow', 'open', 'triangle', 'diamond', 'diamondOpen', 'circle'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -44,6 +44,10 @@ export function applyOps(model, ops, opts = {}) {
   const layoutBefore = clone(model.layout || null), zBefore = [...(model.zTouched || [])];
   m.drawings = m.drawings || [];
   let drawBefore; const touchD = () => { if (drawBefore === undefined) drawBefore = clone(model.drawings || []); };
+  m.notes = m.notes || []; m.settings = m.settings || {};
+  let notesBefore, statusBefore; // notes under the board and the board's status, for the inverse
+  const touchNotes = () => { if (notesBefore === undefined) notesBefore = clone(model.notes || []); };
+  const touchStatus = () => { if (statusBefore === undefined) statusBefore = model.settings?.status ?? null; };
   const created = [];
   ops.forEach((op, index) => {
     const fail = (msg, suggestions) => { throw new BoardOpError(`op ${index + 1} (${op?.op}): ${msg}`, { index, op, suggestions }); };
@@ -302,8 +306,42 @@ export function applyOps(model, ops, opts = {}) {
         }
         break;
       }
+      case 'add_note': case 'resolve_note': case 'remove_note': {
+        // notes under the board (## Notes): comments, questions, tasks and decisions, anchored to shape or connector ids
+        touchNotes();
+        const anchors = new Set([...m.nodes.map((n) => n.id), ...m.edges.map((e) => e.id).filter(Boolean)]);
+        const noteAt = () => {
+          const i = Number(op.note);
+          if (!Number.isInteger(i) || i < 1 || i > m.notes.length) fail(`note is a number from 1 to ${m.notes.length} (the order under ## Notes)`);
+          return m.notes[i - 1];
+        };
+        if (op.op === 'add_note') {
+          const text = String(op.text ?? '').trim();
+          if (!text || /[\r\n]/.test(text) || text.length > LIMITS.label) fail(`text is one line of at most ${LIMITS.label} characters`);
+          if (/^\[/.test(text) || /\((open|decision|done|task|question)\)$/i.test(text)) fail('text cannot start with [ or end with a (kind); pass on and kind instead');
+          const kind = op.kind || 'note';
+          if (!NOTE_KINDS.includes(kind)) fail(`kind is ${NOTE_KINDS.join(', ')}`);
+          const on = ids(op.on);
+          for (const id of on) if (!anchors.has(id)) { const s = nearest(String(id), [...anchors]); fail(`No shape or connector "${id}"${s.length ? `; did you mean ${s.join(', ')}?` : ''}`, s); }
+          if (op.owner != null && !/^[\w.-]+$/.test(String(op.owner))) fail('owner is a name without spaces, as in @ada');
+          const full = op.owner && !text.includes('@' + op.owner) ? `${text} @${op.owner}` : text;
+          m.notes.push({ on, text: full, kind, owner: op.owner || full.match(/(?:^|\s)@([\w.-]+)/)?.[1] || null });
+        } else if (op.op === 'resolve_note') { const n = noteAt(); n.kind = op.resolved === false ? (op.kind && NOTE_KINDS.includes(op.kind) && op.kind !== 'done' ? op.kind : 'open') : 'done'; }
+        else { const n = noteAt(); m.notes = m.notes.filter((x) => x !== n); }
+        break;
+      }
+      case 'set_status': {
+        // a shape's status is its data `status`; without id, the board's (front matter)
+        const s = op.status == null || op.status === '' ? null : statusOf(op.status);
+        if (op.status != null && op.status !== '' && !s) fail(`status is ${STATUSES.join(', ')}, or null to clear it`);
+        if (op.id == null) { touchStatus(); if (s) m.settings.status = s; else delete m.settings.status; break; }
+        for (const id of ids(op.id)) { const n = nodeOf(id); touchN(n.id); n.data = { ...(n.data || {}) }; if (s) n.data.status = s; else delete n.data.status; }
+        break;
+      }
       case 'restore': {
         if ('drawings' in op) m.drawings = clone(op.drawings);
+        if ('notes' in op) m.notes = clone(op.notes);
+        if ('status' in op) { if (op.status == null) delete m.settings.status; else m.settings.status = op.status; }
         // the inverse of a batch: put the snapshots back, in index order
         for (const s of op.nodes || []) touchN(s.id);
         for (const s of op.edges || []) touchE(s.key);
@@ -317,8 +355,8 @@ export function applyOps(model, ops, opts = {}) {
       }
     }
   });
-  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}) }];
-  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined } };
+  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}) }];
+  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined } };
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
 function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
@@ -337,6 +375,10 @@ export function summarize(before, after) {
   const bD = new Map((before.drawings || []).map((d) => [d.id, d])), aD = new Map((after.drawings || []).map((d) => [d.id, d]));
   s.drawn = [...aD.keys()].filter((id) => !bD.has(id)); s.erased = [...bD.keys()].filter((id) => !aD.has(id));
   s.redrawn = [...aD].filter(([id, d]) => bD.has(id) && J(d) !== J(bD.get(id))).map(([id]) => id);
+  const nk = (n) => J([n.on, n.text, n.kind]), bNt = new Set((before.notes || []).map(nk)), aNt = new Set((after.notes || []).map(nk));
+  s.notesAdded = (after.notes || []).filter((n) => !bNt.has(nk(n))).map((n) => n.text);
+  s.notesRemoved = (before.notes || []).filter((n) => !aNt.has(nk(n))).map((n) => n.text);
+  if ((before.settings?.status ?? null) !== (after.settings?.status ?? null)) s.boardStatus = [after.settings?.status ?? 'none'];
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }
 
@@ -364,7 +406,10 @@ export function restoreOp(before, after) {
   });
   for (const e of after.edges) if (!used.has(e.key)) edges.push({ key: e.key, before: null, index: -1 });
   const drawings = J(before.drawings || []) !== J(after.drawings || []) ? { drawings: clone(before.drawings || []) } : {};
-  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings };
+  const noteSig = (ns) => J((ns || []).map((n) => [n.on, n.text, n.kind]));
+  const notes = noteSig(before.notes) !== noteSig(after.notes) ? { notes: clone(before.notes || []) } : {};
+  const status = (before.settings?.status ?? null) !== (after.settings?.status ?? null) ? { status: before.settings?.status ?? null } : {};
+  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status };
 }
 
 const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];

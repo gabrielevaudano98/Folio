@@ -24,7 +24,11 @@
 import { SHAPES, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from './board-core.js';
 
 export const FORMAT_VERSION = 1;
-export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description'];
+export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status'];
+/** review status of a shape (its data `status`) or of the board (front matter `board: { status: … }`) */
+export const STATUSES = ['Draft', 'In review', 'Approved', 'Blocked'];
+export const NOTE_KINDS = ['note', 'open', 'question', 'task', 'decision', 'done'];
+export const statusOf = (v) => (v == null ? null : STATUSES.find((s) => s.toLowerCase() === String(v).trim().toLowerCase() || (s === 'In review' && /^review$/i.test(String(v).trim()))) || null);
 export const NODE_STYLE_KEYS = new Set(['fill', 'stroke', 'color', 'line', 'dashed', 'dotted', 'width', 'size', 'bold', 'italic', 'align', 'valign', 'opacity', 'rounded']);
 export const EDGE_STYLE_KEYS = new Set(['route', 'stroke', 'width', 'color', 'opacity']);
 const EDGE_TYPE_KEYS = new Set(['line', 'start', 'end']);
@@ -412,7 +416,7 @@ export function parseBoardDoc(text) {
     const h = lines[i].t.match(/^(#{1,6})\s+(.*)$/);
     if (h) { on = h[1].length === 2 && /^notes\s*$/i.test(h[2].trim()); continue; }
     const m = on && lines[i].t.match(/^\s*[-*]\s+(?:\[([^\]]+)\]\s*)?(.*?)(?:\s+\((open|decision|done|task|question)\))?\s*$/i);
-    if (m && m[2]) doc.notes.push({ on: m[1] ? m[1].split(/\s*,\s*/) : [], text: m[2], kind: m[3]?.toLowerCase() || 'note', line: i + 1 });
+    if (m && m[2]) doc.notes.push({ on: m[1] ? m[1].split(/\s*,\s*/).filter(Boolean) : [], text: m[2], kind: m[3]?.toLowerCase() || 'note', owner: m[2].match(/(?:^|\s)@([\w.-]+)/)?.[1] || null, line: i + 1 });
   }
   // z-order: shapes without a view line first (code order), then view lines in their order
   const zOrder = [...order.filter((id) => !nodes.get(id).src.view), ...viewOrder];
@@ -570,12 +574,84 @@ const J = (v) => JSON.stringify(v);
  * rewritten; every other byte (comments, blank lines, spacing, line endings, unreadable lines, the text around the
  * block) is copied. Returns the new text, === doc.text when nothing changed.
  */
-export function writeBoardDoc(doc, model) {
+export function writeBoardDoc(doc, model) { return writeNotesAndStatus(writeCore(doc, model), doc, model); }
+
+const noteKey = (n) => J({ on: n.on, text: n.text, kind: n.kind });
+export const noteText = (n) => `${n.on.length ? `[${n.on.join(', ')}] ` : ''}${n.text}${n.kind && n.kind !== 'note' ? ` (${n.kind})` : ''}`;
+/**
+ * The notes under the board and the board's status, written after the block and view: a changed note rewrites its own
+ * line (its bullet and indent stay), a removed one loses its line, a new one goes after the last note (under a new
+ * `## Notes` heading at the end when there is none). The status is one key of the `board:` front matter.
+ */
+function writeNotesAndStatus(out, doc, model) {
+  const notes = model.notes || [], was = doc.notes || [];
+  const notesSame = notes.length === was.length && notes.every((n, i) => n.line === was[i].line && noteKey(n) === noteKey(was[i]));
+  const status = model.settings?.status ?? null, statusSame = status === (doc.settings?.status ?? null);
+  if (notesSame && statusSame) return out;
+  const d = parseBoardDoc(out), L = d.lines.map((l) => ({ ...l })), eol = d.eol, T = (t) => ({ t, e: eol });
+  if (!notesSame) {
+    // the tail is as it was, so the notes found now are the ones read before, in the same order. Each note of the model
+    // finds its line: the same note unchanged, else the line it was read from, else the same text on the same shapes
+    const edits = []; // { at, del, lines, seq }, applied bottom up; at one index a replaced line goes first, then inserts in order
+    const docOf = new Map(), taken = new Set();
+    const pass = (same) => notes.forEach((n) => { if (docOf.has(n)) return; const j = d.notes.findIndex((dn, i) => !taken.has(i) && same(n, dn, was[i])); if (j >= 0) { docOf.set(n, j); taken.add(j); } });
+    pass((n, dn) => noteKey(n) === noteKey(dn));
+    pass((n, dn, w) => n.line != null && w && n.line === w.line);
+    pass((n, dn) => J([n.on, n.text]) === J([dn.on, dn.text]));
+    d.notes.forEach((dn, i) => { if (!taken.has(i)) edits.push({ at: dn.line - 1, del: 1, lines: [], seq: -1 }); });
+    for (const [n, j] of docOf) { const dn = d.notes[j], at = dn.line - 1; if (noteKey(n) !== noteKey(dn)) edits.push({ at, del: 1, lines: [{ t: (L[at].t.match(/^\s*[-*]\s+/) || ['- '])[0] + noteText(n), e: L[at].e || eol }], seq: -1 }); }
+    // a new note goes after the note before it in the model (before the first kept note when it leads)
+    const fresh = notes.filter((n) => !docOf.has(n));
+    if (fresh.length && d.notes.length) {
+      const first = docOf.size ? d.notes[Math.min(...docOf.values())].line - 1 : d.notes.at(-1).line;
+      notes.forEach((n, k) => {
+        if (docOf.has(n)) return;
+        let p = k - 1; while (p >= 0 && !docOf.has(notes[p])) p--;
+        edits.push({ at: p >= 0 ? d.notes[docOf.get(notes[p])].line : first, del: 0, lines: [T('- ' + noteText(n))], seq: k });
+      });
+    } else if (fresh.length) {
+      const lines = fresh.map((n) => T('- ' + noteText(n)));
+      const from = d.vo >= 0 ? d.vc + 1 : d.hasBlock ? d.bc + 1 : 0;
+      const h = L.findIndex((l, i) => i >= from && /^##\s+notes\s*$/i.test(l.t.trim()));
+      if (h >= 0) edits.push({ at: h + 1, del: 0, lines: [T(''), ...lines], seq: 0 });
+      else {
+        let end = L.length; while (end > 0 && !L[end - 1].t.trim()) end--;
+        if (end > 0 && !L[end - 1].e) L[end - 1] = { ...L[end - 1], e: eol };
+        edits.push({ at: end, del: L.length - end, lines: [T(''), T('## Notes'), T(''), ...lines], seq: 0 });
+      }
+    }
+    edits.sort((a, b) => b.at - a.at || b.del - a.del || b.seq - a.seq);
+    for (const x of edits) L.splice(x.at, x.del, ...x.lines);
+  }
+  if (!statusSame) {
+    const fmEnd = d.fmEnd, has = (i) => fmEnd >= 0 && i > 0 && i < fmEnd;
+    const bi = L.findIndex((l, i) => has(i) && /^board\s*:/.test(l.t));
+    if (bi < 0) {
+      if (status != null) { if (fmEnd >= 0) L.splice(fmEnd, 0, T(`board: { status: ${status} }`)); else L.splice(0, 0, T('---'), T(`board: { status: ${status} }`), T('---')); }
+    } else {
+      const inline = L[bi].t.replace(/^board\s*:\s*/, '').trim();
+      if (inline.startsWith('{')) {
+        const parts = inline.replace(/^\{|\}\s*$/g, '').split(',').map((p) => p.trim()).filter(Boolean).filter((p) => !/^status\s*:/.test(p));
+        if (status != null) parts.push(`status: ${status}`);
+        L[bi] = { ...L[bi], t: `board: { ${parts.join(', ')} }` };
+      } else {
+        let j = bi + 1; const kids = []; while (j < fmEnd && /^\s+\S/.test(L[j].t)) kids.push(j++);
+        const si = kids.find((k) => /^\s+status\s*:/.test(L[k].t)), indent = kids.length ? L[kids[0]].t.match(/^\s+/)[0] : '  ';
+        if (si != null) { if (status == null) L.splice(si, 1); else L[si] = { ...L[si], t: `${indent}status: ${status}` }; }
+        else if (status != null) L.splice(j, 0, T(`${indent}status: ${status}`));
+      }
+    }
+  }
+  for (let i = 0; i < L.length - 1; i++) if (!L[i].e) L[i] = { ...L[i], e: eol };
+  return L.map((l) => l.t + l.e).join('');
+}
+
+function writeCore(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
   if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed))) {
     // a code line has no place for waypoints, drawings or a collapsed container: the layout moves to a view section, as "Separate layout" does
-    return writeBoardDoc(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
+    return writeCore(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
   }
   const mode = model.mode || doc.mode, converting = mode !== doc.mode;
   const L = doc.lines, eol = doc.eol, T = (t) => ({ t, e: eol });

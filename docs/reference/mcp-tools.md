@@ -61,7 +61,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `get_board_issues` | no | Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors). |
 | `render_board` | no | Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image. |
 | `export_board` | no | Export a board as text: "mermaid" (a flowchart; only the code, positions and styles are dropped and listed in warnings) or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). |
-| `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
+| `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
 | `create_flow` | yes | Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one). |
 | `import_diagram` | yes | Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
 | `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
@@ -70,6 +70,10 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file). |
 | `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id. |
 | `disconnect` | yes | Remove the connector(s) from one shape to another, or one connector by id. |
+| `add_note` | yes | Add a note under the board (## Notes): a comment, question, task (with owner) or decision, anchored to the shapes or connectors it is about (on: ids). The canvas marks those shapes. kind: note (default), question, task, decision, open. |
+| `resolve_note` | yes | Mark a note under the board done (note: its number, 1 for the first, as get_board lists them); resolved: false opens it again. |
+| `set_status` | yes | Set the review status of shapes (ids; written as their data status) or, without ids, of the whole board (front matter). status: Draft, In review, Approved, Blocked, or null to clear it. |
+| `diff_board_versions` | no | What changed on a board between two versions, as a list of changes (added, removed, moved, resized, relabelled, status, changed; connected, disconnected, connector; notes; board status) and a one-paragraph summary. from and to: "current" (default for to), a version id from list_versions, a revision you read, or git:<commit> (git:HEAD for the last commit). |
 | `auto_layout_board` | yes | Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true. |
 | `set_cells` | yes | Set cells of a .sheet.md sheet by A1 address, e.g. {"A1": "Name", "B2": 12.5, "C2": "=B2*2"}. Text starting with = is a formula; null or "" clears a cell. The grid grows as needed. Other cells and other sheets are untouched. |
 | `add_sheet` | yes | Add a sheet (a table under a ## heading) to a .sheet.md note, creating the note when it does not exist. rows[0] is the header row. |
@@ -615,7 +619,7 @@ Export a board as text: "mermaid" (a flowchart; only the code, positions and sty
 
 ## `apply_board_ops`
 
-Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.
+Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -759,6 +763,51 @@ Remove the connector(s) from one shape to another, or one connector by id.
 | `to` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `id` | string | no |  |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `add_note`
+
+Add a note under the board (## Notes): a comment, question, task (with owner) or decision, anchored to the shapes or connectors it is about (on: ids). The canvas marks those shapes. kind: note (default), question, task, decision, open.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `text` | string | yes |  |
+| `on` | array | no |  |
+| `kind` | `note`, `question`, `task`, `decision`, `open` | no |  |
+| `owner` | string | no | Written as @owner in the note |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `resolve_note`
+
+Mark a note under the board done (note: its number, 1 for the first, as get_board lists them); resolved: false opens it again.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `note` | integer | yes |  |
+| `resolved` | boolean | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `set_status`
+
+Set the review status of shapes (ids; written as their data status) or, without ids, of the whole board (front matter). status: Draft, In review, Approved, Blocked, or null to clear it.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `ids` | array | no |  |
+| `status` | any of several | yes |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `diff_board_versions`
+
+What changed on a board between two versions, as a list of changes (added, removed, moved, resized, relabelled, status, changed; connected, disconnected, connector; notes; board status) and a one-paragraph summary. from and to: "current" (default for to), a version id from list_versions, a revision you read, or git:<commit> (git:HEAD for the last commit).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `from` | string | yes |  |
+| `to` | string | no |  |
 
 ## `auto_layout_board`
 
