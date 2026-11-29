@@ -2213,4 +2213,6 @@ export default {
   "blk.turn-into-pages_other": "Trasforma in {n} pagine (una per blocco)",
   "app.turned-into-pages_one": "Creata {n} pagina; un link prende il posto di ogni blocco.",
   "app.turned-into-pages_other": "Create {n} pagine; un link prende il posto di ogni blocco.",
+  "app.page-location": "Posizione della pagina",
+  "app.show-in-sidebar": "Mostra nella barra laterale",
 };

@@ -118,6 +118,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `page-dates.js` | core | How a day link (`[[2026-11-23]]`) is shown: Today, Friday, 3 Dec…; parsing of typed dates. The file keeps the ISO day. |
 | `page-date-ui.js` | surface | The date popover of a day chip: natural-language field, quick picks, month grid, open the daily note, remove. |
 | `page-icon.js` | surface | Emoji picker for the page icon and callouts: search, categories, random, remove. |
+| `page-icon-of.js` | core | The page icon of a page's text (front matter `icon:`), for the sidebar; used by the main process and the window. |
 | `page-when.js` | core | A date mention with time, end date and reminder (`[[2026-12-01]]{09:00 → 10:30 remind 30m}`): parse and write. |
 | `page-appearance.js` | core | Per-page appearance in front matter (`font`, `small-text`, `full-width`, `toc`, `cover`, `cover-y`), each line written only when not the default. |
 | `page-appearance-ui.js` | surface | The Appearance popover, the cover picker and the floating table of contents. |

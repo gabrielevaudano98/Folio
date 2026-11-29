@@ -2217,4 +2217,6 @@ export default {
   "blk.turn-into-pages_other": "Turn into {n} pages (one per block)",
   "app.turned-into-pages_one": "Made {n} page; a link takes each block's place.",
   "app.turned-into-pages_other": "Made {n} pages; a link takes each block's place.",
+  "app.page-location": "Page location",
+  "app.show-in-sidebar": "Show in the sidebar",
 };

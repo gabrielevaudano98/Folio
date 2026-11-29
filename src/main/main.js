@@ -23,6 +23,7 @@ import { buildServer, runTool, TOOLS } from './mcp-tools.js';
 import { startQa, pollQa, stopQa } from './qa.js';
 import { mayUse } from './permissions.js';
 import { assertPublicHost } from './netguard.js';
+import { pageIconOf } from '../renderer/page-icon-of.js';
 import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
 import { createSheetsEngine } from './sheets-engine.js';
@@ -309,6 +310,19 @@ h('workspace:open', async (dir) => {
 h('workspace:close', async () => { await setWorkspace(null); return true; });
 h('workspace:reveal', (rel) => shell.showItemInFolder(rel ? notes.resolve(rel) : notes.root()));
 h('fs:tree', () => notes.tree());
+/* page icons for the sidebar (front matter `icon:`): only the first 2 KB of each page is read, a few pages at a time */
+h('fs:page-icons', async (rels) => {
+  const out = {}; const list = (Array.isArray(rels) ? rels : []).filter((r) => typeof r === 'string' && /\.(md|markdown|mdx)$/i.test(r)).slice(0, 5000);
+  for (let i = 0; i < list.length; i += 16) {
+    await Promise.all(list.slice(i, i + 16).map(async (rel) => {
+      let fh; try {
+        fh = await fs.open(notes.resolve(rel), 'r'); const buf = Buffer.alloc(2048); const { bytesRead } = await fh.read(buf, 0, 2048, 0);
+        const icon = pageIconOf(buf.toString('utf8', 0, bytesRead)); if (icon) out[rel] = icon;
+      } catch {} finally { await fh?.close().catch(() => {}); }
+    }));
+  }
+  return out;
+});
 h('fs:read', (rel) => notes.read(rel));
 h('fs:info', async (rel) => { const st = await fs.stat(notes.resolve(rel)).catch(() => null); return st ? { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs } : null; });
 // opts.expect: write only if the file still holds exactly that text, compared by writeAtomic as its last step before the

@@ -9,6 +9,7 @@ import { createRich } from './rich.js';
 import { fuzzy, highlight } from './fuzzy.js';
 import { INSERTS } from './inserts.js';
 import { portableMarkdown, mediaKind } from './page-syntax.js';
+import { pageIconOf } from './page-icon-of.js';
 import { NEW_DECK, renderSlide, parseFrontmatter } from './slides-core.js';
 import { hydrateRefs, resolveRef } from './refs.js';
 import { mergeBoards } from './board-doc.js';
@@ -483,11 +484,20 @@ async function loadWorkspace(dir, { restore = false } = {}) {
     if (last) activate(last); else showNoNote();
   } else if (!S.tabs.length) showNoNote();
 }
+/* page icons in the sidebar: front matter `icon:` read in the background after the tree, kept up to date when a page is saved */
+const pageIcons = new Map(); let iconGen = 0;
+async function loadPageIcons() {
+  const g = ++iconGen; const pages = S.files.filter((f) => docType(f) === 'md');
+  const found = await folio.pageIcons(pages).catch(() => null); if (!found || g !== iconGen) return;
+  pageIcons.clear(); for (const [k, v] of Object.entries(found)) pageIcons.set(k, v);
+  if (pageIcons.size) renderTree();
+}
+function notePageIcon(p, text) { const next = pageIconOf(text); if ((pageIcons.get(p) || null) === next) return; if (next) pageIcons.set(p, next); else pageIcons.delete(p); renderTree(); }
 async function refreshTree() {
   try {
     S.tree = await folio.tree();
     S.files = flatten(S.tree); quickSoon?.();
-    renderTree(); tagsStale(); remindersSoon();
+    renderTree(); tagsStale(); remindersSoon(); loadPageIcons();
   } catch (e) {
     $('#tree').innerHTML = `<div class="side-empty">${esc(tr('app.could-not-read-folder', { message: e.message }))}<br><button class="btn" type="button" data-act="choose">${tr('app.choose-another-folder')}</button></div>`;
   }
@@ -509,7 +519,7 @@ function renderTree() {
     }
     const ai = S.aiEdits.has(n.path) ? '<span class="ai-tag">' + tr('app.ai') + '</span>' : '';
     return `<button class="tree-row" type="button" role="treeitem" data-file="${esc(n.path)}" aria-selected="${n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
-      <span class="twisty"></span><span class="glyph">${typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>`;
+      <span class="twisty"></span><span class="glyph${pageIcons.has(n.path) ? ' is-emoji' : ''}">${pageIcons.has(n.path) ? esc(pageIcons.get(n.path)) : typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>`;
   };
   host.innerHTML = S.tree.map((n) => row(n, 0)).join('');
 }
@@ -663,7 +673,7 @@ async function saveTabNow(t) {
   if (t.text === t.saved) return true;
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
   const text = t.text, before = t.saved;
-  try { await folio.write(t.path, text); t.saved = text; assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
+  try { await folio.write(t.path, text); t.saved = text; if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
   catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
 }
 /** save every open tab before they go away (close folder, switch folder, reload, quit); when some write fails, ask before dropping the unsaved text */
@@ -1003,6 +1013,7 @@ function toggleFav(p) {
 }
 const quickOpen = (k) => S.settings[k] !== false;
 function renderQuick() {
+  renderPageHead();
   const favs = favList(); const recent = recents.list(100).filter((p) => S.files.includes(p) && !favs.includes(p)).slice(0, 5); // filtered first, so gone or starred pages leave room
   const row = (p, fav) => `<div class="quick-item" role="listitem"><button type="button" class="quick-open${p === S.active ? ' is-active' : ''}" data-open="${esc(p)}" title="${esc(p)}"${p === S.active ? ' aria-current="true"' : ''}><span class="quick-title">${esc(stem(p))}</span></button>${fav ? `<button type="button" class="icon-btn quick-act" data-unfav="${esc(p)}" aria-label="${esc(tr('app.fav-remove'))}" data-tip="${esc(tr('app.fav-remove'))}">${icons.close}</button>` : ''}</div>`;
   for (const [sec, key, list, fav] of [['favorites', 'showFavorites', favs, true], ['recents', 'showRecents', recent, false]]) {
@@ -1012,6 +1023,34 @@ function renderQuick() {
   }
 }
 const quickSoon = debounce(() => renderQuick(), 100);
+/* the page header (Notion's top bar): where the page sits, each folder clickable (shows it in the sidebar), and a star for
+   Favorites. Above the page in the Write view; the page itself never changes. */
+function renderPageHead() {
+  const host = $('#pane-rich'); if (!host) return;
+  let head = $('#page-head');
+  if (!head) {
+    head = document.createElement('nav'); head.id = 'page-head'; head.className = 'page-head'; head.setAttribute('aria-label', tr('app.page-location'));
+    const sc = host.querySelector('.rich-scroll'); if (!sc) return; sc.parentElement.insertBefore(head, sc);
+    head.addEventListener('click', (e) => {
+      const c = e.target.closest('[data-crumb-dir]'); if (c) return revealFolder(c.dataset.crumbDir);
+      if (e.target.closest('.page-star')) toggleFav(S.active);
+    });
+  }
+  const p = S.active; const show = !!p && docType(p) === 'md';
+  head.hidden = !show; if (!show) { head.replaceChildren(); return; }
+  const dirs = dirOf(p) ? dirOf(p).split('/') : [];
+  const crumbs = dirs.map((d, i) => `<li><button type="button" class="page-crumb" data-crumb-dir="${esc(dirs.slice(0, i + 1).join('/'))}" data-tip="${esc(tr('app.show-in-sidebar'))}">${esc(d)}</button></li>`);
+  const fav = isFav(p);
+  head.innerHTML = `<ol class="page-crumbs">${[`<li><button type="button" class="page-crumb" data-crumb-dir="" data-tip="${esc(tr('app.show-in-sidebar'))}">${esc(S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : '')}</button></li>`, ...crumbs, `<li><span class="page-crumb is-current" aria-current="page">${esc(stem(p))}</span></li>`].join('')}</ol>
+    <button type="button" class="icon-btn page-star" aria-pressed="${fav}" aria-label="${esc(tr(fav ? 'app.fav-remove' : 'app.fav-add'))}" data-tip="${esc(tr(fav ? 'app.fav-remove' : 'app.fav-add'))}">${fav ? icons.starFilled : icons.star}</button>`;
+}
+/** a folder from the page header: the sidebar opens with that folder expanded, scrolled to and focused */
+function revealFolder(dir) {
+  if (app.dataset.sidebar !== 'open') toggleSidebar();
+  if (dir) { const parts = dir.split('/'); for (let i = 1; i <= parts.length; i++) S.expanded.add(parts.slice(0, i).join('/')); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); }
+  const row = dir ? $(`#tree [data-dir="${CSS.escape(dir)}"]`) : $('#tree .tree-row');
+  row?.scrollIntoView({ block: 'nearest' }); row?.focus();
+}
 /* recently opened pages: one store for the search window and the sidebar's Recent list (subscribe with recents.onChange) */
 const recents = createRecents({ workspace: () => S.workspace });
 recents.onChange(() => quickSoon()); // opened, renamed, moved or deleted: the sidebar's Recent follows
@@ -1425,6 +1464,7 @@ function updateStart() {
     <button type="button" class="start-card start-more" data-start="import">${icons.upload || icons.plus || ''}<span class="start-name">${tr('app.import')}</span><span class="start-sub">${tr('app.word-or-html')}</span></button></div>`;
 }
 function renderStatus() {
+  renderPageHead();
   updateStart();
   if (app.dataset.dock === 'info') infoSoon();
   const t = activeTab();
