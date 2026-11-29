@@ -1,7 +1,7 @@
 // Folio references — resolve a reference to a value or an embed, and fill placeholders in rendered HTML.
 import { parseRef, resolveTarget, docKind } from './refs-syntax.js';
 import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } from './sheet-core.js';
-import { autoLayout, shapeSvg, edgePath, labelBox } from './board-core.js';
+import { autoLayout, applySequence, shapeSvg, edgePath, labelBox } from './board-core.js';
 import { loadBoard } from './board-doc.js';
 import { effectiveStyle } from './board-render.js';
 
@@ -53,6 +53,7 @@ export function boardSvg(text, part = '') {
   const { model } = loadBoard(text); // positions come from the code line or the board-view section
   if (!model.nodes.length) throw new RefError('the board is empty');
   if (model.nodes.some((n) => n.auto || n.x == null)) autoLayout(model, { dir: model.settings.direction || 'LR' });
+  applySequence(model); // messages between lifelines, top to bottom (the model is this function's own copy)
   let nodes = model.nodes, edges = model.edges;
   if (part) { const n = nodes.find((x) => x.id === part); if (!n) throw new RefError(`no shape ${part}`); }
   const by = Object.fromEntries(nodes.map((n) => [n.id, n]));

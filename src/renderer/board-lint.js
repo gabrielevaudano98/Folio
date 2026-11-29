@@ -31,7 +31,8 @@ export function boardIssues(doc, model, opts = {}) {
   const seen = new Map();
   for (const e of model.edges) {
     const k = `${e.from} ${e.op} ${e.to}`;
-    if (seen.has(k)) add('duplicate-connector', 'warning', `Two connectors ${k}${e.label || seen.get(k).label ? '' : ' with the same label'}`, [e.from, e.to]);
+    const message = ids.get(e.from)?.shape === 'lifeline' && ids.get(e.to)?.shape === 'lifeline'; // the same message may be sent again
+    if (seen.has(k) && !message) add('duplicate-connector', 'warning', `Two connectors ${k}${e.label || seen.get(k).label ? '' : ' with the same label'}`, [e.from, e.to]);
     else seen.set(k, e);
     if (e.from === e.to) add('self-loop', 'info', `${e.from} connects to itself`, [e.from]);
   }

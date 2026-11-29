@@ -67,8 +67,8 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
 | `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true. |
 | `remove_shape` | yes | Remove a shape and every connector attached to it. Shapes inside it stay, outside any container. |
-| `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file). |
-| `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, reverse, or give it an id. |
+| `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file). |
+| `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id. |
 | `disconnect` | yes | Remove the connector(s) from one shape to another, or one connector by id. |
 | `auto_layout_board` | yes | Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true. |
 | `set_cells` | yes | Set cells of a .sheet.md sheet by A1 address, e.g. {"A1": "Name", "B2": 12.5, "C2": "=B2*2"}. Text starting with = is a formula; null or "" clears a cell. The grid grows as needed. Other cells and other sheets are untouched. |
@@ -709,14 +709,14 @@ Remove a shape and every connector attached to it. Shapes inside it stay, outsid
 
 ## `connect`
 
-Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).
+Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 | `from` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `to` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
-| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>` | no | Defaults to -> |
+| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>`, `->>`, `-->>` | no | Defaults to -> |
 | `label` | string | no |  |
 | `id` | string | no | Connector id, written as =id after the connector (letters, digits, _ and -; starts with a letter or _); not a shape id |
 | `fromPort` | `top`, `right`, `bottom`, `left` | no |  |
@@ -726,7 +726,7 @@ Add a connector between two shapes that exist on the board. op: ->  -->  --  .. 
 
 ## `update_connector`
 
-Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, reverse, or give it an id.
+Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -736,13 +736,16 @@ Change a connector, named by id or by from and to (index picks one of several): 
 | `to` | string | no |  |
 | `index` | integer | no |  |
 | `label` | string | no |  |
-| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>` | no |  |
+| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>`, `->>`, `-->>` | no |  |
 | `fromPort` | any of several | no |  |
 | `toPort` | any of several | no |  |
 | `style` | object | no |  |
 | `data` | object | no | Key/value data (owner, status, link…); null removes a key |
 | `reverse` | boolean | no |  |
 | `new_id` | string | no |  |
+| `new_from` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `new_to` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `via` | any of several | no |  |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
 ## `disconnect`

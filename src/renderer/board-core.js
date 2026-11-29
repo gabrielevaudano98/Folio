@@ -50,8 +50,11 @@ export const ARROWS = {
   '->': { line: 'solid', end: 'arrow' }, '-->': { line: 'dashed', end: 'arrow' }, '--': { line: 'solid' }, '..': { line: 'dashed' },
   '<->': { line: 'solid', start: 'arrow', end: 'arrow' }, '-|>': { line: 'solid', end: 'triangle' }, '..|>': { line: 'dashed', end: 'triangle' },
   '*--': { line: 'solid', start: 'diamond' }, 'o--': { line: 'solid', start: 'diamondOpen' }, '..>': { line: 'dashed', end: 'open' },
+  // sequence messages, a call and a return: drawn like -> and --> (any connector between two lifelines is a message)
+  '->>': { line: 'solid', end: 'arrow' }, '-->>': { line: 'dashed', end: 'arrow' },
 };
-const ARROW_RE = /^([\w.-]+?)(?:\.(top|right|bottom|left))?\s*(<->|\.\.\|>|-\|>|\*--|o--|-->|\.\.>|->|--|\.\.)\s*([\w.-]+?)(?:\.(top|right|bottom|left))?(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s*\{([^}]*)\})?\s*$/;
+export const MESSAGE_OPS = ['->>', '-->>'];
+const ARROW_RE = /^([\w.-]+?)(?:\.(top|right|bottom|left))?\s*(<->|\.\.\|>|-\|>|\*--|o--|-->>|->>|-->|\.\.>|->|--|\.\.)\s*([\w.-]+?)(?:\.(top|right|bottom|left))?(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s*\{([^}]*)\})?\s*$/;
 const NODE_RE = /^([A-Za-z_][\w-]*)\s*:\s*([a-z-]+)?\s*(?:"((?:[^"\\]|\\.)*)")?\s*(?:@\s*(-?[\d.]+)\s*,\s*(-?[\d.]+))?\s*(?:(\d+)\s*[x×]\s*(\d+))?\s*(?:\{([^}]*)\})?\s*(\[)?\s*$/;
 
 export const defaultSize = (shape) => SIZE[shape] || [120, 60];
@@ -223,9 +226,22 @@ export function autoLayout(model, { dir = 'LR', all = false } = {}) {
       p.h = Math.max(p.h, ...kids.map((n) => n.y + n.h + 20 - p.y));
     }
   }
+  // free lifelines stand in a row, in the order they first take part in a connector, beside the placed ones
+  const lifeFree = need.filter((n) => n.shape === 'lifeline' && free.has(n.id) && !parentOf.get(n.id));
+  let lifeRight = 0;
+  if (lifeFree.length) {
+    const order = [...new Set(model.edges.flatMap((e) => [e.from, e.to]))];
+    const rank = (n) => { const i = order.indexOf(n.id); return i < 0 ? order.length + model.nodes.indexOf(n) : i; };
+    const placedL = model.nodes.filter((n) => n.shape === 'lifeline' && !free.has(n.id) && n.x != null);
+    const others = model.nodes.filter((n) => !free.has(n.id) && n.x != null && n.shape !== 'lifeline');
+    let x = placedL.length ? Math.max(...placedL.map((n) => n.x + n.w)) + 50 : others.length ? Math.max(...others.map((n) => n.x + n.w)) + 80 : 40;
+    const y = placedL.length ? Math.min(...placedL.map((n) => n.y)) : 40;
+    for (const n of lifeFree.sort((a, b) => rank(a) - rank(b))) { set(n, x, y); x += n.w + 50; free.delete(n.id); }
+    lifeRight = x + 30;
+  }
   const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
   const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
-  let ox = 0;
+  let ox = all ? lifeRight : 0;
   if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
   lay(rest, ox, 0);
   // empty containers (and anything dagre did not place) go in a row below
@@ -251,7 +267,106 @@ function pickPorts(a, b, e) {
   return [e.fromPort || fp, e.toPort || tp, pa, pb];
 }
 const DIR = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+/* ---------- drawings: images and pen strokes (view only) ---------- */
+/** the points of a pen path (M/L absolute, m/l relative), relative to the stroke's own @x,y */
+export function penPoints(path) {
+  const out = []; let cmd = 'M', cx = 0, cy = 0;
+  const re = /([MmLl])|(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g; let m;
+  while ((m = re.exec(String(path)))) {
+    if (m[1]) { cmd = m[1]; continue; }
+    const x = Number(m[2]), y = Number(m[3]);
+    if (cmd === 'M' || cmd === 'L') { cx = x; cy = y; } else { cx += x; cy += y; }
+    out.push([cx, cy]);
+    if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
+  }
+  return out;
+}
+/** the box a drawing covers, in board coordinates */
+export function drawingBox(d) {
+  if (d.kind === 'image') return { x: d.x, y: d.y, w: d.w, h: d.h };
+  const p = penPoints(d.src); if (!p.length) return { x: d.x, y: d.y, w: 0, h: 0 };
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), sw = Number(d.style?.width) || 2;
+  return { x: d.x + Math.min(...xs) - sw, y: d.y + Math.min(...ys) - sw, w: Math.max(...xs) - Math.min(...xs) + 2 * sw, h: Math.max(...ys) - Math.min(...ys) + 2 * sw };
+}
+/** a freehand trace (board coordinates) → a pen drawing's @x,y and compact path: fewer points, whole numbers, relative steps */
+export function penFromTrace(points, tolerance = 1.5) {
+  if (!points.length) return null;
+  const keep = new Array(points.length).fill(false); keep[0] = keep[points.length - 1] = true;
+  const rdp = (a, b) => { // Ramer–Douglas–Peucker
+    let best = -1, bd = tolerance;
+    const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1) || 1;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - points[i][1]) - (x1 - points[i][0]) * (y2 - y1)) / L; if (d > bd) { bd = d; best = i; } }
+    if (best >= 0) { keep[best] = true; rdp(a, best); rdp(best, b); }
+  };
+  if (points.length > 2) rdp(0, points.length - 1);
+  const pts = points.filter((_, i) => keep[i]).map(([x, y]) => [Math.round(x), Math.round(y)]);
+  const [ox, oy] = pts[0];
+  let d = 'M0,0', px = ox, py = oy; const steps = [];
+  for (const [x, y] of pts.slice(1)) { if (x === px && y === py) continue; steps.push(`${x - px},${y - py}`); px = x; py = y; }
+  if (!steps.length) steps.push('0,0');
+  d += ' l' + steps.join(' ');
+  return { x: ox, y: oy, src: d };
+}
+
+/* ---------- sequence diagrams: connectors between lifelines are messages, in code order, top to bottom ---------- */
+const RETURNS = new Set(['-->>', '-->', '..>']);
+export const SEQ = { head: 44, first: 36, step: 40, self: 20, bar: 10 };
+/**
+ * Lay out the messages of a (drawn) model in place: each connector between two lifelines gets `seq` {y, dx1, dx2},
+ * lifelines grow to hold the messages, and the activation bars are returned as [{ id, x, y, h }]. A call (any message to another lifeline
+ * that is not a return) activates the receiver; a return (`-->>`, `-->`, `..>`) ends the sender's latest activation.
+ */
+export function applySequence(model) {
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const isLife = (id) => byId.get(id)?.shape === 'lifeline' && byId.get(id).x != null;
+  const msgs = model.edges.filter((e) => isLife(e.from) && isLife(e.to));
+  if (!msgs.length) return [];
+  const lives = [...new Set(msgs.flatMap((e) => [e.from, e.to]))].map((id) => byId.get(id));
+  const top = Math.max(...lives.map((n) => n.y));
+  const open = new Map(), bars = [];
+  let y = top + SEQ.head + SEQ.first;
+  const ys = msgs.map((e) => { const at = y; y += SEQ.step + (e.from === e.to ? SEQ.self : 0); return at; });
+  msgs.forEach((e, i) => {
+    if (RETURNS.has(e.op)) { const s = open.get(e.from); if (s?.length) bars.push({ id: e.from, y0: s.pop(), y1: ys[i] }); }
+    else if (e.from !== e.to) (open.get(e.to) || open.set(e.to, []).get(e.to)).push(ys[i]); // a message to itself draws a loop, no new bar
+  });
+  const end = y - SEQ.step + 16;
+  for (const [id, s] of open) for (const y0 of s) bars.push({ id, y0, y1: Math.max(y0 + 16, end) });
+  const active = (id, at) => bars.some((b) => b.id === id && at >= b.y0 && at <= b.y1);
+  msgs.forEach((e, i) => {
+    const a = byId.get(e.from), b = byId.get(e.to), sign = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1;
+    e.seq = { y: ys[i], dx1: active(e.from, ys[i]) ? sign * SEQ.bar / 2 : 0, dx2: active(e.to, ys[i] + (e.from === e.to ? SEQ.self : 0)) ? -sign * SEQ.bar / 2 : 0 };
+  });
+  for (const n of lives) n.h = Math.max(n.h, end + 24 - n.y);
+  return bars.map((b) => { const n = byId.get(b.id); return { id: b.id, x: n.x + n.w / 2 - SEQ.bar / 2, y: b.y0, w: SEQ.bar, h: b.y1 - b.y0 }; });
+}
+/** the points a connector is edited by: where it leaves a, its waypoints, where it enters b */
+export function edgeAnchors(a, b, e) {
+  if (e.via?.length) {
+    const pt = (p) => ({ x: p[0], y: p[1], w: 0, h: 0 });
+    const [fp] = pickPorts(a, pt(e.via[0]), { fromPort: e.fromPort }), [, tp] = pickPorts(pt(e.via.at(-1)), b, { toPort: e.toPort });
+    return [ports(a)[fp], ...e.via.map((p) => [p[0], p[1]]), ports(b)[tp]];
+  }
+  const [fp, tp] = pickPorts(a, b, e);
+  return [ports(a)[fp], ports(b)[tp]];
+}
+/** the waypoint index a new point at p goes to: the segment of `pts` (anchors) nearest p */
+export function waypointIndex(pts, p) {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, ((p[0] - x1) * dx + (p[1] - y1) * dy) / l)) : 0;
+    const d = Math.hypot(p[0] - (x1 + t * dx), p[1] - (y1 + t * dy));
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
 export function edgePath(a, b, e) {
+  if (e.seq) { // a message: a horizontal line between the lifelines, or a small loop back to the same one
+    const { y, dx1, dx2 } = e.seq, x1 = a.x + a.w / 2 + dx1, x2 = b.x + b.w / 2;
+    if (a === b || a.id === b.id) { const x = x1 + (dx1 ? 0 : SEQ.bar / 2), r = x + 36; return { d: `M${x},${y} H${r} V${y + SEQ.self} H${x2 + SEQ.bar / 2}`, mid: [(x + r) / 2, y - 12] }; }
+    return { d: `M${x1},${y} H${x2 + dx2}`, mid: [(x1 + x2) / 2, y - 12] };
+  }
   const [fp, tp] = pickPorts(a, b, e);
   const [x1, y1] = ports(a)[fp], [x2, y2] = ports(b)[tp];
   const route = e.style.route || 'orthogonal';

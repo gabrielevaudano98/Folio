@@ -21,14 +21,14 @@
 //
 // Inline boards (positions and styles on the code lines, `@x,y WxH {fill: …}`) are read and written as they are; the
 // split form above is written only when a board has a view section, or has no positions at all.
-import { SHAPES, ARROWS, defaultSize, fitAuto } from './board-core.js';
+import { SHAPES, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from './board-core.js';
 
 export const FORMAT_VERSION = 1;
 export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description'];
 export const NODE_STYLE_KEYS = new Set(['fill', 'stroke', 'color', 'line', 'dashed', 'dotted', 'width', 'size', 'bold', 'italic', 'align', 'valign', 'opacity', 'rounded']);
 export const EDGE_STYLE_KEYS = new Set(['route', 'stroke', 'width', 'color', 'opacity']);
 const EDGE_TYPE_KEYS = new Set(['line', 'start', 'end']);
-export const OPS = ['<->', '..|>', '-|>', '*--', 'o--', '-->', '..>', '->', '--', '..']; // longest first
+export const OPS = ['<->', '..|>', '-|>', '*--', 'o--', '-->>', '->>', '-->', '..>', '->', '--', '..']; // longest first
 export const PORTS = ['top', 'right', 'bottom', 'left'];
 export const ID_RE = /^[A-Za-z_][\w-]*$/;
 const isIdChar = (c) => c != null && /[\w.-]/.test(c);
@@ -216,6 +216,31 @@ function parseCodeLine(raw) {
   return e;
 }
 
+// drawings live only in the view: `image id @x,y WxH "path" locked` and `pen id @x,y "path data" {stroke; width} locked`
+export const PEN_PATH_RE = /^[Mm][\d\s,.\-MmLl]*$/; // moves and straight segments, numbers only
+export const IMAGE_SRC_RE = /^(?![a-z][\w+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i; // a relative path inside the folder
+function parseDrawing(raw, m) {
+  const lx = lex(raw, m[0].length);
+  if (lx.error) return { type: 'unknown', msg: lx.error.msg, fix: lx.error.fix };
+  const d = { type: 'drawing', kind: m[1], id: m[2], x: 0, y: 0, w: null, h: null, src: null, style: {}, locked: false };
+  for (const tk of lx.toks) {
+    if (tk.k === 'pos') [d.x, d.y] = tk.v;
+    else if (tk.k === 'size') [d.w, d.h] = tk.v;
+    else if (tk.k === 'str' && d.src == null) d.src = tk.v;
+    else if (tk.k === 'brace') Object.assign(d.style, tk.v);
+    else if (tk.k === 'word' && tk.v === 'locked') d.locked = true;
+    else if (tk.k !== 'comment') return { type: 'unknown', msg: `Unexpected “${raw.slice(tk.s, tk.e)}”`, fix: d.kind === 'image' ? 'An image line is: image id @x,y WxH "picture.png"' : 'A pen line is: pen id @x,y "M0,0 l4,2 …" {stroke: #333; width: 2}' };
+  }
+  if (d.kind === 'image' && (!d.w || !d.h || !d.src || !IMAGE_SRC_RE.test(d.src))) return { type: 'unknown', msg: 'An image needs a size and a picture inside the folder', fix: 'image id @x,y WxH "assets/picture.png"' };
+  if (d.kind === 'pen' && (!d.src || !PEN_PATH_RE.test(d.src))) return { type: 'unknown', msg: 'A pen stroke needs its path', fix: 'pen id @x,y "M0,0 l4,2 6,1"' };
+  return d;
+}
+export function drawingLine(d) {
+  const style = attrsText(d.style);
+  return `${d.kind} ${d.id} @${num(d.x)},${num(d.y)}${d.kind === 'image' ? ` ${num(d.w)}x${num(d.h)}` : ''} ${quote(d.src)}${style ? ' ' + style : ''}${d.locked ? ' locked' : ''}`;
+}
+const drawingFields = (d) => ({ kind: d.kind, x: num(d.x), y: num(d.y), w: d.kind === 'image' ? num(d.w) : null, h: d.kind === 'image' ? num(d.h) : null, src: d.src, style: Object.fromEntries(Object.entries(d.style || {}).filter(([, v]) => v != null && v !== '' && v !== false).sort()), locked: !!d.locked });
+
 /** one line of the view section → a statement */
 function parseViewLine(raw, codeIds) {
   const t = raw.trim();
@@ -225,6 +250,7 @@ function parseViewLine(raw, codeIds) {
   if ((m = raw.match(/^\s*#([\w-]+)\s*(\{[^}]*\})\s*(\/\/.*)?$/))) return { type: 'rule', match: '#' + m[1], style: parseAttrs(m[2].slice(1, -1)) };
   if ((m = raw.match(/^\s*layer\s+([\w-]+)((?:\s+(?:hidden|locked))*)\s*(\/\/.*)?$/))) return { type: 'layer', name: m[1], hidden: /hidden/.test(m[2]), locked: /locked/.test(m[2]) };
   if ((m = raw.match(/^\s*layout\s+([a-z][\w-]*)(?:\s+([\w.+-]+))?(?:\s+(LR|RL|TB|BT))?\s*(\/\/.*)?$/)) && !codeIds.has('layout')) return { type: 'layout', engine: m[1], version: m[2] || null, dir: m[3] || null };
+  if ((m = raw.match(/^\s*(image|pen)\s+([A-Za-z_][\w-]*)(?=\s+@)/))) return parseDrawing(raw, m);
   if (!(m = raw.match(/^(\s*)([A-Za-z_][\w-]*)(?=\s|$)/))) return { type: 'unknown', msg: 'Not a view line', fix: 'A view line starts with a shape or connector id' };
   const lx = lex(raw, m[0].length);
   if (lx.error) return { type: 'unknown', msg: lx.error.msg, fix: lx.error.fix };
@@ -349,7 +375,7 @@ export function parseBoardDoc(text) {
   }
   for (const n of nodes.values()) if (n.parent && !nodes.has(n.parent)) warnings.push({ line: n.src.code?.[0] ?? 1, msg: `${n.id} is in “${n.parent}”, which is not a shape`, kind: 'parent' });
   // view
-  const rules = [], layers = {}; let layout = null; const viewOrder = [];
+  const rules = [], layers = {}; let layout = null; const viewOrder = [], drawings = new Map();
   if (vo >= 0) {
     const codeIds = new Set([...nodes.keys(), ...edgeIds]);
     const edgeById = new Map([...edges.values()].filter((e) => e.id).map((e) => [e.id, e]));
@@ -369,6 +395,9 @@ export function parseBoardDoc(text) {
           e.style = { ...e.codeStyle, ...st.style }; if (st.fromPort) e.fromPort = st.fromPort; if (st.toPort) e.toPort = st.toPort; if (st.via) e.via = st.via; e.src.view = [i + 1, i + 1];
           item.ref = { edge: e.key };
         } else { item.type = 'orphan'; warnings.push({ line: i + 1, msg: n || e ? `A second view line for “${st.id}” is ignored` : `View line for “${st.id}”, which is not in the code; kept, not drawn`, kind: 'orphan', id: st.id }); }
+      } else if (st.type === 'drawing') {
+        if (drawings.has(st.id) || codeIds.has(st.id)) { item.type = 'orphan'; warnings.push({ line: i + 1, msg: `The id “${st.id}” is already used; this drawing is kept, not drawn`, kind: 'orphan', id: st.id }); }
+        else { const { type, ...d } = st; drawings.set(st.id, { ...d, line: i + 1 }); item.ref = { drawing: st.id }; }
       } else if (st.type === 'rule') rules.push({ match: st.match, style: st.style });
       else if (st.type === 'layer') layers[st.name] = { hidden: st.hidden, locked: st.locked };
       else if (st.type === 'layout') layout = { engine: st.engine, version: st.version, dir: st.dir };
@@ -387,7 +416,7 @@ export function parseBoardDoc(text) {
   // z-order: shapes without a view line first (code order), then view lines in their order
   const zOrder = [...order.filter((id) => !nodes.get(id).src.view), ...viewOrder];
   doc.mode = vo >= 0 ? 'split' : inlineGeometry ? 'inline' : 'split';
-  doc.nodes = nodes; doc.edges = edges; doc.zOrder = zOrder; doc.rules = rules; doc.layers = layers; doc.layout = layout;
+  doc.nodes = nodes; doc.edges = edges; doc.zOrder = zOrder; doc.rules = rules; doc.layers = layers; doc.layout = layout; doc.drawings = drawings;
   doc.title = settings.title || (lines.slice(fm.end + 1, hasBlock ? bo : lines.length).find((l) => /^#\s+\S/.test(l.t))?.t.replace(/^#\s+/, '').trim()) || '';
   doc.description = settings.description || '';
   return doc;
@@ -400,6 +429,7 @@ export function boardModel(doc) {
     nodes: doc.zOrder.map((id) => clone(doc.nodes.get(id))),
     edges: [...doc.edges.values()].map(clone),
     rules: clone(doc.rules), layers: clone(doc.layers), layout: clone(doc.layout), notes: clone(doc.notes),
+    drawings: [...doc.drawings.values()].map(({ line, ...d }) => clone(d)),
     errors: doc.errors, warnings: doc.warnings, zTouched: [],
   };
 }
@@ -433,7 +463,7 @@ function edgeOp(e, o) {
   const fits = (op) => { const k = ARROWS[op]; return !!k && k.line === e.line && (k.start || null) === (e.start || null) && (k.end || null) === (e.end || null); };
   if (o && fits(o.op)) return { op: o.op, type: {} };
   if (fits(e.op)) return { op: e.op, type: {} };
-  const op = OPS.find(fits);
+  const op = OPS.find((x) => !MESSAGE_OPS.includes(x) && fits(x)); // a message operator is kept only where it was written
   if (op) return { op, type: {} };
   const base = ARROWS[e.op] ? e.op : '--', k = ARROWS[base], type = {};
   if (k.line !== e.line) type.line = e.line;
@@ -541,12 +571,17 @@ const J = (v) => JSON.stringify(v);
 export function writeBoardDoc(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
+  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length)) {
+    // a code line has no place for waypoints or drawings: the layout moves to a view section, as "Separate layout" does
+    return writeBoardDoc(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
+  }
   const mode = model.mode || doc.mode, converting = mode !== doc.mode;
   const L = doc.lines, eol = doc.eol, T = (t) => ({ t, e: eol });
   const zt = new Set(model.zTouched || []);
   const nodesIn = model.nodes, edgesIn = model.edges.map((e) => ({ ...e }));
   const mnodes = new Map(nodesIn.map((n) => [n.id, n])), medges = new Map(edgesIn.map((e) => [e.key, e]));
-  const used = new Set([...mnodes.keys(), ...edgesIn.map((e) => e.id).filter(Boolean)]);
+  const drawIn = model.drawings || [], mdraw = new Map(drawIn.map((d) => [d.id, d]));
+  const used = new Set([...mnodes.keys(), ...edgesIn.map((e) => e.id).filter(Boolean), ...mdraw.keys()]);
   const freshId = () => { let i = 1; while (used.has('e' + i)) i++; used.add('e' + i); return 'e' + i; };
   // a connector that needs a view line needs an id: styling one adds `=id` to its line and changes no other line
   const eview = new Map();
@@ -624,6 +659,10 @@ export function writeBoardDoc(doc, model) {
         if (J(v) === J(ov)) { view.push({ lines: [L[it.start]], edge: e.key }); continue; }
         if (viewEmpty(v)) continue;
         view.push({ lines: [{ t: viewLine(e.id, it.st, L[it.start].t, v, ov), e: L[it.start].e || eol }], edge: e.key });
+      } else if (it.ref?.drawing) {
+        const o = doc.drawings.get(it.ref.drawing), d = mdraw.get(it.ref.drawing);
+        if (!d) continue;
+        view.push({ lines: [J(drawingFields(d)) === J(drawingFields(o)) ? L[it.start] : { t: drawingLine(d), e: L[it.start].e || eol }], drawing: d.id });
       } else if (it.type === 'layout') view.push({ lines: [L[it.start]], layout: true });
       else view.push({ lines: [L[it.start]] });
     }
@@ -652,6 +691,13 @@ export function writeBoardDoc(doc, model) {
       const v = eview.get(e.key); if (!v) continue;
       const at = findLast(view, (x) => x.edge || x.node) + 1 || view.length;
       view.splice(at, 0, { lines: [T(viewLine(e.id, null, '', v))], edge: e.key });
+    }
+    // drawings keep the model's order (the drawing order); new ones go after the last drawing, or at the end
+    for (const [i, d] of drawIn.entries()) {
+      if (doc.drawings.has(d.id)) continue;
+      const prev = drawIn.slice(0, i).reverse().find((x) => view.some((y) => y.drawing === x.id));
+      const at = prev ? view.findIndex((y) => y.drawing === prev.id) + 1 : findLast(view, (x) => x.drawing || x.edge || x.node) + 1 || view.length;
+      view.splice(at, 0, { lines: [T(drawingLine(d))], drawing: d.id });
     }
     // the layout record: engine and version of the last explicit layout
     if (J(model.layout || null) !== J(doc.layout || null)) {

@@ -213,7 +213,7 @@ export function importFromBoard(m) {
 }
 
 /* ---------- export ---------- */
-const OPS_OUT = { '->': ['-->'], '-->': ['-.->'], '--': ['---'], '..': ['-.-'], '<->': ['<-->'], '-|>': ['-->', 'inheritance drawn as a plain arrow'], '..|>': ['-.->', 'realization drawn as a dotted arrow'], '*--': ['---', 'composition drawn as a plain line'], 'o--': ['---', 'aggregation drawn as a plain line'], '..>': ['-.->'] };
+const OPS_OUT = { '->': ['-->'], '-->': ['-.->'], '->>': ['-->', 'message drawn as an arrow'], '-->>': ['-.->', 'return drawn as a dotted arrow'], '--': ['---'], '..': ['-.-'], '<->': ['<-->'], '-|>': ['-->', 'inheritance drawn as a plain arrow'], '..|>': ['-.->', 'realization drawn as a dotted arrow'], '*--': ['---', 'composition drawn as a plain line'], 'o--': ['---', 'aggregation drawn as a plain line'], '..>': ['-.->'] };
 const outLabel = (s) => `"${String(s).replace(/"/g, '#quot;').replace(/\n/g, '<br>')}"`;
 const outId = (id) => { const s = id.replace(/-/g, '_'); return s === 'end' ? 'end_' : s; };
 /** Mermaid flowchart text from a board model: { text, warnings } (the view is never part of it) */

@@ -2,9 +2,9 @@
 // speak this one language: applyOps(model, ops) → { model, inverse, created }. A batch is all or nothing: the first
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
 import { SHAPES, ARROWS, CONTAINERS, defaultSize, fitAuto, autoLayout, LAYOUT_ENGINE } from './board-core.js';
-import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest } from './board-doc.js';
+import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'draw', 'update_drawing', 'erase', 'restore'];
 const MARKERS = ['arrow', 'open', 'triangle', 'diamond', 'diamondOpen', 'circle'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -20,7 +20,7 @@ export class BoardOpError extends Error {
 export function makeId(model, base) {
   let b = String(base || 'shape').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'shape';
   if (!/^[A-Za-z_]/.test(b)) b = 'n-' + b;
-  const taken = new Set([...model.nodes.map((n) => n.id), ...model.edges.map((e) => e.id).filter(Boolean)]);
+  const taken = new Set([...model.nodes.map((n) => n.id), ...model.edges.map((e) => e.id).filter(Boolean), ...(model.drawings || []).map((d) => d.id)]);
   if (!taken.has(b)) return b;
   let i = 2; while (taken.has(`${b}-${i}`)) i++;
   return `${b}-${i}`;
@@ -41,6 +41,8 @@ export function applyOps(model, ops, opts = {}) {
   const touchN = (id) => { if (!snapN.has(id)) { const i = m.nodes.findIndex((n) => n.id === id); snapN.set(id, { before: i < 0 ? null : clone(m.nodes[i]), index: model.nodes.findIndex((n) => n.id === id) }); } };
   const touchE = (key) => { if (!snapE.has(key)) { const i = m.edges.findIndex((e) => e.key === key); snapE.set(key, { before: i < 0 ? null : clone(m.edges[i]), index: model.edges.findIndex((e) => e.key === key) }); } };
   const layoutBefore = clone(model.layout || null), zBefore = [...(model.zTouched || [])];
+  m.drawings = m.drawings || [];
+  let drawBefore; const touchD = () => { if (drawBefore === undefined) drawBefore = clone(model.drawings || []); };
   const created = [];
   ops.forEach((op, index) => {
     const fail = (msg, suggestions) => { throw new BoardOpError(`op ${index + 1} (${op?.op}): ${msg}`, { index, op, suggestions }); };
@@ -101,6 +103,7 @@ export function applyOps(model, ops, opts = {}) {
         const exists = op.id != null && m.nodes.find((n) => n.id === op.id);
         if (exists && !exists.implicit) fail(`A shape "${op.id}" already exists; use update`);
         if (op.id != null && m.edges.some((e) => e.id === op.id)) fail(`the id "${op.id}" names a connector; pick another id`);
+        if (op.id != null && (m.drawings || []).some((d) => d.id === op.id)) fail(`the id "${op.id}" names a drawing; pick another id`);
         if ((op.x == null) !== (op.y == null)) fail('give x and y together, or neither to let auto layout place the shape');
         const id = op.id ?? makeId(m, op.label || shape);
         touchN(id);
@@ -167,6 +170,12 @@ export function applyOps(model, ops, opts = {}) {
           if (op.label !== undefined) e.label = label(op.label) || '';
           const kop = op.op_type ?? op.arrow;
           if (kop != null) { if (!ARROWS[kop]) fail(`Unknown connector "${kop}"`, nearest(kop, Object.keys(ARROWS))); e.op = kop; e.line = ARROWS[kop].line; e.start = ARROWS[kop].start || null; e.end = ARROWS[kop].end || null; }
+          for (const end of ['from', 'to']) if (op['new_' + end] != null) {
+            // reconnect an end to another shape (from and to name the connector); the port is chosen again unless given
+            const id = op['new_' + end];
+            if (!m.nodes.some((n) => n.id === id)) fail(`No shape "${id}"`, nearest(String(id), m.nodes.map((n) => n.id)));
+            if (e[end] !== id) { e[end] = id; if (op[end + 'Port'] === undefined) e[end + 'Port'] = null; }
+          }
           if (op.fromPort !== undefined) e.fromPort = port(op.fromPort);
           if (op.toPort !== undefined) e.toPort = port(op.toPort);
           if (op.style !== undefined) e.style = style(e, op.style);
@@ -239,7 +248,53 @@ export function applyOps(model, ops, opts = {}) {
         if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine: LAYOUT_ENGINE.engine, version: LAYOUT_ENGINE.version, dir }; }
         break;
       }
+      case 'draw': case 'update_drawing': case 'erase': {
+        // drawings (images and pen strokes) live in the view only; they are not shapes and nothing connects to them
+        touchD();
+        const list = m.drawings;
+        const drawingOf = (id) => list.find((d) => d.id === id) || fail(`No drawing "${id}"`, nearest(String(id), list.map((d) => d.id)));
+        const dstyle = (s, cur = {}) => {
+          const out = { ...cur };
+          for (const [k, v] of Object.entries(s || {})) {
+            if (!['stroke', 'width', 'opacity'].includes(k)) fail(`a drawing's style takes stroke, width and opacity, not ${k}`);
+            if (v == null || v === '') delete out[k]; else if (BAD_ATTR.test(String(v)) || String(v).includes('--')) fail(`the value of ${k} cannot hold { } ; -- or a line break`); else out[k] = v;
+          }
+          return out;
+        };
+        const size = (v, what) => (typeof v !== 'number' || !Number.isFinite(v) ? fail(`${what} is a number`) : clamp(Math.round(v), LIMITS.minW, LIMITS.maxW));
+        const checkSrc = (kind, src) => {
+          if (kind === 'image' && !IMAGE_SRC_RE.test(String(src || ''))) fail('an image is a picture inside the folder, by relative path (png, jpg, gif, webp, svg or avif)');
+          if (kind === 'pen' && (!PEN_PATH_RE.test(String(src || '')) || String(src).length > 20000)) fail('a pen stroke is a path of M and L/l segments (numbers only), at most 20000 characters');
+          return String(src);
+        };
+        if (op.op === 'draw') {
+          if (!['image', 'pen'].includes(op.kind)) fail('kind is image or pen');
+          if (op.id != null && (!ID_RE.test(op.id) || m.nodes.some((n) => n.id === op.id) || m.edges.some((e) => e.id === op.id) || list.some((d) => d.id === op.id))) fail(`the id "${op.id}" cannot be used`);
+          const id = op.id || makeId(m, op.kind);
+          const d = { kind: op.kind, id, x: coord(op.x ?? 0), y: coord(op.y ?? 0), w: null, h: null, src: checkSrc(op.kind, op.src), style: dstyle(op.style), locked: !!op.locked };
+          if (op.kind === 'image') { d.w = size(op.w, 'w'); d.h = size(op.h, 'h'); }
+          list.push(d); created.push(id);
+        } else if (op.op === 'update_drawing') {
+          const d = drawingOf(op.id);
+          if (d.locked && !opts.force && ['x', 'y', 'w', 'h', 'src'].some((k) => op[k] !== undefined)) fail(`${d.id} is locked; unlock it first`);
+          if (op.x !== undefined) d.x = coord(op.x);
+          if (op.y !== undefined) d.y = coord(op.y);
+          if (d.kind === 'image' && op.w !== undefined) d.w = size(op.w, 'w');
+          if (d.kind === 'image' && op.h !== undefined) d.h = size(op.h, 'h');
+          if (op.dx !== undefined || op.dy !== undefined) { d.x = coord(d.x + (op.dx || 0)); d.y = coord(d.y + (op.dy || 0)); }
+          if (op.src !== undefined) d.src = checkSrc(d.kind, op.src);
+          if (op.style !== undefined) d.style = dstyle(op.style, d.style);
+          if (op.locked !== undefined) d.locked = !!op.locked;
+        } else {
+          const gone = ids(op.id ?? op.ids);
+          if (!gone.length) fail('name the drawing to erase with id or ids');
+          for (const id of gone) { const d = drawingOf(id); if (d.locked && !opts.force) fail(`${d.id} is locked; unlock it first`); }
+          m.drawings = list.filter((d) => !gone.includes(d.id));
+        }
+        break;
+      }
       case 'restore': {
+        if ('drawings' in op) m.drawings = clone(op.drawings);
         // the inverse of a batch: put the snapshots back, in index order
         for (const s of op.nodes || []) touchN(s.id);
         for (const s of op.edges || []) touchE(s.key);
@@ -253,8 +308,8 @@ export function applyOps(model, ops, opts = {}) {
       }
     }
   });
-  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore }];
-  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()] } };
+  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}) }];
+  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined } };
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
 function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
@@ -270,6 +325,9 @@ export function summarize(before, after) {
   const name = (e) => `${e.from} ${e.op} ${e.to}${e.id ? ` (=${e.id})` : ''}`;
   for (const [k, e] of aE) { const b = bE.get(k); if (!b) s.connected.push(name(e)); else if (['from', 'to', 'op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via', 'id'].some((f) => J(e[f]) !== J(b[f]))) s.reconnected.push(name(e)); }
   for (const [k, e] of bE) if (!aE.has(k)) s.disconnected.push(name(e));
+  const bD = new Map((before.drawings || []).map((d) => [d.id, d])), aD = new Map((after.drawings || []).map((d) => [d.id, d]));
+  s.drawn = [...aD.keys()].filter((id) => !bD.has(id)); s.erased = [...bD.keys()].filter((id) => !aD.has(id));
+  s.redrawn = [...aD].filter(([id, d]) => bD.has(id) && J(d) !== J(bD.get(id))).map(([id]) => id);
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }
 
@@ -296,7 +354,8 @@ export function restoreOp(before, after) {
     else { const key = `#undo${++RESTORE_KEYS}`; edges.push({ key, before: { ...clone(e), key }, index }); }
   });
   for (const e of after.edges) if (!used.has(e.key)) edges.push({ key: e.key, before: null, index: -1 });
-  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])] };
+  const drawings = J(before.drawings || []) !== J(after.drawings || []) ? { drawings: clone(before.drawings || []) } : {};
+  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings };
 }
 
 const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];

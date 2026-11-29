@@ -1,0 +1,65 @@
+// Board canvas, by pointer (#11, #12, #13): a connector gets a bend point by dragging its +, and loses it by double-click;
+// an end dragged onto another shape reconnects it; the pen draws a stroke that is saved as a view line; a sequence
+// draws its messages top to bottom with an activation bar.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { workspace, runApp, open, errors, log, step } from './harness.mjs';
+
+const w = workspace('board-draw', 47643);
+fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b "go"\n```\n\n<!-- board-view\na @40,40\nb @400,40\nc @400,300\n-->\n');
+fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
+const B = '.surface-board';
+// pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
+const helpers = `window.__bd = {
+  svg: () => document.querySelector('${B} .bd-canvas svg'),
+  pt: (x, y) => { const v = document.querySelector('${B} .bd-view').transform.baseVal.consolidate().matrix; const r = __bd.svg().getBoundingClientRect(); return [r.left + v.e + x * v.a, r.top + v.f + y * v.d]; },
+  fire: (type, x, y, sel) => { const [cx, cy] = __bd.pt(x, y); const el = sel ? document.querySelector('${B} ' + sel) : __bd.svg(); el.dispatchEvent(new (type === 'dblclick' ? MouseEvent : PointerEvent)(type, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, pointerId: 1, button: 0 })); },
+  mid: (sel) => { const b = document.querySelector('${B} ' + sel).getBBox(); return [b.x + b.width / 2, b.y + b.height / 2]; },
+  drag: (sel, to) => { const [x, y] = __bd.mid(sel); __bd.fire('pointerdown', x, y, sel); __bd.fire('pointermove', (x + to[0]) / 2, (y + to[1]) / 2); __bd.fire('pointermove', to[0], to[1]); __bd.fire('pointerup', to[0], to[1]); },
+}; 1`;
+const count = (sel) => `document.querySelectorAll('${B} ${sel}').length`;
+
+const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
+  open('Draw.board.md'), { js: '1', wait: 1000 }, { js: helpers, wait: 50 },
+  // select the connector: its two ends and one + show
+  step(`const [x,y]=__bd.mid('.b-edge[data-e] .b-edge-hit');__bd.fire('pointerdown',x,y,'.b-edge[data-e] .b-edge-hit');__bd.fire('pointerup',x,y)`, 300),
+  log(`[${count('.bd-end')}, ${count('.bd-wpadd')}, ${count('.bd-wp')}]`), // 0
+  // drag the + up: one bend point; double-click it: none
+  step(`const [x,y]=__bd.mid('.bd-wpadd');__bd.drag('.bd-wpadd',[x,y-120])`, 500),
+  log(`[${count('.bd-wp')}, ${count('.bd-wpadd')}]`), // 1
+  step(`const [x,y]=__bd.mid('.bd-wp');__bd.fire('dblclick',x,y,'.bd-wp')`, 500),
+  log(count('.bd-wp')), // 2
+  // drag the arrow's end onto c
+  step(`__bd.drag('.bd-end[data-end=to]',[460,330])`, 500),
+  log(`[...document.querySelectorAll('${B} .b-edge[data-e]')].map((e)=>e.getAttribute('aria-label'))`), // 3
+  // the pen: three points, one stroke
+  step(`document.querySelector('${B} [data-b=pen]').click()`, 100),
+  step(`__bd.fire('pointerdown',100,420);__bd.fire('pointermove',150,450);__bd.fire('pointermove',200,420);__bd.fire('pointermove',260,470);__bd.fire('pointerup',260,470)`, 500),
+  log(`[${count('.b-drawing')}, document.querySelector('${B} [data-b=pen]').getAttribute('aria-pressed')]`), // 4
+  // a sequence: messages go down, the API is active from the call to the return
+  open('Seq.board.md'), { js: '1', wait: 1000 },
+  log(`[[...document.querySelectorAll('${B} .b-edge[data-e] .b-edge-line')].map((p)=>p.getAttribute('d')), ${count('.b-act')}]`), // 5
+  errors]);
+
+console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
+const j = r.js, fail = r.log.slice(-2500);
+assert.equal(j.length, 7, fail);
+assert.deepEqual(j[0], [2, 1, 0], fail);
+assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
+console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
+assert.match(j[3][0], /to C\b|C,/, JSON.stringify(j[3]));
+const draw = w.read('Draw.board.md');
+assert.ok(draw.includes('a -> c "go"') && !draw.includes('via'), draw);
+console.log('  ✓ dragging an end onto another shape reconnects the connector');
+assert.deepEqual(j[4], [1, 'true']);
+assert.match(draw, /\npen pen @100,420 "M0,0 l[-\d, ]+"\n-->\n$/, draw);
+console.log('  ✓ the pen draws a stroke, saved as a compact view line');
+const [paths, acts] = j[5];
+const ys = paths.map((d) => Number(/^M[\d.]+,([\d.]+)/.exec(d)[1]));
+assert.equal(paths.length, 2); assert.ok(ys[1] > ys[0], JSON.stringify(paths)); assert.equal(acts, 1);
+assert.equal(w.read('Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n', 'opening a sequence writes nothing');
+console.log('  ✓ a sequence draws its messages top to bottom with an activation bar, and opening it writes nothing');
+assert.deepEqual(j[6], [], 'no errors in the page');
+console.log('\n4 board drawing checks passed');
+fs.rmSync(w.tmp, { recursive: true, force: true });

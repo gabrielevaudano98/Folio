@@ -2,10 +2,10 @@
 // (board-doc.js) and the line-preserving writer saves only what changed: moving a shape touches its view line, renaming
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
-import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars } from './board-render.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { perDoc } from './history.js';
 
@@ -45,6 +45,8 @@ export function mountBoard(host, ctx) {
       <div class="sf-sep"></div>
       <button class="btn" type="button" data-b="layout" aria-haspopup="menu">${tr('board.auto-layout')}</button>
       <button class="btn" type="button" data-b="arrange" aria-haspopup="menu">${tr('board.arrange')}</button>
+      <button class="btn" type="button" data-b="pen" aria-pressed="false" data-tip="${tr('board.pen-tip')}">${tr('board.pen')}</button>
+      <button class="btn" type="button" data-b="image">${tr('board.image')}</button>
       <div class="sf-sep"></div>
       <button class="rb" type="button" data-b="zoom-out" aria-label="${tr('board.zoom-out')}">${icons.minus || '−'}</button>
       <button class="btn bd-zoom" type="button" data-b="fit" data-tip="${tr('board.fit-to-screen')}">100%</button>
@@ -68,7 +70,7 @@ export function mountBoard(host, ctx) {
             ${markerDefs()}
           </defs>
           <rect class="bd-bg" width="100%" height="100%" fill="url(#bd-grid)"/>
-          <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-over"></g></g>
+          <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
           <rect class="bd-marquee" hidden/>
         </svg>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
@@ -79,7 +81,7 @@ export function mountBoard(host, ctx) {
     </div>`;
 
   const svg = host.querySelector('.bd-svg'), viewG = host.querySelector('.bd-view');
-  const nodesG = host.querySelector('.bd-nodes'), backG = host.querySelector('.bd-nodes-back'), edgesG = host.querySelector('.bd-edges'), overG = host.querySelector('.bd-over');
+  const drawG = host.querySelector('.bd-draw'), nodesG = host.querySelector('.bd-nodes'), backG = host.querySelector('.bd-nodes-back'), edgesG = host.querySelector('.bd-edges'), overG = host.querySelector('.bd-over');
   const canvas = host.querySelector('.bd-canvas'), editorEl = host.querySelector('.bd-editor'), marquee = host.querySelector('.bd-marquee');
   const inspector = host.querySelector('.bd-inspector'), banner = host.querySelector('.bd-banner');
   const findBox = host.querySelector('.bd-find'), findInput = findBox.querySelector('input');
@@ -117,12 +119,14 @@ export function mountBoard(host, ctx) {
       ghosts.edges = prev.edges.filter((e) => !have.has(sig(e)) && all.has(e.from) && all.has(e.to));
     }
     const ids = new Set(model.nodes.map((n) => n.id)), keys = new Set(model.edges.map((e) => e.key));
-    sel = new Set([...sel].filter((s) => (s.startsWith('e:') ? keys.has(s.slice(2)) : ids.has(s))));
+    const dids = new Set(model.drawings.map((d) => d.id));
+    sel = new Set([...sel].filter((s) => (s.startsWith('e:') ? keys.has(s.slice(2)) : s.startsWith('d:') ? dids.has(s.slice(2)) : ids.has(s))));
   }
   // connectors without an id are known by their ends: a selection survives the re-read after a save
   function selSig() { return [...sel].map((s) => { if (!s.startsWith('e:')) return s; const e = edge(s.slice(2)); if (!e) return null; const same = model.edges.filter((x) => x.from === e.from && x.to === e.to && x.op === e.op); return { e: [e.id, e.from, e.to, e.op, same.indexOf(e)] }; }).filter(Boolean); }
   function restoreSel(sig) {
     sel = new Set(sig.map((s) => {
+      if (typeof s === 'string' && s.startsWith('d:')) return model.drawings.some((d) => d.id === s.slice(2)) ? s : null;
       if (typeof s === 'string') return model.nodes.some((n) => n.id === s) ? s : null;
       const [id, from, to, op, i] = s.e;
       const e = (id && model.edges.find((x) => x.id === id)) || model.edges.filter((x) => x.from === from && x.to === to && x.op === op)[i];
@@ -170,7 +174,7 @@ export function mountBoard(host, ctx) {
     const e = edge(String([...sel][0] || '').slice(2)); if (e) say(edgeName(e));
   }
   /** the element id of a node or line, for aria-activedescendant */
-  const domId = (s) => { if (s == null) return null; if (s.startsWith('e:')) { const i = model.edges.indexOf(edge(s.slice(2))); return i < 0 ? null : `${uid}-e${i}`; } const i = model.nodes.indexOf(node(s)); return i < 0 ? null : `${uid}-n${i}`; };
+  const domId = (s) => { if (s == null) return null; if (s.startsWith('d:')) return `${uid}-d-${s.slice(2)}`; if (s.startsWith('e:')) { const i = model.edges.indexOf(edge(s.slice(2))); return i < 0 ? null : `${uid}-e${i}`; } const i = model.nodes.indexOf(node(s)); return i < 0 ? null : `${uid}-n${i}`; };
   function newId(base) { const b = base.replace(/[^A-Za-z_]/g, '') || 'n'; let i = 1; while (node(b + i)) i++; return b + i; }
 
   /* ---------- render ---------- */
@@ -220,11 +224,26 @@ export function mountBoard(host, ctx) {
     const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
     return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
+  // pictures are loaded through the app (relative to this note); until then a dashed frame stands in
+  const imgUrls = new Map();
+  function imageUrl(src) {
+    if (imgUrls.has(src)) return imgUrls.get(src);
+    imgUrls.set(src, '');
+    Promise.resolve(ctx.resolveImage?.(src)).then((u) => { imgUrls.set(src, u || ''); if (u) render(); }).catch(() => {});
+    return '';
+  }
+  function drawingMarkup(d) {
+    const b = drawingBox(d), url = d.kind === 'image' ? imageUrl(d.src) : null;
+    const inner = d.kind === 'image' && !url ? `<rect class="b-image-wait" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}"/>` : drawingSvg(d, url || d.src);
+    const name = d.kind === 'image' ? tr('board.image-name', { src: d.src }) : tr('board.pen-name', { id: d.id });
+    return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
+  }
+  let seqOf = new Map();
   function edgeMarkup(e) {
     const a = node(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = node(e.to) || ghosts.nodes.find((n) => n.id === e.to);
     if (!a || !b) return '';
     const s = styleOf(e);
-    const { d, mid } = edgePath(a, b, { ...e, style: s });
+    const { d, mid } = edgePath(a, b, { ...e, style: s, seq: seqOf.get(e.key) });
     const label = e.label ? (() => {
       measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '12px -apple-system, "Segoe UI", sans-serif';
       const w = measureCtx.measureText(e.label).width + 10;
@@ -237,10 +256,15 @@ export function mountBoard(host, ctx) {
       ${label}</g>`;
   }
   function render() {
-    const all = [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))];
+    // messages between lifelines are laid out at draw time (lifelines drawn longer, activation bars on top)
+    const drawn = { nodes: [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' ? { ...n } : n)), edges: model.edges.map((e) => ({ ...e })) };
+    const bars = applySequence(drawn);
+    seqOf = new Map(drawn.edges.filter((e) => e.seq).map((e) => [e.key, e.seq]));
+    const all = drawn.nodes;
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
-    nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
+    nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
     edgesG.innerHTML = [...model.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
+    drawG.innerHTML = model.drawings.map(drawingMarkup).join('');
     applyView(); drawOverlay(); renderInspector(); renderBanner();
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
@@ -283,6 +307,15 @@ export function mountBoard(host, ctx) {
       if (!n.locked) for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
     } else for (const n of nodesSel) h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
     for (const n of nodesSel.filter((x) => x.locked)) h += `<g class="bd-lock" transform="translate(${n.x + n.w + 4 / view.k},${n.y - 14 / view.k}) scale(${1 / view.k})"><rect x="0" y="5" width="10" height="8" rx="1.5"/><path d="M2.5,5 V3.5 a2.5,2.5 0 0 1 5,0 V5"/></g>`;
+    for (const s of sel) if (s.startsWith('d:')) { const d = model.drawings.find((x) => x.id === s.slice(2)); if (d) { const b = drawingBox(d); h += `<rect class="bd-sel" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" style="stroke-width:${1.5 / view.k}"/>`; } }
+    // one selected connector: its ends (drag to reconnect), waypoints (drag; double-click removes) and a + on each segment (drag to add)
+    const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
+    if (es.length === 1 && !nodesSel.length && !doc.readOnly && !seqOf.has(es[0].key) && node(es[0].from) && node(es[0].to)) {
+      const e = es[0], pts = edgeAnchors(node(e.from), node(e.to), e), r = 5 / view.k, sw = `stroke-width:${1.5 / view.k}`;
+      for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
+      pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
+      for (const [end, [x, y]] of [['from', pts[0]], ['to', pts.at(-1)]]) h += `<circle class="bd-end" data-end="${end}" cx="${x}" cy="${y}" r="${r * 1.2}" style="${sw}"><title>${esc(tr('board.connector-reconnect'))}</title></circle>`;
+    }
     const portFor = hoverId ? node(hoverId) : nodesSel.length === 1 ? nodesSel[0] : null;
     if (portFor && !CONTAINERS.includes(portFor.shape) && !doc.readOnly) for (const [k, [x, y]] of Object.entries(ports(portFor))) h += `<circle class="bd-port" data-port="${k}" data-node="${esc(portFor.id)}" cx="${x}" cy="${y}" r="${5 / view.k}" style="stroke-width:${1.5 / view.k}"/>`;
     overG.innerHTML = h;
@@ -373,7 +406,7 @@ export function mountBoard(host, ctx) {
     if (!n && !ed) return;
     let box;
     if (n) { const lb = ['class', 'interface', 'table', 'note'].includes(n.shape) ? { x: 0, y: 0, w: n.w, h: Math.max(n.h, 80) } : labelBox(n); box = { x: n.x + lb.x, y: n.y + lb.y, w: Math.max(lb.w, 120), h: Math.max(lb.h, 36) }; }
-    else { const { mid } = edgePath(node(ed.from), node(ed.to), { ...ed, style: styleOf(ed) }); box = { x: mid[0] - 70, y: mid[1] - 16, w: 140, h: 32 }; }
+    else { const { mid } = edgePath(node(ed.from), node(ed.to), { ...ed, style: styleOf(ed), seq: seqOf.get(ed.key) }); box = { x: mid[0] - 70, y: mid[1] - 16, w: 140, h: 32 }; }
     Object.assign(editorEl.style, { left: `${box.x * view.k + view.x}px`, top: `${box.y * view.k + view.y}px`, width: `${box.w * view.k}px`, height: `${box.h * view.k}px`, fontSize: `${13 * view.k}px` });
     editorEl.value = n ? (n.body.length ? [n.label, ...n.body].join('\n') : n.label) : ed.label;
     editorEl.hidden = false; editorEl.focus(); editorEl.select();
@@ -405,7 +438,20 @@ export function mountBoard(host, ctx) {
   }
 
   /* ---------- pointer interactions ---------- */
-  let drag = null, spaceDown = false;
+  let drag = null, spaceDown = false, penOn = false;
+  const capture = (ev) => { try { svg.setPointerCapture(ev.pointerId); } catch { /* a synthetic or ended pointer */ } };
+  function setPen(on) { penOn = on && !doc.readOnly; canvas.classList.toggle('is-pen', penOn); host.querySelector('[data-b="pen"]').setAttribute('aria-pressed', String(penOn)); say(tr(penOn ? 'board.pen-on' : 'board.pen-off')); }
+  /** a picture file → saved next to the note (assets), placed at a point, at most 480 wide */
+  async function placeImage(file, at) {
+    if (!ctx.saveAsset) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let w = 240, h = 160;
+    try { const bm = await createImageBitmap(new Blob([bytes], { type: file.type || 'image/png' })); const k = Math.min(1, 480 / bm.width); w = Math.max(8, Math.round(bm.width * k)); h = Math.max(8, Math.round(bm.height * k)); bm.close?.(); } catch {}
+    let src;
+    try { src = await ctx.saveAsset(file.name.replace(/[^\w.-]+/g, '-'), bytes); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
+    const [x, y] = at || (() => { const [cx, cy] = center(); return [(cx - view.x) / view.k, (cy - view.y) / view.k]; })();
+    if (run([{ op: 'draw', kind: 'image', x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, src }])) { sel = new Set(['d:' + model.drawings.at(-1).id]); render(); }
+  }
   const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
   svg.addEventListener('pointerdown', (ev) => {
     if (linking) stopLink();
@@ -413,10 +459,27 @@ export function mountBoard(host, ctx) {
     if (!editorEl.hidden) return;
     const [mx, my] = toModel(ev);
     const t = ev.target;
-    if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; svg.setPointerCapture(ev.pointerId); return; }
-    if (doc.readOnly && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; svg.setPointerCapture(ev.pointerId); return; }
-    if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; svg.setPointerCapture(ev.pointerId); return; }
-    if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; svg.setPointerCapture(ev.pointerId); return; }
+    if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (doc.readOnly && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
+    const selE = () => edge([...sel][0]?.slice(2));
+    if (t.classList.contains('bd-wp') || t.classList.contains('bd-wpadd')) {
+      const e = selE(); if (!e) return;
+      const before = e.via ? e.via.map((p) => [...p]) : null, i = Number(t.dataset.i);
+      if (t.classList.contains('bd-wpadd')) e.via = [...(e.via || []).slice(0, i), [snap(mx), snap(my)], ...(e.via || []).slice(i)];
+      drag = { type: 'wp', e, i, before, moved: false, mx, my }; capture(ev); return;
+    }
+    if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
+    if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
+    if (penOn && !doc.readOnly && ev.button === 0) { drag = { type: 'pen', pts: [[mx, my]] }; capture(ev); return; }
+    const dg = t.closest('.b-drawing');
+    if (dg) {
+      const id = 'd:' + dg.dataset.d, d = model.drawings.find((x) => x.id === dg.dataset.d);
+      if (ev.shiftKey) sel.has(id) ? sel.delete(id) : sel.add(id); else if (!sel.has(id)) sel = new Set([id]);
+      drag = d && !d.locked && !doc.readOnly ? { type: 'dmove', d, x: d.x, y: d.y, mx, my, moved: false } : null;
+      if (drag) capture(ev);
+      render(); return;
+    }
     const g = t.closest('.b-node:not(.b-ghost)'), eg = t.closest('.b-edge[data-e]');
     if (g) {
       const id = g.dataset.id;
@@ -427,13 +490,13 @@ export function mountBoard(host, ctx) {
       for (const id2 of [...moving]) { const c = node(id2); if (c && CONTAINERS.includes(c.shape)) for (const m of model.nodes) if (m !== c && (m.parent === c.id || (m.x >= c.x && m.y >= c.y && m.x + m.w <= c.x + c.w && m.y + m.h <= c.y + c.h))) moving.add(m.id); }
       const start = [...moving].map((i) => node(i)).filter((n) => n && !n.locked).map((n) => [n, n.x, n.y]);
       drag = { type: 'move', mx, my, start, moved: false, locked: [...moving].map(node).find((n) => n?.locked) };
-      svg.setPointerCapture(ev.pointerId);
+      capture(ev);
       render(); revealSelection(); return;
     }
     if (eg) { const id = 'e:' + eg.dataset.e; if (ev.shiftKey) sel.add(id); else sel = new Set([id]); render(); revealSelection(); return; }
     sel.clear(); render();
     drag = { type: 'marquee', mx, my, cx: ev.clientX, cy: ev.clientY };
-    svg.setPointerCapture(ev.pointerId);
+    capture(ev);
   });
   svg.addEventListener('pointermove', (ev) => {
     const [mx, my] = toModel(ev);
@@ -452,6 +515,31 @@ export function mountBoard(host, ctx) {
       if (h.includes('w')) { n.w = Math.max(20, snap(o.w - dx)); n.x = o.x + o.w - n.w; }
       if (h.includes('n')) { n.h = Math.max(8, snap(o.h - dy)); n.y = o.y + o.h - n.h; }
       n.sized = true; drag.moved = true; render();
+    }
+    if (drag.type === 'pen') {
+      drag.pts.push([mx, my]);
+      let tmp = overG.querySelector('.bd-tmp-pen');
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); overG.appendChild(tmp); }
+      tmp.setAttribute('d', 'M' + drag.pts.map((p) => p.join(',')).join(' L'));
+    }
+    if (drag.type === 'dmove') {
+      const dx = snap(mx - drag.mx), dy = snap(my - drag.my);
+      if (dx || dy) drag.moved = true;
+      drag.d.x = drag.x + dx; drag.d.y = drag.y + dy; render();
+    }
+    if (drag.type === 'wp') {
+      if (!drag.moved && Math.hypot(mx - drag.mx, my - drag.my) < 3 / view.k) return;
+      drag.moved = true; drag.e.via = drag.e.via.map((p, j) => (j === drag.i ? [snap(mx), snap(my)] : p)); render();
+    }
+    if (drag.type === 'reend') {
+      const e = drag.e, other = node(drag.end === 'from' ? e.to : e.from), pts = edgeAnchors(node(e.from), node(e.to), e), [x1, y1] = drag.end === 'from' ? pts.at(-1) : pts[0];
+      let tmp = overG.querySelector('.bd-tmp');
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'bd-tmp'); overG.appendChild(tmp); }
+      tmp.setAttribute('d', `M${x1},${y1} L${mx},${my}`);
+      const target = model.nodes.find((n) => n !== other && !CONTAINERS.includes(n.shape) && mx >= n.x && mx <= n.x + n.w && my >= n.y && my <= n.y + n.h);
+      overG.querySelectorAll('.bd-target').forEach((x) => x.remove());
+      if (target) overG.insertAdjacentHTML('afterbegin', `<rect class="bd-target" x="${target.x - 4}" y="${target.y - 4}" width="${target.w + 8}" height="${target.h + 8}" rx="6" style="stroke-width:${2 / view.k}"/>`);
+      drag.target = target;
     }
     if (drag.type === 'connect') {
       const a = node(drag.from), [x1, y1] = ports(a)[drag.port];
@@ -480,6 +568,25 @@ export function mountBoard(host, ctx) {
     if (d.type === 'move' && d.moved) { for (const [n, x, y] of d.start) if (n.x !== x || n.y !== y) pin(n); commit(); }
     if (d.type === 'resize' && d.moved) { if (d.n.x !== d.o.x || d.n.y !== d.o.y) pin(d.n); commit(); }
     if (d.type === 'marquee') render();
+    if (d.type === 'pen') {
+      overG.querySelector('.bd-tmp-pen')?.remove();
+      const p = d.pts.length > 1 && penFromTrace(d.pts);
+      if (p) run([{ op: 'draw', kind: 'pen', ...p }]);
+    }
+    if (d.type === 'dmove' && d.moved) { const x = d.d.x, y = d.d.y; d.d.x = d.x; d.d.y = d.y; run([{ op: 'update_drawing', id: d.d.id, x, y }]); }
+    if (d.type === 'wp') {
+      // through the op layer, so the change is validated and undone like any other
+      const via = d.e.via; d.e.via = d.before;
+      if (d.moved) run([{ op: 'update_connector', id: d.e.key, via }]); else render();
+    }
+    if (d.type === 'reend') {
+      overG.querySelector('.bd-tmp')?.remove();
+      if (d.target && d.target.id !== d.e[d.end]) {
+        const [mx, my] = toModel(ev);
+        const p = Object.entries(ports(d.target)).sort((u, v) => Math.hypot(u[1][0] - mx, u[1][1] - my) - Math.hypot(v[1][0] - mx, v[1][1] - my))[0][0];
+        run([{ op: 'update_connector', id: d.e.key, ['new_' + d.end]: d.target.id, [d.end + 'Port']: p }]);
+      } else drawOverlay();
+    }
     if (d.type === 'connect') {
       overG.querySelector('.bd-tmp')?.remove();
       if (d.target) {
@@ -497,6 +604,7 @@ export function mountBoard(host, ctx) {
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
+    if (ev.target.classList.contains('bd-wp')) { const e = edge([...sel][0]?.slice(2)); if (e?.via) { const i = Number(ev.target.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
     const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
     if (g) editLabel(g.dataset.id);
     else if (eg) editLabel('e:' + eg.dataset.e);
@@ -535,12 +643,13 @@ export function mountBoard(host, ctx) {
     if (doc.readOnly) return;
     const s = e.dataTransfer.getData('text/x-folio-shape');
     if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
-    const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png)$/i.test(x.name));
+    const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png|jpe?g|gif|webp|avif)$/i.test(x.name));
     if (!f) return;
     e.preventDefault();
-    const src = /\.svg$/i.test(f.name) ? sourceFromSvg(await f.text()) : pngText(new Uint8Array(await f.arrayBuffer()), PNG_KEY);
-    if (!src) return ctx.toast(tr('board.dropped-no-board'));
-    importBoardText(src);
+    // an image that carries a board merges that board; any other picture is placed as an image
+    const src = /\.svg$/i.test(f.name) ? sourceFromSvg(await f.text()) : /\.png$/i.test(f.name) ? pngText(new Uint8Array(await f.arrayBuffer()), PNG_KEY) : null;
+    if (src) return importBoardText(src);
+    placeImage(f, toModel(e));
   });
   host.querySelector('.bd-search input').addEventListener('input', (e) => renderLib(e.target.value));
   // a Mermaid flowchart pasted on the canvas becomes shapes and connectors (merged by id)
@@ -569,7 +678,7 @@ export function mountBoard(host, ctx) {
     if (!m && !e.altKey && e.key === '2') { if (selNodes().length) fitTo(selNodes(), 2); return; }
     if (e.key === '+' || e.key === '=') { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); return; }
     if (e.key === '-') { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); return; }
-    if (e.key === 'Escape') { sel.clear(); render(); return; }
+    if (e.key === 'Escape') { if (penOn) setPen(false); sel.clear(); render(); return; }
     if (m && k === 'a') { e.preventDefault(); selectAll(); return; }
     if (m && k === 'c') { e.preventDefault(); copy(); return; }
     if (doc.readOnly) return;
@@ -728,7 +837,8 @@ export function mountBoard(host, ctx) {
   function selectAll() { sel = new Set(model.nodes.map((n) => n.id)); render(); }
   function remove() {
     const ids = selNodes().map((n) => n.id), keys = selEdges().map((e) => e.key);
-    const ops = [...keys.filter((k) => !ids.includes(edge(k).from) && !ids.includes(edge(k).to)).map((k) => ({ op: 'disconnect', id: edge(k).id || k })), ...(ids.length ? [{ op: 'remove', ids }] : [])];
+    const dids = [...sel].filter((s) => s.startsWith('d:')).map((s) => s.slice(2));
+    const ops = [...keys.filter((k) => !ids.includes(edge(k).from) && !ids.includes(edge(k).to)).map((k) => ({ op: 'disconnect', id: edge(k).id || k })), ...(ids.length ? [{ op: 'remove', ids }] : []), ...(dids.length ? [{ op: 'erase', ids: dids }] : [])];
     if (!ops.length) return;
     if (run(ops)) { sel.clear(); render(); }
   }
@@ -799,6 +909,13 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
   host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }]);
+  host.querySelector('[data-b="pen"]').onclick = () => setPen(!penOn);
+  host.querySelector('[data-b="image"]').onclick = () => {
+    if (doc.readOnly) return;
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif';
+    inp.onchange = () => { if (inp.files[0]) placeImage(inp.files[0]); };
+    inp.click();
+  };
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
     { label: tr('board.align-top'), run: () => align('top') }, { label: tr('board.align-middle'), run: () => align('middle') }, { label: tr('board.align-bottom'), run: () => align('bottom') }, '-',
@@ -880,7 +997,10 @@ c: class "Order" [
 A -|> B   inherits
 A ..|> B  implements
 A *-- B   composition
-A o-- B   aggregation</pre>`;
+A o-- B   aggregation
+u: lifeline "User"
+u ->> api "call"   ${tr('board.cheat-message')}
+api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       return;
     }
     if (es.length && !ns.length) {
@@ -892,7 +1012,7 @@ A o-- B   aggregation</pre>`;
         <div class="field"><label>${tr('board.start')}</label><select class="select" data-e="start">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.end')}</label><select class="select" data-e="end">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.color')}</label>${swatches(STROKES, e.style.stroke, 'estroke')}</div>
-        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button><button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
       inspector.querySelector('[data-e="line"]').value = e.line || 'solid';
       inspector.querySelector('[data-e="route"]').value = e.style.route || 'orthogonal';
       inspector.querySelector('[data-e="start"]').value = e.start || '';
@@ -939,6 +1059,7 @@ A o-- B   aggregation</pre>`;
     if (a === 'delete') remove(); if (a === 'front') zorder(1); if (a === 'back') zorder(-1);
     if (a === 'lock') toggleLock(); if (a === 'separate') separate();
     if (a === 'bold') { const on = !selNodes()[0]?.style.bold; setStyle('bold', on ? true : ''); }
+    if (a === 'unbend') run(selEdges().filter((ed) => ed.via?.length).map((ed) => ({ op: 'update_connector', id: ed.key, via: null })));
     if (a === 'swap') { for (const ed of selEdges()) { [ed.from, ed.to] = [ed.to, ed.from]; [ed.fromPort, ed.toPort] = [ed.toPort, ed.fromPort]; [ed.start, ed.end] = [ed.end, ed.start]; } commit(); }
   });
   inspector.addEventListener('change', (e) => {
