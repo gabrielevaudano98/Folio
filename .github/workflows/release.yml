@@ -10,9 +10,10 @@ on:
 permissions:
   contents: write
 
-# Two releases for the same ref never overlap; a running one is finished, not cancelled.
+# Runs for the same commit (a push and a tag) never overlap. The group is per commit, so a later version bump
+# is never dropped as the single "pending" run of a shared group.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:

@@ -43,6 +43,8 @@ jobs:
           elif [ "$EVENT" = "push" ] && [ "${BEFORE//0/}" != "" ]; then
             files=$(gh api "repos/$REPO/compare/$BEFORE...$SHA" --paginate --jq '.files[].filename' 2>/dev/null) || files=""
           fi
+          # The compare API lists at most 300 files; a list that long may be cut, so it counts as "unknown".
+          [ "$(printf '%s\n' "$files" | grep -c .)" -ge 300 ] && files=""
           docs='^(docs/(.*\.md|.*\.json)$|community/|[A-Za-z_-]+\.md$|LICENSE$|NOTICE$|\.github/(ISSUE_TEMPLATE/|PULL_REQUEST_TEMPLATE\.md$|roadmap\.json$|dependabot\.yml$))'
           app=true
           if [ -n "$files" ] && ! echo "$files" | grep -qvE "$docs"; then app=false; fi
