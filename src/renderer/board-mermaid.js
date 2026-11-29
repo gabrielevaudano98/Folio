@@ -47,8 +47,8 @@ export function parseMermaid(text) {
   let direction = 'TB', title = '', description = '', started = false;
   const add = (id, shape, label, line) => {
     const n = nodes.get(id);
-    if (n) { if (shape) { n.shape = shape; n.label = label; } return n; }
-    const fresh = { id, shape: shape || 'rect', label: label ?? id, parent: stack.at(-1)?.id || null, line };
+    if (n) { if (shape) { n.shape = shape; n.label = label; delete n.implicit; } return n; }
+    const fresh = { id, shape: shape || 'rect', label: label ?? id, parent: stack.at(-1)?.id || null, line, ...(shape ? {} : { implicit: true }) };
     nodes.set(id, fresh); return fresh;
   };
   const sts = statements(text);
@@ -167,7 +167,8 @@ export function boardFromMermaid(source, { title = '' } = {}) {
 
 /**
  * Operations that make an existing board's code match an imported Mermaid diagram, merging by id: shapes with the same
- * id keep their position and style, new ones arrive auto. With replace: true, code elements missing from the import go.
+ * id keep their position and style (and, when the import only names them in a connection, their kind, label and
+ * container too), new ones arrive auto. With replace: true, code elements missing from the import go.
  */
 export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   const ops = [];
@@ -176,7 +177,9 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   const order = [...parsed.nodes].sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0));
   for (const n of order) {
     const h = have.get(n.id);
-    if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}) });
+    if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}), ...(n.data ? { data: n.data } : {}) });
+    // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
+    else if (n.implicit) continue;
     else if (h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}) });
   }
   const sig = (e) => `${e.from} ${e.to}`;
@@ -187,7 +190,7 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     const take = (x) => { const l = pool.get(sig(x)); const i = l ? l.indexOf(x) : -1; if (i >= 0) l.splice(i, 1); return x; };
     if (e.id) { const hit = model.edges.find((x) => x.id === e.id); if (hit) ex = take(hit); }
     else { const hit = pool.get(sig(e))?.find((x) => !x.id || !parsed.edges.some((p) => p.id === x.id)); if (hit) ex = take(hit); }
-    if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}) });
+    if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}), ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(e.style ? { style: e.style } : {}) });
     else if (ex.op !== e.op || (ex.label || '') !== (e.label || '')) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}) });
   }
   if (replace) {

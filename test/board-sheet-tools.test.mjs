@@ -194,6 +194,22 @@ assert.equal((await run('get_board', { path: 'm.board.md' })).shapes.length, 3);
 const mer = (await run('export_board', { path: 'm.board.md', format: 'mermaid' })).text;
 for (const part of ['  a["Ask"]\n', '  b{"Ok?"}\n', '  c["Ship"]\n', '  a --> b\n', '  b -->|"yes"| c\n']) assert.ok(mer.includes(part), `${part} in ${mer}`);
 ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Mermaid back');
+// D2, DOT and JSON Canvas through MCP: detected when format is left out, merged by id, exported back
+{
+  const d2 = await run('import_diagram', { path: 'd.board.md', source: 'a: Ask\nb: Ok? {shape: diamond}\na -> b: go\nb.style.fill: red\n', mode: 'new' });
+  assert.ok(d2.report.some((r) => /styles/.test(r.reason)), JSON.stringify(d2.report));
+  assert.equal((await run('export_board', { path: 'd.board.md', format: 'd2' })).text.includes('a -> b: "go"'), true);
+  await run('import_diagram', { path: 'd.board.md', source: 'digraph { b -> c; c [label="Ship", shape=cylinder]; }', mode: 'merge' });
+  const db = await run('get_board', { path: 'd.board.md' });
+  assert.deepEqual(db.shapes.map((s) => [s.id, s.shape]).sort(), [['a', 'rect'], ['b', 'diamond'], ['c', 'cylinder']]);
+  assert.match((await run('export_board', { path: 'd.board.md', format: 'dot' })).text, /"b" -> "c"/);
+  const cv = JSON.stringify({ nodes: [{ id: 'x', type: 'text', x: 10, y: 20, width: 180, height: 60, text: 'X' }, { id: 'y', type: 'file', x: 300, y: 20, width: 180, height: 60, file: 'A.md' }], edges: [{ id: 'e', fromNode: 'x', toNode: 'y', fromSide: 'right', toSide: 'left' }] });
+  await run('import_diagram', { path: 'canvas.board.md', source: cv, mode: 'new' });
+  const back = JSON.parse((await run('export_board', { path: 'canvas.board.md', format: 'canvas' })).text);
+  assert.deepEqual(back.nodes.map((n) => [n.id, n.type, n.x, n.y, n.width, n.height]), [['x', 'text', 10, 20, 180, 60], ['y', 'file', 300, 20, 180, 60]]);
+  assert.deepEqual(back.edges, [{ id: 'e', fromNode: 'x', toNode: 'y', fromSide: 'right', toSide: 'left' }]);
+  ok('import_diagram reads D2, DOT (merged by id) and JSON Canvas without a format; export_board writes d2, dot and canvas');
+}
 // a 20-shape architecture with containers in one batch: no issues, and the diff only adds lines
 {
   files.set('arch.board.md', '# Architecture\n\n```board\n```\n');
