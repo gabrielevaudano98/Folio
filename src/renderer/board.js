@@ -1022,7 +1022,7 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
     { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
-    { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw') },
+    { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
   ]);
   function copyAs(writer, name) {
     const r = writer(model);
@@ -1030,9 +1030,9 @@ export function mountBoard(host, ctx) {
     ctx.toast(r.warnings.length ? tr('board.copied-as-warn', { format: name, warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.copied-as', { format: name }));
   }
   /** a file in another tool's format; what it cannot hold is named in the toast */
-  async function exportFile(ext, writer, name) {
-    // these formats hold shapes: a board of drawings alone has nothing to write
-    if (!model.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
+  async function exportFile(ext, writer, name, { pens = false } = {}) {
+    // these formats hold shapes, so a board of drawings alone has nothing to write; Excalidraw also holds pen strokes
+    if (!model.nodes.length && !(pens && model.drawings.some((d) => d.kind === 'pen'))) return ctx.toast(tr('board.the-board-is-empty'));
     try {
       const out = await writer(model);
       const r = await ctx.saveBinary(ext, new TextEncoder().encode(out.text));

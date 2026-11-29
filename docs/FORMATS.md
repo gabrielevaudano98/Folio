@@ -432,7 +432,7 @@ layer drafts hidden
   - freehand strokes, lines and unbound arrows as pen strokes in the drawing layer;
   - stroke and background colours other than the defaults.
 
-  Images (drawn as empty rectangles), rotation and groups (they have no box) are listed in the report.
+  Images (drawn as empty rectangles), rotation, groups (they have no box) and dotted arrows (drawn dashed: a board connector is solid or dashed) are listed in the report.
 
   *Excalidraw (.excalidraw)* in Export, and `export_board` "excalidraw", write:
   - shapes with their label as bound text;
@@ -440,7 +440,7 @@ layer drafts hidden
   - top-level containers as frames (a nested container becomes a rectangle, with a warning);
   - pen strokes as freedraw.
 
-  Kinds Excalidraw lacks become rectangles, with a warning.
+  Kinds Excalidraw lacks become rectangles, with a warning. A board of pen strokes alone can be exported too.
 - All five merge by id like Mermaid (pen strokes from Excalidraw are added once, by id): shapes with the same id keep their position and style, and a shape the import only names in a connection (`a --> b`, `a -> b` in DOT or D2) keeps its kind, label and container too. `import_diagram` detects the format when `format` is left out (JSON with `elements` is Excalidraw and with `nodes` JSON Canvas, then `<mxfile`, `<mxGraphModel` or an SVG whose `content` holds one, then `graph {`, then a Mermaid header, then D2; when none matches, text Mermaid cannot read but D2 can, such as `a: Start` lines, is D2). Pasting on the canvas uses the strict detection only. A connector matched by its `=id` takes the import's ends, kind and label. In Mermaid, a node named inside a subgraph belongs to it even when it was first named outside any.
 - **Not in the format, on purpose.** No includes, macros, variables or loops: a board is data a reader can follow line by line.
 ## Charts

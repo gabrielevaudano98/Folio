@@ -1958,6 +1958,17 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const XB2 = loadBoard(F.boardFromImport(I.parseExcalidraw(xs.text)).text).model;
     assert.equal(geo(XB2), geo(XB), 'Excalidraw out and back in keeps the board');
     assert.equal(I.boardToExcalidraw(XB2).text, xs.text);
+    // label elements never take an id the scene already uses (a shape named a_label, an arrow, another label)
+    {
+      const CB = loadBoard('# L\n\n```board\na: rect "A"\na_label: rect "B"\na -> a_label "go" =a_label_2\n```\n').model;
+      const ids = JSON.parse(I.boardToExcalidraw(CB).text).elements.map((e) => e.id);
+      assert.equal(new Set(ids).size, ids.length, ids.join(' ')); assert.deepEqual(ids, ['a', 'a_label_3', 'a_label', 'a_label_label', 'a_label_2', 'a_label_2_label']);
+    }
+    // a board of pen strokes alone still makes a scene (Excalidraw holds freehand)
+    assert.deepEqual(JSON.parse(I.boardToExcalidraw({ ...XB, nodes: [], edges: [] }).text).elements.map((e) => e.type), ['freedraw', 'freedraw']);
+    // a dotted arrow has no board equivalent: drawn dashed, and the report says so
+    const dotted = I.parseExcalidraw({ elements: [...scene.elements.filter((e) => e.id !== 'a1'), { ...scene.elements.find((e) => e.id === 'a1'), strokeStyle: 'dotted' }] });
+    assert.equal(dotted.edges[0].op, '..|>'); assert.ok(dotted.report.some((r) => r.text === 'a1' && /dotted arrow is drawn dashed/.test(r.reason)));
     // HTML labels: markup goes in one scan, so nested or broken tags cannot leave a tag behind
     for (const [html, text] of [['<scr<script>ipt>alert(1)</script>', 'ipt>alert(1)'], ['<b>a</b><br>b<div>c</div>', 'a\nbc'], ['x<<img src=x onerror=1>>y', 'x>y'], ['a<script', 'a'], ['&lt;b&gt; &amp; 1', '<b> & 1']]) assert.equal(I.htmlText(html), text, html);
     for (const p of ['<scr<script>ipt>', '<<script>script>', '<sc<!-- -->ript>', '<</script>/script>']) assert.ok(!/<\s*\/?\s*script/i.test(I.htmlText(p)), p);

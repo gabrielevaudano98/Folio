@@ -313,6 +313,7 @@ export function parseExcalidraw(source) {
     const from = idOf.get(String(e.startBinding?.elementId)), to = idOf.get(String(e.endBinding?.elementId));
     if (e.type === 'arrow' && from && to) {
       const dashed = e.strokeStyle === 'dashed' || e.strokeStyle === 'dotted';
+      if (e.strokeStyle === 'dotted') report.push({ line: 0, text: String(e.id), reason: 'a dotted arrow is drawn dashed (a board connector is solid or dashed)' });
       const sh = e.startArrowhead || null, eh = e.endArrowhead || null;
       let a = from, b = to, op;
       if (sh && eh) op = '<->';
@@ -370,6 +371,9 @@ export function boardToExcalidraw(model) {
   const elements = [], bound = new Map();
   const bind = (id, b) => { (bound.get(id) || bound.set(id, []).get(id)).push(b); };
   const ids = uniqueEdgeIds(m, 'a');
+  // a label's own element id: unique against every id in the scene (shapes, arrows, pen strokes and other labels)
+  const usedIds = new Set([...m.nodes.map((n) => n.id), ...ids, ...(model.drawings || []).map((d) => d.id)]);
+  const labelId = (owner) => { let id = `${owner}_label`, k = 2; while (usedIds.has(id)) id = `${owner}_label_${k++}`; usedIds.add(id); return id; };
   const order = [...m.nodes].sort((a, b) => (isBox(b) ? 1 : 0) - (isBox(a) ? 1 : 0));
   for (const n of order) {
     const frameId = frameOf(n.id), colour = { ...(HEX.test(String(n.style?.stroke || '')) ? { strokeColor: n.style.stroke } : {}), ...(HEX.test(String(n.style?.fill || '')) ? { backgroundColor: n.style.fill } : {}) };
@@ -381,7 +385,7 @@ export function boardToExcalidraw(model) {
     const type = ['ellipse', 'circle'].includes(n.shape) ? 'ellipse' : n.shape === 'diamond' ? 'diamond' : 'rectangle';
     if (!['rect', 'rounded', 'ellipse', 'circle', 'diamond'].includes(n.shape) && !isBox(n)) warnings.push(`${n.id}: ${n.shape} drawn as a rectangle`);
     elements.push(el(n.id, type, n.x, n.y, n.w, n.h, { ...colour, frameId, link, roundness: n.shape === 'rounded' ? { type: 3 } : null }));
-    if (label) { const tid = `${n.id}_label`; elements.push(text(tid, label, n.x + n.w / 2, n.y + n.h / 2, n.id, frameId)); bind(n.id, { type: 'text', id: tid }); }
+    if (label) { const tid = labelId(n.id); elements.push(text(tid, label, n.x + n.w / 2, n.y + n.h / 2, n.id, frameId)); bind(n.id, { type: 'text', id: tid }); }
   }
   // an arrow runs between the two shapes' borders, on the line joining their centres
   const clip = (n, tx, ty) => {
@@ -397,7 +401,7 @@ export function boardToExcalidraw(model) {
     const id = ids[i], colour = HEX.test(String(e.style?.stroke || '')) ? { strokeColor: e.style.stroke } : {};
     elements.push(el(id, 'arrow', sx, sy, Math.abs(ex - sx), Math.abs(ey - sy), { ...colour, strokeStyle: e.line === 'dotted' ? 'dotted' : e.line === 'dashed' ? 'dashed' : 'solid', points: [[0, 0], [Math.round(ex - sx), Math.round(ey - sy)]], lastCommittedPoint: null, startBinding: { elementId: e.from, focus: 0, gap: 4 }, endBinding: { elementId: e.to, focus: 0, gap: 4 }, startArrowhead: headOut(e.start), endArrowhead: headOut(e.end), roundness: e.style?.route === 'curved' ? { type: 2 } : null }));
     bind(e.from, { type: 'arrow', id }); bind(e.to, { type: 'arrow', id });
-    if (e.label) { const tid = `${id}_label`; elements.push(text(tid, e.label, (sx + ex) / 2, (sy + ey) / 2, id, null)); bind(id, { type: 'text', id: tid }); }
+    if (e.label) { const tid = labelId(id); elements.push(text(tid, e.label, (sx + ex) / 2, (sy + ey) / 2, id, null)); bind(id, { type: 'text', id: tid }); }
   });
   for (const d of model.drawings || []) {
     if (d.kind !== 'pen') { warnings.push(`${d.id}: a picture is not exported`); continue; }
