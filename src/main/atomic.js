@@ -18,28 +18,57 @@ function modeFor(prev, mode) {
   return { mode: mode ?? (prev ? prev.mode & 0o7777 : undefined) };
 }
 
-/** writes data to file atomically; a symbolic link keeps pointing at its target, which receives the text */
-export async function writeAtomic(file, data, { mode } = {}) {
+/** the current text of a file through one handle (null when there is none), and its stat from the same handle */
+async function current(file, { text = false } = {}) {
+  let fh;
+  try { fh = await fs.open(file, 'r'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  try { return { stat: await fh.stat(), text: text ? await fh.readFile('utf8') : undefined }; } finally { await fh.close().catch(() => {}); }
+}
+// writes to one file from this process run one after another: an expected-text check and the rename that follows it are
+// never interleaved with another Folio write to the same file
+const queues = new Map();
+function serial(key, fn) {
+  const run = (queues.get(key) || Promise.resolve()).then(fn, fn);
+  const tail = run.catch(() => {}); queues.set(key, tail);
+  tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
+  return run;
+}
+
+/** writes data to file atomically; a symbolic link keeps pointing at its target, which receives the text.
+ *  `expect` (a string): replace the file only if it still holds exactly that text. The file is read again, through a
+ *  fresh handle, as the last step before the rename (the new text is already written and synced), so the window left is
+ *  that read and the rename; writes from Folio itself are serialised per file. A mismatch removes the temporary file and
+ *  throws an error with code CHANGED_ON_DISK. */
+export async function writeAtomic(file, data, { mode, expect } = {}) {
   const target = await fs.realpath(file).catch(async () => { // a link whose target does not exist yet still writes through to it
     const l = await fs.lstat(file).catch(() => null);
     return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
   });
-  const m = modeFor(await fs.stat(target).catch(() => null), mode);
-  if (m.readOnly) throw readOnly(target);
-  const tmp = tmpName(target);
-  const fh = await fs.open(tmp, 'w', m.mode);
-  try { await fh.writeFile(data, typeof data === 'string' ? 'utf8' : undefined); await fh.sync(); }
-  catch (e) { await fh.close().catch(() => {}); await fs.rm(tmp, { force: true }); throw e; }
-  await fh.close();
-  if (m.mode !== undefined) await fs.chmod(tmp, m.mode).catch(() => {}); // open() applies the umask
-  for (let i = 0; ; i++) {
-    try { await fs.rename(tmp, target); return; }
-    catch (e) {
-      if (BUSY.has(e.code) && i < 6) { await sleep(25 * 2 ** i); continue; } // about 1.6 s in all
-      await fs.rm(tmp, { force: true });
-      throw BUSY.has(e.code) ? busyError(target, e) : e;
+  return serial(target, async () => {
+    const m = modeFor((await current(target))?.stat ?? null, mode);
+    if (m.readOnly) throw readOnly(target);
+    const tmp = tmpName(target);
+    const fh = await fs.open(tmp, 'w', m.mode);
+    try { await fh.writeFile(data, typeof data === 'string' ? 'utf8' : undefined); await fh.sync(); }
+    catch (e) { await fh.close().catch(() => {}); await fs.rm(tmp, { force: true }); throw e; }
+    await fh.close();
+    if (m.mode !== undefined) await fs.chmod(tmp, m.mode).catch(() => {}); // open() applies the umask
+    if (typeof expect === 'string') {
+      const now = await current(target, { text: true }).catch(() => null);
+      if (now?.text !== expect) {
+        await fs.rm(tmp, { force: true });
+        throw Object.assign(new Error('CHANGED_ON_DISK: the file changed since it was read'), { code: 'CHANGED_ON_DISK' });
+      }
     }
-  }
+    for (let i = 0; ; i++) {
+      try { await fs.rename(tmp, target); return; }
+      catch (e) {
+        if (BUSY.has(e.code) && i < 6) { await sleep(25 * 2 ** i); continue; } // about 1.6 s in all
+        await fs.rm(tmp, { force: true });
+        throw BUSY.has(e.code) ? busyError(target, e) : e;
+      }
+    }
+  });
 }
 
 /** the same for small files written from synchronous code (settings) */

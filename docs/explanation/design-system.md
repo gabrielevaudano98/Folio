@@ -67,9 +67,10 @@ not from `tokens.css`, because a deck is content.
 
 ## Accessibility
 
-No formal WCAG level has been adopted yet; WCAG 2.2 AA is the aim. Menus, switches and listboxes carry ARIA roles; the slide canvas is operable from the keyboard with
-names announced (`test/a11y-canvas.test.mjs`); the shell is checked with axe-core for serious and critical violations (`test/a11y-ui.test.mjs`). Known gaps:
-the board canvas and the sheet grid ([#6](https://github.com/gabrielevaudano98/folio/issues/6)).
+WCAG 2.2 AA is the aim. Menus, switches and listboxes carry ARIA roles; the slide canvas and the board canvas
+are operable from the keyboard with names announced and no keyboard trap (`test/a11y-canvas.test.mjs`,
+`test/a11y-board-sheet.test.mjs`); the shell, the board and the spreadsheet are checked with axe-core for serious and critical
+violations (`test/a11y-ui.test.mjs`). The audit per criterion, and what is still open, is in [accessibility](accessibility.md).
 
 ## How to check a change
 

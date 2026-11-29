@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, applyEdgeStyle, autoLayout } from '../src/renderer/board-core.js';
 import { parseWorkbook, serializeWorkbook, evaluator, shiftFormula } from '../src/renderer/sheet-core.js';
+import { readCell, writeText, cellValue } from '../src/sheets/core/cell-text.js';
 import { findRefs, resolveTarget, rewriteRefs } from '../src/renderer/refs-syntax.js';
 import { resolveRef } from '../src/renderer/refs.js';
 import { parseDeck, splitSlides, joinDeck, setDirective, setNotes, parseFrontmatter, zoomTarget, relocateSlide } from '../src/renderer/slides-core.js';
@@ -61,6 +62,13 @@ assert.equal(ev.value(5, 7), 28050); assert.equal(ev.value(6, 7), 'Over budget')
 const rates = evaluator(wb.filter((b) => b.type === 'sheet')[1]); assert.equal(rates.value(1, 2), 600); ok('sheet-md VLOOKUP');
 assert.equal(shiftFormula('=SUM(A1:B2)+$C$3', 2, 1), '=SUM(B3:C4)+$C$3'); ok('formula references shift, locked ones stay');
 const cyc = evaluator({ rows: [['=B1', '=A1']] }); assert.equal(cyc.value(0, 0), '#CYCLE!'); ok('circular references are caught');
+{
+  const cases = [['42', 42], ["'42", '42'], ['TRUE', true], ["'TRUE", 'TRUE'], ["'=A1", '=A1'], ["'hello", "'hello"], ["''42", "'42"], ['&#32;x&#32;', ' x '], ['a&lt;br>b', 'a<br>b'], ['a<br>b', 'a\nb'], ['R&amp;amp;D', 'R&amp;D']];
+  for (const [raw, want] of cases) assert.deepEqual(cellValue(raw), want, raw);
+  for (const t of ['42', 'TRUE', '=A1', ' x ', '\ttab', 'a<br>b', 'a\nb', "'42", "'hello", 'R&amp;D', '&#169;', '']) { const w = writeText(t); assert.equal(t === '' ? '' : readCell(w).v, t, JSON.stringify(t)); assert.equal(w.trim(), w); }
+  const ev2 = evaluator({ rows: [["'42", '=A1&"x"', '&#32;pad']] }); assert.equal(ev2.value(0, 0), '42'); assert.equal(ev2.value(0, 2), ' pad');
+  ok('sheet-md cell text: apostrophe keeps text as text, entities keep blanks and a literal <br>');
+}
 
 // slides
 const deckText = fx('Pitch.slides.md');
@@ -222,6 +230,30 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
   }
   ok(`page corpus (${corpus.length} files): opening is byte-identical, editing a paragraph rewrites only that paragraph`);
 
+  { // a CRLF page stays CRLF: what the editor writes (an edited, inserted or re-serialized block) uses the page's line ending
+    const page = '# Title\r\n\r\nFirst para.\r\n\r\n- one\r\n- two\r\n\r\nLast para.\r\n';
+    const { m, doc, kids } = open(page);
+    assert.equal(codec.save(m, doc), page, 'opening a CRLF page changes nothing');
+    const edited = kids.slice(); edited[1] = para('First edited.');
+    assert.equal(codec.save(m, withKids(edited)), page.replace('First para.', 'First edited.'));
+    const added = [...kids.slice(0, 3), para('Inserted.'), ...kids.slice(3)];
+    assert.equal(codec.save(m, withKids(added)), page.replace('- two\r\n\r\n', '- two\r\n\r\nInserted.\r\n\r\n'));
+    const tail = [...kids, para('New last.')];
+    assert.equal(codec.save(m, withKids(tail)), page + '\r\nNew last.\r\n');
+    m.orig = null; const all = codec.save(m, withKids(kids.map((k) => schema.nodeFromJSON(k.toJSON()))));
+    assert.ok(!/(^|[^\r])\n/.test(all), 'an unbound save writes CRLF too: ' + JSON.stringify(all));
+    // an edited fenced code block keeps its own fence and info string, and the page's CRLF inside and around it
+    const fenced = '# Code\r\n\r\n~~~~js title="a.js"\r\nconst a = 1;\r\n~~~~\r\n\r\nAfter.\r\n';
+    const fc = open(fenced); const at = fc.kids.findIndex((x) => x.type.name === 'codeBlock'); assert(at >= 0);
+    const ek = fc.kids.map((x, i) => (i === at ? schema.node('codeBlock', x.attrs, [schema.text('const a = 2;\nconst b = 3;')]) : x));
+    assert.equal(codec.save(fc.m, withKids(ek)), fenced.replace('const a = 1;\r\n', 'const a = 2;\r\nconst b = 3;\r\n'));
+    // a page with mixed endings is not converted: the editor's own text keeps LF, as before
+    const mixed = '# T\r\n\r\nA.\n\nB.\r\n';
+    const mx = open(mixed); const e2 = mx.kids.slice(); e2[1] = para('A2.');
+    assert.equal(codec.save(mx.m, withKids(e2)), '# T\n\nA2.\n\nB.\r\n');
+  }
+  ok('a CRLF page keeps CRLF when a paragraph is edited, inserted or the page is written whole');
+
   // W2-B: a date mention with a time, an end or a reminder is plain text after the day link: lossless, editable, and rewriting
   // the paragraph writes the same characters back (Folio writes →; a hand-typed -> is read, see FORMATS.md)
   {
@@ -246,6 +278,36 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
   const kinds = new Set(); st.doc.descendants((n) => { kinds.add(n.type.name + (n.attrs?.heading ? n.attrs.heading : '')); });
   for (const k of ['breadcrumb', 'toc', 'blockquote', 'details', 'details2', 'columns', 'column', 'pageBreak']) assert(kinds.has(k), k);
   ok('toggles, toggle headings, columns, contents, breadcrumb, page breaks and callouts are editable blocks');
+  { // wave 3: more than five columns are an editable block (up to eight), round-trip byte for byte; nine stay as written
+    const cols = (n) => `:::: columns\n${Array.from({ length: n }, (_, i) => `::: column\nC${i + 1}\n:::`).join('\n')}\n::::\n`;
+    for (const n of [6, 8]) { const o = open(cols(n)); assert(!o.m.blocks.some((b) => b.raw), String(n)); assert.equal(o.kids[0].type.name, 'columns'); assert.equal(o.kids[0].childCount, n); assert.equal(codec.save(o.m, o.doc), cols(n)); }
+    const six = open(cols(6)); const c = six.kids[0]; const next = c.copy(c.content.replaceChild(5, schema.node('column', null, [para('Changed')])));
+    assert.equal(codec.save(six.m, withKids([next])), cols(6).replace('C6', 'Changed'));
+    const nine = open(cols(9)); assert(nine.m.blocks[0].raw); assert.equal(codec.save(nine.m, nine.doc), cols(9));
+    ok('six to eight columns are editable and round-trip; an edit rewrites only that row; nine columns stay as written');
+  }
+  { // wave 3: text direction per block, {dir=rtl} after a paragraph (with alignment {align=right dir=rtl}) or a heading
+    const src = '# Title\n\nمرحبا بالعالم\n{dir=rtl}\n\nשלום\n{align=center dir=rtl}\n\n## כותרת {dir=rtl}\n\nCentred\n{align=center}\n\nPlain line\n';
+    const o = open(src); assert(!o.m.blocks.some((b) => b.raw), o.m.blocks.filter((b) => b.raw).map((b) => b.src).join('|'));
+    assert.deepEqual(o.kids.map((k) => [k.attrs.dir ?? null, k.attrs.textAlign ?? null]), [[null, null], ['rtl', null], ['rtl', 'center'], ['rtl', null], [null, 'center'], [null, null]]);
+    assert.equal(codec.save(o.m, o.doc), src);
+    const k = o.kids.slice(); k[5] = k[5].type.create({ ...k[5].attrs, dir: 'rtl' }, k[5].content);
+    assert.equal(codec.save(o.m, withKids(k)), src.replace('Plain line\n', 'Plain line\n{dir=rtl}\n'));
+    const k2 = o.kids.slice(); k2[1] = k2[1].type.create({ ...k2[1].attrs, dir: null }, k2[1].content);
+    assert.equal(codec.save(o.m, withKids(k2)), src.replace('مرحبا بالعالم\n{dir=rtl}', 'مرحبا بالعالم'));
+    const h = markdownIt.render(src); assert.match(h, /<p dir="rtl"[^>]*>مرحبا/); assert.match(h, /<p data-align="center" dir="rtl"[^>]*>שלום/); assert.match(h, /<h2[^>]*dir="rtl"[^>]*>כותרת<\/h2>/); assert.doesNotMatch(h, /\{dir=/);
+    assert.equal(portableMarkdown(src), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n');
+    assert.equal(portableMarkdown(src.replace(/\n/g, '\r\n')), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n'.replace(/\n/g, '\r\n'));
+    ok('text direction {dir=rtl} (alone or with {align=…}) round-trips, edits only its block, reads in the Read view and leaves portable Markdown');
+  }
+  { // wave 3: a bookmark's fetched title and description are the link's text and Markdown title
+    const src = '# Title\n\n[https://site.com/a](https://site.com/a)\n';
+    const o = open(src); const s = o.kids[1].type.schema; const link = o.kids[1].firstChild.marks.find((m) => m.type.name === 'link');
+    const k = o.kids.slice(); k[1] = k[1].type.create(k[1].attrs, s.text('Site page', [s.marks.link.create({ ...link.attrs, title: 'What it is about' })]));
+    const out = codec.save(o.m, withKids(k)); assert.equal(out, '# Title\n\n[Site page](https://site.com/a "What it is about")\n');
+    const back = open(out); assert.equal(codec.save(back.m, back.doc), out); assert.equal(back.kids[1].firstChild.marks.find((m) => m.type.name === 'link').attrs.title, 'What it is about');
+    ok('a bookmark with its fetched title and description is written [Title](url "Description") and round-trips');
+  }
   { // F1: formatting in a toggle title is written as inline HTML inside <summary> and comes back as marks
     const lit = '<details>\n<summary>**Bold** title</summary>\n\nBody text\n\n</details>\n';
     const l = open(lit); assert.equal(l.kids[0].child(0).textContent, '**Bold** title'); assert.equal(codec.save(l.m, l.doc), lit);
@@ -903,6 +965,130 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   assert.equal(Object.keys(M.TRANSITIONS).length >= 24, true); for (const t of Object.keys(M.TRANSITIONS)) assert.equal(M.transitionFrames(t).length, 2); for (const e of Object.keys(M.EFFECTS)) assert(M.keyframes(M.parseAnim(`#x ${e}`)).length >= 2); ok('24+ transitions and every effect have keyframes');
 }
 
+// incremental lists (Marp fragmented lists) and Marp transition names (#9)
+{
+  const M = await import('../src/renderer/slides-motion.js');
+  const { fragmentCount } = await import('../src/renderer/slides-core.js');
+  const src = '---\nmarp: true\ntransition: push\n---\n\n# Steps\n\n* one\n* two\n  * two, deeper\n\n- not built\n\n1) first\n2) second\n\n1. not built\n\n::: box #b x=80 y=80 w=400 h=200\n* in a box\n:::\n\n---\n\n<!-- _transition: iris-in 1s -->\n\n```\n* code is text\n```\n\n<!-- master -->\n';
+  const d = parseDeck(src);
+  assert.deepEqual(d.slides.map(fragmentCount), [6, 0]); ok('fragmented lists: * bullets and 1) numbers build (nested ones too, in boxes too); -, + and 1. lists and code do not');
+  const fm0 = parseFrontmatter(src); assert.equal(joinDeck(fm0.raw, splitSlides(fm0.body)), src); ok('a deck with fragmented lists and Marp transitions round-trips byte for byte');
+  const builds = M.withFragments(d.slides[0].animations, 6); assert.equal(builds[0].target, M.FRAGMENTS); assert.equal(builds[0].effect, 'appear'); assert.equal(M.withFragments([], 0).length, 0);
+  assert.equal(M.buildSteps(M.withFragments([M.parseAnim('#b fade-in')], 3), (a) => (a.target === M.FRAGMENTS ? 3 : 1)).length, 4); ok('fragmented items build one per click before the slide\'s own animation lines');
+  assert.deepEqual(M.hiddenAtStart(builds).map((a) => a.target), [M.FRAGMENTS]); ok('fragmented items start hidden');
+  assert.deepEqual(M.parseTransition(d.global.transition), { name: 'push-left', duration: 0.5 }); assert.equal(d.slides[1].transition, 'iris-in 1s'); assert.deepEqual(M.parseTransition(d.slides[1].transition), { name: 'iris', duration: 1 });
+  for (const [marp, folio] of Object.entries(M.MARP_TRANSITIONS)) { assert(M.TRANSITIONS[folio], `${marp} maps to a Folio transition`); assert.equal(M.parseTransition(marp).name, folio); }
+  assert.equal(M.parseTransition('no-such-thing').name, 'fade'); ok('Marp transition names (push, cover, iris-in, …) and _transition play as the nearest Folio transition; unknown names fade');
+  const PM = await import('../src/renderer/slides-pptx-motion.js');
+  const O = await import('../src/renderer/slides-objects.js');
+  assert.deepEqual(O.listMarkers('* a\n  * b\n1) c'), { bullet: '*', ordered: ')' }); assert.deepEqual(O.listMarkers('- a\n* b\n1. c\n2) d'), { bullet: 'mixed', ordered: 'mixed' }); assert.deepEqual(O.listMarkers('Text *em* here'), { bullet: null, ordered: null });
+  assert.equal(O.keepMarkers('- a\n  - b\n\n1. c\n2. d\n\n- new', { bullet: '*', ordered: ')' }), '* a\n  * b\n\n1) c\n2) d\n\n* new'); assert.equal(O.keepMarkers('- a\n1. b', { bullet: '-', ordered: '.' }), '- a\n1. b'); ok('the on-canvas editor keeps * and 1) markers of a box that builds; mixed markers are detected');
+  assert.equal(PM.transitionXml('wipe 0.3s'), '<p:transition spd="fast"><p:wipe dir="l"/></p:transition>'); ok('a Marp transition exports as the matching PowerPoint transition');
+  const X = await import('../src/renderer/slides-pptx.js');
+  const runs = [{ text: 'Title', options: { breakLine: true } }, { text: 'one', options: { _frag: 1, breakLine: true } }, { text: 'two ', options: { _frag: 2 } }, { text: 'bold', options: { _frag: 2, bold: true, breakLine: true } }, { text: 'line', options: { _frag: 3, breakLine: true } }, { text: 'wrapped', options: { _frag: 3, breakLine: true } }, { text: 'plain', options: {} }];
+  assert.deepEqual(X.fragmentRanges(runs), [[1, 1], [2, 2], [3, 4]]); assert(runs.every((r) => !('_frag' in r.options))); ok('fragmented items map to the PowerPoint paragraphs pptxgenjs writes (runs and line breaks counted), and the marks come off');
+  const slideXml = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p><a:r><a:t>T</a:t></a:r></a:p><a:p></a:p><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="!!b"/></p:nvSpPr><p:txBody><a:p></a:p></p:txBody></p:sp>';
+  const ft = PM.fragmentTargets(slideXml, [{ name: 'folio-body', ranges: [[1, 1], [2, 2]] }, { name: '!!b', ranges: [[0, 0]] }, { name: 'missing', ranges: [[0, 0]] }]);
+  assert.deepEqual(ft, [{ spid: '2', paras: 3, pick: [[1, 1], [2, 2]] }, { spid: '5', paras: 1, pick: [[0, 0]] }]);
+  const tx = PM.timingXml(M.withFragments([M.parseAnim('#b pulse')], 3), { ...PM.shapeIndex(slideXml), [M.FRAGMENTS]: ft });
+  assert.deepEqual([...tx.matchAll(/<p:pRg st="(\d+)" end="(\d+)"\/>/g)].map((m) => [+m[1], +m[2], m.index]).map(([a, b]) => [a, b]), [[1, 1], [2, 2], [0, 0]]);
+  assert.equal((tx.match(/nodeType="clickEffect"/g) || []).length, 4); assert.match(tx, /<p:bldP spid="2" grpId="0" build="p"/); ok('PowerPoint export: each fragmented item is its own click, by paragraph, before the slide\'s animations');
+}
+
+// rulers and Place: a block of the slide text becomes a free box in one minimal edit (#92)
+{
+  const { flowBlocks, placeFlowBlock } = await import('../src/renderer/slides-core.js');
+  const chunk = '\n<!-- layout: title -->\n# Big title <!-- note -->\n\nIntro line\n\n- One\n- Two\n\n::: box #a x=1 y=2 w=3 h=4\nIn a box\n:::\n\n> Quote\n';
+  const bl = flowBlocks(chunk);
+  assert.deepEqual(bl.map((b) => [b.k, b.type, b.from, b.to, b.clean]), [[0, 'heading', 2, 2, true], [1, 'paragraph', 4, 4, true], [2, 'bullet_list', 6, 7, true], [3, 'blockquote', 13, 13, true]]);
+  ok('flowBlocks finds the top-level blocks of the slide text and their lines, skipping directives and placed objects');
+  const placed = placeFlowBlock(chunk, 2, { x: 80.4, y: 200, w: 400, h: 90.6 });
+  assert.equal(placed, '\n<!-- layout: title -->\n# Big title <!-- note -->\n\nIntro line\n\n::: box #a x=1 y=2 w=3 h=4\nIn a box\n:::\n\n> Quote\n\n::: box #box-1 x=80 y=200 w=400 h=91\n- One\n- Two\n:::\n');
+  ok('Place moves the block\'s lines unchanged into a new ::: box at whole pixels; the rest of the slide is byte-identical');
+  assert.equal(placeFlowBlock(chunk, 0, { x: 0, y: 0, w: 10, h: 10 }, { align: 'center' }).match(/::: box #box-1 .*\n# Big title <!-- note -->\n:::/)[0].split('\n')[0], '::: box #box-1 x=0 y=0 w=10 h=10 align=center');
+  const deck = '---\nmarp: true\n---\n\n' + placed; const fm = parseFrontmatter(deck); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), deck);
+  assert.deepEqual(parseDeck(deck).slides[0].objects.map((o) => o.id), ['a', 'box-1']); ok('a placed block round-trips and parses as a box; alignment is carried as align=');
+  const mixed = 'Text\n::: box #x x=0 y=0 w=1 h=1\nB\n:::\nmore text';
+  assert.deepEqual(flowBlocks(mixed).map((b) => [b.from, b.to, b.clean]), [[0, 4, false]]); assert.equal(placeFlowBlock(mixed, 0, { x: 0, y: 0, w: 1, h: 1 }), mixed);
+  assert.equal(placeFlowBlock(chunk, 9, { x: 0, y: 0, w: 1, h: 1 }), chunk); ok('a block that shares lines with a placed object (or does not exist) is left alone');
+  const { withoutComments } = await import('../src/renderer/slides-core.js');
+  assert.equal(withoutComments('a <!-- x --> b <!--y-->c'), 'a  b c'); assert.equal(withoutComments('no comments'), 'no comments');
+  for (const tricky of ['a <!-- open', '<!<!-- x -->-- y', '<!--<!-- x -->', 'x <!-- a --> <!-- b']) assert.equal(withoutComments(tricky), tricky === '<!--<!-- x -->' ? '' : null, tricky);
+  const sneaky = '\n# Title <!-- note\n\nText\n'; assert(!flowBlocks(sneaky).some((b) => b.clean && b.from <= 1 && b.to >= 1)); assert.equal(placeFlowBlock(sneaky, 0, { x: 0, y: 0, w: 1, h: 1 }), sneaky);
+  ok('comments are taken out one at a time up to the first -->; a line left with an open or rebuilt <!-- is never treated as plain text, so it is not moved');
+}
+
+// per-word colour and size, WordArt-style effects and text columns (#93)
+{
+  const SP = await import('../src/renderer/slides-span.js');
+  assert.deepEqual(SP.parseSpanAttrs('color=red bg=yellow'), { color: 'red', bg: 'yellow' }); // the page syntax, unchanged
+  assert.deepEqual(SP.parseSpanAttrs('size=48 color=#0a5c36 outline=#111,2 glow=yellow,10 text-shadow=soft gradient=red,blue,45'), { size: '48', color: '#0a5c36', outline: '#111,2', glow: 'yellow,10', 'text-shadow': 'soft', gradient: 'red,blue,45' });
+  for (const bad of ['foo=1', 'color=rebeccapurple', 'size=big', 'size=1000', 'outline=#111,2,3', 'gradient=red', 'text-shadow=huge', 'color=red color=blue', 'color=red;x:1', '']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
+  ok('a styled word takes the page keys (color, bg) and more (size, outline, glow, text-shadow, gradient); anything unknown or malformed is plain text');
+  assert.deepEqual(SP.spanCss({ color: 'red', size: '48' }), ['color:var(--content-red)', '-webkit-text-fill-color:currentColor', 'font-size:48px']); assert.equal(SP.colorCss('blue', true), 'var(--content-blue-bg)');
+  const fx = SP.effectCss({ outline: '#111,3', glow: 'yellow', 'text-shadow': 'hard', gradient: 'red,#00f' });
+  assert.deepEqual(fx.css, ['-webkit-text-stroke:3px #111', 'paint-order:stroke fill', 'text-shadow:0 0 10px var(--content-yellow), 0 0 20px var(--content-yellow), 3px 3px 0 rgba(0,0,0,.85)']);
+  assert.equal(fx.grad, 'linear-gradient(90deg, var(--content-red), #00f)'); assert.equal(SP.columnsCss({ columns: '3', gap: '20' }), 'column-count:3;column-gap:20px'); assert.equal(SP.columnsCss({ columns: '1' }), null);
+  ok('author colours are --content-* tokens; effects become text-stroke, text-shadow and a clipped gradient; columns=N gap= become CSS columns');
+  const src = '---\nmarp: true\n---\n\n# A [big]{size=96 color=red} word, [this]{color=blue bg=yellow} and [x]{nope=1}\n\n::: box #art x=80 y=300 w=700 h=160 outline=#111,2 gradient=red,blue,90 columns=2 gap=24 text-shadow=soft glow=pink,8\nWord[Art]{gradient=green,purple}\n:::\n';
+  const fm = parseFrontmatter(src); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), src);
+  const art = parseDeck(src).slides[0].objects[0]; assert.deepEqual([art.attrs.outline, art.attrs.gradient, art.attrs.columns, art.attrs['text-shadow'], art.attrs.glow], ['#111,2', 'red,blue,90', '2', 'soft', 'pink,8']);
+  const moved = setObjectAttrs(splitSlides(fm.body)[0], 0, { x: 100 }); assert.match(moved, /^::: box #art x=100 y=300 w=700 h=160 outline=#111,2 gradient=red,blue,90 columns=2 gap=24 text-shadow=soft glow=pink,8$/m);
+  ok('a deck with styled words, box effects and columns round-trips byte for byte; moving the box keeps every attribute');
+  const { SlideSpan } = await import('../src/renderer/slides-text.js');
+  const StarterKit = (await import('@tiptap/starter-kit')).default; const Highlight = (await import('@tiptap/extension-highlight')).default;
+  const ext = [StarterKit.configure({ codeBlock: false }), Highlight, SlideSpan]; const mgr = new MarkdownManager({ extensions: ext, markedOptions: { gfm: true } });
+  const viaEditor = (m) => mgr.serialize(getSchema(ext).nodeFromJSON(mgr.parse(m)).toJSON());
+  for (const m of ['A [big **bold**]{size=72 color=red} word', '- [one]{gradient=red,blue,0 outline=#111,2}\n- two', '[a]{color=red} and [b]{glow=yellow,10 size=40}']) assert.equal(viaEditor(m), m);
+  ok('the on-canvas text editor keeps styled words exactly as written (keys in their order)');
+  const X = await import('../src/renderer/slides-pptx.js');
+  assert.deepEqual(X.parseTextShadow('rgb(255, 204, 0) 0px 0px 12px, rgba(0, 0, 0, 0.85) 3px 3px 0px'), [{ color: 'rgb(255, 204, 0)', x: 0, y: 0, blur: 12 }, { color: 'rgba(0, 0, 0, 0.85)', x: 3, y: 3, blur: 0 }]);
+  assert.deepEqual(X.parseLinearGradient('linear-gradient(45deg, oklch(0.5 0.17 25), rgb(0, 0, 255) 100%)'), { angle: 45, stops: ['oklch(0.5 0.17 25)', 'rgb(0, 0, 255)'] });
+  const rpr = '<a:r><a:rPr lang="x-fx-1" altLang="en-US" sz="2400" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln><a:solidFill><a:srgbClr val="000000"/></a:solidFill><a:effectLst><a:glow rad="1"><a:srgbClr val="FFCC00"/></a:glow></a:effectLst><a:latin typeface="Inter"/></a:rPr><a:t>Hi</a:t></a:r><a:rPr lang="x-fx-2" altLang="en-US" dirty="0"/>';
+  const done = X.applyTextFx(rpr, { 1: { gradient: { angle: 180, stops: ['FF0000', '0000FF'] }, shadow: { color: '000000', alpha: 0.5, blur: 4, dist: 2, dir: 90 } } });
+  assert.equal(done, '<a:r><a:rPr lang="en-US" sz="2400" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln><a:gradFill rotWithShape="1"><a:gsLst><a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs></a:gsLst><a:lin ang="5400000" scaled="0"/></a:gradFill><a:effectLst><a:glow rad="1"><a:srgbClr val="FFCC00"/></a:glow><a:outerShdw blurRad="38100" dist="19050" dir="5400000" algn="ctr" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="50000"/></a:srgbClr></a:outerShdw></a:effectLst><a:latin typeface="Inter"/></a:rPr><a:t>Hi</a:t></a:r><a:rPr lang="en-US" dirty="0"/>');
+  ok('PowerPoint export: a gradient fill replaces the run colour and a shadow joins the glow, in schema order; markers come off');
+  const sp = '<p:sp><p:nvSpPr><p:cNvPr id="4" name="!!cols"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square" rtlCol="0"></a:bodyPr></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="other"/></p:nvSpPr><p:txBody><a:bodyPr wrap="square"/></p:txBody></p:sp>';
+  assert.equal(X.applyColumns(sp, [{ name: '!!cols', n: 2, gap: 24 }]), sp.replace('<a:bodyPr wrap="square" rtlCol="0">', '<a:bodyPr wrap="square" rtlCol="0" numCol="2" spcCol="228600">'));
+  ok('PowerPoint export: text columns are numCol and spcCol on the box\'s text body');
+}
+
+// review fixes on the slides leftovers (#9, #92, #93)
+{
+  const O = await import('../src/renderer/slides-objects.js'); const M = await import('../src/renderer/slides-motion.js'); const PM = await import('../src/renderer/slides-pptx-motion.js');
+  const C = await import('../src/renderer/slides-core.js'); const SP = await import('../src/renderer/slides-span.js'); const X = await import('../src/renderer/slides-pptx.js');
+  assert.deepEqual(O.listMarkers('* one\n* two\n\n- - -\n\n***\n'), { bullet: '*', ordered: null }); assert.deepEqual(O.listMarkers('> * quoted\n> - other'), { bullet: 'mixed', ordered: null });
+  ok('list markers: rules (- - -, ***) are not items; lists in quotes count');
+  assert.equal(C.fragmentCount(C.parseDeck('> * a\n> * b\n').slides[0]), 2); ok('incremental items in a quote are counted');
+  for (const bad of ['text-shadow=constructor', 'text-shadow=toString', 'gradient=red,,blue', 'gradient=,red,blue']) assert.equal(SP.parseSpanAttrs(bad), null, bad);
+  assert.deepEqual(SP.effectCss({ 'text-shadow': 'constructor' }).css, []); ok('only real effect names and complete gradients make a styled word');
+  const { SlideSpan, patchSpanAttrs } = await import('../src/renderer/slides-text.js');
+  const StarterKit = (await import('@tiptap/starter-kit')).default; const ext = [StarterKit.configure({ codeBlock: false }), SlideSpan]; const mgr = new MarkdownManager({ extensions: ext, markedOptions: { gfm: true } });
+  const viaEditor = (m) => mgr.serialize(getSchema(ext).nodeFromJSON(mgr.parse(m)).toJSON());
+  assert.equal(viaEditor('[word]{ color=red  size=40 }'), '[word]{ color=red  size=40 }'); assert.match(viaEditor('x [a\\]b]{color=red} y'), /\]\{color=red\}/);
+  assert.equal(patchSpanAttrs('color=red size=40', 'glow', 'yellow,10'), 'color=red size=40 glow=yellow,10'); assert.equal(patchSpanAttrs('size=40', 'color', 'blue'), 'size=40 color=blue'); assert.equal(patchSpanAttrs('color=red', 'color', null), '');
+  ok('the editor keeps a span\'s attribute text as written (spaces too) and finds spans with escaped brackets; a style patch keeps each run\'s other keys');
+  const one = M.withFragments([M.parseAnim('#b fade-in')], 1);
+  const tx = PM.timingXml(one, { ...PM.shapeIndex('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="5" name="!!b"/></p:nvSpPr></p:sp>'), [M.FRAGMENTS]: [{ spid: '2', paras: 2, pick: [[1, 1]] }] });
+  assert.match(tx, /<p:pRg st="1" end="1"\/>/); ok('PowerPoint export: a lone incremental item builds its own paragraph, not the whole text box');
+  const lead = M.withFragments([M.parseAnim('#a fade-in after'), M.parseAnim('#b fade-in')], 2);
+  assert.deepEqual(lead.map((a) => a.target), ['a', M.FRAGMENTS, 'b']); ok('lines that start with the slide still do; the incremental items take the clicks after them');
+  const ft = PM.fragmentTargets('<p:sp><p:nvSpPr><p:cNvPr id="2" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p></p:txBody></p:sp><p:sp><p:nvSpPr><p:cNvPr id="3" name="folio-body"/></p:nvSpPr><p:txBody><a:p></a:p><a:p></a:p></p:txBody></p:sp>', [{ name: 'folio-body', nth: 1, ranges: [[0, 0], [1, 1]] }]);
+  assert.deepEqual(ft, [{ spid: '3', paras: 2, pick: [[0, 0], [1, 1]] }]); ok('PowerPoint export: an incremental list after another frame of the same name is found by its place');
+  const ent = C.parseDeck('* one\n\n::: box #n x=0 y=0 w=10 h=10\n* a\n* b\n:::\n\n<!--\nanimate: #n fade-in\n-->\n').slides[0];
+  assert.deepEqual([...C.enteringIds(ent.animations)], ['n']); assert.equal(C.fragmentCount(ent), 1);
+  assert.equal(C.fragmentCount(C.parseDeck('* one\n* two\n\n<!--\nanimate: body fade-in\n-->\n').slides[0]), 0); ok('items inside an object that enters by animation appear with it, not one per click');
+  const crlf = '\r\n## Head\r\n\r\nText\r\n'; const placed = C.placeFlowBlock(crlf, 0, { x: 1, y: 2, w: 3, h: 4 });
+  assert.notEqual(placed, crlf); assert(!/(^|[^\r])\n/.test(placed), JSON.stringify(placed)); assert.match(placed, /::: box #box-1 x=1 y=2 w=3 h=4\r\n## Head\r\n:::/); ok('Place on a CRLF slide writes CRLF lines only');
+  assert.deepEqual(C.phFlowMap('Intro\n\n# Title\n\n- a\n- b', '# Title', 'Intro\n\n- a\n- b'), { title: [1], rest: [0, 2] }); assert.equal(C.phFlowMap('a\n# T\nb', '# T', 'a\nb').rest, null);
+  ok('placeholder text is numbered as the whole slide text is, so Place finds it; where taking the title out changes the rest, it is not offered');
+  const { showSteps } = await import('../src/renderer/slides-anim-pane.js');
+  const st = showSteps(C.parseDeck('* a\n* b\n\n::: box #x x=0 y=0 w=1 h=1\nX\n:::\n\n<!--\nanimate: #x pulse\n-->\n').slides[0]);
+  assert.equal(st.length, 3); assert.equal(st[2][0].anim.target, 'x'); ok('the Animations pane numbers clicks as the show plays them, incremental items first');
+  const faded = X.applyTextFx('<a:rPr lang="x-fx-1" altLang="en-US" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:ln></a:rPr>', { 1: { lineAlpha: 0.5 } });
+  assert.equal(faded, '<a:rPr lang="en-US" dirty="0"><a:ln w="19050"><a:solidFill><a:srgbClr val="111111"><a:alpha val="50000"/></a:srgbClr></a:solidFill></a:ln></a:rPr>'); ok('PowerPoint export: a faded box fades its text outline too');
+}
+
 // interactivity: links, zooms, custom shows, auto-advance
 {
   const lt = fx('Links.slides.md'); const ld = parseDeck(lt);
@@ -1160,4 +1346,423 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   ok('app-wide appearance defaults: a page follows Settings for font, small text and full width, and writes `font: sans` or `small-text: false` only when it differs; back to the default restores the file byte for byte');
 }
 
+
+// board-md v1: code (meaning), board-view (layout), notes; the line-preserving writer
+{
+  const { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, mergeBoards, loadBoard } = await import('../src/renderer/board-doc.js');
+  const { applyOps, restoreOp, textHunk, revertHunk } = await import('../src/renderer/board-ops.js');
+  const { renderBoardSvg, sourceFromSvg, pngWithText, pngText } = await import('../src/renderer/board-render.js');
+  const { parseMermaid, boardFromMermaid, boardToMermaid } = await import('../src/renderer/board-mermaid.js');
+  const edit = (text, ops) => { const doc = parseBoardDoc(text); return writeBoardDoc(doc, applyOps(boardModel(doc), ops).model); };
+  const changed = (a, b) => { const A = a.split('\n'), B = b.split('\n'); const out = []; for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) out.push(i); return out; };
+  const split = '# Flow\n\nSome prose.\n\n```board\nstart: terminator "Start"\nidea: rect "Write   the idea"  #draft {owner: me}  // keep me\nok: diamond "Clear?"\n\nstart -> idea\nidea -> ok, start\nok -> idea "no" =retry\n```\n\n<!-- board-view\nstart @40,60\nidea @230,55 160x60\nok @430,45 {fill: #e3e3e3}\nretry {route: orthogonal} from=bottom to=bottom\n-->\n\n## Notes\n\n- [ok] Is this the right question? (question)\n';
+
+  // opening writes nothing: old inline boards, split boards, a board with no positions, a broken view section
+  for (const t of [boardText, split, split.replace(/\n<!-- board-view[\s\S]*?-->\n/, ''), split.replace('-->\n', ''), split.replace(/\n/g, '\r\n')]) {
+    const doc = parseBoardDoc(t); assert.equal(writeBoardDoc(doc, boardModel(doc)), t);
+  }
+  ok('board-md v1: opening a board (inline, split, unplaced, truncated view, CRLF) writes nothing back');
+  const sm = loadBoard(split);
+  assert.equal(sm.doc.mode, 'split'); assert.equal(loadBoard(boardText).doc.mode, 'inline');
+  assert.deepEqual(sm.model.nodes.find((n) => n.id === 'idea').data, { owner: 'me' }); assert.deepEqual(sm.model.nodes.find((n) => n.id === 'idea').tags, ['draft']);
+  assert.equal(sm.model.edges.length, 4); assert.equal(sm.model.edges.find((e) => e.id === 'retry').style.route, 'orthogonal');
+  assert.equal(sm.model.edges.find((e) => e.id === 'retry').fromPort, 'bottom');
+  assert.equal(sm.model.nodes.find((n) => n.id === 'ok').style.fill, '#e3e3e3');
+  assert.deepEqual(sm.model.notes.map((x) => [x.on, x.kind]), [[['ok'], 'question']]);
+  ok('board-md v1: code holds ids, kinds, labels, #tags, {data}, fan-out and =id; the view holds places and styles; notes are a Markdown list');
+
+  // the minimal diff
+  let out = edit(split, [{ op: 'update', id: 'ok', label: 'Clear enough?' }]);
+  assert.deepEqual(changed(split, out), [7]); assert.match(out.split('\n')[7], /^ok: diamond "Clear enough\?"$/);
+  out = edit(split, [{ op: 'update', id: 'idea', label: 'Idea' }]);
+  assert.equal(out.split('\n')[6], 'idea: rect "Idea"  #draft {owner: me}  // keep me');
+  ok('board-md v1: renaming a shape changes exactly its code line, keeping the spacing, tags, data and comment around the label');
+  out = edit(split, [{ op: 'move', id: 'idea', x: 300, y: 80 }]);
+  assert.deepEqual(changed(split, out), [16]); assert.equal(out.split('\n')[16], 'idea @300,80 160x60');
+  out = edit(split.replace(/\n<!-- board-view[\s\S]*?-->\n/, ''), [{ op: 'move', id: 'ok', x: 400, y: 100 }]);
+  assert.ok(out.includes('```\n\n<!-- board-view\nok @400,100\n-->\n\n## Notes'), 'a board with no places gets a view section with one line');
+  out = edit(boardText, [{ op: 'move', id: 'api', x: 410, y: 100 }]);
+  assert.deepEqual(changed(boardText, out), [9]); assert.equal(out.split('\n')[9], 'api: component "Orders API" @410,100');
+  ok('board-md v1: moving a shape touches only its board-view line (or, on an old inline board, only its position)');
+  out = edit(split, [{ op: 'update_connector', from: 'idea', to: 'start', label: 'back' }]);
+  assert.equal(out.replace('idea -> ok\nidea -> start "back"\n', 'idea -> ok, start\n'), split);
+  out = edit(split, [{ op: 'connect', from: 'ok', to: 'start', label: 'yes' }]);
+  assert.deepEqual(out.replace('ok -> start "yes"\n', ''), split);
+  ok('board-md v1: a fan-out keeps its other targets; a new connector adds one line and leaves the others alone');
+  out = edit(split, [{ op: 'front', ids: ['start'] }]);
+  assert.equal(changed(split, out).length, 3); assert.match(out, /ok @430,45 \{fill: #e3e3e3\}\nstart @40,60\n/);
+  ok('board-md v1: bring to front moves one view line');
+  // auto shapes are not pinned by an edit elsewhere
+  const unplaced = split.replace(/\n<!-- board-view[\s\S]*?-->\n/, '');
+  out = edit(unplaced, [{ op: 'update', id: 'start', label: 'Begin' }]);
+  assert.ok(!out.includes('board-view') && !/@\d/.test(out), 'auto-placed shapes stay unplaced');
+  out = edit(unplaced, [{ op: 'layout', dir: 'TB' }]);
+  assert.match(out, /<!-- board-view\nlayout dagre [\d.]+ TB\n/); assert.equal(loadBoard(out).model.nodes.filter((n) => n.auto).length, 0);
+  ok('board-md v1: an edit never pins auto-placed shapes; an explicit layout pins them and records the engine');
+  // locks
+  out = edit(split, [{ op: 'lock', ids: ['ok'], locked: true }]);
+  assert.match(out, /\nok @430,45 \{fill: #e3e3e3\} locked\n/);
+  assert.throws(() => edit(out, [{ op: 'move', id: 'ok', x: 0, y: 0 }]), /locked/);
+  assert.equal(edit(out, [{ op: 'lock', ids: ['ok'], locked: false }]), split);
+  ok('board-md v1: lock is a view word; a locked shape refuses to move; unlocking restores the bytes');
+  // versions and unknown lines
+  const v2 = '---\nboard: { version: 2 }\n---\n' + split;
+  assert.equal(parseBoardDoc(v2).readOnly, true); assert.throws(() => edit(v2, [{ op: 'update', id: 'ok', label: 'x' }]), /newer|read-only/i);
+  const orphan = split.replace('-->\n', 'gone @1,1\n-->\n');
+  assert.ok(parseBoardDoc(orphan).warnings.some((w) => w.kind === 'orphan'));
+  assert.match(edit(orphan, [{ op: 'move', id: 'start', x: 50, y: 60 }]), /\ngone @1,1\n/);
+  const bad = split.replace('ok: diamond "Clear?"', 'ok diamond "Clear?"');
+  assert.match(parseBoardDoc(bad).errors[0].fix || '', /ok: /);
+  assert.ok(edit(bad, [{ op: 'move', id: 'start', x: 50, y: 60 }]).includes('ok diamond "Clear?"'), 'an unreadable line is kept byte for byte');
+  ok('board-md v1: a newer version opens read-only; orphan view lines and unreadable lines are kept; errors say how to fix them');
+  // Separate layout
+  const sep = separateLayout(boardText);
+  assert.ok(!/@\d/.test(sep.split('<!-- board-view')[0])); assert.equal(separateLayout(sep), sep);
+  const pic = (t) => { const m = loadBoard(t).model; return JSON.stringify([m.nodes.map((n) => [n.id, n.label, n.x, n.y, n.w, n.h, n.style]), m.edges.map((e) => [e.from, e.to, e.label, e.line, e.start, e.end, e.style, e.fromPort, e.toPort])]); };
+  assert.equal(pic(sep), pic(boardText)); assert.equal(revertHunk(sep, textHunk(boardText, sep)), boardText);
+  ok('board-md v1: Separate layout moves places and styles under the block without changing the picture; undo restores the bytes');
+  // undo: exact by hunk, by inverse ops when the text moved on
+  let t = split; const hist = [];
+  for (let i = 0; i < 100; i++) { const next = edit(t, [{ op: 'move', id: 'idea', x: 230 + i * 10, y: 55 }]); hist.push(textHunk(t, next)); t = next; }
+  while (hist.length) t = revertHunk(t, hist.pop());
+  assert.equal(t, split);
+  const d0 = parseBoardDoc(split), m0 = boardModel(d0), t1 = edit(split, [{ op: 'remove', ids: ['ok'] }]), m1 = loadBoard(t1).model;
+  const back = loadBoard(writeBoardDoc(parseBoardDoc(t1), applyOps(m1, [restoreOp(m0, m1)]).model)).model;
+  assert.deepEqual(back.nodes.map((n) => [n.id, n.label, n.x, n.y]).sort(), m0.nodes.map((n) => [n.id, n.label, n.x, n.y]).sort());
+  assert.equal(back.edges.length, m0.edges.length);
+  ok('board-md v1: 100 moves undo to the original bytes; when the text moved on, the inverse ops bring the removed shape and its connectors back');
+  // merge
+  const mine = edit(split, [{ op: 'update', id: 'ok', label: 'Mine' }]), theirs = edit(split, [{ op: 'move', id: 'ok', x: 500, y: 45 }]);
+  let mg = mergeBoards(split, mine, theirs);
+  assert.deepEqual(mg.conflicts, []); assert.match(mg.text, /ok: diamond "Mine"/); assert.match(mg.text, /ok @500,45/);
+  mg = mergeBoards(split, mine, edit(split, [{ op: 'update', id: 'ok', label: 'Theirs' }]));
+  assert.equal(mg.conflicts.length, 1); assert.match(mg.text, /"Theirs"/);
+  assert.equal(mergeBoards(split, mine.replace('Some prose.', 'Edited prose.'), theirs).text, null);
+  ok('board-md v1: unsaved edits merge per field with a change on disk; the same field on both sides keeps the file and reports it');
+  // Mermaid
+  const mer = parseMermaid('flowchart TD\n  A[Start] --> B{Ok?}\n  B -->|yes| C(Done)\n  B -.-> A\n  subgraph S [Group]\n    C\n  end\n  classDef hot fill:#f00\n');
+  assert.deepEqual(mer.nodes.map((n) => [n.id, n.shape]), [['A', 'rect'], ['B', 'diamond'], ['C', 'rounded'], ['S', 'group']]);
+  assert.equal(mer.nodes.find((n) => n.id === 'C').parent, 'S'); assert.ok(mer.report.some((r) => /classDef/.test(r.text)));
+  const fromM = boardFromMermaid('flowchart LR\n  a --> b\n', { title: 'M' });
+  assert.equal(loadBoard(fromM.text).model.edges.length, 1);
+  assert.match(boardToMermaid(loadBoard(split).model).text, /^flowchart LR\n/);
+  ok('board-md v1: Mermaid flowcharts import (shapes, labels, subgraphs as groups, a report of what is skipped) and export');
+  // images carry their board
+  const svg1 = renderBoardSvg(sm.model, { title: 'Flow', source: split }), svg2 = renderBoardSvg(loadBoard(split).model, { title: 'Flow', source: split });
+  assert.equal(svg1, svg2); assert.match(svg1, /<title[^>]*>Flow<\/title>/); assert.match(svg1, /<desc[^>]*>3 shapes/); assert.equal(sourceFromSvg(svg1), split);
+  const png = Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
+  assert.equal(pngText(pngWithText(png, 'folio-board', split)), split);
+  ok('board-md v1: SVG export is byte-identical, accessible, and carries the board; a PNG carries it in an iTXt chunk');
+  // quoting: a backslash is escaped, so a label never ends in \" that eats its own closing quote
+  {
+    const { quote } = await import('../src/renderer/board-doc.js');
+    for (const label of ['a\\', 'a\\"b', 'x\\ny', 'line\nbreak', '"q"', 'back\\\\slash']) {
+      assert.equal(loadBoard('```board\nn: rect ' + quote(label) + '\n```\n').model.nodes[0].label, label, quote(label));
+    }
+    assert.equal(quote('a\\b"c\nd'), '"a\\\\b\\"c\\nd"');
+    assert.equal(loadBoard('```board\nn: rect "C:\\dir"\n```\n').model.nodes[0].label, 'C:\\dir', 'a lone backslash from an older file is kept');
+    ok('board-md v1: labels escape backslashes, quotes and line breaks and read back the same; a lone backslash is kept');
+  }
+  // the view comment ends where HTML ends it: --> or --!>
+  {
+    const bang = split.replace(/\n-->\n/, '\n--!>\n');
+    const bd = parseBoardDoc(bang);
+    assert.equal(bd.viewTruncated, false); assert.equal(boardModel(bd).nodes.find((n) => n.id === 'ok').x, 430);
+    assert.equal(writeBoardDoc(bd, boardModel(bd)), bang);
+    const moved = edit(bang, [{ op: 'move', id: 'start', x: 50, y: 60 }]);
+    assert.deepEqual(changed(bang, moved), [15]); assert.ok(moved.includes('\n--!>\n'));
+    const early = split.replace('idea @230,55 160x60\n', 'idea @230,55 160x60 --!>\n');
+    assert.equal(loadBoard(early).model.nodes.find((n) => n.id === 'ok').auto, true, 'lines after the comment closed are not view lines');
+    assert.throws(() => edit(split, [{ op: 'update', id: 'ok', style: { fill: '#fff-->' } }]), /cannot contain --/);
+    assert.throws(() => edit(split, [{ op: 'update_connector', id: 'retry', style: { stroke: 'a--!>' } }]), /cannot contain --/);
+    ok('board-md v1: the view section closes at --> or --!> as in HTML, and a style that would close it is refused');
+  }
+  // connector heads are scanned without a pattern built from the operators
+  {
+    const heads = (t) => loadBoard('```board\n' + t + '\n```\n').model.edges.map((e) => `${e.from}${e.fromPort ? '.' + e.fromPort : ''} ${e.op} ${e.to}`);
+    assert.deepEqual(heads('a->b'), ['a -> b']);
+    assert.deepEqual(heads('a-b --> c-d'), ['a-b --> c-d']);
+    assert.deepEqual(heads('A o-- B'), ['A o-- B']);
+    assert.deepEqual(heads('a.right <-> b , c'), ['a.right <-> b', 'a.right <-> c']);
+    assert.deepEqual(heads('x ..|> y -|> z'), ['x ..|> y', 'y -|> z']);
+    ok('board-md v1: connector heads (operators, ports, fan-out, chains, ids with dashes) are read by a scanner');
+  }
+  // review fixes: resizing a locked shape is refused; an empty board takes a Mermaid flowchart's direction; muted export text is legible
+  {
+    const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+    const locked = edit(split, [{ op: 'lock', ids: ['ok'], locked: true }]);
+    for (const geo of [{ w: 300 }, { h: 90 }, { x: 0, y: 0 }]) assert.throws(() => edit(locked, [{ op: 'update', id: 'ok', ...geo }]), /locked/);
+    const empty = loadBoard('# M\n\n```board\n```\n');
+    const tb = applyOps(empty.model, mergeOpsFromMermaid(empty.model, parseMermaid('flowchart TB\n  a --> b\n'))).model;
+    const [a, b] = ['a', 'b'].map((id) => tb.nodes.find((n) => n.id === id));
+    assert.ok(b.y > a.y && b.x === a.x && !a.auto && !b.auto, 'top to bottom');
+    assert.ok(!mergeOpsFromMermaid(sm.model, parseMermaid('flowchart TB\n  x --> y\n')).some((o) => o.op === 'layout'), 'a board with shapes keeps its own direction');
+    const muted = renderBoardSvg(loadBoard('```board\nt: table "T" [\n  id uuid PK\n]\n```\n').model).match(/\.b-muted\{fill:(#[0-9a-f]{6})\}/)[1];
+    const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
+    ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
+  }
+  // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
+  {
+    const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');
+    const { cleanStyle } = await import('../src/renderer/board-render.js');
+    const { mergeOpsFromMermaid, importFromBoard } = await import('../src/renderer/board-mermaid.js');
+    // a shape named only by a connector, then declared, gets its own line
+    const prom = edit('```board\na -> b\n```\n', [{ op: 'add', id: 'b', kind: 'diamond', label: 'B' }]);
+    assert.ok(prom.includes('b: diamond "B"'), prom); assert.ok(!loadBoard(prom).model.nodes.find((x) => x.id === 'b').implicit);
+    // a view section without its closing --> loses a removed shape's line once, with no copy of the tail
+    const trunc = '```board\na: rect\nb: rect\n```\n\n<!-- board-view\na @10,20\nb @30,40\n';
+    const tr = edit(trunc, [{ op: 'remove', ids: ['b'] }]);
+    assert.equal(tr.split('a @10,20').length, 2, tr); assert.ok(!tr.includes('b @'), tr);
+    assert.equal(edit(trunc, []), trunc);
+    // a view comment opened and closed on one line
+    const one = '```board\na: rect\n```\n\n<!-- board-view --> after\n';
+    assert.equal(edit(one, []), one);
+    const om = edit(one, [{ op: 'move', id: 'a', x: 5, y: 6 }]);
+    assert.ok(om.includes('a @5,6') && om.includes('after'), om); assert.equal(loadBoard(om).model.nodes[0].x, 5);
+    // merge: local comments and unreadable lines are not dropped; a connector deleted here but edited there is a conflict
+    const mb = '```board\na: rect "A"\nb: rect\na -> b "x"\n```\n';
+    const ex = mergeBoards(mb, mb.replace('b: rect\n', 'b: rect // mine\n'), mb.replace('"A"', '"Theirs"'));
+    assert.equal(ex.text, null); assert.equal(ex.extras, true);
+    assert.equal(mergeBoards(mb, mb.replace('b: rect\n', 'b: rect\n???\n'), mb.replace('"A"', '"Theirs"')).extras, true);
+    const dc = mergeBoards(mb, mb.replace('a -> b "x"\n', ''), mb.replace('"x"', '"y"'));
+    assert.ok(dc.conflicts.some((c) => c.field === 'deleted-locally'), JSON.stringify(dc.conflicts));
+    // containers in a cycle: refused by ops, reported by lint, laid out without hanging, still listed
+    const cyc = '```board\ng1: group in g2\ng2: group in g1\nx: rect in g1\n```\n';
+    const cm = loadBoard('```board\ng1: group\ng2: group in g1\n```\n');
+    assert.throws(() => applyOps(cm.model, [{ op: 'set_parent', id: 'g1', parent: 'g2' }]), /cycle|inside|contain/i);
+    const cy = loadBoard(cyc);
+    assert.ok(boardIssues(cy.doc, cy.model).some((i) => i.code === 'parent-cycle'));
+    const d = describeBoard(cy.model); for (const id of ['g1:', 'g2:', 'x:']) assert.ok(d.includes(id), d);
+    // style values outside the whitelist never reach the SVG
+    assert.deepEqual(cleanStyle({ fill: '#fff" onload="x', bold: false, line: 'wavy', width: '2' }), { width: '2' });
+    const inj = loadBoard('```board\na: rect\n```\n'); inj.model.nodes[0].style = { fill: 'red"/><script>', stroke: '#123456' };
+    const svgI = renderBoardSvg(inj.model); assert.ok(!svgI.includes('<script>') && svgI.includes('#123456'));
+    // a shape in a group inside a placed container is laid out inside it, and the container grows
+    const nest = loadBoard('```board\nbox: frame @0,0\ng: group in box\nk1: rect in g\nk2: rect in g\nk1 -> k2\n```\n').model;
+    autoLayout(nest); const nb = (id) => nest.nodes.find((x) => x.id === id);
+    for (const id of ['k1', 'k2']) assert.ok(nb(id).x >= nb('box').x && nb(id).y >= nb('box').y && nb(id).x + nb(id).w <= nb('box').x + nb('box').w && nb(id).y + nb(id).h <= nb('box').y + nb('box').h, id);
+    // Mermaid: bare ::: reported, a failed statement leaves no half shapes, a-b and a_b stay apart, --o keeps its circle end
+    const bare = parseMermaid('flowchart LR\n  a[A]:::\n  b --> c\n');
+    assert.ok(bare.report.length >= 1, JSON.stringify(bare.report));
+    const bad = parseMermaid('flowchart LR\n  p[P] --> q[Q --> \n  z --> y\n');
+    assert.ok(!bad.nodes.some((x) => x.id === 'q'), JSON.stringify(bad.nodes));
+    const ids2 = boardToMermaid(loadBoard('```board\na-b: rect\na_b: rect\na-b -> a_b\n```\n').model).text;
+    const used = [...ids2.matchAll(/^\s+([\w]+)\[/gm)].map((x) => x[1]); assert.equal(new Set(used).size, 2, ids2); assert.ok(used.includes('a_b'), ids2);
+    const circ = loadBoard('```board\n```\n');
+    const co = applyOps(circ.model, mergeOpsFromMermaid(circ.model, parseMermaid('flowchart LR\n  a --o b\n'))).model;
+    assert.equal(co.edges[0].end, 'circle', JSON.stringify(co.edges[0]));
+    // the board source survives a literal </folio:board> in a label
+    const lit = loadBoard('```board\na: rect "x </folio:board> y"\n```\n');
+    assert.equal(sourceFromSvg(renderBoardSvg(lit.model, { source: lit.doc.text })), lit.doc.text);
+    // remove and move need ids; a shape without a position cannot be nudged
+    assert.throws(() => applyOps(sm.model, [{ op: 'remove' }]), /id/);
+    assert.throws(() => applyOps(loadBoard('```board\na: rect\n```\n').model, [{ op: 'move', id: 'a', dx: 5 }]), /no position yet/);
+    // a plain line has no direction for reachability
+    const rl = loadBoard('# R\n\n```board\ns: initial\nm: rect\nz: rect\ns -> m "go"\nz -- m "x"\n```\n');
+    assert.ok(!boardIssues(rl.doc, rl.model).some((i) => i.code === 'unreachable'));
+    // importing a board keeps placed positions
+    const ib = importFromBoard(loadBoard('```board\na: rect @100,200\nb: rect\na -> b\n```\n').model);
+    assert.equal(ib.nodes.find((x) => x.id === 'a').x, 100); assert.equal(ib.nodes.find((x) => x.id === 'b').x, undefined);
+    ok('board-md v1: declared implicit shapes, truncated and one-line view sections, merge extras and deletions, container cycles, style whitelist, nested layout, Mermaid edge cases, SVG source with a literal end tag');
+  }
+  // #11 waypoints and reconnecting: through update_connector, written to the view, read back the same
+  {
+    const { edgeAnchors, waypointIndex } = await import('../src/renderer/board-core.js');
+    const src = '```board\na: rect @0,0\nb: rect @300,0\nc: rect @300,200\na -> b "go"\n```\n';
+    const bent = edit(src, [{ op: 'update_connector', from: 'a', to: 'b', via: [[150, -80], [250, -80]] }]);
+    assert.ok(bent.includes('a: rect\nb: rect\nc: rect\na -> b "go" =e1\n```'), bent); // an inline board moves its layout to the view
+    assert.match(bent, /<!-- board-view\n(?:.*\n)*.* via 150,-80 250,-80\n(?:.*\n)*-->/, bent);
+    const rb = loadBoard(bent).model; assert.deepEqual(rb.edges[0].via, [[150, -80], [250, -80]]);
+    assert.equal(writeBoardDoc(parseBoardDoc(bent), rb), bent, 'unchanged board writes the same bytes');
+    const anc = edgeAnchors(rb.nodes[0], rb.nodes[1], rb.edges[0]);
+    assert.equal(anc.length, 4); assert.deepEqual(anc.slice(1, 3), [[150, -80], [250, -80]]);
+    assert.equal(waypointIndex(anc, [200, -70]), 1, 'a point near the middle segment goes between the two waypoints');
+    const cleared = edit(bent, [{ op: 'update_connector', from: 'a', to: 'b', via: null }]);
+    assert.ok(!cleared.includes('via'), cleared); assert.equal(loadBoard(cleared).model.edges[0].via ?? null, null);
+    const moved = edit(src, [{ op: 'update_connector', from: 'a', to: 'b', new_to: 'c' }]);
+    assert.ok(moved.includes('a -> c "go"') && !moved.includes('a -> b'), moved);
+    assert.throws(() => edit(src, [{ op: 'update_connector', from: 'a', to: 'b', new_to: 'zz' }]), /No shape "zz"/);
+    ok('board-md v1: waypoints and reconnected ends go through update_connector and round-trip through the view');
+  // #12 sequence diagrams: ->> and -->> round-trip; messages between lifelines run top to bottom with activation bars
+  {
+    const { applySequence, SEQ, edgePath } = await import('../src/renderer/board-core.js');
+    const { boardIssues } = await import('../src/renderer/board-lint.js');
+    const src = '# Login\n\n```board\nu: lifeline "User"\napi: lifeline "API"\ndb: lifeline "DB"\nu ->> api "login"\napi ->> db "find user"\ndb -->> api "row"\napi ->> api "check"\napi -->> u "token"\nu ->> api "login"\n```\n';
+    const L = loadBoard(src);
+    assert.deepEqual(L.model.edges.map((e) => e.op), ['->>', '->>', '-->>', '->>', '-->>', '->>']);
+    assert.equal(writeBoardDoc(L.doc, L.model), src, 'unchanged board writes the same bytes');
+    const relabeled = edit(src, [{ op: 'update_connector', from: 'db', to: 'api', label: 'user row' }]);
+    assert.ok(relabeled.includes('db -->> api "user row"') && relabeled.includes('u ->> api "login"\napi ->> db'), relabeled);
+    assert.ok(edit(src, [{ op: 'connect', from: 'u', to: 'db', arrow: '->>' }]).includes('u ->> db'));
+    // drawn: lifelines in a row (in message order), messages in code order, each one step lower
+    const m = { ...L.model, nodes: L.model.nodes.map((n) => ({ ...n })), edges: L.model.edges.map((e) => ({ ...e })) };
+    autoLayout(m);
+    const [u, api, db] = ['u', 'api', 'db'].map((id) => m.nodes.find((n) => n.id === id));
+    assert.ok(u.y === api.y && api.y === db.y && u.x < api.x && api.x < db.x, JSON.stringify([u, api, db].map((n) => [n.x, n.y])));
+    const bars = applySequence(m);
+    const ys = m.edges.map((e) => e.seq.y);
+    for (let i = 1; i < ys.length; i++) assert.ok(ys[i] > ys[i - 1], `message ${i} is below message ${i - 1}`);
+    assert.equal(ys[0], u.y + SEQ.head + SEQ.first);
+    // api is active from the first login to its token; db from find user to row; the last login opens a bar to the end
+    const apiBars = bars.filter((b) => b.id === 'api').map((b) => [b.y, b.y + b.h]);
+    assert.ok(apiBars.some(([a, b]) => a === ys[0] && b === ys[4]), JSON.stringify(apiBars));
+    assert.ok(bars.some((b) => b.id === 'db' && b.y === ys[1] && b.y + b.h === ys[2]));
+    assert.ok(m.nodes.every((n) => n.y + n.h > ys.at(-1)), 'lifelines grow to hold every message');
+    const p = edgePath(u, api, { ...m.edges[0], style: {} }); assert.match(p.d, /^M[\d.]+,[\d.]+ H[\d.]+$/, p.d);
+    assert.ok(!boardIssues(L.doc, L.model).some((i) => i.code === 'duplicate-connector'), 'a message sent twice is not a duplicate');
+    const svg = renderBoardSvg(L.model); assert.ok(svg.includes('login') && (svg.match(/class="b-shape" x=/g) || []).length >= 3, 'activation bars in the export');
+    ok('board-md v1: sequence messages (->>, -->>) round-trip; lifelines in a row, messages top to bottom, activation bars, lifelines grow');
+  }
+  // #13 images and pen strokes: view-only lines, through draw / update_drawing / erase, round-trip byte for byte
+  {
+    const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
+    const drawn = edit(base, [{ op: 'draw', kind: 'image', x: 200, y: 10, w: 160, h: 90, src: 'assets/shot.png' }, { op: 'draw', kind: 'pen', id: 'p1', x: 5, y: 120, src: 'M0,0 l4,2 6,1 3,-2', style: { stroke: '#d33', width: 2 } }]);
+    assert.equal(drawn, '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\nimage image @200,10 160x90 "assets/shot.png"\npen p1 @5,120 "M0,0 l4,2 6,1 3,-2" {stroke: #d33; width: 2}\n-->\n');
+    const D = loadBoard(drawn);
+    assert.deepEqual(D.model.drawings.map((d) => [d.kind, d.id, d.x, d.y]), [['image', 'image', 200, 10], ['pen', 'p1', 5, 120]]);
+    assert.equal(writeBoardDoc(D.doc, D.model), drawn, 'unchanged drawings write the same bytes');
+    const moved = edit(drawn, [{ op: 'update_drawing', id: 'p1', dx: 10, dy: -5 }]);
+    assert.ok(moved.includes('pen p1 @15,115 "M0,0 l4,2 6,1 3,-2" {stroke: #d33; width: 2}') && moved.includes('image image @200,10 160x90'), moved);
+    const r = applyOps(D.model, [{ op: 'erase', id: 'image' }]);
+    assert.ok(!writeBoardDoc(D.doc, r.model).includes('image image'));
+    assert.deepEqual(applyOps(r.model, r.inverse).model.drawings, D.model.drawings, 'undo brings the drawing back');
+    // what is refused, and what is kept as it is
+    for (const bad of [{ src: 'https://x.org/a.png' }, { src: '/etc/a.png' }, { src: '../up.png' }, { src: 'a.exe' }]) assert.throws(() => edit(base, [{ op: 'draw', kind: 'image', x: 0, y: 0, w: 10, h: 10, ...bad }]), /inside the folder/);
+    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', src: 'M0,0 C1,1 2,2 3,3' }]), /M and L/);
+    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', id: 'a', src: 'M0,0 l1,1' }]), /cannot be used/);
+    assert.throws(() => edit(drawn, [{ op: 'add', id: 'p1', kind: 'rect' }]), /names a drawing/);
+    const odd = base.replace('-->', 'image x @0,0 "javascript:alert(1)"\n-->');
+    const O = loadBoard(odd); assert.equal(O.model.drawings.length, 0); assert.ok(O.doc.warnings.some((w) => w.kind === 'view'));
+    assert.equal(writeBoardDoc(O.doc, O.model), odd, 'an unreadable drawing line is kept');
+    // drawn in the export, escaped; a shape named image or pen still has its view line
+    const svg = renderBoardSvg(D.model);
+    assert.ok(svg.includes('<image ') && svg.includes('href="assets/shot.png"') && svg.includes('class="b-pen"') && svg.includes('d="M0,0 l4,2 6,1 3,-2"'), svg.slice(-600));
+    const named = loadBoard('```board\nimage: rect\npen: rect\n```\n\n<!-- board-view\nimage @10,10\npen @200,10\n-->\n').model;
+    assert.deepEqual(named.nodes.map((n) => [n.id, n.x]), [['image', 10], ['pen', 200]]);
+    // an inline board moves its layout to the view when it gets a drawing
+    assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen pen @0,0 "M0,0 l1,1"\n-->\n/);
+    ok('board-md v1: images and pen strokes are view lines; draw, update_drawing and erase round-trip and undo; unsafe pictures and paths are refused or kept unread');
+  }
+  // #132 review: drawings merge per id; drawing ids stay unique; a locked drawing does not move; lifelines do not land on auto shapes; embeds show bars
+  {
+    const base = '```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen p @0,0 "M0,0 l5,5"\n-->\n';
+    const mine = base.replace('pen p @0,0', 'pen p @40,40'), theirs = base.replace('a: rect', 'a: rect "Theirs"');
+    const mg = mergeBoards(base, mine, theirs);
+    assert.ok(mg.text && mg.text.includes('pen p @40,40') && mg.text.includes('a: rect "Theirs"'), JSON.stringify(mg));
+    assert.equal(mergeBoards(base, mine, base.replace('pen p @0,0', 'pen p @9,9')).conflicts[0].field, 'drawing');
+    const withPen = loadBoard(base).model;
+    assert.throws(() => applyOps(withPen, [{ op: 'connect', from: 'a', to: 'a', id: 'p' }]), /taken/);
+    assert.throws(() => applyOps(loadBoard('```board\na: rect\nb: rect\na -> b =e1\n```\n\n<!-- board-view\npen p @0,0 "M0,0 l1,1"\n-->\n').model, [{ op: 'update_connector', id: 'e1', new_id: 'p' }]), /cannot be used/);
+    const locked = loadBoard(base.replace('"M0,0 l5,5"', '"M0,0 l5,5" locked')).model;
+    assert.throws(() => applyOps(locked, [{ op: 'update_drawing', id: 'p', dx: 10 }]), /locked/);
+    const mix = loadBoard('```board\nu: lifeline\nv: lifeline\nr: rect\nu ->> v\n```\n').model;
+    autoLayout(mix); const [u, v, r] = ['u', 'v', 'r'].map((id) => mix.nodes.find((n) => n.id === id));
+    assert.ok(r.x >= v.x + v.w, `the auto rect is right of the lifelines: ${JSON.stringify([u.x, v.x, r.x])}`);
+    const { boardSvg } = await import('../src/renderer/refs.js');
+    const emb = boardSvg('```board\nu: lifeline\nv: lifeline\nu ->> v "go"\nv -->> u\n```\n\n<!-- board-view\npen sk @0,300 "M0,0 l5,5"\n-->\n');
+    assert.ok(emb.includes('class="ref-act"') && emb.includes('class="b-pen"'), emb);
+    ok('board-md v1: drawings merge per id, ids stay unique, locked drawings do not move, lifelines keep clear of auto shapes, embeds draw bars and strokes');
+  }
+  // #109 layout: engines behind one interface, pinned shapes stay, collapsed containers, routing around shapes
+  {
+    const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
+    const { ENGINES } = await import('../src/renderer/board-layout.js');
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'tree', 'radial', 'circle', 'grid']);
+    // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
+    let code = '```board\n', view = '<!-- board-view\n';
+    for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }
+    for (let i = 0; i < 30; i++) code += `a${i}: rect\n`;
+    for (let i = 0; i < 29; i++) code += `a${i} -> a${i + 1}\n`;
+    code += 'p0 -> a0\n```\n\n'; view += '-->\n';
+    const big = loadBoard(code + view).model;
+    const after = applyOps(big, [{ op: 'layout', scope: 'auto' }]).model;
+    for (let i = 0; i < 10; i++) { const n = after.nodes.find((x) => x.id === `p${i}`); assert.deepEqual([n.x, n.y], [i * 150, 0]); }
+    assert.ok(after.nodes.filter((n) => n.id.startsWith('a')).every((n) => !n.auto && n.x != null));
+    // adding one shape moves no other
+    const added = edit(code + view, [{ op: 'add', id: 'z', kind: 'rect' }]);
+    assert.ok(added.endsWith('\n\n' + view), 'the view section is byte for byte the same');
+    assert.match(added.split('<!-- board-view')[0], /\nz: rect\n/, 'the new shape is in the code');
+    const moved = loadBoard(added).model.nodes;
+    for (const n of big.nodes) { const m = moved.find((q) => q.id === n.id); assert.deepEqual([m.x, m.y, m.auto], [n.x, n.y, n.auto], n.id); }
+    // tree: a parent above its children, children side by side in connector order; the view records the engine
+    const tsrc = '```board\nr: rect\nb1: rect\nb2: rect\nc1: rect\nr -> b1\nr -> b2\nb1 -> c1\n```\n';
+    const tr = edit(tsrc, [{ op: 'layout', engine: 'tree', dir: 'TB' }]);
+    assert.match(tr, /\nlayout tree 1 TB\n/);
+    const T = Object.fromEntries(loadBoard(tr).model.nodes.map((n) => [n.id, n]));
+    assert.ok(T.r.y < T.b1.y && T.b1.y === T.b2.y && T.b1.x < T.b2.x && T.c1.y > T.b1.y, JSON.stringify(T));
+    assert.ok(Math.abs((T.r.x + 60) - ((T.b1.x + T.b2.x) / 2 + 60)) <= 10, 'the parent is centred over its children');
+    // circle: everyone at the same distance from the middle; grid: rows; radial: the root in the middle
+    const C = loadBoard(edit(tsrc, [{ op: 'layout', engine: 'circle' }])).model.nodes;
+    const cx = C.reduce((s, n) => s + n.x + 60, 0) / 4, cy = C.reduce((s, n) => s + n.y + 30, 0) / 4, ds = C.map((n) => Math.hypot(n.x + 60 - cx, n.y + 30 - cy));
+    assert.ok(Math.max(...ds) - Math.min(...ds) <= 15, JSON.stringify(ds));
+    const G = loadBoard(edit(tsrc, [{ op: 'layout', engine: 'grid' }])).model.nodes; assert.equal(new Set(G.map((n) => n.y)).size, 2);
+    const R = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'radial' }])).model.nodes.map((n) => [n.id, n]));
+    const rc = [R.r.x + 60, R.r.y + 30], d1 = Math.hypot(R.b1.x + 60 - rc[0], R.b1.y + 30 - rc[1]), d2 = Math.hypot(R.c1.x + 60 - rc[0], R.c1.y + 30 - rc[1]);
+    assert.ok(d2 > d1 && d1 > 50, JSON.stringify([d1, d2]));
+    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /Unknown layout "elk"/);
+    // a group moves with what is in it under another engine
+    const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
+    const gg = grp.find((n) => n.id === 'g');
+    for (const id of ['x', 'y']) { const n = grp.find((q) => q.id === id); assert.ok(n.x >= gg.x && n.y >= gg.y && n.x + n.w <= gg.x + gg.w && n.y + n.h <= gg.y + gg.h, id); }
+    // collapse: one view word; drawn small with a count, connectors end at it; expanding gives back the same bytes
+    const csrc = '```board\ng: group "G"\nx: rect in g\ny: rect in g\nz: rect\nx -> y\nx -> z\n```\n\n<!-- board-view\ng @0,0 400x200\nx @20,40\ny @200,40\nz @600,40\n-->\n';
+    const col = edit(csrc, [{ op: 'collapse', id: 'g' }]);
+    assert.ok(col.includes('\ng @0,0 400x200 collapsed\n'), col);
+    assert.equal(edit(col, [{ op: 'collapse', id: 'g', collapsed: false }]), csrc);
+    assert.throws(() => edit(csrc, [{ op: 'collapse', id: 'z' }]), /not a container/);
+    const drawn = loadBoard(col).model; const hidden = applyCollapse(drawn);
+    assert.deepEqual([...hidden].sort(), ['x', 'y']);
+    assert.deepEqual(drawn.nodes.map((n) => n.id), ['g', 'z']); assert.equal(drawn.nodes[0].hiddenCount, 2); assert.equal(drawn.nodes[0].h, 44);
+    assert.deepEqual(drawn.edges.map((e) => `${e.from}>${e.to}`), ['g>z'], 'x -> y is inside, x -> z now leaves the group');
+    assert.ok(renderBoardSvg(loadBoard(col).model).includes('+2'));
+    // routing: 200 connectors over a grid of shapes, none crosses a shape that is not its end
+    const nodes = []; for (let r = 0; r < 12; r++) for (let c = 0; c < 15; c++) nodes.push({ id: `n${r}_${c}`, shape: 'rect', x: c * 200, y: r * 140, w: 100, h: 50 });
+    let seed = 7; const rnd = (k) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % k; };
+    let worst = 0, total = 0, routed = 0;
+    for (let i = 0; i < 200; i++) {
+      const a = nodes[rnd(nodes.length)]; let b = nodes[rnd(nodes.length)]; if (b === a) b = nodes[(nodes.indexOf(a) + 7) % nodes.length];
+      const t0 = performance.now(); const p = edgePath(a, b, { style: {} }, nodes); const dt = performance.now() - t0;
+      total += dt; worst = Math.max(worst, dt);
+      assert.ok(!pathHits(p.pts.slice(1, -1), blockers(a, b, nodes)), `${a.id} -> ${b.id} crosses a shape: ${JSON.stringify(p.pts)}`);
+      if (pathHits(edgePath(a, b, { style: {} }).pts.slice(1, -1), blockers(a, b, nodes))) routed++;
+    }
+    assert.ok(routed > 20, `some connectors had to go around (${routed})`);
+    assert.ok(total / 200 < 2, `one connector routes in under 2 ms on average (${(total / 200).toFixed(2)} ms, worst ${worst.toFixed(1)})`);
+    // #135 review: no overlaps in tree, radial and circle; collapse on an inline board and with a comment; locked containers; embeds
+    {
+      const { boardSvg } = await import('../src/renderer/refs.js');
+      const overlap = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      const wide = '```board\nr: rect\na: rect "a"\nb: rect "b"\na1: rect\nb1: rect\nr -> a\nr -> b\na -> a1\nb -> b1\n```\n\n<!-- board-view\na 400x60\nb 400x60\n-->\n';
+      for (const engine of ['tree', 'radial', 'circle']) assert.ok(!overlap(loadBoard(edit(wide, [{ op: 'layout', engine, dir: 'TB' }])).model.nodes), `${engine}: wide parents do not overlap`);
+      let fan = '```board\nhub: rect\n'; for (let i = 0; i < 24; i++) fan += `k${i}: rect\nhub -> k${i}\n`; fan += '```\n';
+      assert.ok(!overlap(loadBoard(edit(fan, [{ op: 'layout', engine: 'radial' }])).model.nodes), 'radial: 24 children of one shape do not overlap');
+      const squares = '```board\np: rect\nq: rect\n```\n\n<!-- board-view\np 300x300\nq 300x300\n-->\n';
+      assert.ok(!overlap(loadBoard(edit(squares, [{ op: 'layout', engine: 'circle' }])).model.nodes), 'circle: two large squares do not overlap');
+      // an inline board gets a view section when a container collapses, and keeps it collapsed
+      const inl = edit('```board\ng: group @0,0 300x200\nx: rect in g @10,10\n```\n', [{ op: 'collapse', id: 'g' }]);
+      assert.ok(inl.includes('\ng @0,0 300x200 collapsed\n'), inl); assert.equal(loadBoard(inl).model.nodes[0].collapsed, true);
+      // expanding a line that only said collapsed keeps its comment
+      assert.ok(edit('```board\ng: group\nx: rect in g\n```\n\n<!-- board-view\ng collapsed // keep me\n-->\n', [{ op: 'collapse', id: 'g', collapsed: false }]).includes('\ng // keep me\n'));
+      // a locked container is not moved or resized by a layout, and what is in it stays inside it
+      const lk = '```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\nw: rect\nz -> w\n```\n\n<!-- board-view\ng @500,500 locked\n-->\n';
+      for (const engine of ['dagre', 'circle']) {
+        const before = loadBoard(lk).model, g0 = before.nodes.find((n) => n.id === 'g'), laid = applyOps(before, [{ op: 'layout', engine }]).model;
+        const g1 = laid.nodes.find((n) => n.id === 'g'); assert.deepEqual([g1.x, g1.y, g1.w, g1.h, !!g1.sized], [500, 500, g0.w, g0.h, !!g0.sized], `${engine}: the locked container neither moves nor resizes`);
+        const out = edit(lk, [{ op: 'layout', engine }]); assert.ok(out.includes('\ng @500,500 locked\n'), out);
+        const L = Object.fromEntries(loadBoard(out).model.nodes.map((n) => [n.id, n]));
+        for (const id of ['x', 'y']) assert.ok(L[id].x >= L.g.x && L[id].y >= L.g.y, `${engine}: ${id} is inside the locked container`);
+      }
+      // embeds: arrowheads, and a shape hidden in a collapsed container marks the container
+      const emb = '```board\ng: group\nx: rect in g\nz: rect\nx -> z\n```\n\n<!-- board-view\ng @0,0 300x200 collapsed\nx @20,40\nz @500,40\n-->\n';
+      const svg = boardSvg(emb, 'x');
+      assert.match(svg, /marker-end="url\(#rm-arrow-e\)"/); assert.match(svg, /<marker id="rm-arrow-e"/);
+      assert.match(svg, /class="ref-hit"/); assert.throws(() => boardSvg(emb, 'nope'), /no shape nope/);
+      const ex = renderBoardSvg(loadBoard(emb).model, { ids: ['x'] });
+      assert.match(ex, /collapsed with 1 shape inside/); assert.match(ex, /\+1/);
+    }
+    ok('board layout: engines (dagre, tree, radial, circle, grid), pinned shapes stay, collapse round-trips, 200 connectors routed around shapes');
+  }
+  }
+}
 console.log(`\n${n} format checks passed`);

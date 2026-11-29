@@ -6,7 +6,7 @@
 //   %%hidden%%                           comment only the author sees (Obsidian)
 //   [text]{color=red bg=yellow}          Folio colour (Pandoc span syntax; removed by portable export)
 //   paragraph line + {align=center}      Folio alignment (Pandoc attribute; heading: "## Title {align=center}")
-import { Node, Mark, mergeAttributes } from '@tiptap/core';
+import { Node, Mark, Extension, mergeAttributes } from '@tiptap/core';
 import { Plugin as PmPlugin } from '@tiptap/pm/state';
 import Paragraph from '@tiptap/extension-paragraph';
 import Heading from '@tiptap/extension-heading';
@@ -156,8 +156,19 @@ export const FolioColor = Mark.create({
   },
 });
 
-/* alignment: TipTap's TextAlign attribute, written as a Pandoc-style attribute */
+/* alignment: TipTap's TextAlign attribute, written as a Pandoc-style attribute; text direction (right to left) joins it:
+   {align=center}, {dir=rtl}, {align=right dir=rtl}. Without a direction a block reads its direction from its text (dir="auto"). */
 const ALIGN_ALT = ALIGNS.join('|');
+const ATTRS = `\\{(?:align=(${ALIGNS.join('|')})(?:[ \\t]+dir=(rtl|ltr))?|dir=(rtl|ltr))\\}`;
+const attrsOf = (m) => ({ align: m[1] || null, dir: m[2] || m[3] || null });
+const attrText = (a) => { const s = [a.textAlign && `align=${a.textAlign}`, a.dir && `dir=${a.dir}`].filter(Boolean).join(' '); return s ? `{${s}}` : ''; };
+/* the dir attribute of paragraphs and headings: rtl or ltr when the author chose it, otherwise auto (drawn only) */
+export const TextDir = Extension.create({
+  name: 'textDir',
+  addGlobalAttributes() {
+    return [{ types: ['paragraph', 'heading'], attributes: { dir: { default: null, parseHTML: (el) => (/^(rtl|ltr)$/.test(el.getAttribute('data-dir') || '') ? el.getAttribute('data-dir') : null), renderHTML: (a) => (a.dir ? { dir: a.dir, 'data-dir': a.dir } : { dir: 'auto' }) } } }];
+  },
+});
 function stripTrailing(tokens, re) {
   const toks = tokens.slice(); const last = toks.at(-1);
   if (!last || last.type !== 'text') return null;
@@ -166,30 +177,30 @@ function stripTrailing(tokens, re) {
   if (text) toks[toks.length - 1] = { ...last, text, raw: text, tokens: last.tokens ? undefined : last.tokens };
   else toks.pop();
   while (toks.length && toks.at(-1).type === 'br') toks.pop();
-  return { toks, align: m[1] };
+  return { toks, ...attrsOf(m) };
 }
 export const AlignedParagraph = Paragraph.extend({
   parseMarkdown(token, h) {
-    const s = stripTrailing(token.tokens || [], new RegExp(`\\n\\{align=(${ALIGN_ALT})\\}[ \\t]*$`));
+    const s = stripTrailing(token.tokens || [], new RegExp(`\\n${ATTRS}[ \\t]*$`));
     if (!s) return this.parent(token, h);
     const node = this.parent({ ...token, tokens: s.toks }, h);
-    return { ...node, attrs: { ...(node.attrs || {}), textAlign: s.align } };
+    return { ...node, attrs: { ...(node.attrs || {}), textAlign: s.align, dir: s.dir } };
   },
   renderMarkdown(node, h, ctx) {
-    const out = this.parent(node, h, ctx); const a = node.attrs?.textAlign;
-    return a && out ? `${out}\n{align=${a}}` : out;
+    const out = this.parent(node, h, ctx); const a = attrText(node.attrs || {});
+    return a && out ? `${out}\n${a}` : out;
   },
 });
 export const AlignedHeading = Heading.extend({
   parseMarkdown(token, h) {
-    const s = stripTrailing(token.tokens || [], new RegExp(`[ \\t]+\\{align=(${ALIGN_ALT})\\}[ \\t]*$`));
+    const s = stripTrailing(token.tokens || [], new RegExp(`[ \\t]+${ATTRS}[ \\t]*$`));
     if (!s) return this.parent(token, h);
     const node = this.parent({ ...token, tokens: s.toks }, h);
-    return { ...node, attrs: { ...(node.attrs || {}), textAlign: s.align } };
+    return { ...node, attrs: { ...(node.attrs || {}), textAlign: s.align, dir: s.dir } };
   },
   renderMarkdown(node, h, ctx) {
-    const out = this.parent(node, h, ctx); const a = node.attrs?.textAlign;
-    return a && out ? `${out} {align=${a}}` : out;
+    const out = this.parent(node, h, ctx); const a = attrText(node.attrs || {});
+    return a && out ? `${out} ${a}` : out;
   },
 });
 export const Align = TextAlign.configure({ types: ['heading', 'paragraph'], alignments: ALIGNS, defaultAlignment: null });
@@ -198,8 +209,8 @@ export const Align = TextAlign.configure({ types: ['heading', 'paragraph'], alig
 export function portableMarkdown(md) {
   return md
     .replace(new RegExp(`\\[((?:\\\\.|[^\\[\\]\\\\\\n])+)\\]\\{(?:\\s*(?:color|bg)=(?:${COLORS.join('|')}))+\\s*\\}`, 'g'), '$1')
-    .replace(new RegExp(`\\n\\{align=(?:${ALIGN_ALT})\\}[ \\t]*(?=\\n|$)`, 'g'), '')
-    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+\\{align=(?:${ALIGN_ALT})\\}[ \\t]*$`, 'gm'), '$1');
+    .replace(new RegExp(`\\r?\\n${ATTRS}[ \\t]*(?=\\r?\\n|$)`, 'g'), '')
+    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*(?=\\r?$)`, 'gm'), '$1'); // CRLF files keep their line ends
 }
 
 /* toggle (Notion) = <details>; a toggle heading puts the heading in the summary: <summary><h2>Title</h2></summary> */
@@ -371,15 +382,17 @@ export const Column = Node.create({
   renderMarkdown: (node, h) => `::: column\n${h.renderChildren(node.content || [], '\n\n').trim()}\n:::`,
   markdownTokenizer: containerTokenizer('column', (raw, inner, lexer) => ({ type: 'column', raw, tokens: lexer.blockTokens(inner.replace(/^\n+|\s+$/g, '')) })),
 });
+/* how many columns a row can hold: Notion has no small limit; past eight a column is too narrow to read */
+export const MAX_COLUMNS = 8;
 export const Columns = Node.create({
-  name: 'columns', group: 'block', content: 'column{2,5}', isolating: true,
+  name: 'columns', group: 'block', content: `column{2,${MAX_COLUMNS}}`, isolating: true,
   parseHTML() { return [{ tag: 'div[data-columns]' }]; },
   renderHTML() { return ['div', { 'data-columns': '', class: 'rich-columns' }, 0]; },
   parseMarkdown: (token, h) => h.createNode('columns', null, h.parseChildren(token.tokens || [])),
   renderMarkdown: (node, h) => `:::: columns\n${h.renderChildren(node.content || [], '\n').trim()}\n::::`,
   markdownTokenizer: containerTokenizer('columns', (raw, inner, lexer) => {
     const tokens = lexer.blockTokens(inner.trim());
-    return tokens.filter((t) => t.type !== 'space').every((t) => t.type === 'column') && tokens.filter((t) => t.type === 'column').length >= 2 ? { type: 'columns', raw, tokens: tokens.filter((t) => t.type === 'column') } : undefined;
+    return tokens.filter((t) => t.type !== 'space').every((t) => t.type === 'column') && tokens.filter((t) => t.type === 'column').length >= 2 && tokens.filter((t) => t.type === 'column').length <= MAX_COLUMNS ? { type: 'columns', raw, tokens: tokens.filter((t) => t.type === 'column') } : undefined;
   }),
 });
 
@@ -450,7 +463,7 @@ export function mediaKind(src = '') {
 }
 const PROVIDERS = [
   ['YouTube', /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i, (id) => `https://img.youtube.com/vi/${id}/hqdefault.jpg`],
-  ['Vimeo', /vimeo\.com\/(\d+)/i], ['Loom', /loom\.com\/(?:share|embed)\/(\w+)/i], ['Figma', /figma\.com\/(?:file|design|proto|board)\//i],
+  ['Vimeo', /vimeo\.com\/(\d+)/i], ['Loom', /^https?:\/\/(?:www\.)?loom\.com\/(?:share|embed)\/(\w+)(?:[/?#]|$)/i], ['Figma', /figma\.com\/(?:file|design|proto|board)\//i],
   ['Google Maps', /(?:google\.[a-z.]+\/maps|maps\.app\.goo\.gl)/i], ['Google Drive', /(?:docs|drive)\.google\.com\//i], ['Miro', /miro\.com\/app\/board/i],
   ['X', /(?:twitter|x)\.com\/\w+\/status\/\d+/i], ['CodePen', /codepen\.io\/[\w-]+\/pen\//i], ['GitHub Gist', /gist\.github\.com\//i], ['Spotify', /open\.spotify\.com\//i],
   ['SoundCloud', /soundcloud\.com\//i], ['Excalidraw', /excalidraw\.com\//i], ['Canva', /canva\.com\/design\//i],
@@ -472,4 +485,4 @@ export const PageImage = Image.extend({
   },
 });
 
-export const pageSyntax = () => [SoftBreak, Details.configure({ persist: true, HTMLAttributes: { class: 'rich-details' } }), DetailsSummary, DetailsContent, Columns, Column, Toc, Breadcrumb, PageBreak, SuperscriptMd, SubscriptMd, InlineMath, BlockMath, FootnoteRef, FootnoteInline, FootnoteDef, HiddenComment, FolioColor, Align];
+export const pageSyntax = () => [SoftBreak, Details.configure({ persist: true, HTMLAttributes: { class: 'rich-details' } }), DetailsSummary, DetailsContent, Columns, Column, Toc, Breadcrumb, PageBreak, SuperscriptMd, SubscriptMd, InlineMath, BlockMath, FootnoteRef, FootnoteInline, FootnoteDef, HiddenComment, FolioColor, Align, TextDir];

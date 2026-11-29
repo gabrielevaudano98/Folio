@@ -11,7 +11,11 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `search_notes` | no | Full-text search across every note. Returns paths and matching lines with line numbers. |
 | `get_outline` | no | Return the heading structure of a note: level, text, first line and last line of each section (sub-sections included). |
 | `get_format_guide` | no | Return the syntax of Folio document types: pages (.md: footnotes, maths, colour, alignment, hidden comments), slides-md (.slides.md, Marp compatible), board-md (.board.md diagrams), sheet-md (.sheet.md spreadsheets), or the guide to building slide templates (type template: colours, fonts, masters with placeholders, variants; templates live in Templates/). |
-| `get_sheet_values` | no | Evaluate every formula in a .sheet.md note and return each sheet as a grid of computed values, with cell addresses. |
+| `get_sheet_values` | no | Evaluate every formula in a .sheet.md note with the same engine Folio shows (400+ Excel functions, dynamic arrays) and return each sheet as a grid of computed values, with cell addresses and the text as formatted in Folio. |
+| `run_sheet_query` | no | Run FQL (Folio Query Language, Power Query-like: get_format_guide type sheet, and docs in the workbook) against a .sheet.md workbook and return the results without writing anything. Give `query` to run one of the workbook's own queries, or `fql` to run your own program (e.g. `query Top = from sheet "Orders" \| groupby Region \| rollup Total = sum(Qty)`). |
+| `sheet_goal_seek` | no | Excel's Goal Seek on a .sheet.md workbook, without changing it: find the value of the `by` cell that makes the formula in `set` equal `to`. |
+| `refresh_sheet` | yes | Refresh all in a .sheet.md workbook: run every FQL query that loads into a sheet and recompute every PivotTable, writing the results where Folio writes them (the previous results are replaced). |
+| `run_sheet_macro` | yes | Run a macro (a function of the workbook's ```script blocks, Folio Script, Apps Script-like) and write its changes. Protected sheets refuse changes outside their editable ranges, as in Folio. |
 | `get_open_note` *(app only)* | no | Return the note the user has open in Folio right now, its unsaved text and the current selection. |
 | `create_note` | yes | Create a new note. Fails if the path already exists. |
 | `write_note` | yes | Replace the entire content of a note (creates it if missing). Prefer edit_note for small changes. |
@@ -49,13 +53,24 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `set_speaker_notes` | yes | Replace the speaker notes of a slide (plain text, paragraphs separated by blank lines). |
 | `get_design_ideas` | no | Suggest layouts for a slide from its content (the same ideas the Designer pane shows). Returns idea ids and labels; apply one with apply_design_idea. |
 | `apply_design_idea` | yes | Replace a slide with one of the layouts from get_design_ideas. Its text is kept. |
-| `get_board` | no | List the shapes (id, shape, label, position, size, style) and connectors (from, to, operator, label) of a .board.md note, plus lines that could not be read. |
-| `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. |
-| `update_shape` | yes | Change a shape: label, position, size, shape type, body, or style (a value sets a style key, null removes it). Give only what changes. |
-| `remove_shape` | yes | Remove a shape and every connector attached to it. |
-| `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>. fromPort and toPort pick a side (top, right, bottom, left). |
-| `disconnect` | yes | Remove the connector(s) from one shape to another. |
-| `auto_layout_board` | yes | Place shapes with the dagre layout. By default only shapes without a position are placed (to the right of the rest); all: true re-lays out everything. |
+| `get_board_reference` | no | The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards. |
+| `get_board` | no | Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops). |
+| `describe_board` | no | A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards. |
+| `find_shapes` | no | Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth). |
+| `list_shape_kinds` | no | The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name. |
+| `get_board_issues` | no | Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors). |
+| `render_board` | no | Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image. |
+| `export_board` | no | Export a board as text: "mermaid" (a flowchart; only the code, positions and styles are dropped and listed in warnings) or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). |
+| `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
+| `create_flow` | yes | Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one). |
+| `import_diagram` | yes | Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
+| `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
+| `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true. |
+| `remove_shape` | yes | Remove a shape and every connector attached to it. Shapes inside it stay, outside any container. |
+| `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file). |
+| `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id. |
+| `disconnect` | yes | Remove the connector(s) from one shape to another, or one connector by id. |
+| `auto_layout_board` | yes | Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true. |
 | `set_cells` | yes | Set cells of a .sheet.md sheet by A1 address, e.g. {"A1": "Name", "B2": 12.5, "C2": "=B2*2"}. Text starting with = is a formula; null or "" clears a cell. The grid grows as needed. Other cells and other sheets are untouched. |
 | `add_sheet` | yes | Add a sheet (a table under a ## heading) to a .sheet.md note, creating the note when it does not exist. rows[0] is the header row. |
 
@@ -108,12 +123,54 @@ Return the syntax of Folio document types: pages (.md: footnotes, maths, colour,
 
 ## `get_sheet_values`
 
-Evaluate every formula in a .sheet.md note and return each sheet as a grid of computed values, with cell addresses.
+Evaluate every formula in a .sheet.md note with the same engine Folio shows (400+ Excel functions, dynamic arrays) and return each sheet as a grid of computed values, with cell addresses and the text as formatted in Folio.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes |  |
 | `sheet` | string | no | Sheet name; all sheets when omitted |
+
+## `run_sheet_query`
+
+Run FQL (Folio Query Language, Power Query-like: get_format_guide type sheet, and docs in the workbook) against a .sheet.md workbook and return the results without writing anything. Give `query` to run one of the workbook's own queries, or `fql` to run your own program (e.g. `query Top = from sheet "Orders" | groupby Region | rollup Total = sum(Qty)`).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes |  |
+| `query` | string | no | Name of a query in the workbook's ```fql blocks |
+| `fql` | string | no | An FQL program to run instead |
+| `limit` | integer | no | Rows returned per result (default 200) |
+
+## `sheet_goal_seek`
+
+Excel's Goal Seek on a .sheet.md workbook, without changing it: find the value of the `by` cell that makes the formula in `set` equal `to`.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes |  |
+| `set` | string | yes | Cell with the formula, e.g. "F5" or "Orders!F5" |
+| `to` | number | yes |  |
+| `by` | string | yes | Input cell to change, e.g. "D2" |
+| `sheet` | string | no | Sheet the cells are on when not written in them |
+
+## `refresh_sheet`
+
+Refresh all in a .sheet.md workbook: run every FQL query that loads into a sheet and recompute every PivotTable, writing the results where Folio writes them (the previous results are replaced).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes |  |
+
+## `run_sheet_macro`
+
+Run a macro (a function of the workbook's ```script blocks, Folio Script, Apps Script-like) and write its changes. Protected sheets refuse changes outside their editable ranges, as in Folio.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes |  |
+| `macro` | string | yes |  |
+| `args` | array | no |  |
+| `sheet` | string | no | Active sheet for the macro (default: the first) |
 
 ## `get_open_note`
 
@@ -475,17 +532,129 @@ Replace a slide with one of the layouts from get_design_ideas. Its text is kept.
 | `slide` | integer | yes | Slide number (1 = first slide, masters not counted) |
 | `idea` | string | yes |  |
 
+## `get_board_reference`
+
+The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards.
+
+No arguments.
+
 ## `get_board`
 
-List the shapes (id, shape, label, position, size, style) and connectors (from, to, operator, label) of a .board.md note, plus lines that could not be read.
+Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `detail` | `concise`, `full` | no |  |
+| `ids` | array | no |  |
+| `tag` | string | no |  |
+| `around` | string | no |  |
+| `depth` | integer | no |  |
+
+## `describe_board`
+
+A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 
+## `find_shapes`
+
+Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `text` | string | no |  |
+| `kind` | string | no |  |
+| `tag` | string | no |  |
+| `data` | any of several | no |  |
+| `in` | string | no |  |
+
+## `list_shape_kinds`
+
+The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `query` | string | no |  |
+
+## `get_board_issues`
+
+Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `layout` | boolean | no | Include layout checks (default true) |
+
+## `render_board`
+
+Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `format` | `svg`, `text` | no |  |
+| `ids` | array | no |  |
+| `region` | object | no |  |
+| `scale` | number | no |  |
+| `maxSize` | integer | no |  |
+| `theme` | `light`, `dark` | no |  |
+
+## `export_board`
+
+Export a board as text: "mermaid" (a flowchart; only the code, positions and styles are dropped and listed in warnings) or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `format` | `mermaid`, `svg` | yes |  |
+| `theme` | `light`, `dark` | no |  |
+
+## `apply_board_ops`
+
+Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `ops` | array | yes |  |
+| `dry_run` | boolean | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+| `force` | boolean | no | Also move, resize or remove locked shapes |
+| `title` | string | no | Title for a new board |
+
+## `create_flow`
+
+Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `title` | string | no |  |
+| `direction` | `LR`, `TB` | no |  |
+| `steps` | array | yes |  |
+| `lanes` | array | no |  |
+| `transitions` | array | no |  |
+| `replace` | boolean | no |  |
+
+## `import_diagram`
+
+Import a Mermaid flowchart (or an SVG exported by Folio, which carries its board) into a board. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `source` | string | yes |  |
+| `format` | `mermaid`, `svg` | no |  |
+| `mode` | `new`, `merge`, `replace` | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
 ## `add_shape`
 
-Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes.
+Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -493,16 +662,20 @@ Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle
 | `id` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `shape` | string | no | Defaults to rect |
 | `label` | string | no |  |
+| `in` | string | no |  |
+| `tags` | array | no |  |
+| `data` | object | no | Key/value data (owner, status, link…); null removes a key |
 | `x` | number | no |  |
 | `y` | number | no |  |
 | `w` | number | no |  |
 | `h` | number | no |  |
 | `style` | object | no |  |
 | `body` | array | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
 ## `update_shape`
 
-Change a shape: label, position, size, shape type, body, or style (a value sets a style key, null removes it). Give only what changes.
+Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -510,56 +683,94 @@ Change a shape: label, position, size, shape type, body, or style (a value sets 
 | `id` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `label` | string | no |  |
 | `shape` | string | no |  |
+| `in` | string,null | no |  |
+| `tags` | array | no |  |
+| `data` | object | no | Key/value data (owner, status, link…); null removes a key |
 | `x` | number | no |  |
 | `y` | number | no |  |
 | `w` | number | no |  |
 | `h` | number | no |  |
 | `style` | object | no |  |
 | `body` | array | no |  |
+| `locked` | boolean | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+| `force` | boolean | no | Also move, resize or remove locked shapes |
 
 ## `remove_shape`
 
-Remove a shape and every connector attached to it.
+Remove a shape and every connector attached to it. Shapes inside it stay, outside any container.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 | `id` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+| `force` | boolean | no | Also move, resize or remove locked shapes |
 
 ## `connect`
 
-Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>. fromPort and toPort pick a side (top, right, bottom, left).
+Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 | `from` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `to` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
-| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>` | no | Defaults to -> |
+| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>`, `->>`, `-->>` | no | Defaults to -> |
 | `label` | string | no |  |
+| `id` | string | no | Connector id, written as =id after the connector (letters, digits, _ and -; starts with a letter or _); not a shape id |
 | `fromPort` | `top`, `right`, `bottom`, `left` | no |  |
 | `toPort` | `top`, `right`, `bottom`, `left` | no |  |
 | `style` | object | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
-## `disconnect`
+## `update_connector`
 
-Remove the connector(s) from one shape to another.
+Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
-| `from` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
-| `to` | string | yes | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `id` | string | no |  |
+| `from` | string | no |  |
+| `to` | string | no |  |
+| `index` | integer | no |  |
+| `label` | string | no |  |
+| `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>`, `->>`, `-->>` | no |  |
+| `fromPort` | any of several | no |  |
+| `toPort` | any of several | no |  |
+| `style` | object | no |  |
+| `data` | object | no | Key/value data (owner, status, link…); null removes a key |
+| `reverse` | boolean | no |  |
+| `new_id` | string | no |  |
+| `new_from` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `new_to` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `via` | any of several | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `disconnect`
+
+Remove the connector(s) from one shape to another, or one connector by id.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `from` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `to` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
+| `id` | string | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
 ## `auto_layout_board`
 
-Place shapes with the dagre layout. By default only shapes without a position are placed (to the right of the rest); all: true re-lays out everything.
+Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 | `dir` | `LR`, `TB`, `RL`, `BT` | no |  |
 | `all` | boolean | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+| `force` | boolean | no | Also move, resize or remove locked shapes |
 
 ## `set_cells`
 

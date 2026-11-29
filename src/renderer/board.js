@@ -1,7 +1,12 @@
-// Folio — board surface: a draw.io-style canvas on top of board-md.
+// Folio — board surface: a draw.io-style canvas on top of board-md. Every edit changes the canonical model
+// (board-doc.js) and the line-preserving writer saves only what changed: moving a shape touches its view line, renaming
+// one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
-import { LIBRARY, SHAPES, CONTAINERS, ARROWS, parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, autoLayout, edgePath, shapeSvg, labelBox, defaultSize, fitAuto, ports, applyEdgeStyle } from './board-core.js';
-
+import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout } from './board-doc.js';
+import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge } from './board-render.js';
+import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -11,8 +16,9 @@ const snap = (v) => Math.round(v / GRID) * GRID;
 const FILLS = ['', '#ffffff', '#f2f2f2', '#e3e3e3', '#cfcfcf', '#a8a8a8', '#6e6e6e', '#3a3a3a', '#1c1c1c'];
 const STROKES = ['', '#1c1c1c', '#5c5c5c', '#9a9a9a', '#d0d0d0', '#ffffff'];
 const MARKERS = [['', tl('board', 'None')], ['arrow', tl('board', 'Arrow')], ['open', tl('board', 'Open arrow')], ['triangle', tl('board', 'Hollow triangle')], ['diamond', tl('board', 'Filled diamond')], ['diamondOpen', tl('board', 'Hollow diamond')], ['circle', tl('board', 'Circle')]];
+const HISTORY = 200;
 
-let measureCtx;
+let measureCtx, boards = 0;
 function wrap(text, width, font) {
   measureCtx ||= document.createElement('canvas').getContext('2d');
   measureCtx.font = font;
@@ -27,9 +33,11 @@ function wrap(text, width, font) {
   }
   return out;
 }
+const emptyModel = () => ({ mode: 'split', settings: {}, nodes: [], edges: [], rules: [], layers: {}, layout: null, notes: [], errors: [], warnings: [], zTouched: [] });
 
 export function mountBoard(host, ctx) {
   const { icons } = ctx;
+  const uid = `bd${++boards}`; // ids for aria-activedescendant and aria-describedby, unique per board surface
   host.innerHTML = `
     <div class="sf-toolbar" role="toolbar" aria-label="${tr('board.board')}">
       <button class="rb" type="button" data-b="undo" aria-label="${tr('board.undo')}" data-tip="Undo (${ctx.keyLabel('Mod+Z')})">${icons.undo}</button>
@@ -37,6 +45,8 @@ export function mountBoard(host, ctx) {
       <div class="sf-sep"></div>
       <button class="btn" type="button" data-b="layout" aria-haspopup="menu">${tr('board.auto-layout')}</button>
       <button class="btn" type="button" data-b="arrange" aria-haspopup="menu">${tr('board.arrange')}</button>
+      <button class="btn" type="button" data-b="pen" aria-pressed="false" data-tip="${tr('board.pen-tip')}">${tr('board.pen')}</button>
+      <button class="btn" type="button" data-b="image">${tr('board.image')}</button>
       <div class="sf-sep"></div>
       <button class="rb" type="button" data-b="zoom-out" aria-label="${tr('board.zoom-out')}">${icons.minus || '−'}</button>
       <button class="btn bd-zoom" type="button" data-b="fit" data-tip="${tr('board.fit-to-screen')}">100%</button>
@@ -45,72 +55,147 @@ export function mountBoard(host, ctx) {
       <span class="bd-errors" hidden></span>
       <button class="btn" type="button" data-b="export" aria-haspopup="menu">${icons.export} Export</button>
     </div>
+    <div class="bd-banner" role="status" hidden></div>
     <div class="bd-main">
       <aside class="bd-lib" aria-label="${tr('board.shapes')}">
         <label class="sidebar-search bd-search"><span class="search-glyph">${icons.search}</span><input type="search" placeholder="${tr('board.search-shapes')}" aria-label="${tr('board.search-shapes')}"></label>
         <div class="bd-lib-list"></div>
       </aside>
-      <div class="bd-canvas" tabindex="0" aria-label="${tr('board.board-canvas-delete-removes-arrows-mov')}">
+      <div class="bd-canvas" tabindex="0" role="application" aria-roledescription="${tr('board.canvas-role')}" aria-label="${tr('board.canvas-name')}" aria-describedby="${uid}-keys">
+        <p class="visually-hidden" id="${uid}-keys">${tr('board.canvas-keys')}</p>
+        <div class="visually-hidden bd-live" aria-live="polite"></div>
         <svg class="bd-svg" xmlns="${NS}">
           <defs>
             <pattern id="bd-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" class="bd-dot"/></pattern>
             ${markerDefs()}
           </defs>
           <rect class="bd-bg" width="100%" height="100%" fill="url(#bd-grid)"/>
-          <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-over"></g></g>
+          <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
           <rect class="bd-marquee" hidden/>
         </svg>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
+        <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
         <div class="bd-empty" hidden><p><b>${tr('board.empty-board')}</b> ${tr('board.drag-a-shape-from-the-left-or-write-it')} <code>${tr('board.a-rect-idea')}</code>${tr('board.then')} <code>a -> b</code>.</p></div>
       </div>
       <aside class="bd-inspector" aria-label="${tr('board.format')}"></aside>
     </div>`;
 
   const svg = host.querySelector('.bd-svg'), viewG = host.querySelector('.bd-view');
-  const nodesG = host.querySelector('.bd-nodes'), backG = host.querySelector('.bd-nodes-back'), edgesG = host.querySelector('.bd-edges'), overG = host.querySelector('.bd-over');
+  const drawG = host.querySelector('.bd-draw'), nodesG = host.querySelector('.bd-nodes'), backG = host.querySelector('.bd-nodes-back'), edgesG = host.querySelector('.bd-edges'), overG = host.querySelector('.bd-over');
   const canvas = host.querySelector('.bd-canvas'), editorEl = host.querySelector('.bd-editor'), marquee = host.querySelector('.bd-marquee');
-  const inspector = host.querySelector('.bd-inspector');
+  const inspector = host.querySelector('.bd-inspector'), banner = host.querySelector('.bd-banner');
+  const findBox = host.querySelector('.bd-find'), findInput = findBox.querySelector('input');
 
-  let text = '', parts = null, model = { nodes: [], edges: [], comments: [], errors: [] };
-  let sel = new Set(); // node ids and 'e:<index>'
+  let text = '', doc = parseBoardDoc(''), model = emptyModel();
+  let ghosts = { nodes: [], edges: [] }; // elements whose line does not parse right now: drawn faded, never written
+  let sel = new Set(); // node ids and 'e:<key>'
   let view = { x: 40, y: 40, k: 1 }, fitted = false;
   const undo = [], redo = [];
   const docs = perDoc(undo, redo); let seen = false;
+  const autoPos = new Map(); // where auto shapes were drawn, so they stay put while the board is edited
+  let clipboard = null, found = [], foundAt = -1;
+  let linking = null; // connecting from the keyboard: { from: id, target: id | null }
   // the tab whose board this surface holds (ctx.docKey): every change names it, so one that lands after the tab changed
   // (the label field waits for a pause) reaches that board and no other
-  let doc = null;
-  let clipboard = null;
+  let tabKey = null;
 
   /* ---------- model io ---------- */
-  function load(t) {
-    text = t; parts = splitBoardDoc(t);
-    model = parseBoard(parts.code);
-    model.edges.forEach(applyEdgeStyle);
-    autoLayout(model);
-    const ids = new Set(model.nodes.map((n) => n.id));
-    sel = new Set([...sel].filter((s) => (s.startsWith('e:') ? Number(s.slice(2)) < model.edges.length : ids.has(s))));
+  function placeAuto() {
+    const cached = [];
+    for (const n of model.nodes) if (n.auto) { const p = autoPos.get(n.id); if (p) { n.x = p[0]; n.y = p[1]; n.auto = false; cached.push(n); } }
+    autoLayout(model, { dir: model.settings.direction || 'LR' });
+    for (const n of cached) n.auto = true;
+    for (const n of model.nodes) if (n.auto) autoPos.set(n.id, [n.x, n.y]);
   }
+  function load(t, { keepGhosts = true } = {}) {
+    const prev = keepGhosts ? { nodes: [...model.nodes, ...ghosts.nodes], edges: [...model.edges, ...ghosts.edges] } : null;
+    text = t; doc = parseBoardDoc(t); model = boardModel(doc);
+    placeAuto();
+    ghosts = { nodes: [], edges: [] };
+    if (prev && doc.errors.some((e) => !e.soft)) {
+      const ids = new Set(model.nodes.map((n) => n.id));
+      ghosts.nodes = prev.nodes.filter((n) => !ids.has(n.id) && n.x != null);
+      const all = new Set([...ids, ...ghosts.nodes.map((n) => n.id)]), sig = (e) => `${e.from} ${e.op} ${e.to}`, have = new Set(model.edges.map(sig));
+      ghosts.edges = prev.edges.filter((e) => !have.has(sig(e)) && all.has(e.from) && all.has(e.to));
+    }
+    const ids = new Set(model.nodes.map((n) => n.id)), keys = new Set(model.edges.map((e) => e.key));
+    const dids = new Set(model.drawings.map((d) => d.id));
+    sel = new Set([...sel].filter((s) => (s.startsWith('e:') ? keys.has(s.slice(2)) : s.startsWith('d:') ? dids.has(s.slice(2)) : ids.has(s))));
+  }
+  // connectors without an id are known by their ends: a selection survives the re-read after a save
+  function selSig() { return [...sel].map((s) => { if (!s.startsWith('e:')) return s; const e = edge(s.slice(2)); if (!e) return null; const same = model.edges.filter((x) => x.from === e.from && x.to === e.to && x.op === e.op); return { e: [e.id, e.from, e.to, e.op, same.indexOf(e)] }; }).filter(Boolean); }
+  function restoreSel(sig) {
+    sel = new Set(sig.map((s) => {
+      if (typeof s === 'string' && s.startsWith('d:')) return model.drawings.some((d) => d.id === s.slice(2)) ? s : null;
+      if (typeof s === 'string') return model.nodes.some((n) => n.id === s) ? s : null;
+      const [id, from, to, op, i] = s.e;
+      const e = (id && model.edges.find((x) => x.id === id)) || model.edges.filter((x) => x.from === from && x.to === to && x.op === op)[i];
+      return e ? 'e:' + e.key : null;
+    }).filter(Boolean));
+  }
+  function pushHistory(stack, before, after, beforeModel, afterModel) {
+    stack.push({ hunk: textHunk(before, after), inv: restoreOp(beforeModel, afterModel) });
+    if (stack.length > HISTORY) stack.shift();
+  }
+  /** save the model: only changed elements are rewritten; returns false when nothing could be written */
   function commit({ history = true } = {}) {
-    if (history) { undo.push(text); if (undo.length > 200) undo.shift(); redo.length = 0; }
-    text = joinBoardDoc(parts, serializeBoard(model));
-    render();
-    ctx.onChange(text, doc);
+    if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); load(text, { keepGhosts: false }); render(); return false; }
+    let next;
+    try { next = writeBoardDoc(doc, model); } catch (e) { ctx.toast(e.message, { kind: 'error' }); load(text, { keepGhosts: false }); render(); return false; }
+    if (next === text) { render(); return true; }
+    const before = text, beforeModel = boardModel(doc);
+    const keep = selSig();
+    load(next, { keepGhosts: false }); restoreSel(keep);
+    if (history) { pushHistory(undo, before, next, beforeModel, boardModel(doc)); redo.length = 0; }
+    render(); ctx.onChange(text, tabKey);
+    revealSelection();
+    return true;
+  }
+  /** run operations through board-ops (locks, validation), then save */
+  function run(ops, opts) {
+    try { model = applyOps(model, ops, opts).model; } catch (e) { ctx.toast(e.message.replace(/^op \d+ \([\w_]+\): /, ''), { kind: 'error' }); return false; }
+    return commit();
   }
   const node = (id) => model.nodes.find((n) => n.id === id);
-  // a line has no id of its own: it is known by its ends and which of the lines between them it is, which deleting or
-  // adding other lines does not change (its index in model.edges does)
-  const edgeKey = (ed) => { const same = model.edges.filter((x) => x.from === ed.from && x.to === ed.to); return `${ed.from}\u0000${ed.to}\u0000${same.indexOf(ed)}`; };
-  const edgeByKey = (k) => { const [from, to, nth] = k.split('\u0000'); return model.edges.filter((x) => x.from === from && x.to === to)[Number(nth)] || null; };
-  /** what a selection entry points at, kept across a reload of the model: a node id, or `e:` and a line's key */
-  const stableRef = (s) => (s.startsWith('e:') ? (model.edges[Number(s.slice(2))] ? 'e:' + edgeKey(model.edges[Number(s.slice(2))]) : null) : s);
+  const edge = (key) => model.edges.find((e) => e.key === key);
+  /* ---------- names: what a screen reader says for a shape or a line ---------- */
+  const typeName = (shape) => LIBRARY.flatMap(([, l]) => l).find(([x]) => x === shape)?.[1] || shape;
+  const nameOf = (n) => { const l = String(n.label || '').trim(); return l && l !== n.id ? tr('board.shape-name', { label: l, type: typeName(n.shape) }) : `${typeName(n.shape)} ${n.id}`; };
+  const edgeName = (e) => { const a = node(e.from), b = node(e.to); const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }); return e.label ? `${t}, ${e.label}` : t; };
+  const live = host.querySelector('.bd-live');
+  /** say something politely; the same words twice in a row are said again */
+  function say(msg) { live.textContent = ''; requestAnimationFrame(() => { live.textContent = msg; }); }
+  const geoText = (n) => tr('board.say-geometry', { x: Math.round(n.x), y: Math.round(n.y), w: Math.round(n.w), h: Math.round(n.h) });
+  /** after a keyboard move through the board: what is selected and where */
+  function describe() {
+    const ns = selNodes();
+    if (sel.size > 1) return say(tr('board.say-many', { n: sel.size }));
+    if (ns.length === 1) { const n = ns[0]; const k = model.edges.filter((e) => e.from === n.id || e.to === n.id).length; return say(`${nameOf(n)}. ${geoText(n)}. ${tr('board.say-connectors', { count: k, n: k })}`); }
+    const s0 = String([...sel][0] || '');
+    if (s0.startsWith('d:')) { const d = drawingOf(s0); if (d) say(`${d.kind === 'image' ? tr('board.image-name', { src: d.src }) : tr('board.pen-name', { id: d.id })}. x ${d.x}, y ${d.y}`); return; }
+    const e = edge(s0.slice(2)); if (e) say(edgeName(e));
+  }
+  /** keyboard: a bend point in the middle of the connector's longest segment (arrows then move it) */
+  let bendAt = null; // [connector key, index]: the bend point the arrows move (the one added last, else the last one)
+  function addBend(e) {
+    if (seqOf.has(e.key) || !node(e.from) || !node(e.to)) return;
+    const pts = edgeAnchors(node(e.from), node(e.to), e);
+    let i = 0; for (let j = 1; j < pts.length - 1; j++) if (Math.hypot(pts[j + 1][0] - pts[j][0], pts[j + 1][1] - pts[j][1]) > Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1])) i = j;
+    const p = [snap((pts[i][0] + pts[i + 1][0]) / 2), snap((pts[i][1] + pts[i + 1][1]) / 2)];
+    const via = [...(e.via || []).slice(0, i), p, ...(e.via || []).slice(i)].map((q) => [...q]);
+    if (run([{ op: 'update_connector', id: e.key, via }])) { bendAt = [e.key, i]; say(tr('board.say-bend', { x: p[0], y: p[1] })); }
+  }
+  const drawingOf = (s) => model.drawings.find((d) => d.id === String(s).replace(/^d:/, ''));
+  /** the element id of a node or line, for aria-activedescendant */
+  const domId = (s) => { if (s == null) return null; if (s.startsWith('d:')) return `${uid}-d-${s.slice(2)}`; if (s.startsWith('e:')) { const i = model.edges.indexOf(edge(s.slice(2))); return i < 0 ? null : `${uid}-e${i}`; } const i = model.nodes.indexOf(node(s)); return i < 0 ? null : `${uid}-n${i}`; };
   function newId(base) { const b = base.replace(/[^A-Za-z_]/g, '') || 'n'; let i = 1; while (node(b + i)) i++; return b + i; }
 
   /* ---------- render ---------- */
+  const styleOf = (el) => effectiveStyle(model, el);
   function nodeMarkup(n) {
-    const s = n.style;
-    const vars = [s.stroke && `--b-stroke:${s.stroke}`, s.color && `--b-text:${s.color}`, s.width && `--b-sw:${s.width}`, s.opacity && `opacity:${s.opacity}`].filter(Boolean).join(';');
-    const cls = ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', sel.has(n.id) ? 'selected' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : ''].join(' ');
-    let inner = shapeSvg(n);
+    const s = styleOf(n);
+    const cls = ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', sel.has(n.id) ? 'selected' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : '', n.ghost ? 'b-ghost' : '', found.includes(n.id) ? 'b-found' : '', n.locked ? 'b-locked' : ''].filter(Boolean).join(' ');
+    let inner = shapeSvg({ ...n, style: s });
     const fs = Number(s.size) || (n.shape === 'text' ? 15 : 13);
     const font = `${s.bold || ['class', 'interface', 'table'].includes(n.shape) ? 600 : 400} ${fs}px -apple-system, "Segoe UI", system-ui, sans-serif`;
     if (['class', 'interface', 'table'].includes(n.shape)) {
@@ -132,7 +217,7 @@ export function mountBoard(host, ctx) {
       const lb = labelBox(n);
       const lines = [n.label, ...n.body].flatMap((l, i) => wrap(l, lb.w, font).map((t) => [t, i === 0]));
       inner += lines.map(([t, b], i) => `<text class="b-text" x="${lb.x}" y="${lb.y + 14 + i * 19}" font-size="${fs}"${b ? ' font-weight="600"' : ''}>${esc(t)}</text>`).join('');
-    } else if (n.label && !(n.shape === 'initial' && n.label === n.id) && !(n.shape === 'final' && n.label === n.id) && !(n.shape === 'fork' && n.label === n.id)) {
+    } else if (n.label && !(['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id)) {
       const lb = labelBox(n);
       if (lb.vertical) {
         inner += `<text class="b-text" font-weight="600" font-size="${fs}" text-anchor="middle" transform="translate(${lb.w / 2 + 5},${lb.h / 2}) rotate(-90)">${esc(n.label)}</text>`;
@@ -147,37 +232,87 @@ export function mountBoard(host, ctx) {
         inner += `<text class="b-text" font-size="${lb.size || fs}" text-anchor="${anchor}"${s.bold || lb.bold ? ' font-weight="600"' : ''}>${lines.map((l, i) => `<tspan x="${x}" y="${y0 + i * lh}">${esc(l)}</tspan>`).join('')}</text>`;
       }
     }
-    return `<g class="${cls}" data-id="${esc(n.id)}" transform="translate(${n.x},${n.y})" style="${vars}">${inner}</g>`;
+    const notes = model.notes.filter((x) => x.on.includes(n.id)).length;
+    if (notes) inner += `<g class="b-note-mark" transform="translate(${n.w - 6},-6)"><circle r="8"/><text text-anchor="middle" y="3.5" font-size="10">${notes}</text></g>`;
+    if (n.hiddenCount) inner += countBadge(n);
+    const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
+    return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
-  function edgeMarkup(e, i) {
-    const a = node(e.from), b = node(e.to);
+  // pictures are loaded through the app (relative to this note); until then a dashed frame stands in
+  const imgUrls = new Map();
+  function imageUrl(src) {
+    const key = `${ctx.getPath?.() || ''}\n${src}`; // the same relative path names another picture in another folder
+    if (imgUrls.has(key)) return imgUrls.get(key);
+    imgUrls.set(key, '');
+    Promise.resolve(ctx.resolveImage?.(src)).then((u) => { imgUrls.set(key, u || ''); if (u) render(); }).catch(() => {});
+    return '';
+  }
+  function drawingMarkup(d) {
+    const b = drawingBox(d), url = d.kind === 'image' ? imageUrl(d.src) : null;
+    const inner = d.kind === 'image' && !url ? `<rect class="b-image-wait" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}"/>` : drawingSvg(d, url || d.src);
+    const name = d.kind === 'image' ? tr('board.image-name', { src: d.src }) : tr('board.pen-name', { id: d.id });
+    return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
+  }
+  let seqOf = new Map();
+  let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
+  const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
+  function edgeMarkup(e) {
+    const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
     if (!a || !b) return '';
-    const { d, mid } = edgePath(a, b, e);
-    const s = e.style;
+    const s = styleOf(e);
+    const { d, mid } = edgePath(a, b, { ...e, style: s, seq: seqOf.get(e.key) }, obstacles);
     const label = e.label ? (() => {
       measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '12px -apple-system, "Segoe UI", sans-serif';
       const w = measureCtx.measureText(e.label).width + 10;
       return `<rect class="b-elabel-bg" x="${mid[0] - w / 2}" y="${mid[1] - 10}" width="${w}" height="20" rx="4"/><text class="b-text" x="${mid[0]}" y="${mid[1] + 4}" text-anchor="middle" font-size="12">${esc(e.label)}</text>`;
     })() : '';
-    const vars = [s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';');
-    return `<g class="b-edge ${sel.has('e:' + i) ? 'selected' : ''}" data-e="${i}" style="${vars}">
+    const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
+    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.findIndex((x) => x.key === e.key)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">
       <path class="b-edge-hit" d="${d}"/>
-      <path class="b-edge-line ${e.line === 'dashed' ? 'b-dash' : e.line === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
+      <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
       ${label}</g>`;
   }
   function render() {
-    backG.innerHTML = model.nodes.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
-    nodesG.innerHTML = model.nodes.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
-    edgesG.innerHTML = model.edges.map(edgeMarkup).join('');
-    applyView(); drawOverlay(); renderInspector();
-    host.querySelector('.bd-empty').hidden = model.nodes.length > 0;
+    // messages between lifelines are laid out at draw time (lifelines drawn longer, activation bars on top)
+    // a collapsed container hides what is in it and is drawn small; its connectors end at it
+    const drawn = { nodes: [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: model.edges.map((e) => ({ ...e })) };
+    hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
+    vis = new Map(drawn.nodes.map((n) => [n.id, n]));
+    obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
+    const bars = applySequence(drawn);
+    seqOf = new Map(drawn.edges.filter((e) => e.seq).map((e) => [e.key, e.seq]));
+    const all = drawn.nodes;
+    backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
+    nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
+    edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
+    drawG.innerHTML = model.drawings.map(drawingMarkup).join('');
+    applyView(); drawOverlay(); renderInspector(); renderBanner();
+    // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
+    const ad = domId([...sel][0]);
+    if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
+    if (linking) drawLinkTarget();
+    host.querySelector('.bd-empty').hidden = model.nodes.length > 0 || model.drawings.length > 0;
+    const hard = doc.errors.filter((e) => !e.soft); // an unknown kind is still drawn (as a rectangle): not an error here
     const errs = host.querySelector('.bd-errors');
-    errs.hidden = !model.errors.length;
-    errs.textContent = model.errors.length ? `${model.errors.length} ${model.errors.length === 1 ? 'line' : 'lines'} not understood, see code view` : '';
-    errs.title = model.errors.map((e) => `Line ${e.line}: ${e.msg}`).join('\n');
+    errs.hidden = !hard.length;
+    errs.textContent = hard.length ? tr('board.lines-not-understood', { n: hard.length }) : '';
+    errs.title = hard.map((e) => tr('board.error-at', { line: e.line, col: e.col || 1, msg: e.msg }) + (e.fix ? ` ${e.fix}.` : '')).join('\n');
     host.querySelector('[data-b="undo"]').disabled = !undo.length;
     host.querySelector('[data-b="redo"]').disabled = !redo.length;
     ctx.onStatus?.(`${model.nodes.length} ${model.nodes.length === 1 ? 'shape' : 'shapes'}, ${model.edges.length} ${model.edges.length === 1 ? 'connector' : 'connectors'}`);
+  }
+  function renderBanner() {
+    const msgs = [];
+    if (doc.readOnly) msgs.push(tr('board.read-only-banner', { version: doc.settings.version }));
+    if (doc.viewTruncated) msgs.push(tr('board.view-broken-banner'));
+    const orphans = doc.warnings.filter((w) => w.kind === 'orphan');
+    if (orphans.length) msgs.push(tr('board.orphan-view-lines', { n: orphans.length, ids: orphans.map((w) => w.id).join(', ') }));
+    const unknown = doc.warnings.filter((w) => !['orphan', 'version', 'view'].includes(w.kind) || (w.kind === 'view' && !doc.viewTruncated));
+    if (unknown.length) msgs.push(tr('board.kept-lines', { n: unknown.length }));
+    banner.hidden = !msgs.length;
+    banner.textContent = msgs.join(' ');
+    banner.title = doc.warnings.map((w) => `Line ${w.line}: ${w.msg}`).join('\n');
+    host.classList.toggle('bd-readonly', !!doc.readOnly);
   }
   function applyView() {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
@@ -186,41 +321,61 @@ export function mountBoard(host, ctx) {
   }
   function drawOverlay(hoverId) {
     let h = '';
-    const nodesSel = [...sel].filter((s) => !s.startsWith('e:')).map(node).filter(Boolean);
+    const nodesSel = [...sel].filter((s) => !s.startsWith('e:') && !s.startsWith('d:') && !hiddenIds.has(s)).map(vnode).filter(Boolean);
     if (nodesSel.length === 1) {
       const n = nodesSel[0], hs = 7 / view.k;
       h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
-      for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
+      if (!n.locked && !n.collapsed) for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
     } else for (const n of nodesSel) h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
+    for (const n of nodesSel.filter((x) => x.locked)) h += `<g class="bd-lock" transform="translate(${n.x + n.w + 4 / view.k},${n.y - 14 / view.k}) scale(${1 / view.k})"><rect x="0" y="5" width="10" height="8" rx="1.5"/><path d="M2.5,5 V3.5 a2.5,2.5 0 0 1 5,0 V5"/></g>`;
+    for (const s of sel) if (s.startsWith('d:')) { const d = model.drawings.find((x) => x.id === s.slice(2)); if (d) { const b = drawingBox(d); h += `<rect class="bd-sel" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" style="stroke-width:${1.5 / view.k}"/>`; } }
+    // one selected connector: its ends (drag to reconnect), waypoints (drag; double-click removes) and a + on each segment (drag to add)
+    const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
+    if (es.length === 1 && !nodesSel.length && !doc.readOnly && !seqOf.has(es[0].key) && node(es[0].from) && node(es[0].to) && !hiddenIds.has(es[0].from) && !hiddenIds.has(es[0].to)) {
+      const e = es[0], pts = edgeAnchors(vnode(e.from), vnode(e.to), e), r = 5 / view.k, sw = `stroke-width:${1.5 / view.k}`;
+      for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
+      pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
+      for (const [end, [x, y]] of [['from', pts[0]], ['to', pts.at(-1)]]) h += `<circle class="bd-end" data-end="${end}" cx="${x}" cy="${y}" r="${r * 1.2}" style="${sw}"><title>${esc(tr('board.connector-reconnect'))}</title></circle>`;
+    }
     const portFor = hoverId ? node(hoverId) : nodesSel.length === 1 ? nodesSel[0] : null;
-    if (portFor && !CONTAINERS.includes(portFor.shape)) for (const [k, [x, y]] of Object.entries(ports(portFor))) h += `<circle class="bd-port" data-port="${k}" data-node="${esc(portFor.id)}" cx="${x}" cy="${y}" r="${5 / view.k}" style="stroke-width:${1.5 / view.k}"/>`;
+    if (portFor && !CONTAINERS.includes(portFor.shape) && !doc.readOnly) for (const [k, [x, y]] of Object.entries(ports(portFor))) h += `<circle class="bd-port" data-port="${k}" data-node="${esc(portFor.id)}" cx="${x}" cy="${y}" r="${5 / view.k}" style="stroke-width:${1.5 / view.k}"/>`;
     overG.innerHTML = h;
   }
   const handles = (n) => [['nw', n.x, n.y], ['n', n.x + n.w / 2, n.y], ['ne', n.x + n.w, n.y], ['e', n.x + n.w, n.y + n.h / 2], ['se', n.x + n.w, n.y + n.h], ['s', n.x + n.w / 2, n.y + n.h], ['sw', n.x, n.y + n.h], ['w', n.x, n.y + n.h / 2]];
 
-  function fit() {
+  function fitTo(list, maxK = 1.5) {
     const r = canvas.getBoundingClientRect();
-    if (!model.nodes.length || !r.width) { view = { x: 40, y: 40, k: 1 }; applyView(); return; }
-    const minX = Math.min(...model.nodes.map((n) => n.x)) - 40, minY = Math.min(...model.nodes.map((n) => n.y)) - 40;
-    const maxX = Math.max(...model.nodes.map((n) => n.x + n.w)) + 40, maxY = Math.max(...model.nodes.map((n) => n.y + n.h)) + 60;
-    const k = Math.min(1.5, Math.max(0.15, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
+    if (!list.length || !r.width) { view = { x: 40, y: 40, k: 1 }; applyView(); return; }
+    const minX = Math.min(...list.map((n) => n.x)) - 40, minY = Math.min(...list.map((n) => n.y)) - 40;
+    const maxX = Math.max(...list.map((n) => n.x + n.w)) + 40, maxY = Math.max(...list.map((n) => n.y + n.h)) + 60;
+    const k = Math.min(maxK, Math.max(0.15, Math.min(r.width / (maxX - minX), r.height / (maxY - minY))));
     view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: (r.height - (maxY - minY) * k) / 2 - minY * k };
     applyView(); drawOverlay();
   }
+  const fit = () => fitTo(model.nodes);
   function zoomAt(k, cx, cy) {
     k = Math.max(0.1, Math.min(4, k));
     view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k;
     applyView(); drawOverlay();
   }
+  const center = () => { const r = canvas.getBoundingClientRect(); return [r.width / 2, r.height / 2]; };
   const toModel = (ev) => { const r = svg.getBoundingClientRect(); return [(ev.clientX - r.left - view.x) / view.k, (ev.clientY - r.top - view.y) / view.k]; };
+  /** in split view, the code view follows the selected shape or connector */
+  function revealSelection() {
+    if (sel.size !== 1) return;
+    const s = [...sel][0];
+    const el = s.startsWith('e:') ? edge(s.slice(2)) : node(s);
+    const line = el?.src?.code?.[0] ?? el?.src?.view?.[0];
+    if (line) ctx.revealLine?.(line);
+  }
 
   /* ---------- library ---------- */
   function libTile(shape, name) {
     const [w, h] = defaultSize(shape);
     const n = { shape, w, h: h || 80, label: '', style: {}, body: shape === 'class' ? ['+ field', '--', '+ method()'] : shape === 'table' ? ['id uuid PK', 'name text'] : [], id: '' };
     fitAuto(n);
-    const pad = 6, k = Math.min(40 / (n.w + pad * 2), 32 / (n.h + pad * 2 + (shape === 'actor' ? 0 : 0)));
-    return `<button class="bd-tile" type="button" draggable="true" data-shape="${shape}" aria-label="${esc(name)}" data-tip="${esc(name)}">
+    const pad = 6;
+    return `<button class="bd-tile" type="button" tabindex="-1" draggable="true" data-shape="${shape}" aria-label="${esc(name)}" data-tip="${esc(name)}">
       <svg viewBox="${-pad - 10} ${-pad} ${n.w + pad * 2 + 20} ${n.h + pad * 2}" width="44" height="34">${shapeSvg(n)}</svg></button>`;
   }
   function renderLib(q = '') {
@@ -229,49 +384,64 @@ export function mountBoard(host, ctx) {
       const items = list.filter(([s, name]) => !ql || name.toLowerCase().includes(ql) || s.includes(ql) || cat.toLowerCase().includes(ql));
       return items.length ? `<details class="bd-cat" open><summary>${esc(cat)}</summary><div class="bd-tiles">${items.map(([s, name]) => libTile(s, name)).join('')}</div></details>` : '';
     }).join('') || '<p class="side-empty">' + tr('board.no-shapes-match') + '</p>';
+    host.querySelector('.bd-lib-list .bd-tile')?.setAttribute('tabindex', '0');
   }
+  // the shape library is one stop in the Tab order: arrows (three tiles a row), Home and End move, Enter adds the shape
+  host.querySelector('.bd-lib-list').addEventListener('keydown', (e) => {
+    const t = e.target.closest('.bd-tile'); if (!t) return;
+    const tiles = [...host.querySelectorAll('.bd-lib-list details[open] .bd-tile')], i = tiles.indexOf(t);
+    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + 3, ArrowUp: i - 3, Home: 0, End: tiles.length - 1 }[e.key];
+    if (to === undefined || i < 0) return;
+    e.preventDefault();
+    const next = tiles[Math.max(0, Math.min(tiles.length - 1, to))];
+    tiles.forEach((x) => x.setAttribute('tabindex', '-1')); next.setAttribute('tabindex', '0'); next.focus();
+  });
+  host.querySelector('.bd-lib-list').addEventListener('focusin', (e) => {
+    const t = e.target.closest('.bd-tile'); if (!t) return;
+    host.querySelectorAll('.bd-lib-list .bd-tile[tabindex="0"]').forEach((x) => x !== t && x.setAttribute('tabindex', '-1')); t.setAttribute('tabindex', '0');
+  });
   function addShape(shape, at) {
     const [w, h] = defaultSize(shape);
-    const r = canvas.getBoundingClientRect();
-    const [cx, cy] = at || [(r.width / 2 - view.x) / view.k, (r.height / 2 - view.y) / view.k];
+    const [cx, cy] = at || (() => { const [x, y] = center(); return [(x - view.x) / view.k, (y - view.y) / view.k]; })();
     const name = LIBRARY.flatMap(([, l]) => l).find(([s]) => s === shape)?.[1] || shape;
-    const n = { id: newId(shape), shape, label: ['initial', 'final', 'fork'].includes(shape) ? '' : name, x: snap(cx - w / 2), y: snap(cy - (h || 60) / 2), w, h, style: {}, body: [] };
+    const n = { id: newId(shape), kind: shape, shape, label: ['initial', 'final', 'fork'].includes(shape) ? '' : name, parent: null, tags: [], data: {}, x: snap(cx - w / 2), y: snap(cy - (h || 60) / 2), w, h, sized: false, auto: false, style: {}, codeStyle: {}, body: [], locked: false, src: { code: null, view: null } };
     if (shape === 'class') { n.label = 'ClassName'; n.body = ['+ attribute: Type', '--', '+ operation(): void']; }
     if (shape === 'interface') { n.label = 'InterfaceName'; n.body = ['+ operation(): void']; }
     if (shape === 'table') { n.label = 'entity'; n.body = ['id uuid PK', 'name text', 'created_at timestamp']; }
     if (['initial', 'final', 'fork'].includes(shape)) n.label = n.id;
     fitAuto(n);
+    // dropped inside a container: it belongs to it
+    const box = model.nodes.filter((c) => CONTAINERS.includes(c.shape) && cx >= c.x && cy >= c.y && cx <= c.x + c.w && cy <= c.y + c.h).at(-1);
+    if (box && !CONTAINERS.includes(shape)) n.parent = box.id;
     model.nodes.push(n);
     sel = new Set([n.id]);
-    commit();
-    if (!['initial', 'final', 'fork'].includes(shape)) setTimeout(() => editLabel(n.id), 0);
+    if (commit() && !['initial', 'final', 'fork'].includes(shape)) setTimeout(() => editLabel(n.id), 0);
   }
 
   /* ---------- label editor ---------- */
   let labelEdit = null; // the label being typed on the canvas: { write() keeps it open, done(save) closes it }
   function editLabel(id) {
+    if (doc.readOnly) return;
     const n = node(id) ?? null;
-    const edge = id.startsWith?.('e:') ? model.edges[Number(id.slice(2))] : null;
-    if (!n && !edge) return;
-    const r = canvas.getBoundingClientRect();
+    const ed = id.startsWith?.('e:') ? edge(id.slice(2)) : null;
+    if (!n && !ed) return;
     let box;
     if (n) { const lb = ['class', 'interface', 'table', 'note'].includes(n.shape) ? { x: 0, y: 0, w: n.w, h: Math.max(n.h, 80) } : labelBox(n); box = { x: n.x + lb.x, y: n.y + lb.y, w: Math.max(lb.w, 120), h: Math.max(lb.h, 36) }; }
-    else { const { mid } = edgePath(node(edge.from), node(edge.to), edge); box = { x: mid[0] - 70, y: mid[1] - 16, w: 140, h: 32 }; }
+    else { const { mid } = edgePath(vnode(ed.from), vnode(ed.to), { ...ed, style: styleOf(ed), seq: seqOf.get(ed.key) }, obstacles); box = { x: mid[0] - 70, y: mid[1] - 16, w: 140, h: 32 }; }
     Object.assign(editorEl.style, { left: `${box.x * view.k + view.x}px`, top: `${box.y * view.k + view.y}px`, width: `${box.w * view.k}px`, height: `${box.h * view.k}px`, fontSize: `${13 * view.k}px` });
-    editorEl.value = n ? (n.body.length ? [n.label, ...n.body].join('\n') : n.label) : edge.label;
+    editorEl.value = n ? (n.body.length ? [n.label, ...n.body].join('\n') : n.label) : ed.label;
     editorEl.hidden = false; editorEl.focus(); editorEl.select();
     let written = editorEl.value;
-    const ref = n ? n.id : edgeKey(edge);
-    /** the label typed so far goes into the board (when it changed), on the node or line it was opened for, found again
-     *  by id (or a line's ends) in case the board was reloaded meanwhile */
+    const nodeId = n?.id, edgeKey = ed?.key;
+    /** the label typed so far goes into the board (when it changed); the element is looked up again, as a save re-reads the model */
     const write = () => {
       const v = editorEl.value; if (v === written) return; written = v;
-      const n = id.startsWith?.('e:') ? null : node(ref), edge = n ? null : edgeByKey(ref);
-      if (!n && !edge) return;
-      if (n) {
-        if (['class', 'interface', 'table'].includes(n.shape) || (n.shape === 'note' && v.includes('\n'))) { const [first, ...rest] = v.split('\n'); n.label = first; n.body = rest; fitAuto(n); }
-        else n.label = v;
-      } else edge.label = v.replace(/\n/g, ' ');
+      const n2 = nodeId ? node(nodeId) : null, e2 = edgeKey ? edge(edgeKey) : null;
+      if (n2) {
+        if (['class', 'interface', 'table'].includes(n2.shape) || (n2.shape === 'note' && v.includes('\n'))) { const [first, ...rest] = v.split('\n'); n2.label = first; n2.body = rest; fitAuto(n2); }
+        else n2.label = v;
+      } else if (e2) e2.label = v.replace(/\n/g, ' ');
+      else return;
       commit();
     };
     const done = (save) => {
@@ -289,30 +459,65 @@ export function mountBoard(host, ctx) {
   }
 
   /* ---------- pointer interactions ---------- */
-  let drag = null, spaceDown = false;
+  let drag = null, spaceDown = false, penOn = false;
+  const capture = (ev) => { try { svg.setPointerCapture(ev.pointerId); } catch { /* a synthetic or ended pointer */ } };
+  function setPen(on) { penOn = on && !doc.readOnly; canvas.classList.toggle('is-pen', penOn); host.querySelector('[data-b="pen"]').setAttribute('aria-pressed', String(penOn)); say(tr(penOn ? 'board.pen-on' : 'board.pen-off')); }
+  /** a picture file → saved next to the note (assets), placed at a point, at most 480 wide */
+  async function placeImage(file, at) {
+    if (!ctx.saveAsset) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let w = 240, h = 160;
+    try { const bm = await createImageBitmap(new Blob([bytes], { type: file.type || 'image/png' })); const k = Math.min(1, 480 / bm.width); w = Math.max(8, Math.round(bm.width * k)); h = Math.max(8, Math.round(bm.height * k)); bm.close?.(); } catch {}
+    let src;
+    try { src = await ctx.saveAsset(file.name.replace(/[^\w.-]+/g, '-'), bytes); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
+    const [x, y] = at || (() => { const [cx, cy] = center(); return [(cx - view.x) / view.k, (cy - view.y) / view.k]; })();
+    if (run([{ op: 'draw', kind: 'image', x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, src }])) { sel = new Set(['d:' + model.drawings.at(-1).id]); render(); }
+  }
+  const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
   svg.addEventListener('pointerdown', (ev) => {
+    if (linking) stopLink();
     canvas.focus();
     if (!editorEl.hidden) return;
     const [mx, my] = toModel(ev);
     const t = ev.target;
-    if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; svg.setPointerCapture(ev.pointerId); return; }
-    if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; svg.setPointerCapture(ev.pointerId); return; }
-    if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; svg.setPointerCapture(ev.pointerId); return; }
-    const g = t.closest('.b-node'), eg = t.closest('.b-edge');
+    if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (doc.readOnly && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
+    const selE = () => edge([...sel][0]?.slice(2));
+    if (t.classList.contains('bd-wp') || t.classList.contains('bd-wpadd')) {
+      const e = selE(); if (!e) return;
+      const before = e.via ? e.via.map((p) => [...p]) : null, i = Number(t.dataset.i);
+      if (t.classList.contains('bd-wpadd')) e.via = [...(e.via || []).slice(0, i), [snap(mx), snap(my)], ...(e.via || []).slice(i)];
+      drag = { type: 'wp', e, i, before, moved: false, mx, my }; capture(ev); return;
+    }
+    if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
+    if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
+    if (penOn && !doc.readOnly && ev.button === 0) { drag = { type: 'pen', pts: [[mx, my]] }; capture(ev); return; }
+    const dg = t.closest('.b-drawing');
+    if (dg) {
+      const id = 'd:' + dg.dataset.d, d = model.drawings.find((x) => x.id === dg.dataset.d);
+      if (ev.shiftKey) sel.has(id) ? sel.delete(id) : sel.add(id); else if (!sel.has(id)) sel = new Set([id]);
+      drag = d && !d.locked && !doc.readOnly ? { type: 'dmove', d, x: d.x, y: d.y, mx, my, moved: false } : null;
+      if (drag) capture(ev);
+      render(); return;
+    }
+    const g = t.closest('.b-node:not(.b-ghost)'), eg = t.closest('.b-edge[data-e]');
     if (g) {
       const id = g.dataset.id;
       if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { sel.has(id) ? sel.delete(id) : sel.add(id); }
       else if (!sel.has(id)) sel = new Set([id]);
       const moving = new Set([...sel].filter((s) => !s.startsWith('e:')));
-      for (const id2 of [...moving]) { const c = node(id2); if (c && CONTAINERS.includes(c.shape)) for (const m of model.nodes) if (m !== c && m.x >= c.x && m.y >= c.y && m.x + m.w <= c.x + c.w && m.y + m.h <= c.y + c.h) moving.add(m.id); }
-      drag = { type: 'move', mx, my, start: [...moving].map((i) => [node(i), node(i).x, node(i).y]), moved: false };
-      svg.setPointerCapture(ev.pointerId);
-      render(); return;
+      // a container carries what is in it: its children by `in`, and what lies inside its box
+      for (const id2 of [...moving]) { const c = node(id2); if (c && CONTAINERS.includes(c.shape)) for (const m of model.nodes) if (m !== c && (m.parent === c.id || (m.x >= c.x && m.y >= c.y && m.x + m.w <= c.x + c.w && m.y + m.h <= c.y + c.h))) moving.add(m.id); }
+      const start = [...moving].map((i) => node(i)).filter((n) => n && !n.locked).map((n) => [n, n.x, n.y]);
+      drag = { type: 'move', mx, my, start, moved: false, locked: [...moving].map(node).find((n) => n?.locked) };
+      capture(ev);
+      render(); revealSelection(); return;
     }
-    if (eg) { const id = 'e:' + eg.dataset.e; if (ev.shiftKey) sel.add(id); else sel = new Set([id]); render(); return; }
+    if (eg) { const id = 'e:' + eg.dataset.e; if (ev.shiftKey) sel.add(id); else sel = new Set([id]); render(); revealSelection(); return; }
     sel.clear(); render();
     drag = { type: 'marquee', mx, my, cx: ev.clientX, cy: ev.clientY };
-    svg.setPointerCapture(ev.pointerId);
+    capture(ev);
   });
   svg.addEventListener('pointermove', (ev) => {
     const [mx, my] = toModel(ev);
@@ -320,7 +525,7 @@ export function mountBoard(host, ctx) {
     if (drag.type === 'pan') { view.x = drag.vx + ev.clientX - drag.sx; view.y = drag.vy + ev.clientY - drag.sy; applyView(); drawOverlay(); }
     if (drag.type === 'move') {
       const dx = snap(mx - drag.mx), dy = snap(my - drag.my);
-      if (dx || dy) drag.moved = true;
+      if ((dx || dy) && !drag.moved) { drag.moved = true; if (drag.locked) lockedToast(drag.locked); }
       for (const [n, x, y] of drag.start) { n.x = x + dx; n.y = y + dy; }
       render();
     }
@@ -332,9 +537,33 @@ export function mountBoard(host, ctx) {
       if (h.includes('n')) { n.h = Math.max(8, snap(o.h - dy)); n.y = o.y + o.h - n.h; }
       n.sized = true; drag.moved = true; render();
     }
+    if (drag.type === 'pen') {
+      drag.pts.push([mx, my]);
+      let tmp = overG.querySelector('.bd-tmp-pen');
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); overG.appendChild(tmp); }
+      tmp.setAttribute('d', 'M' + drag.pts.map((p) => p.join(',')).join(' L'));
+    }
+    if (drag.type === 'dmove') {
+      const dx = snap(mx - drag.mx), dy = snap(my - drag.my);
+      if (dx || dy) drag.moved = true;
+      drag.d.x = drag.x + dx; drag.d.y = drag.y + dy; render();
+    }
+    if (drag.type === 'wp') {
+      if (!drag.moved && Math.hypot(mx - drag.mx, my - drag.my) < 3 / view.k) return;
+      drag.moved = true; drag.e.via = drag.e.via.map((p, j) => (j === drag.i ? [snap(mx), snap(my)] : p)); render();
+    }
+    if (drag.type === 'reend') {
+      const e = drag.e, other = node(drag.end === 'from' ? e.to : e.from), pts = edgeAnchors(node(e.from), node(e.to), e), [x1, y1] = drag.end === 'from' ? pts.at(-1) : pts[0];
+      let tmp = overG.querySelector('.bd-tmp');
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'bd-tmp'); overG.appendChild(tmp); }
+      tmp.setAttribute('d', `M${x1},${y1} L${mx},${my}`);
+      const target = model.nodes.find((n) => n !== other && !CONTAINERS.includes(n.shape) && mx >= n.x && mx <= n.x + n.w && my >= n.y && my <= n.y + n.h);
+      overG.querySelectorAll('.bd-target').forEach((x) => x.remove());
+      if (target) overG.insertAdjacentHTML('afterbegin', `<rect class="bd-target" x="${target.x - 4}" y="${target.y - 4}" width="${target.w + 8}" height="${target.h + 8}" rx="6" style="stroke-width:${2 / view.k}"/>`);
+      drag.target = target;
+    }
     if (drag.type === 'connect') {
       const a = node(drag.from), [x1, y1] = ports(a)[drag.port];
-      overG.insertAdjacentHTML('beforeend', '');
       let tmp = overG.querySelector('.bd-tmp');
       if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'bd-tmp'); tmp.setAttribute('marker-end', 'url(#m-arrow-e)'); overG.appendChild(tmp); }
       tmp.setAttribute('d', `M${x1},${y1} L${mx},${my}`);
@@ -357,26 +586,62 @@ export function mountBoard(host, ctx) {
     if (!drag) return;
     const d = drag; drag = null;
     marquee.hidden = true;
-    if ((d.type === 'move' || d.type === 'resize') && d.moved) { const before = text; commit({ history: false }); undo.push(before); redo.length = 0; render(); }
+    if (d.type === 'move' && d.moved) { for (const [n, x, y] of d.start) if (n.x !== x || n.y !== y) pin(n); commit(); }
+    if (d.type === 'resize' && d.moved) { if (d.n.x !== d.o.x || d.n.y !== d.o.y) pin(d.n); commit(); }
     if (d.type === 'marquee') render();
+    if (d.type === 'pen') {
+      overG.querySelector('.bd-tmp-pen')?.remove();
+      const p = d.pts.length > 1 && penFromTrace(d.pts);
+      if (p) run([{ op: 'draw', kind: 'pen', ...p }]);
+    }
+    if (d.type === 'dmove' && d.moved) { const x = d.d.x, y = d.d.y; d.d.x = d.x; d.d.y = d.y; run([{ op: 'update_drawing', id: d.d.id, x, y }]); }
+    if (d.type === 'wp') {
+      // through the op layer, so the change is validated and undone like any other
+      const via = d.e.via; d.e.via = d.before;
+      if (d.moved) run([{ op: 'update_connector', id: d.e.key, via }]); else render();
+    }
+    if (d.type === 'reend') {
+      overG.querySelector('.bd-tmp')?.remove();
+      if (d.target && d.target.id !== d.e[d.end]) {
+        const [mx, my] = toModel(ev);
+        const p = Object.entries(ports(d.target)).sort((u, v) => Math.hypot(u[1][0] - mx, u[1][1] - my) - Math.hypot(v[1][0] - mx, v[1][1] - my))[0][0];
+        run([{ op: 'update_connector', id: d.e.key, ['new_' + d.end]: d.target.id, [d.end + 'Port']: p }]);
+      } else drawOverlay();
+    }
     if (d.type === 'connect') {
       overG.querySelector('.bd-tmp')?.remove();
       if (d.target) {
         const [mx, my] = toModel(ev);
         const tp = Object.entries(ports(d.target)).sort((p, q) => Math.hypot(p[1][0] - mx, p[1][1] - my) - Math.hypot(q[1][0] - mx, q[1][1] - my))[0][0];
-        model.edges.push({ from: d.from, fromPort: d.port, to: d.target.id, toPort: tp, label: '', style: {}, line: 'solid', end: 'arrow' });
-        sel = new Set(['e:' + (model.edges.length - 1)]);
+        const r = applyOps(model, [{ op: 'connect', from: d.from, fromPort: d.port, to: d.target.id, toPort: tp }]);
+        model = r.model;
+        const ne = model.edges.at(-1);
+        sel = new Set(['e:' + ne.key]);
         commit();
       } else drawOverlay();
     }
   });
+  // a cancelled pointer (a system gesture, a lost touch) leaves everything as it was before the drag
+  svg.addEventListener('pointercancel', () => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    if (d.type === 'wp') d.e.via = d.before;
+    if (d.type === 'dmove') { d.d.x = d.x; d.d.y = d.y; }
+    if (d.type === 'move') for (const [n, x, y] of d.start) { n.x = x; n.y = y; }
+    if (d.type === 'resize') Object.assign(d.n, { x: d.o.x, y: d.o.y, w: d.o.w, h: d.o.h, sized: d.o.sized });
+    overG.querySelectorAll('.bd-tmp, .bd-tmp-pen, .bd-target').forEach((x) => x.remove());
+    marquee.hidden = true; render();
+  });
+  // a shape that moves keeps its new place; a container sized by the layout keeps its size
+  function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   svg.addEventListener('dblclick', (ev) => {
-    const g = ev.target.closest('.b-node'), eg = ev.target.closest('.b-edge');
+    if (doc.readOnly) return;
+    if (ev.target.classList.contains('bd-wp')) { const e = edge([...sel][0]?.slice(2)); if (e?.via) { const i = Number(ev.target.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
+    const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
     if (g) editLabel(g.dataset.id);
     else if (eg) editLabel('e:' + eg.dataset.e);
-    else { const [mx, my] = toModel(ev); addShapeAt('rounded', mx, my); }
+    else { const [mx, my] = toModel(ev); addShape('rounded', [mx, my]); }
   });
-  function addShapeAt(shape, mx, my) { addShape(shape, [mx, my]); }
   svg.addEventListener('wheel', (ev) => {
     ev.preventDefault();
     const r = svg.getBoundingClientRect();
@@ -385,91 +650,262 @@ export function mountBoard(host, ctx) {
   }, { passive: false });
   svg.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
-    const g = ev.target.closest('.b-node'), eg = ev.target.closest('.b-edge');
+    if (doc.readOnly) return;
+    const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
     if (g && !sel.has(g.dataset.id)) { sel = new Set([g.dataset.id]); render(); }
     if (eg) { sel = new Set(['e:' + eg.dataset.e]); render(); }
     const at = { x: ev.clientX, y: ev.clientY };
     if (!sel.size) { const [mx, my] = toModel(ev); return ctx.showMenu(null, [{ label: tr('board.paste'), run: () => paste([mx, my]) }, { label: tr('board.select-all'), run: selectAll }, '-', { label: tr('board.auto-layout'), run: () => layoutAll('LR') }], at); }
+    const ns = selNodes(), anyLocked = ns.some((n) => n.locked);
     ctx.showMenu(null, [
       { label: tr('board.edit-label'), key: 'Enter', run: () => editLabel([...sel][0]) },
       { label: tr('board.duplicate'), key: 'Mod+D', run: duplicate }, { label: tr('board.copy'), key: 'Mod+C', run: copy }, '-',
-      { label: tr('board.bring-to-front'), run: () => zorder(1) }, { label: tr('board.send-to-back'), run: () => zorder(-1) }, '-',
+      { label: tr('board.bring-to-front'), run: () => zorder(1) }, { label: tr('board.send-to-back'), run: () => zorder(-1) },
+      ...(ns.length ? [{ label: anyLocked ? tr('board.unlock') : tr('board.lock'), key: 'Mod+Shift+L', run: toggleLock }] : []), '-',
       ...(g ? [{ label: tr('board.copy-link-to-shape'), run: () => ctx.copyRef?.(g.dataset.id, 'link') }, { label: tr('board.copy-embed-reference'), run: () => ctx.copyRef?.(g.dataset.id, 'embed') }, '-'] : []),
       { label: tr('board.delete'), danger: true, key: 'Delete', run: remove },
     ], at);
   });
 
   // library drag and click
-  host.querySelector('.bd-lib-list').addEventListener('click', (e) => { const t = e.target.closest('[data-shape]'); if (t) addShape(t.dataset.shape); });
+  host.querySelector('.bd-lib-list').addEventListener('click', (e) => { const t = e.target.closest('[data-shape]'); if (t && !doc.readOnly) addShape(t.dataset.shape); });
   host.querySelector('.bd-lib-list').addEventListener('dragstart', (e) => { const t = e.target.closest('[data-shape]'); if (t) e.dataTransfer.setData('text/x-folio-shape', t.dataset.shape); });
-  canvas.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/x-folio-shape')) e.preventDefault(); });
-  canvas.addEventListener('drop', (e) => { const s = e.dataTransfer.getData('text/x-folio-shape'); if (!s) return; e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); });
+  canvas.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('text/x-folio-shape') || e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+  canvas.addEventListener('drop', async (e) => {
+    if (doc.readOnly) return;
+    const s = e.dataTransfer.getData('text/x-folio-shape');
+    if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
+    const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png|jpe?g|gif|webp|avif)$/i.test(x.name));
+    if (!f) return;
+    e.preventDefault();
+    // an image that carries a board merges that board; any other picture is placed as an image
+    const src = /\.svg$/i.test(f.name) ? sourceFromSvg(await f.text()) : /\.png$/i.test(f.name) ? pngText(new Uint8Array(await f.arrayBuffer()), PNG_KEY) : null;
+    if (src) return importBoardText(src);
+    placeImage(f, toModel(e));
+  });
   host.querySelector('.bd-search input').addEventListener('input', (e) => renderLib(e.target.value));
+  // a Mermaid flowchart pasted on the canvas becomes shapes and connectors (merged by id)
+  canvas.addEventListener('paste', (e) => {
+    if (e.target !== canvas || doc.readOnly) return;
+    const t = e.clipboardData?.getData('text/plain') || '';
+    if (isMermaidFlowchart(t)) { e.preventDefault(); importMermaid(t); }
+  });
 
   /* ---------- keyboard ---------- */
   canvas.addEventListener('keydown', (e) => {
     if (e.target !== canvas) return;
-    const m = e.metaKey || e.ctrlKey;
+    const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    if (linking) return linkKey(e);
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (e.key === 'Tab' && !m && !e.altKey) return walk(e);
+    if (arrow && e.altKey && !e.shiftKey && !m) { e.preventDefault(); return selectToward(arrow); }
+    if (arrow && e.altKey && e.shiftKey && !m) { e.preventDefault(); if (!doc.readOnly) resizeBy(arrow); return; }
+    if (arrow && !sel.size && !m) { e.preventDefault(); view.x -= arrow[0] * 40; view.y -= arrow[1] * 40; applyView(); drawOverlay(); return; }
+    if (k === 'c' && !m && !e.altKey && !doc.readOnly) { e.preventDefault(); return startLink(); }
     if (e.key === ' ') { spaceDown = true; canvas.classList.add('panning'); e.preventDefault(); return; }
+    if (m && k === 'f') { e.preventDefault(); openFind(); return; }
+    if (m && k === '0') { e.preventDefault(); fit(); return; }
+    if (!m && !e.altKey && e.key === '0') { const [x, y] = center(); zoomAt(1, x, y); return; }
+    if (!m && !e.altKey && e.key === '1') { fit(); return; }
+    if (!m && !e.altKey && e.key === '2') { if (selNodes().length) fitTo(selNodes(), 2); return; }
+    if (e.key === '+' || e.key === '=') { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); return; }
+    if (e.key === '-') { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); return; }
+    if (e.key === 'Escape') { if (penOn) setPen(false); sel.clear(); render(); return; }
+    if (m && k === 'a') { e.preventDefault(); selectAll(); return; }
+    if (m && k === 'c') { e.preventDefault(); copy(); return; }
+    if (doc.readOnly) return;
     if ((e.key === 'Delete' || e.key === 'Backspace') && sel.size) { e.preventDefault(); remove(); }
-    else if (m && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
-    else if (m && e.key.toLowerCase() === 'y') { e.preventDefault(); doRedo(); }
-    else if (m && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicate(); }
-    else if (m && e.key.toLowerCase() === 'c') { e.preventDefault(); copy(); }
-    else if (m && e.key.toLowerCase() === 'x') { e.preventDefault(); copy(); remove(); }
-    else if (m && e.key.toLowerCase() === 'v') { e.preventDefault(); paste(); }
-    else if (m && e.key.toLowerCase() === 'a') { e.preventDefault(); selectAll(); }
-    else if (m && e.key === '0') { e.preventDefault(); fit(); }
-    else if (e.key === '+' || e.key === '=') { const r = canvas.getBoundingClientRect(); zoomAt(view.k * 1.2, r.width / 2, r.height / 2); }
-    else if (e.key === '-') { const r = canvas.getBoundingClientRect(); zoomAt(view.k / 1.2, r.width / 2, r.height / 2); }
-    else if (e.key === 'Enter' && sel.size === 1) { e.preventDefault(); editLabel([...sel][0]); }
-    else if (e.key === 'Escape') { sel.clear(); render(); }
+    else if (m && k === 'z') { e.preventDefault(); e.shiftKey ? doRedo() : doUndo(); }
+    else if (m && k === 'y') { e.preventDefault(); doRedo(); }
+    else if (m && e.shiftKey && k === 'l') { e.preventDefault(); toggleLock(); }
+    else if (m && k === 'd') { e.preventDefault(); duplicate(); }
+    else if (m && k === 'x') { e.preventDefault(); copy(); remove(); }
+    else if (m && k === 'v') { /* the paste event handles text; a copied selection pastes here */ if (clipboard) { e.preventDefault(); paste(); } }
+    else if (e.key === 'Enter' && sel.size === 1 && !String([...sel][0]).startsWith('d:')) { e.preventDefault(); editLabel([...sel][0]); }
+    else if (k === 'b' && !m && !e.altKey && sel.size === 1 && selEdges().length === 1) { e.preventDefault(); addBend(selEdges()[0]); }
     else if (e.key.startsWith('Arrow') && sel.size) {
       e.preventDefault();
       const st = e.shiftKey ? 50 : GRID, [dx, dy] = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
-      for (const id of sel) { const n = node(id); if (n) { n.x += dx; n.y += dy; } }
+      // drawings move by an op; a lone connector moves its last bend point
+      const ds = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d && !d.locked);
+      if (ds.length) { run(ds.map((d) => ({ op: 'update_drawing', id: d.id, dx, dy }))); describe(); return; }
+      const es = selEdges();
+      if (es.length === 1 && !selNodes().length && es[0].via?.length) { const via = es[0].via.map((p) => [...p]), j = bendAt?.[0] === es[0].key && bendAt[1] < via.length ? bendAt[1] : via.length - 1; via[j][0] += dx; via[j][1] += dy; run([{ op: 'update_connector', id: es[0].key, via }]); say(tr('board.say-bend', { x: via[j][0], y: via[j][1] })); return; }
+      const ns = selNodes(); const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
+      for (const n of ns) if (!n.locked) { n.x += dx; n.y += dy; pin(n); }
       commit();
+      if (ns.length === 1) { reveal(ns[0]); say(geoText(ns[0])); }
     }
   });
+  /** keyboard order of what can be selected: shapes as they are read (top to bottom, then left to right), then lines */
+  function order() {
+    const ns = model.nodes.filter((n) => !hiddenIds.has(n.id)).sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
+    const drawnKeys = new Set(drawnEdges.map((e) => e.key)); // a connector inside a collapsed container is not drawn, so not in the order
+    return [...ns, ...model.edges.filter((e) => drawnKeys.has(e.key)).map((e) => 'e:' + e.key), ...model.drawings.map((d) => 'd:' + d.id)];
+  }
+  /** Tab and Shift+Tab walk the board; past either end the selection clears and focus leaves the canvas (no trap) */
+  function walk(e) {
+    const all = order(); if (!all.length) return;
+    const cur = sel.size ? all.indexOf([...sel].at(-1)) : -1;
+    const next = e.shiftKey ? (cur < 0 ? -2 : cur - 1) : cur + 1;
+    if (next < 0 || next >= all.length) { if (sel.size) { sel.clear(); render(); } return; }
+    e.preventDefault();
+    sel = new Set([all[next]]); render();
+    const n = node(all[next]) || (all[next].startsWith('d:') ? drawingBox(drawingOf(all[next])) : null); if (n) reveal(n);
+    describe();
+  }
+  /** Alt+arrow: select the nearest shape in that direction */
+  function selectToward([dx, dy]) {
+    const from = selNodes()[0];
+    const [cx, cy] = from ? [from.x + from.w / 2, from.y + from.h / 2] : (() => { const [x, y] = center(); return [(x - view.x) / view.k, (y - view.y) / view.k]; })();
+    const best = nearest(cx, cy, dx, dy, (n) => n !== from);
+    if (!best) return say(tr('board.say-nothing-there'));
+    sel = new Set([best.id]); render(); reveal(best); describe();
+  }
+  function nearest(cx, cy, dx, dy, ok) {
+    let best = null, score = Infinity;
+    for (const n of model.nodes) {
+      if (hiddenIds.has(n.id) || !ok(n)) continue;
+      const vx = n.x + n.w / 2 - cx, vy = n.y + n.h / 2 - cy;
+      const along = vx * dx + vy * dy, across = Math.abs(vx * dy - vy * dx);
+      if (along <= 0) continue;
+      const sc = along + 2 * across; if (sc < score) { score = sc; best = n; }
+    }
+    return best;
+  }
+  /** Alt+Shift+arrow: resize the selected shapes by one grid step (right and down grow, left and up shrink) */
+  function resizeBy([dx, dy]) {
+    const ns = selNodes(); if (!ns.length) return;
+    const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
+    for (const n of ns) if (!n.locked) { n.w = Math.max(20, n.w + dx * GRID); n.h = Math.max(8, n.h + dy * GRID); n.sized = true; pin(n); }
+    commit(); const one = selNodes(); if (one.length === 1) say(geoText(one[0]));
+  }
+  /** keep a shape the keyboard reached inside the visible canvas (it is never left hidden off screen) */
+  function reveal(n) {
+    const r = canvas.getBoundingClientRect(); if (!r.width) return;
+    const pad = 24, x0 = n.x * view.k + view.x, y0 = n.y * view.k + view.y, x1 = x0 + n.w * view.k, y1 = y0 + n.h * view.k;
+    let mx = 0, my = 0;
+    if (x1 > r.width - pad) mx = r.width - pad - x1; if (x0 + mx < pad) mx = pad - x0;
+    if (y1 > r.height - pad) my = r.height - pad - y1; if (y0 + my < pad) my = pad - y0;
+    if (mx || my) { view.x += mx; view.y += my; applyView(); drawOverlay(); if (linking) drawLinkTarget(); }
+  }
+
+  /* ---------- connecting from the keyboard: C, then choose the other shape, Enter ---------- */
+  const linkable = (n) => n && !CONTAINERS.includes(n.shape);
+  function startLink() {
+    const ns = selNodes();
+    if (ns.length !== 1 || !linkable(ns[0])) return say(tr('board.say-link-needs-one'));
+    if (!model.nodes.some((n) => n !== ns[0] && linkable(n))) return say(tr('board.say-link-nothing'));
+    linking = { from: ns[0].id, target: null };
+    canvas.classList.add('is-linking');
+    say(tr('board.say-link-start', { name: nameOf(ns[0]) }));
+  }
+  function stopLink(msg) { linking = null; canvas.classList.remove('is-linking'); overG.querySelectorAll('.bd-target').forEach((x) => x.remove()); if (msg) say(msg); }
+  function drawLinkTarget() {
+    overG.querySelectorAll('.bd-target').forEach((x) => x.remove());
+    const t = linking && node(linking.target); if (!t) return;
+    overG.insertAdjacentHTML('afterbegin', `<rect class="bd-target" x="${t.x - 4}" y="${t.y - 4}" width="${t.w + 8}" height="${t.h + 8}" rx="6" style="stroke-width:${2 / view.k}"/>`);
+  }
+  function linkKey(e) {
+    const a = node(linking.from); if (!a) return stopLink();
+    const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (e.key === 'Escape') { e.preventDefault(); return stopLink(tr('board.say-link-cancelled')); }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const b = node(linking.target); if (!b) return say(tr('board.say-link-choose'));
+      stopLink(); connect(a.id, b.id); return;
+    }
+    let next = null;
+    if (e.key === 'Tab') {
+      const list = order().filter((id) => !id.startsWith('e:') && id !== a.id && linkable(node(id)));
+      const i = list.indexOf(linking.target);
+      next = node(list[((e.shiftKey ? (i < 0 ? list.length - 1 : i - 1) : i + 1) + list.length) % list.length]);
+    } else if (arrow) {
+      const from = node(linking.target) || a;
+      next = nearest(from.x + from.w / 2, from.y + from.h / 2, arrow[0], arrow[1], (n) => n !== a && n !== from && linkable(n));
+      if (!next) { e.preventDefault(); return say(tr('board.say-nothing-there')); }
+    } else return; // other keys do nothing while connecting (the board is not changed by accident)
+    e.preventDefault();
+    linking.target = next.id; drawLinkTarget(); reveal(next);
+    say(tr('board.say-link-target', { name: nameOf(next) }));
+  }
+  /** a connector from a to b, from the side of each that faces the other (what dragging from a dot does) */
+  function connect(fromId, toId) {
+    const a = node(fromId), b = node(toId); if (!a || !b || a === b) return;
+    const side = (n, [x, y]) => Object.entries(ports(n)).sort((p, q) => Math.hypot(p[1][0] - x, p[1][1] - y) - Math.hypot(q[1][0] - x, q[1][1] - y))[0][0];
+    const ca = [a.x + a.w / 2, a.y + a.h / 2], cb = [b.x + b.w / 2, b.y + b.h / 2];
+    if (run([{ op: 'connect', from: a.id, fromPort: side(a, cb), to: b.id, toPort: side(b, ca) }])) say(tr('board.say-connected', { from: nameOf(a), to: nameOf(b) }));
+  }
   canvas.addEventListener('keyup', (e) => { if (e.key === ' ') { spaceDown = false; canvas.classList.remove('panning'); } });
 
+  /* ---------- find on board ---------- */
+  function openFind() { findBox.hidden = false; findInput.focus(); findInput.select(); }
+  function runFind(step = 0) {
+    const q = findInput.value.trim().toLowerCase();
+    found = q ? model.nodes.filter((n) => [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) => String(s).toLowerCase().includes(q))).map((n) => shown(n.id)).filter((id, i, a) => a.indexOf(id) === i) : []; // a match inside a collapsed container finds the container
+    foundAt = found.length ? (foundAt + step + found.length) % found.length : -1;
+    findBox.querySelector('.bd-find-n').textContent = q ? (found.length ? `${foundAt + 1} / ${found.length}` : tr('board.find-no-match')) : '';
+    if (foundAt >= 0) { const n = node(found[foundAt]); sel = new Set([n.id]); fitTo([n], Math.max(view.k, 1)); }
+    render();
+  }
+  findInput.addEventListener('input', () => { foundAt = -1; runFind(1); });
+  findInput.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Enter') { e.preventDefault(); runFind(e.shiftKey ? -1 : 1); }
+    if (e.key === 'Escape') { findBox.hidden = true; found = []; render(); canvas.focus(); }
+  });
+
   /* ---------- operations ---------- */
+  // Undo puts back the exact bytes of a gesture. If the text moved on since (it cannot through the canvas, whose outside
+  // changes are steps of their own), the inverse operations are applied to the board as it is now.
+  function step(from, to) {
+    const h = from.pop(); if (!h) return;
+    const before = text, beforeModel = boardModel(doc);
+    let next = revertHunk(text, h.hunk);
+    if (next == null) {
+      try { next = writeBoardDoc(doc, applyOps(model, [h.inv]).model); } catch { next = null; }
+      if (next == null) { ctx.toast(tr('board.undo-unavailable')); return; }
+    }
+    load(next, { keepGhosts: false });
+    pushHistory(to, before, next, beforeModel, boardModel(doc));
+    render(); ctx.onChange(text, tabKey);
+  }
   // typing still waiting is written first, as a step of its own: Undo takes it back, instead of the timer putting it
   // back on the restored board a moment later
-  function doUndo() { flushPending(); if (!undo.length) return; redo.push(text); const t = undo.pop(); load(t); render(); ctx.onChange(text, doc); }
-  function doRedo() { flushPending(); if (!redo.length) return; undo.push(text); const t = redo.pop(); load(t); render(); ctx.onChange(text, doc); }
-  function selectAll() { sel = new Set(model.nodes.map((n) => n.id)); render(); }
+  const doUndo = () => { flushPending({ keepEditing: true }); step(undo, redo); }, doRedo = () => { flushPending({ keepEditing: true }); step(redo, undo); };
+  function selectAll() { sel = new Set(model.nodes.filter((n) => !hiddenIds.has(n.id)).map((n) => n.id)); render(); }
+  /** the shape as drawn: itself, or the collapsed container that hides it */
+  function shown(id) { let v = id; while (hiddenIds.has(v) && node(v)?.parent) v = node(v).parent; return v; }
   function remove() {
-    const ids = new Set([...sel].filter((s) => !s.startsWith('e:')));
-    const eidx = new Set([...sel].filter((s) => s.startsWith('e:')).map((s) => Number(s.slice(2))));
-    model.edges = model.edges.filter((e, i) => !eidx.has(i) && !ids.has(e.from) && !ids.has(e.to));
-    model.nodes = model.nodes.filter((n) => !ids.has(n.id));
-    sel.clear(); commit();
+    const ids = selNodes().map((n) => n.id), keys = selEdges().map((e) => e.key);
+    const dids = [...sel].filter((s) => s.startsWith('d:')).map((s) => s.slice(2));
+    const ops = [...keys.filter((k) => !ids.includes(edge(k).from) && !ids.includes(edge(k).to)).map((k) => ({ op: 'disconnect', id: edge(k).id || k })), ...(ids.length ? [{ op: 'remove', ids }] : []), ...(dids.length ? [{ op: 'erase', ids: dids }] : [])];
+    if (!ops.length) return;
+    if (run(ops)) { sel.clear(); render(); }
   }
+  function toggleLock() { const ns = selNodes(); if (!ns.length) return; const lock = !ns.some((n) => n.locked); run([{ op: 'lock', ids: ns.map((n) => n.id), locked: lock }]); }
   function copy() {
-    const ids = new Set([...sel].filter((s) => !s.startsWith('e:')));
+    const ids = new Set(selNodes().map((n) => n.id));
     if (!ids.size) { if (sel.size) clipboard = null; return false; } // only edges selected: nothing to copy, and neither Duplicate nor a later paste may bring back an older clipboard
     clipboard = { nodes: model.nodes.filter((n) => ids.has(n.id)).map((n) => structuredClone(n)), edges: model.edges.filter((e) => ids.has(e.from) && ids.has(e.to)).map((e) => structuredClone(e)) };
   }
   function paste(at) {
-    if (!clipboard) return;
+    if (!clipboard || doc.readOnly) return;
     const map = {};
     const minX = Math.min(...clipboard.nodes.map((n) => n.x)), minY = Math.min(...clipboard.nodes.map((n) => n.y));
-    const add = clipboard.nodes.map((n) => { const c = structuredClone(n); c.pre = []; map[n.id] = c.id = newId(n.shape); c.x = at ? snap(at[0] + n.x - minX) : n.x + 20; c.y = at ? snap(at[1] + n.y - minY) : n.y + 20; model.nodes.push(c); return c; });
-    for (const e of clipboard.edges) model.edges.push({ ...structuredClone(e), from: map[e.from], to: map[e.to] });
+    const add = clipboard.nodes.map((n) => { const c = structuredClone(n); c.src = { code: null, view: null }; c.codeStyle = {}; c.codePos = null; c.codeSize = null; c.locked = false; map[n.id] = c.id = newId(n.shape); c.x = at ? snap(at[0] + n.x - minX) : n.x + 20; c.y = at ? snap(at[1] + n.y - minY) : n.y + 20; c.auto = false; model.nodes.push(c); return c; });
+    for (const c of add) if (c.parent && map[c.parent]) c.parent = map[c.parent];
+    let i = 0;
+    for (const e of clipboard.edges) model.edges.push({ ...structuredClone(e), key: `#paste${Date.now()}-${i++}`, id: null, codeStyle: {}, src: { code: null, view: null }, from: map[e.from], to: map[e.to] });
     clipboard = { nodes: add.map((n) => structuredClone(n)), edges: clipboard.edges.map((e) => ({ ...e, from: map[e.from], to: map[e.to] })) };
     sel = new Set(add.map((n) => n.id)); commit();
   }
   function duplicate() { if (copy() !== false) paste(); }
-  function zorder(dir) {
-    const ids = new Set(sel);
-    const picked = model.nodes.filter((n) => ids.has(n.id)), rest = model.nodes.filter((n) => !ids.has(n.id));
-    model.nodes = dir > 0 ? [...rest, ...picked] : [...picked, ...rest];
-    commit();
-  }
+  function zorder(dir) { const ids = selNodes().map((n) => n.id); if (ids.length) run([{ op: dir > 0 ? 'front' : 'back', ids }]); }
   function align(how) {
-    const ns = [...sel].map(node).filter(Boolean); if (ns.length < 2) return;
+    const ns = selNodes().filter((n) => !n.locked); if (ns.length < 2) return;
     const x0 = Math.min(...ns.map((n) => n.x)), x1 = Math.max(...ns.map((n) => n.x + n.w)), y0 = Math.min(...ns.map((n) => n.y)), y1 = Math.max(...ns.map((n) => n.y + n.h));
+    const before = new Map(ns.map((n) => [n.id, [n.x, n.y]]));
     for (const n of ns) {
       if (how === 'left') n.x = x0; if (how === 'right') n.x = x1 - n.w; if (how === 'center') n.x = snap((x0 + x1) / 2 - n.w / 2);
       if (how === 'top') n.y = y0; if (how === 'bottom') n.y = y1 - n.h; if (how === 'middle') n.y = snap((y0 + y1) / 2 - n.h / 2);
@@ -482,62 +918,130 @@ export function mountBoard(host, ctx) {
       let pos = sorted[0][key];
       for (const n of sorted) { n[key] = snap(pos); pos += n[size] + gap; }
     }
+    for (const n of ns) { const [x, y] = before.get(n.id); if (n.x !== x || n.y !== y) pin(n); }
     commit();
   }
-  function layoutAll(dir) { autoLayout(model, { dir, all: true }); commit(); fit(); }
+  function layoutAll(dir, engine) { if (run([{ op: 'layout', dir, ...(engine ? { engine } : {}) }])) fit(); }
+  function separate() {
+    const next = separateLayout(text);
+    if (next === text) return;
+    const before = text, beforeModel = boardModel(doc);
+    load(next, { keepGhosts: false });
+    pushHistory(undo, before, next, beforeModel, boardModel(doc)); redo.length = 0;
+    render(); ctx.onChange(text, tabKey);
+    ctx.toast(tr('board.separated'));
+  }
+  function importMermaid(source) {
+    const parsed = parseMermaid(source);
+    const ops = mergeOpsFromMermaid(model, parsed);
+    if (ops.length && !run(ops)) return;
+    ctx.toast(parsed.report.length ? tr('board.mermaid-imported-report', { n: parsed.nodes.length, skipped: parsed.report.length, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.mermaid-imported', { n: parsed.nodes.length }));
+  }
+  function importBoardText(src) {
+    const parsed = importFromBoard(boardModel(parseBoardDoc(src)));
+    // always merged by id into this file, never replacing it: its prose, comments and kept lines stay
+    const empty = !model.nodes.length;
+    if (run(mergeOpsFromMermaid(model, parsed)) && empty) fit();
+  }
 
   host.querySelector('[data-b="undo"]').onclick = doUndo;
   host.querySelector('[data-b="redo"]').onclick = doRedo;
   host.querySelector('[data-b="fit"]').onclick = fit;
-  host.querySelector('[data-b="zoom-in"]').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(view.k * 1.2, r.width / 2, r.height / 2); };
-  host.querySelector('[data-b="zoom-out"]').onclick = () => { const r = canvas.getBoundingClientRect(); zoomAt(view.k / 1.2, r.width / 2, r.height / 2); };
-  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }]);
+  host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
+  host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
+  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
+  host.querySelector('[data-b="pen"]').onclick = () => setPen(!penOn);
+  host.querySelector('[data-b="image"]').onclick = () => {
+    if (doc.readOnly) return;
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif';
+    inp.onchange = () => { if (inp.files[0]) placeImage(inp.files[0]); };
+    inp.click();
+  };
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
     { label: tr('board.align-top'), run: () => align('top') }, { label: tr('board.align-middle'), run: () => align('middle') }, { label: tr('board.align-bottom'), run: () => align('bottom') }, '-',
     { label: tr('board.distribute-horizontally'), run: () => align('hdist') }, { label: tr('board.distribute-vertically'), run: () => align('vdist') }, '-',
-    { label: tr('board.bring-to-front'), run: () => zorder(1) }, { label: tr('board.send-to-back'), run: () => zorder(-1) },
+    { label: tr('board.bring-to-front'), run: () => zorder(1) }, { label: tr('board.send-to-back'), run: () => zorder(-1) }, '-',
+    { label: tr('board.lock-unlock'), key: 'Mod+Shift+L', run: toggleLock },
+    ...(doc.mode === 'inline' ? [{ label: tr('board.separate-layout'), run: separate }] : []),
   ]);
-  host.querySelector('[data-b="export"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }]);
+  host.querySelector('[data-b="export"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
+    { label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }, '-',
+    { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
+  ]);
 
   /* ---------- inspector ---------- */
-  function swatches(list, cur, attr) {
-    return `<div class="bd-swatches">${list.map((c) => `<button type="button" class="bd-sw ${c ? '' : 'bd-sw-none'}" data-${attr}="${c}" aria-pressed="${(cur || '') === c}" aria-label="${c || 'Default'}" style="${c ? `background:${c}` : ''}"></button>`).join('')}</div>`;
+  /** a grey's name from its lightness ("Grey 89 %"), so a screen reader does not read out a hex code */
+  function swatchName(c) {
+    if (!c) return tr('board.default');
+    const v = parseInt(c.slice(1, 3), 16) / 255;
+    return v >= 0.999 ? tr('board.white') : tr('board.grey', { pct: Math.round(v * 100) });
   }
+  const FIELD_NAMES = { line: 'board.line-style', width: 'board.line-width', size: 'board.text-size', align: 'board.text-align' };
+  /** every control in the panel gets a name: a field's visible label is tied to its control, swatch rows become labelled groups */
+  function nameFields() {
+    inspector.querySelectorAll('.field').forEach((fd, i) => {
+      const lab = fd.querySelector(':scope > label'); if (!lab) return;
+      lab.id ||= `${uid}-f${i}`;
+      const ctl = fd.querySelector(':scope > input, :scope > select, :scope > textarea');
+      if (ctl) { ctl.id ||= `${uid}-c${i}`; lab.htmlFor = ctl.id; return; }
+      fd.querySelectorAll('.bd-swatches, .bd-xywh').forEach((g) => { g.setAttribute('role', 'group'); g.setAttribute('aria-labelledby', lab.id); });
+    });
+    inspector.querySelectorAll('select[data-n], select[data-e]').forEach((x) => { const k = FIELD_NAMES[x.dataset.n]; if (k && !x.labels?.length) x.setAttribute('aria-label', tr(k)); });
+  }
+  /** the control a redraw replaced, found again by what it does */
+  function controlKey(el) {
+    for (const a of ['n', 'e', 'ins', 'fill', 'stroke', 'estroke']) { const v = el.dataset?.[a]; if (v !== undefined) return `[data-${a}="${CSS.escape(v)}"]`; }
+    return el.matches?.('[data-connect]') ? '[data-connect]' : null;
+  }
+  function swatches(list, cur, attr) {
+    return `<div class="bd-swatches">${list.map((c) => `<button type="button" class="bd-sw ${c ? '' : 'bd-sw-none'}" data-${attr}="${c}" aria-pressed="${(cur || '') === c}" aria-label="${esc(swatchName(c))}" style="${c ? `background:${c}` : ''}"></button>`).join('')}</div>`;
+  }
+  const dataText = (d) => Object.entries(d || {}).map(([k, v]) => (v === true ? k : `${k}: ${v}`)).join('\n');
   /** redraw the format panel; the field being typed in stays: focus, caret and its text are carried over (a commit
    *  redraws the panel, and keystrokes after it must still reach the field) */
   let drawing = false; // the panel is being redrawn: a field leaving the page then is not the person leaving it
   function renderInspector() {
     const f = document.activeElement;
-    const key = inspector.contains(f) && f.matches?.('input, textarea') ? ['n-label', 'e-label', 'geo'].map((k) => f.dataset[k.replace(/-(\w)/, (_, c) => c.toUpperCase())] !== undefined && `[data-${k}${k === 'geo' ? `="${f.dataset.geo}"` : ''}]`).find(Boolean) : null;
+    const key = inspector.contains(f) && f.matches?.('input, textarea') ? (f.dataset.nLabel !== undefined ? '[data-n-label]' : f.dataset.eLabel !== undefined ? '[data-e-label]' : f.dataset.geo ? `[data-geo="${f.dataset.geo}"]` : null) : null;
     const was = key && { sel: [...sel].join('\u0001'), value: f.value, a: f.selectionStart, b: f.selectionEnd, dir: f.selectionDirection };
-    drawing = true; try { drawInspector(); } finally { drawing = false; }
-    if (!was || was.sel !== [...sel].join('\u0001')) return;
+    const inside = inspector.contains(f), other = inside && !key ? controlKey(f) : null;
+    drawing = true; try { drawInspector(); nameFields(); } finally { drawing = false; }
+    // a button or list that was redrawn keeps the focus; when it is gone (Delete), focus goes to the canvas, never to the page
+    if (inside && !key && !inspector.contains(document.activeElement)) { const g = other && inspector.querySelector(other); (g || canvas).focus({ preventScroll: true }); }
+    if (!was || was.sel !== [...sel].join('\u0001')) { if (key && document.activeElement === document.body) canvas.focus({ preventScroll: true }); return; }
     const g = inspector.querySelector(key); if (!g) return;
     g.value = was.value; g.focus({ preventScroll: true }); try { g.setSelectionRange(was.a, was.b, was.dir); } catch {}
     const p = pendingFields.get(f); if (p) { pendingFields.delete(f); pendingFields.set(g, p); p.field = g; }
   }
   function drawInspector() {
-    const ns = [...sel].filter((s) => !s.startsWith('e:')).map(node).filter(Boolean);
-    const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => model.edges[Number(s.slice(2))]).filter(Boolean);
+    const ns = selNodes(), es = selEdges();
     if (!ns.length && !es.length) {
       inspector.innerHTML = `<h3 class="bd-ins-h">${tr('board.board')}</h3>
-        <p class="bd-ins-note">Double-click empty space to add a shape. Drag from the dots on a shape to connect it. Hold Space or the middle button to pan, ${esc(ctx.keyLabel('Mod'))} and scroll to zoom.</p>
+        <p class="bd-ins-note">${esc(tr('board.ins-mouse', { mod: ctx.keyLabel('Mod') }))}</p>
+        <p class="bd-ins-note">${esc(tr('board.ins-keys'))}</p>
         <div class="bd-ins-row"><button class="btn" type="button" data-ins="layout-lr">${tr('board.auto-layout-2')}</button><button class="btn" type="button" data-ins="layout-tb">${tr('board.auto-layout-3')}</button></div>
-        <h3 class="bd-ins-h">${tr('board.in-code')}</h3>
-        <pre class="bd-cheat">a: rect "Idea" @40,40
-b: diamond "Ok?"
+        ${doc.mode === 'inline' && !doc.readOnly ? `<h3 class="bd-ins-h">${tr('board.layout-in-code')}</h3><p class="bd-ins-note">${tr('board.separate-layout-help')}</p><div class="bd-ins-row"><button class="btn" type="button" data-ins="separate">${tr('board.separate-layout')}</button></div>` : ''}
+        ${model.notes.length ? `<h3 class="bd-ins-h">${tr('board.notes')}</h3><ul class="bd-notes">${model.notes.map((x) => `<li><button type="button" class="bd-note" data-note="${esc(x.on[0] || '')}">${x.on.length ? `<b>${esc(x.on.join(', '))}</b> ` : ''}${esc(x.text)}${x.kind !== 'note' ? ` <span class="bd-note-kind">${esc(x.kind)}</span>` : ''}</button></li>`).join('')}</ul>` : ''}
+        <h3 class="bd-ins-h" id="${uid}-code">${tr('board.in-code')}</h3>
+        <pre class="bd-cheat" tabindex="0" role="region" aria-labelledby="${uid}-code">api: component "Orders API"
+db: cylinder "Orders DB" in backend
+a -> b "next"
+a -> b, c      ${tr('board.cheat-fanout')}
+a -> b -> c    ${tr('board.cheat-chain')}
+a: rect #tag {owner: me}
 c: class "Order" [
   + id: UUID
   --
   + pay()
 ]
-a -> b "next"
-b -->  c
 A -|> B   inherits
 A ..|> B  implements
 A *-- B   composition
-A o-- B   aggregation</pre>`;
+A o-- B   aggregation
+u: lifeline "User"
+u ->> api "call"   ${tr('board.cheat-message')}
+api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       return;
     }
     if (es.length && !ns.length) {
@@ -549,14 +1053,17 @@ A o-- B   aggregation</pre>`;
         <div class="field"><label>${tr('board.start')}</label><select class="select" data-e="start">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.end')}</label><select class="select" data-e="end">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.color')}</label>${swatches(STROKES, e.style.stroke, 'estroke')}</div>
-        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button><button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+        ${es.length === 1 ? ['from', 'to'].map((end) => `<div class="field"><label>${tr(end === 'from' ? 'board.conn-from' : 'board.conn-to')}</label><select class="select" data-reend="${end}">${model.nodes.filter(linkable).map((o) => `<option value="${esc(o.id)}"${o.id === e[end] ? ' selected' : ''}>${esc(nameOf(o))}</option>`).join('')}</select></div>`).join('') : ''}
+        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.length === 1 && !seqOf.has(e.key) ? `<button class="btn" type="button" data-ins="bend" data-tip="B">${tr('board.add-bend')}</button>` : ''}${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
       inspector.querySelector('[data-e="line"]').value = e.line || 'solid';
       inspector.querySelector('[data-e="route"]').value = e.style.route || 'orthogonal';
       inspector.querySelector('[data-e="start"]').value = e.start || '';
       inspector.querySelector('[data-e="end"]').value = e.end || '';
+      inspector.querySelectorAll('input, select, button').forEach((x) => { x.disabled = !!doc.readOnly; });
       return;
     }
     const n = ns[0], one = ns.length === 1;
+    const containers = model.nodes.filter((c) => CONTAINERS.includes(c.shape) && c.id !== n.id);
     inspector.innerHTML = `<h3 class="bd-ins-h">${one ? 'Shape' : `${ns.length} shapes`}</h3>
       ${one ? `<div class="field"><label>${tr('board.type')}</label><select class="select" data-n="shape">${SHAPES.map((s) => `<option value="${s}">${s}</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.label')}</label><textarea class="input bd-label-input" data-n-label rows="${n.body.length ? 5 : 2}">${esc(n.body.length ? [n.label, ...n.body].join('\n') : n.label)}</textarea></div>` : ''}
@@ -567,53 +1074,80 @@ A o-- B   aggregation</pre>`;
       <div class="field"><label>${tr('board.text')}</label><div class="bd-ins-row"><select class="select" data-n="size"><option value="">${tr('board.13-pt')}</option>${[11, 12, 15, 18, 22, 28, 36].map((v) => `<option value="${v}">${v} pt</option>`).join('')}</select>
         <button class="rb" type="button" data-ins="bold" aria-pressed="${!!n.style.bold}" aria-label="${tr('board.bold')}">${icons.bold}</button>
         <select class="select" data-n="align"><option value="">${tr('board.center')}</option><option value="left">${tr('board.left')}</option><option value="right">${tr('board.right')}</option></select></div></div>
-      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span>${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"></label>`).join('')}</div></div>` : ''}
-      <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
-    if (one) inspector.querySelector('[data-n="shape"]').value = n.shape;
+      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${n.locked ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
+      ${one && linkable(n) && !doc.readOnly ? `<div class="field"><label>${tr('board.connect-to')}</label><select class="select" data-connect><option value="">${tr('board.choose-a-shape')}</option>${model.nodes.filter((o) => o !== n && linkable(o)).map((o) => `<option value="${esc(o.id)}">${esc(nameOf(o))}</option>`).join('')}</select></div>` : ''}
+      <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
+      <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
+      <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
+      <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+    if (one) { inspector.querySelector('[data-n="shape"]').value = n.shape; inspector.querySelector('[data-n-parent]').value = n.parent && containers.some((c) => c.id === n.parent) ? n.parent : ''; }
     inspector.querySelector('[data-n="line"]').value = n.style.line || (n.style.dashed ? 'dashed' : '');
     inspector.querySelector('[data-n="width"]').value = n.style.width || '';
     inspector.querySelector('[data-n="size"]').value = n.style.size || '';
     inspector.querySelector('[data-n="align"]').value = n.style.align || '';
+    inspector.querySelectorAll('input, select, textarea, button').forEach((x) => { if (doc.readOnly) x.disabled = true; });
   }
   const selNodes = () => [...sel].filter((s) => !s.startsWith('e:')).map(node).filter(Boolean);
-  const selEdges = () => [...sel].filter((s) => s.startsWith('e:')).map((s) => model.edges[Number(s.slice(2))]).filter(Boolean);
-  const setStyle = (k, v) => { for (const n of selNodes()) { if (v) n.style[k] = v; else delete n.style[k]; if (k === 'line') delete n.style.dashed; } commit(); };
+  const selEdges = () => [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
+  const setStyle = (k, v) => { for (const n of selNodes()) { n.style = { ...n.style }; if (v) n.style[k] = v; else delete n.style[k]; if (k === 'line') delete n.style.dashed; } commit(); };
   inspector.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (!b) return;
+    const note = e.target.closest('[data-note]'); if (note && note.dataset.note) { sel = new Set([note.dataset.note]); const n = node(note.dataset.note); if (n) fitTo([n], Math.max(view.k, 1)); render(); return; }
+    const b = e.target.closest('button'); if (!b || doc.readOnly) return;
     if (b.dataset.fill !== undefined) return setStyle('fill', b.dataset.fill);
     if (b.dataset.stroke !== undefined) return setStyle('stroke', b.dataset.stroke);
-    if (b.dataset.estroke !== undefined) { for (const ed of selEdges()) { if (b.dataset.estroke) ed.style.stroke = b.dataset.estroke; else delete ed.style.stroke; } return commit(); }
+    if (b.dataset.estroke !== undefined) { for (const ed of selEdges()) { ed.style = { ...ed.style }; if (b.dataset.estroke) ed.style.stroke = b.dataset.estroke; else delete ed.style.stroke; } return commit(); }
     const a = b.dataset.ins;
     if (a === 'layout-lr') layoutAll('LR'); if (a === 'layout-tb') layoutAll('TB');
     if (a === 'delete') remove(); if (a === 'front') zorder(1); if (a === 'back') zorder(-1);
+    if (a === 'lock') toggleLock(); if (a === 'separate') separate();
     if (a === 'bold') { const on = !selNodes()[0]?.style.bold; setStyle('bold', on ? true : ''); }
+    if (a === 'collapse') { const c = selNodes()[0]; if (c) run([{ op: 'collapse', id: c.id, collapsed: !c.collapsed }]); }
+    if (a === 'bend') { const ed = selEdges()[0]; if (ed) addBend(ed); }
+    if (a === 'unbend') run(selEdges().filter((ed) => ed.via?.length).map((ed) => ({ op: 'update_connector', id: ed.key, via: null })));
     if (a === 'swap') { for (const ed of selEdges()) { [ed.from, ed.to] = [ed.to, ed.from]; [ed.fromPort, ed.toPort] = [ed.toPort, ed.fromPort]; [ed.start, ed.end] = [ed.end, ed.start]; } commit(); }
   });
   inspector.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.dataset.n === 'shape') { const n = selNodes()[0]; n.shape = t.value; if (!n.sized) { [n.w, n.h] = defaultSize(n.shape); fitAuto(n); } return commit(); }
+    if (t.matches('[data-reend]')) { const ed = selEdges()[0]; if (ed && t.value && t.value !== ed[t.dataset.reend]) run([{ op: 'update_connector', id: ed.key, ['new_' + t.dataset.reend]: t.value }]); return; }
+    if (t.matches('[data-connect]')) { const a = selNodes()[0]; if (a && t.value) connect(a.id, t.value); return; }
+    if (doc.readOnly) return;
+    if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
+    if (t.matches('[data-n-parent]')) { const n = selNodes()[0]; return run([{ op: 'set_parent', id: n.id, parent: t.value || null }]); }
+    if (t.matches('[data-n-tags]')) { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, tags: t.value.split(/[\s,]+/).filter(Boolean) }]); }
+    if (t.matches('[data-n-data]')) {
+      const n = selNodes()[0], next = {};
+      for (const line of t.value.split('\n')) { const [k, ...v] = line.split(':'); if (k.trim()) next[k.trim()] = v.length ? v.join(':').trim() : true; }
+      const patch = { ...Object.fromEntries(Object.keys(n.data || {}).map((k) => [k, null])), ...next };
+      return run([{ op: 'set_data', id: n.id, data: patch }]);
+    }
     if (t.dataset.n) return setStyle(t.dataset.n, t.value);
-    if (t.dataset.e === 'route') { for (const ed of selEdges()) { if (t.value === 'orthogonal') delete ed.style.route; else ed.style.route = t.value; } return commit(); }
+    if (t.dataset.e === 'route') { for (const ed of selEdges()) { ed.style = { ...ed.style }; if (t.value === 'orthogonal') delete ed.style.route; else ed.style.route = t.value; } return commit(); }
     if (t.dataset.e) { for (const ed of selEdges()) ed[t.dataset.e] = t.value || null; return commit(); }
-    if (t.dataset.geo) { const n = selNodes()[0]; const v = Number(t.value); if (Number.isFinite(v)) { n[t.dataset.geo] = v; if ('wh'.includes(t.dataset.geo)) n.sized = true; commit(); } }
+    if (t.dataset.geo) {
+      const n = selNodes()[0]; const v = Number(t.value);
+      if (!Number.isFinite(v)) return;
+      // through the op layer, which refuses to move or resize a locked shape (and clamps the numbers)
+      if (n.locked) { lockedToast(n); renderInspector(); return; }
+      const k = t.dataset.geo;
+      const op = 'xy'.includes(k) ? { op: 'update', id: n.id, x: k === 'x' ? v : n.x, y: k === 'y' ? v : n.y } : { op: 'update', id: n.id, [k]: v };
+      if (!run([op])) renderInspector();
+    }
   });
-  // a label typed in the format panel is written after a pause, to the node or lines selected when typing began (even
-  // if the selection or the tab changed since); flushFields() writes it at once
+  // a label typed in the format panel is written after a pause, to the shape or connectors selected when typing began
+  // (even if the selection or the tab changed since); flushFields() writes it at once
   const pendingFields = new Map(); // field → { field, timer, apply }
   function flushFields() { for (const [t, p] of [...pendingFields]) { clearTimeout(p.timer); pendingFields.delete(t); p.apply(); } }
   inspector.addEventListener('input', (e) => {
     const t = e.target;
-    if (!t.matches('[data-n-label], [data-e-label]')) return;
+    if (!t.matches('[data-n-label], [data-e-label]') || doc.readOnly) return;
     let p = pendingFields.get(t);
     if (!p) {
-      const refs = [...sel].map(stableRef).filter(Boolean); // what was selected when typing began, by stable identity
-      const node1 = () => node(refs.find((s) => !s.startsWith('e:')));
-      const lines = () => refs.filter((s) => s.startsWith('e:')).map((s) => edgeByKey(s.slice(2))).filter(Boolean);
+      const sig = selSig(); // what was selected when typing began, by identity (a shape's id, a connector's id or ends)
       // p.field is the field now on screen: a redraw of the panel puts a new one in its place (see renderInspector)
       p = { field: t };
       p.apply = t.matches('[data-n-label]')
-        ? () => { const n = node1(); if (!n) return; const v = p.field.value; const [first, ...rest] = v.split('\n'); if (n.body.length || ['class', 'interface', 'table'].includes(n.shape)) { n.label = first; n.body = rest; fitAuto(n); } else n.label = v; commit(); }
-        : () => { const eds = lines(); if (!eds.length) return; for (const ed of eds) ed.label = p.field.value; commit(); };
+        ? () => { const n = node(sig.find((s) => typeof s === 'string')); if (!n) return; const v = p.field.value; const [first, ...rest] = v.split('\n'); if (n.body.length || ['class', 'interface', 'table'].includes(n.shape)) { n.label = first; n.body = rest; fitAuto(n); } else n.label = v; commit(); }
+        : () => { const keep = sel; restoreSel(sig.filter((s) => typeof s !== 'string')); const eds = selEdges(); sel = keep; if (!eds.length) return; for (const ed of eds) ed.label = p.field.value; commit(); };
       pendingFields.set(t, p);
     }
     clearTimeout(p.timer);
@@ -627,30 +1161,45 @@ A o-- B   aggregation</pre>`;
   }
 
   /* ---------- export ---------- */
-  function exportSvgString() {
-    if (!model.nodes.length) return null;
-    const minX = Math.min(...model.nodes.map((n) => n.x)) - 50, minY = Math.min(...model.nodes.map((n) => n.y)) - 50;
-    const maxX = Math.max(...model.nodes.map((n) => n.x + n.w)) + 50, maxY = Math.max(...model.nodes.map((n) => n.y + n.h)) + 70;
-    const save = new Set(sel); sel.clear(); render();
-    const body = backG.outerHTML + edgesG.outerHTML + nodesG.outerHTML;
-    sel = save; render();
-    const css = `.b-shape{fill:#fff;stroke:var(--b-stroke,#1c1c1c);stroke-width:var(--b-sw,1.5)}.b-container{fill:rgba(0,0,0,.025);stroke:var(--b-stroke,#9a9a9a);stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,#1c1c1c);stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,#1c1c1c)}.b-hit{fill:transparent}.b-text{fill:var(--b-text,#1c1c1c);font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:#777}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-hit{display:none}.b-edge-line{fill:none;stroke:var(--b-stroke,#1c1c1c);stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:#fff}.bd-mk{fill:#1c1c1c;stroke:#1c1c1c}.bd-mk-o{fill:#fff;stroke:#1c1c1c}`;
-    return { w: maxX - minX, h: maxY - minY, svg: `<svg xmlns="${NS}" viewBox="${minX} ${minY} ${maxX - minX} ${maxY - minY}" width="${maxX - minX}" height="${maxY - minY}"><style>${css}</style><defs>${markerDefs()}</defs><rect x="${minX}" y="${minY}" width="${maxX - minX}" height="${maxY - minY}" fill="#fff"/>${body}</svg>` };
+  // the DOM-free renderer draws the export, so two exports of the same board are byte-identical and the SVG (or the
+  // PNG's text chunk) carries the board source: dropped back on a board, it gives the board again
+  const hasContent = () => model.nodes.length > 0 || model.drawings.length > 0;
+  // a standalone image cannot load the note's pictures by a relative path: they are embedded as data URLs
+  async function exportSvg(theme) {
+    if (!hasContent()) return null;
+    const images = new Map();
+    for (const d of model.drawings) if (d.kind === 'image' && !images.has(d.src)) { const u = await Promise.resolve(ctx.dataUrl?.(d.src)).catch(() => null); if (u) images.set(d.src, u); }
+    return renderBoardSvg(model, { images, theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
+  }
+  async function pngBytes() {
+    const out = await exportSvg();
+    if (!out) return null;
+    const w = Number(out.match(/width="(\d+)"/)[1]), h = Number(out.match(/height="(\d+)"/)[1]);
+    const img = new Image();
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(out);
+    await img.decode();
+    const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2;
+    const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(img, 0, 0);
+    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
+    return pngWithText(new Uint8Array(await blob.arrayBuffer()), PNG_KEY, text);
   }
   async function exportImage(kind) {
-    const out = exportSvgString();
-    if (!out) return ctx.toast(tr('board.the-board-is-empty'));
+    if (!hasContent()) return ctx.toast(tr('board.the-board-is-empty'));
     try {
-      if (kind === 'svg') { const r = await ctx.saveBinary('svg', new TextEncoder().encode(out.svg)); if (r) ctx.toast(tr('board.board-exported-as-svg')); return; }
-      const img = new Image();
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(out.svg);
-      await img.decode();
-      const c = document.createElement('canvas'); c.width = out.w * 2; c.height = out.h * 2;
-      const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(img, 0, 0);
-      const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
-      const r = await ctx.saveBinary('png', new Uint8Array(await blob.arrayBuffer()));
+      if (kind === 'svg') { const r = await ctx.saveBinary('svg', new TextEncoder().encode(await exportSvg())); if (r) ctx.toast(tr('board.board-exported-as-svg')); return; }
+      const r = await ctx.saveBinary('png', await pngBytes());
       if (r) ctx.toast(tr('board.board-exported-as-png'));
     } catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
+  }
+  async function copyPng() {
+    if (!hasContent()) return ctx.toast(tr('board.the-board-is-empty'));
+    try { const bytes = await pngBytes(); await navigator.clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]); ctx.toast(tr('board.png-copied')); }
+    catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
+  }
+  function copyMermaid() {
+    const r = boardToMermaid(model);
+    ctx.copy ? ctx.copy(r.text) : navigator.clipboard.writeText(r.text);
+    ctx.toast(r.warnings.length ? tr('board.mermaid-copied-warn', { warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.mermaid-copied'));
   }
 
   new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } }).observe(canvas);
@@ -659,43 +1208,36 @@ A o-- B   aggregation</pre>`;
   return {
     setText(t) {
       const key = ctx.docKey?.();
-      if (key && key !== doc) { if (doc) flushPending(); doc = key; } // what the board shown so far still holds is written to it first
+      if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
-      if (t === text) { if (moved) render(); return; }
-      const outside = !moved && had;
-      if (outside) { undo.push(text); if (undo.length > 200) undo.shift(); redo.length = 0; } // an outside change is its own undo step
-      const first = !parts;
-      const kept = outside ? [...sel].map(stableRef).filter(Boolean) : null; // the selection, by identity
-      load(t);
-      // lines are selected by index: after an outside edit that added, removed or reordered lines, the selection is put
-      // back on the same lines (by their ends), so the panel and a label typed next go to the line still highlighted
-      if (kept) sel = new Set(kept.map((r) => { if (!r.startsWith('e:')) return node(r) ? r : null; const e = edgeByKey(r.slice(2)); return e ? 'e:' + model.edges.indexOf(e) : null; }).filter(Boolean));
+      if (moved) autoPos.clear();
+      if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
+      if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
+      const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
+      const first = !text && !had, outside = !moved && had;
+      const kept = outside ? selSig() : null; // the selection, by identity
+      load(t, { keepGhosts: outside });
+      if (kept) restoreSel(kept);
+      if (outside) { pushHistory(undo, before, t, beforeModel, boardModel(doc)); redo.length = 0; } // an outside change is its own undo step
       render();
       // the same board changed from outside (the code pane, an AI edit, the file on disk) while a label typed here still
-      // waits: the outside change is taken, then the label is put on its node or line (found by id, or a line's ends), so
-      // neither is lost; on the very same label the typing wins, as it is what the person sees and is still writing
+      // waits: the outside change is taken, then the label is put on its shape or connector, so neither is lost
       if (outside) flushPending({ keepEditing: true });
-      if (first || !fitted) { fitted = false; requestAnimationFrame(() => { if (canvas.clientWidth) { fitted = true; fit(); } }); }
+      if (first || moved || !fitted) { fitted = false; requestAnimationFrame(() => { if (canvas.clientWidth) { fitted = true; fit(); } }); }
     },
     setMode(v) { host.classList.toggle('bd-compact', v === 'split'); requestAnimationFrame(() => { drawOverlay(); }); },
     flush: flushPending,
     gotoNode(id) { if (model?.nodes.some((n) => n.id === id)) { sel = new Set([id]); render(); } },
+    /** the code view's cursor moved to a line: select the shape or connector written there (code or view line) */
     selectAtLine(line) {
-      const n = model.nodes.find((x) => x.line === line - (parts.before.split('\n').length));
-      if (n && !(sel.size === 1 && sel.has(n.id))) { sel = new Set([n.id]); render(); }
+      const hit = (r) => r && line >= r[0] && line <= r[1];
+      const n = model.nodes.find((x) => hit(x.src?.code) || hit(x.src?.view));
+      const e = n ? null : model.edges.find((x) => hit(x.src?.code) || hit(x.src?.view));
+      const id = n ? n.id : e ? 'e:' + e.key : null;
+      if (id && !(sel.size === 1 && sel.has(id))) { sel = new Set([id]); render(); }
     },
     exportPng: () => exportImage('png'),
     undo: () => doUndo(), redo: () => doRedo(), canUndo: () => undo.length > 0, canRedo: () => redo.length > 0,
     focus() { canvas.focus(); },
   };
-}
-
-function markerDefs() {
-  const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="m-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
-  return mk('arrow', 'M1,1 L11,6 L1,11 Z', false)
-    + mk('open', 'M1,1 L11,6 L1,11', true).replace(/class="bd-mk-o"/g, 'class="bd-mk-line"')
-    + mk('triangle', 'M1,1 L13,7 L1,13 Z', true, 14, 14, 13, 7)
-    + mk('diamond', 'M1,6 L8,1 L15,6 L8,11 Z', false, 16, 12, 15, 6)
-    + mk('diamondOpen', 'M1,6 L8,1 L15,6 L8,11 Z', true, 16, 12, 15, 6)
-    + mk('circle', 'M6,2 A4,4 0 1 1 5.99,2 Z', false, 12, 12, 10, 6);
 }

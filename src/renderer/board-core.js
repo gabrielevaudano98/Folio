@@ -9,7 +9,7 @@
 //   a -> b "label" {route: curved}
 //
 // Connectors:  ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>   (UML: inheritance, realization, composition, aggregation, dependency)
-import dagre from '@dagrejs/dagre';
+import { ENGINES } from './board-layout.js';
 
 export const LIBRARY = [
   ['General', [
@@ -50,8 +50,11 @@ export const ARROWS = {
   '->': { line: 'solid', end: 'arrow' }, '-->': { line: 'dashed', end: 'arrow' }, '--': { line: 'solid' }, '..': { line: 'dashed' },
   '<->': { line: 'solid', start: 'arrow', end: 'arrow' }, '-|>': { line: 'solid', end: 'triangle' }, '..|>': { line: 'dashed', end: 'triangle' },
   '*--': { line: 'solid', start: 'diamond' }, 'o--': { line: 'solid', start: 'diamondOpen' }, '..>': { line: 'dashed', end: 'open' },
+  // sequence messages, a call and a return: drawn like -> and --> (any connector between two lifelines is a message)
+  '->>': { line: 'solid', end: 'arrow' }, '-->>': { line: 'dashed', end: 'arrow' },
 };
-const ARROW_RE = /^([\w.-]+?)(?:\.(top|right|bottom|left))?\s*(<->|\.\.\|>|-\|>|\*--|o--|-->|\.\.>|->|--|\.\.)\s*([\w.-]+?)(?:\.(top|right|bottom|left))?(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s*\{([^}]*)\})?\s*$/;
+export const MESSAGE_OPS = ['->>', '-->>'];
+const ARROW_RE = /^([\w.-]+?)(?:\.(top|right|bottom|left))?\s*(<->|\.\.\|>|-\|>|\*--|o--|-->>|->>|-->|\.\.>|->|--|\.\.)\s*([\w.-]+?)(?:\.(top|right|bottom|left))?(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s*\{([^}]*)\})?\s*$/;
 const NODE_RE = /^([A-Za-z_][\w-]*)\s*:\s*([a-z-]+)?\s*(?:"((?:[^"\\]|\\.)*)")?\s*(?:@\s*(-?[\d.]+)\s*,\s*(-?[\d.]+))?\s*(?:(\d+)\s*[x×]\s*(\d+))?\s*(?:\{([^}]*)\})?\s*(\[)?\s*$/;
 
 export const defaultSize = (shape) => SIZE[shape] || [120, 60];
@@ -158,26 +161,103 @@ export function applyEdgeStyle(e) {
 }
 
 /* ---------- layout ---------- */
-export function autoLayout(model, { dir = 'LR', all = false } = {}) {
-  const need = all ? model.nodes : model.nodes.filter((n) => n.x == null || n.y == null);
+export const LAYOUT_ENGINE = { engine: 'dagre', version: ENGINES.dagre.version };
+const isFree = (n) => n.auto || n.x == null || n.y == null;
+/**
+ * The container each shape is drawn in: its `in`, unless that names no shape or the chain of containers comes back to
+ * the shape (a file can say `a in b` and `b in a`); then none. Every walk up the containers goes through this.
+ */
+export function containerMap(nodes) {
+  const byId = new Map(nodes.map((n) => [n.id, n])), out = new Map();
+  for (const n of nodes) {
+    let ok = !!(n.parent && byId.has(n.parent));
+    for (let q = n, seen = new Set(); ok && q.parent && byId.has(q.parent); q = byId.get(q.parent)) { if (seen.has(q.id)) { ok = false; break; } seen.add(q.id); }
+    out.set(n.id, ok ? n.parent : null);
+  }
+  return out;
+}
+/**
+ * Place shapes. By default only auto shapes (no stored position) are placed, to the right of the placed ones, and stay
+ * auto (they are drawn there, never written): adding a shape moves no other. all: true lays out everything and pins the
+ * result. Shapes `in` a container are laid out inside it (dagre), at any depth. A placed container whose size is not
+ * stored grows to hold what is laid out in it; one with a stored size keeps it (get_board_issues reports what falls
+ * outside). engine (board-layout.js) other than dagre then places the top-level blocks.
+ */
+export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', keep = null } = {}) {
+  // keep: ids that do not move or resize (locked shapes); what is in a kept container is laid out inside it
+  const need = (all ? model.nodes : model.nodes.filter(isFree)).filter((n) => !keep?.has(n.id));
   if (!need.length) return false;
-  const g = new dagre.graphlib.Graph();
-  g.setGraph({ rankdir: dir, nodesep: 50, ranksep: 80, marginx: 40, marginy: 40 });
-  g.setDefaultEdgeLabel(() => ({}));
   const free = new Set(need.map((n) => n.id));
-  for (const n of model.nodes) if (free.has(n.id) && !CONTAINERS.includes(n.shape)) g.setNode(n.id, { width: n.w, height: n.h });
-  for (const e of model.edges) if (g.hasNode(e.from) && g.hasNode(e.to)) g.setEdge(e.from, e.to);
-  dagre.layout(g);
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const parentOf = containerMap(model.nodes);
+  const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
+  const lay = (list, ox, oy) => {
+    const pos = ENGINES.dagre.layout({ nodes: list, edges: model.edges }, { dir, parentOf });
+    for (const n of list) {
+      const q = pos.get(n.id);
+      if (!q) continue;
+      if (q.w != null) { if (!n.sized) { n.w = Math.round(q.w); n.h = Math.round(q.h); } set(n, q.cx - q.w / 2 + ox, q.cy - q.h / 2 + oy); }
+      else set(n, q.cx - n.w / 2 + ox, q.cy - n.h / 2 + oy);
+    }
+  };
+  // the free shapes under a placed container (through free containers too) are laid out inside it
+  const placedHome = (n) => { for (let p = parentOf.get(n.id); p; p = parentOf.get(p)) { const c = byId.get(p); if (!free.has(p)) return CONTAINERS.includes(c.shape) ? c : null; } return null; };
+  const inside = new Map();
+  for (const n of need) { const home = placedHome(n); if (home) (inside.get(home.id) || inside.set(home.id, []).get(home.id)).push(n); }
+  for (const [pid, kids] of inside) {
+    const p = byId.get(pid);
+    lay(kids, p.x - 20, p.y);
+    for (const n of kids) free.delete(n.id);
+    if (!p.sized) { // grow to hold them
+      p.w = Math.max(p.w, ...kids.map((n) => n.x + n.w + 20 - p.x));
+      p.h = Math.max(p.h, ...kids.map((n) => n.y + n.h + 20 - p.y));
+    }
+  }
+  // free lifelines stand in a row, in the order they first take part in a connector, beside the placed ones
+  const lifeFree = need.filter((n) => n.shape === 'lifeline' && free.has(n.id) && !parentOf.get(n.id));
+  let lifeRight = 0;
+  if (lifeFree.length) {
+    const order = [...new Set(model.edges.flatMap((e) => [e.from, e.to]))];
+    const rank = (n) => { const i = order.indexOf(n.id); return i < 0 ? order.length + model.nodes.indexOf(n) : i; };
+    const placedL = model.nodes.filter((n) => n.shape === 'lifeline' && !free.has(n.id) && n.x != null);
+    const others = model.nodes.filter((n) => !free.has(n.id) && n.x != null && n.shape !== 'lifeline');
+    let x = placedL.length ? Math.max(...placedL.map((n) => n.x + n.w)) + 50 : others.length ? Math.max(...others.map((n) => n.x + n.w)) + 80 : 40;
+    const y = placedL.length ? Math.min(...placedL.map((n) => n.y)) : 40;
+    for (const n of lifeFree.sort((a, b) => rank(a) - rank(b))) { set(n, x, y); x += n.w + 50; free.delete(n.id); }
+    lifeRight = x + 30;
+  }
+  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
+  const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
   let ox = 0;
-  if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
-  for (const n of model.nodes) {
-    if (!free.has(n.id)) continue;
-    const p = g.node(n.id);
-    if (p) { n.x = Math.round((p.x - n.w / 2 + ox) / 10) * 10; n.y = Math.round((p.y - n.h / 2) / 10) * 10; }
-    else { n.x = ox + 40; n.y = 40; }
+  if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
+  ox = Math.max(ox, lifeRight); // never on top of the lifeline row just placed
+  lay(rest, ox, 0);
+  // empty containers (and anything dagre did not place) go in a row below
+  let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));
+  for (const n of lone) { set(n, lx, ly); lx += n.w + 40; }
+  // another engine places the top-level shapes it was given (a container with what is in it moves as one block); the
+  // connectors between blocks count, those inside one do not
+  const eng = ENGINES[engine];
+  if (engine !== 'dagre' && eng) {
+    const top = need.filter((n) => !parentOf.get(n.id) && n.x != null && n.shape !== 'lifeline');
+    if (top.length > 1) {
+      const topOf = (id) => { let t = id; for (let p = parentOf.get(t); p; p = parentOf.get(p)) t = p; return t; };
+      const ids = new Set(top.map((n) => n.id));
+      const edges = model.edges.map((e) => ({ from: topOf(e.from), to: topOf(e.to) })).filter((e) => e.from !== e.to && ids.has(e.from) && ids.has(e.to));
+      const pos = eng.layout({ nodes: top, edges }, { dir });
+      // to the right of everything this pass does not move: shapes kept where they are, lifelines just stood in a row
+      const placedRight = Math.max(0, ...model.nodes.filter((n) => !ids.has(topOf(n.id)) && n.x != null).map((n) => n.x + n.w + 80));
+      for (const n of top) {
+        const q = pos.get(n.id); if (!q) continue;
+        const ox0 = n.x, oy0 = n.y; set(n, q.cx - n.w / 2 + placedRight, q.cy - n.h / 2);
+        const dx = n.x - ox0, dy = n.y - oy0;
+        if (dx || dy) for (const c of model.nodes) if (c !== n && !keep?.has(c.id) && topOf(c.id) === n.id && c.x != null) { c.x += dx; c.y += dy; }
+      }
+    }
   }
   return true;
 }
+
 
 /* ---------- geometry ---------- */
 export function ports(n) {
@@ -195,10 +275,196 @@ function pickPorts(a, b, e) {
   return [e.fromPort || fp, e.toPort || tp, pa, pb];
 }
 const DIR = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
-export function edgePath(a, b, e) {
+/* ---------- collapsed containers ---------- */
+export const COLLAPSED = { w: 180, h: 44 };
+/**
+ * Apply collapsed containers to a drawn copy of a model, in place: shapes inside a collapsed container (at any depth)
+ * are left out, the container is drawn COLLAPSED high (and at most that wide) with `hiddenCount`, and connectors to a
+ * hidden shape end at the container that hides it; one inside a single collapsed container is not drawn, and waypoints
+ * of a rerouted connector are dropped. Returns the hidden ids, or null when nothing is collapsed. The file is untouched,
+ * so expanding gives back every position.
+ */
+export function applyCollapse(model) {
+  if (!model.nodes.some((n) => n.collapsed && CONTAINERS.includes(n.shape))) return null;
+  const parentOf = containerMap(model.nodes), by = new Map(model.nodes.map((n) => [n.id, n]));
+  const shownAs = (id) => { let s = id; for (let p = parentOf.get(id); p; p = parentOf.get(p)) if (by.get(p).collapsed && CONTAINERS.includes(by.get(p).shape)) s = p; return s; };
+  const hidden = new Set(model.nodes.filter((n) => shownAs(n.id) !== n.id).map((n) => n.id));
+  for (const n of model.nodes) if (n.collapsed && CONTAINERS.includes(n.shape) && !hidden.has(n.id)) {
+    n.hiddenCount = model.nodes.filter((c) => hidden.has(c.id) && shownAs(c.id) === n.id).length;
+    n.w = Math.min(n.w, COLLAPSED.w); n.h = COLLAPSED.h;
+  }
+  model.nodes = model.nodes.filter((n) => !hidden.has(n.id));
+  model.edges = model.edges.filter((e) => (e.from === e.to ? !hidden.has(e.from) : shownAs(e.from) !== shownAs(e.to)))
+    .map((e) => (hidden.has(e.from) || hidden.has(e.to) ? { ...e, from: shownAs(e.from), to: shownAs(e.to), fromPort: hidden.has(e.from) ? null : e.fromPort, toPort: hidden.has(e.to) ? null : e.toPort, via: null } : e));
+  return hidden;
+}
+
+/* ---------- drawings: images and pen strokes (view only) ---------- */
+/** the points of a pen path (M/L absolute, m/l relative), relative to the stroke's own @x,y */
+export function penPoints(path) {
+  const out = []; let cmd = 'M', cx = 0, cy = 0;
+  const re = /([MmLl])|(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g; let m;
+  while ((m = re.exec(String(path)))) {
+    if (m[1]) { cmd = m[1]; continue; }
+    const x = Number(m[2]), y = Number(m[3]);
+    if (cmd === 'M' || cmd === 'L') { cx = x; cy = y; } else { cx += x; cy += y; }
+    out.push([cx, cy]);
+    if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
+  }
+  return out;
+}
+/** the box a drawing covers, in board coordinates */
+export function drawingBox(d) {
+  if (d.kind === 'image') return { x: d.x, y: d.y, w: d.w, h: d.h };
+  const p = penPoints(d.src); if (!p.length) return { x: d.x, y: d.y, w: 0, h: 0 };
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), sw = Number(d.style?.width) || 2;
+  return { x: d.x + Math.min(...xs) - sw, y: d.y + Math.min(...ys) - sw, w: Math.max(...xs) - Math.min(...xs) + 2 * sw, h: Math.max(...ys) - Math.min(...ys) + 2 * sw };
+}
+/** a freehand trace (board coordinates) → a pen drawing's @x,y and compact path: fewer points, whole numbers, relative steps */
+export function penFromTrace(points, tolerance = 1.5) {
+  if (!points.length) return null;
+  const keep = new Array(points.length).fill(false); keep[0] = keep[points.length - 1] = true;
+  const rdp = (a, b) => { // Ramer–Douglas–Peucker
+    let best = -1, bd = tolerance;
+    const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1) || 1;
+    for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - points[i][1]) - (x1 - points[i][0]) * (y2 - y1)) / L; if (d > bd) { bd = d; best = i; } }
+    if (best >= 0) { keep[best] = true; rdp(a, best); rdp(best, b); }
+  };
+  if (points.length > 2) rdp(0, points.length - 1);
+  const pts = points.filter((_, i) => keep[i]).map(([x, y]) => [Math.round(x), Math.round(y)]);
+  const [ox, oy] = pts[0];
+  let d = 'M0,0', px = ox, py = oy; const steps = [];
+  for (const [x, y] of pts.slice(1)) { if (x === px && y === py) continue; steps.push(`${x - px},${y - py}`); px = x; py = y; }
+  if (!steps.length) steps.push('0,0');
+  d += ' l' + steps.join(' ');
+  return { x: ox, y: oy, src: d };
+}
+
+/* ---------- sequence diagrams: connectors between lifelines are messages, in code order, top to bottom ---------- */
+const RETURNS = new Set(['-->>', '-->', '..>']);
+export const SEQ = { head: 44, first: 36, step: 40, self: 20, bar: 10 };
+/**
+ * Lay out the messages of a (drawn) model in place: each connector between two lifelines gets `seq` {y, dx1, dx2},
+ * lifelines grow to hold the messages, and the activation bars are returned as [{ id, x, y, h }]. A call (any message to another lifeline
+ * that is not a return) activates the receiver; a return (`-->>`, `-->`, `..>`) ends the sender's latest activation.
+ */
+export function applySequence(model) {
+  const byId = new Map(model.nodes.map((n) => [n.id, n]));
+  const isLife = (id) => byId.get(id)?.shape === 'lifeline' && byId.get(id).x != null;
+  const msgs = model.edges.filter((e) => isLife(e.from) && isLife(e.to));
+  if (!msgs.length) return [];
+  const lives = [...new Set(msgs.flatMap((e) => [e.from, e.to]))].map((id) => byId.get(id));
+  const top = Math.max(...lives.map((n) => n.y));
+  const open = new Map(), bars = [];
+  let y = top + SEQ.head + SEQ.first;
+  const ys = msgs.map((e) => { const at = y; y += SEQ.step + (e.from === e.to ? SEQ.self : 0); return at; });
+  msgs.forEach((e, i) => {
+    if (RETURNS.has(e.op)) { const s = open.get(e.from); if (s?.length) bars.push({ id: e.from, y0: s.pop(), y1: ys[i] }); }
+    else if (e.from !== e.to) (open.get(e.to) || open.set(e.to, []).get(e.to)).push(ys[i]); // a message to itself draws a loop, no new bar
+  });
+  const end = y - SEQ.step + 16;
+  for (const [id, s] of open) for (const y0 of s) bars.push({ id, y0, y1: Math.max(y0 + 16, end) });
+  const active = (id, at) => bars.some((b) => b.id === id && at >= b.y0 && at <= b.y1);
+  msgs.forEach((e, i) => {
+    const a = byId.get(e.from), b = byId.get(e.to), sign = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1;
+    e.seq = { y: ys[i], dx1: active(e.from, ys[i]) ? sign * SEQ.bar / 2 : 0, dx2: active(e.to, ys[i] + (e.from === e.to ? SEQ.self : 0)) ? -sign * SEQ.bar / 2 : 0 };
+  });
+  for (const n of lives) n.h = Math.max(n.h, end + 24 - n.y);
+  return bars.map((b) => { const n = byId.get(b.id); return { id: b.id, x: n.x + n.w / 2 - SEQ.bar / 2, y: b.y0, w: SEQ.bar, h: b.y1 - b.y0 }; });
+}
+/* ---------- obstacle-aware orthogonal routing: a sparse grid from the shapes' sides, A* with a cost per bend ---------- */
+const inside = (p, q) => p.x >= q.x && p.y >= q.y && p.x + p.w <= q.x + q.w && p.y + p.h <= q.y + q.h;
+/** the shapes a connector from a to b must not cross: not its ends, nor a shape an end sits in (or that sits in one) */
+export function blockers(a, b, obstacles) {
+  return obstacles.filter((o) => o.id !== a.id && o.id !== b.id && o !== a && o !== b && !inside(a, o) && !inside(b, o) && !inside(o, a) && !inside(o, b));
+}
+// does the axis-aligned segment p→q pass through the inside of box o (grown by m)?
+function segHits(p, q, o, m) {
+  const x0 = o.x - m, y0 = o.y - m, x1 = o.x + o.w + m, y1 = o.y + o.h + m;
+  if (p[1] === q[1]) return p[1] > y0 && p[1] < y1 && Math.max(p[0], q[0]) > x0 && Math.min(p[0], q[0]) < x1;
+  if (p[0] === q[0]) return p[0] > x0 && p[0] < x1 && Math.max(p[1], q[1]) > y0 && Math.min(p[1], q[1]) < y1;
+  return false;
+}
+export function pathHits(pts, boxes, m = 0) {
+  for (let i = 1; i < pts.length; i++) for (const o of boxes) if (segHits(pts[i - 1], pts[i], o, m)) return true;
+  return false;
+}
+const STEP = [[1, 0], [0, 1], [-1, 0], [0, -1]], BEND = 40, MARGIN = 12;
+/**
+ * A path from s to t (the lead-out points beside the ports) that keeps MARGIN away from every box, with as few bends as
+ * the length allows; p1 and p2 are the port points. Returns the whole point list, or null when there is no way through.
+ */
+export function routeAround(p1, s, t, p2, fp, tp, boxes) {
+  const pad = 200, wx0 = Math.min(s[0], t[0]) - pad, wx1 = Math.max(s[0], t[0]) + pad, wy0 = Math.min(s[1], t[1]) - pad, wy1 = Math.max(s[1], t[1]) + pad;
+  const near = boxes.filter((o) => o.x < wx1 && o.x + o.w > wx0 && o.y < wy1 && o.y + o.h > wy0);
+  const xs = [...new Set([s[0], t[0], wx0, wx1, ...near.flatMap((o) => [o.x - MARGIN, o.x + o.w + MARGIN])])].sort((u, v) => u - v);
+  const ys = [...new Set([s[1], t[1], wy0, wy1, ...near.flatMap((o) => [o.y - MARGIN, o.y + o.h + MARGIN])])].sort((u, v) => u - v);
+  const W = xs.length, H = ys.length, at = (i, j) => [xs[i], ys[j]];
+  const free = (i, j) => !near.some((o) => xs[i] > o.x - MARGIN && xs[i] < o.x + o.w + MARGIN && ys[j] > o.y - MARGIN && ys[j] < o.y + o.h + MARGIN);
+  const si = xs.indexOf(s[0]), sj = ys.indexOf(s[1]), ti = xs.indexOf(t[0]), tj = ys.indexOf(t[1]);
+  const dirOf = { right: 0, bottom: 1, left: 2, top: 3 }, sd = dirOf[fp], td = (dirOf[tp] + 2) % 4; // arrive moving into the port
+  const key = (i, j, d) => (j * W + i) * 4 + d;
+  const g = new Map(), from = new Map(), heap = [];
+  const push = (f, k) => { heap.push([f, k]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+  const h = (i, j) => Math.abs(xs[i] - t[0]) + Math.abs(ys[j] - t[1]);
+  const k0 = key(si, sj, sd); g.set(k0, 0); push(h(si, sj), k0);
+  let goal = null, budget = 20000;
+  while (heap.length && budget--) {
+    const [, k] = pop(); const d = k % 4, cell = (k - d) / 4, i = cell % W, j = (cell - i) / W, gk = g.get(k);
+    if (i === ti && j === tj) { goal = k; if (d === td) break; continue; }
+    for (let nd = 0; nd < 4; nd++) {
+      if (nd === (d + 2) % 4) continue; // no turning back
+      const ni = i + STEP[nd][0], nj = j + STEP[nd][1];
+      if (ni < 0 || nj < 0 || ni >= W || nj >= H || !free(ni, nj)) continue;
+      if (near.some((o) => segHits(at(i, j), at(ni, nj), o, MARGIN - 1))) continue;
+      const nk = key(ni, nj, nd), cost = gk + Math.abs(xs[ni] - xs[i]) + Math.abs(ys[nj] - ys[j]) + (nd !== d ? BEND : 0) + (ni === ti && nj === tj && nd !== td ? BEND : 0);
+      if (cost < (g.get(nk) ?? Infinity)) { g.set(nk, cost); from.set(nk, k); push(cost + h(ni, nj), nk); }
+    }
+  }
+  if (goal == null) return null;
+  const cells = []; for (let k = goal; k != null; k = from.get(k)) { const d = k % 4, c = (k - d) / 4; cells.unshift(at(c % W, (c - (c % W)) / W)); }
+  const out = [p1, ...cells, p2].filter((p, i, a) => i === 0 || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+  return out.filter((p, i, a) => i === 0 || i === a.length - 1 || !((a[i - 1][0] === p[0] && p[0] === a[i + 1][0]) || (a[i - 1][1] === p[1] && p[1] === a[i + 1][1])));
+}
+/** the points a connector is edited by: where it leaves a, its waypoints, where it enters b */
+export function edgeAnchors(a, b, e) {
+  if (e.via?.length) {
+    const pt = (p) => ({ x: p[0], y: p[1], w: 0, h: 0 });
+    const [fp] = pickPorts(a, pt(e.via[0]), { fromPort: e.fromPort }), [, tp] = pickPorts(pt(e.via.at(-1)), b, { toPort: e.toPort });
+    return [ports(a)[fp], ...e.via.map((p) => [p[0], p[1]]), ports(b)[tp]];
+  }
+  const [fp, tp] = pickPorts(a, b, e);
+  return [ports(a)[fp], ports(b)[tp]];
+}
+/** the waypoint index a new point at p goes to: the segment of `pts` (anchors) nearest p */
+export function waypointIndex(pts, p) {
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x1, y1] = pts[i], [x2, y2] = pts[i + 1], dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy;
+    const t = l ? Math.max(0, Math.min(1, ((p[0] - x1) * dx + (p[1] - y1) * dy) / l)) : 0;
+    const d = Math.hypot(p[0] - (x1 + t * dx), p[1] - (y1 + t * dy));
+    if (d < bd) { bd = d; best = i; }
+  }
+  return best;
+}
+export function edgePath(a, b, e, obstacles) {
+  if (e.seq) { // a message: a horizontal line between the lifelines, or a small loop back to the same one
+    const { y, dx1, dx2 } = e.seq, x1 = a.x + a.w / 2 + dx1, x2 = b.x + b.w / 2;
+    if (a === b || a.id === b.id) { const x = x1 + (dx1 ? 0 : SEQ.bar / 2), r = x + 36; return { d: `M${x},${y} H${r} V${y + SEQ.self} H${x2 + SEQ.bar / 2}`, mid: [(x + r) / 2, y - 12] }; }
+    return { d: `M${x1},${y} H${x2 + dx2}`, mid: [(x1 + x2) / 2, y - 12] };
+  }
   const [fp, tp] = pickPorts(a, b, e);
   const [x1, y1] = ports(a)[fp], [x2, y2] = ports(b)[tp];
   const route = e.style.route || 'orthogonal';
+  if (e.via?.length) {
+    // waypoints: straight segments through each point, leaving and entering on the sides facing the first and last point
+    const pt = (p) => ({ x: p[0], y: p[1], w: 0, h: 0 });
+    const [fp2] = pickPorts(a, pt(e.via[0]), { fromPort: e.fromPort }), [, tp2] = pickPorts(pt(e.via.at(-1)), b, { toPort: e.toPort });
+    const pts = [ports(a)[fp2], ...e.via, ports(b)[tp2]];
+    const k = Math.floor((pts.length - 1) / 2);
+    return { d: 'M' + pts.map((p) => p.join(',')).join(' L'), mid: [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2] };
+  }
   if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y] }; }
   if (route === 'straight') return { d: `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2] };
   if (route === 'curved') {
@@ -215,7 +481,12 @@ export function edgePath(a, b, e) {
   else if (!horiz && (tp === 'top' || tp === 'bottom')) { const my = (s[1] + t[1]) / 2; pts.push([s[0], my], [t[0], my]); }
   else if (horiz) pts.push([t[0], s[1]]); else pts.push([s[0], t[1]]);
   pts.push(t, [x2, y2]);
-  const clean = pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+  let clean = pts.filter((p, i) => i === 0 || p[0] !== pts[i - 1][0] || p[1] !== pts[i - 1][1]);
+  // shapes in the way: route around them (the simple path is kept when it is clear)
+  if (obstacles?.length) {
+    const avoid = blockers(a, b, obstacles);
+    if (avoid.length && pathHits(clean, avoid, 2)) { const r = routeAround(clean[0], s, t, clean.at(-1), fp, tp, avoid); if (r) clean = r; }
+  }
   const r = 8; let d = `M${clean[0]}`;
   for (let i = 1; i < clean.length - 1; i++) {
     const [px, py] = clean[i - 1], [cx, cy] = clean[i], [nx, ny] = clean[i + 1];
@@ -228,7 +499,7 @@ export function edgePath(a, b, e) {
   // label at the middle of the longest segment
   let best = 0, mid = [(x1 + x2) / 2, (y1 + y2) / 2];
   for (let i = 1; i < clean.length; i++) { const l = Math.hypot(clean[i][0] - clean[i - 1][0], clean[i][1] - clean[i - 1][1]); if (l > best) { best = l; mid = [(clean[i][0] + clean[i - 1][0]) / 2, (clean[i][1] + clean[i - 1][1]) / 2]; } }
-  return { d, mid };
+  return { d, mid, pts: clean };
 }
 
 /* ---------- shape outlines (SVG markup inside a group translated to x,y) ---------- */
