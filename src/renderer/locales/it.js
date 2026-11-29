@@ -2260,4 +2260,5 @@ export default {
   "app.export-folder": "Esporta cartella come Markdown…",
   "app.exported-folder": "Esportate {n} pagine, con un indice.",
   "dlg.export-folder": "Esporta cartella",
+  "app.import-files-missed": "Impossibile copiare {n} immagini o file; i loro link non portano a nulla.",
 };

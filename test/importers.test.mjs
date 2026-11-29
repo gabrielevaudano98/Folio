@@ -35,6 +35,10 @@ const outer = new JSZip(); outer.file('Export-1.zip', await zip.generateAsync({ 
 assert.equal((await notionPages(await JSZip.loadAsync(await outer.generateAsync({ type: 'uint8array' })))).pages.length, 3);
 const many = new JSZip(); for (let i = 0; i < 6; i++) many.file(`p${i}.md`, 'x');
 await assert.rejects(notionPages(await JSZip.loadAsync(await many.generateAsync({ type: 'uint8array' })), { maxFiles: 5 }), /more than 5/);
+const bomb = new JSZip(); bomb.file('big.md', 'x'.repeat(2 * 1024 * 1024)); bomb.file('big2.md', 'y'.repeat(2 * 1024 * 1024));
+await assert.rejects(notionPages(await JSZip.loadAsync(await bomb.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })), { maxBytes: 3 * 1024 * 1024 }), /larger than/);
+const nestBomb = new JSZip(); nestBomb.file('inner.zip', await bomb.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
+await assert.rejects(notionPages(await JSZip.loadAsync(await nestBomb.generateAsync({ type: 'uint8array' })), { maxBytes: 3 * 1024 * 1024 }), /larger than/);
 ok('Notion zip: names lose their ids, sub-pages keep their folder, links between pages become [[wiki links]], pictures their new path; nested zip read, ../ kept inside, size and count capped');
 assert.equal(pageName('  a/b:c*?  '), 'a b c'); assert.equal(pageName('...'), 'Untitled');
 ok('page names carry no path characters');

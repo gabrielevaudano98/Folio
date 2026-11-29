@@ -2786,6 +2786,11 @@ function openExport() {
   sync(); d.showModal(); d.querySelector('button[type=submit]').focus();
 }
 const exportText = (t, o) => (o?.review === 'clean' ? cleanCm(t.text) : t.text);
+/** save open pages under `dir` before something reads them from disk (folder export); throws when one cannot be saved */
+async function saveDirtyUnder(dir) {
+  if (isRich()) rich.flush?.();
+  for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved && x.path.startsWith(dir + '/'))) { await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) })); }
+}
 /** a new page at rel, or rel with " 2", " 3"… when that name is taken; returns the path written */
 async function createFree(rel, content) {
   const stemRel = rel.replace(/\.md$/i, '');
@@ -2794,7 +2799,7 @@ async function createFree(rel, content) {
 }
 /* exports of other apps (Evernote notes, a Notion workspace): a folder named after the file, one page per note or page */
 async function importMany(r) {
-  const dir = (await folio.mkdir(r.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Import').catch(() => r.name)); let first = null, n = 0;
+  const dir = (await folio.mkdir(r.name.replace(/[\\/:*?"<>|]/g, ' ').trim() || 'Import').catch(() => r.name)); let first = null, n = 0, missed = 0;
   if (r.notes) for (const note of r.notes) {
     const { markdown } = htmlToMarkdown(note.html, { source: 'web' });
     const head = note.created ? `---\ncreated: ${note.created}\n---\n\n` : '';
@@ -2811,7 +2816,7 @@ async function importMany(r) {
         let rel; try { rel = decodeURI(m[2]); } catch { continue; }
         const key = [...at, ...rel.split('/')].reduce((a, s) => (s === '..' ? a.slice(0, -1) : s === '.' ? a : [...a, s]), []).join('/');
         const bytes = files.get(key); if (!bytes) continue;
-        const saved = await folio.saveImage(p, key.split('/').pop(), bytes).catch(() => null); if (!saved) continue;
+        const saved = await folio.saveImage(p, key.split('/').pop(), bytes).catch(() => null); if (!saved) { missed++; continue; }
         body = body.split(`](${m[2]})`).join(`](${encodeURI(saved)})`); changed = true;
       }
       if (changed) await folio.write(p, body.endsWith('\n') ? body : body + '\n');
@@ -2819,6 +2824,7 @@ async function importMany(r) {
   }
   await refreshTree(); if (first) openFile(first);
   toast(tr('app.imported-n-pages', { n, name: r.name }));
+  if (missed) toast(tr('app.import-files-missed', { n: missed }), { kind: 'error' }); // the pages still point at them
 }
 async function importDocument() {
   try {
@@ -3231,7 +3237,7 @@ function bindChrome() {
       { label: tr('app.move-to'), run: () => moveToPicker(p, true) }, '-',
       { label: tr('app.rename'), run: () => renamePath(p, true) },
       { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
-      { label: tr('app.export-folder'), run: () => folio.exportFolder(p).then((r) => r && toast(tr('app.exported-folder', { n: r.pages }))).catch((err) => toast(err.message, { kind: 'error' })) }, '-',
+      { label: tr('app.export-folder'), run: () => saveDirtyUnder(p).then(() => folio.exportFolder(p)).then((r) => r && toast(tr('app.exported-folder', { n: r.pages }))).catch((err) => toast(err.message, { kind: 'error' })) }, '-',
       { label: tr('app.move-to-trash'), danger: true, run: () => trashPath(p, true) }], at); }
     else if (S.workspace) showMenu(null, [{ label: tr('app.new-note'), run: () => newNote('') }, { label: tr('app.new-folder'), run: () => newFolder('') }], at);
   });

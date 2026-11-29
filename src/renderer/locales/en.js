@@ -2264,4 +2264,5 @@ export default {
   "app.export-folder": "Export folder as Markdown…",
   "app.exported-folder": "Exported {n} pages, with an index.",
   "dlg.export-folder": "Export folder",
+  "app.import-files-missed": "{n} pictures or files could not be copied; their links point at nothing.",
 };

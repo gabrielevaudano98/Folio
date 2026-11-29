@@ -55,16 +55,23 @@ const notionName = (s) => s.replace(/[ ]?[0-9a-f]{32}$/i, '').trim();
 const cleanPath = (p) => p.split('/').map((part) => { const ext = /\.[a-z0-9]+$/i.exec(part)?.[0] || ''; return pageName(notionName(part.slice(0, part.length - ext.length)), 'Untitled') + ext; }).join('/');
 /** a Notion "Markdown & CSV" export (zip entries) -> { pages: [{ path, markdown }], files: [{ path, bytes }] }: names lose their
  *  ids, links between exported pages become [[wiki links]], pictures keep relative paths to the copied files */
+/** an entry's bytes, read as a stream that stops as soon as it passes `room` bytes (a zip can lie about its sizes) */
+function readEntry(e, room) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let size = 0; const s = e.internalStream('uint8array');
+    s.on('data', (c) => { size += c.byteLength; if (size > room) { s.pause(); reject(new Error('That archive is larger than 300 MB once unpacked.')); return; } parts.push(c); })
+      .on('error', reject).on('end', () => resolve(Buffer.concat(parts.map((c) => Buffer.from(c))))).resume();
+  });
+}
 export async function notionPages(zip, { maxFiles = 5000, maxBytes = 300 * 1024 * 1024 } = {}) {
   const entries = Object.values(zip.files).filter((e) => !e.dir);
   if (entries.length > maxFiles) throw new Error(`That archive has more than ${maxFiles} files.`);
   const nested = entries.find((e) => /\.zip$/i.test(e.name)); // Notion wraps large exports in a zip inside the zip
-  if (nested && entries.length === 1) { const JSZip = (await import('jszip')).default; return notionPages(await JSZip.loadAsync(await nested.async('uint8array')), { maxFiles, maxBytes }); }
+  if (nested && entries.length === 1) { const JSZip = (await import('jszip')).default; return notionPages(await JSZip.loadAsync(await readEntry(nested, maxBytes)), { maxFiles, maxBytes }); }
   const pages = []; const files = []; let total = 0;
   for (const e of entries) {
     if (/(^|\/)\.\.?(\/|$)/.test(e.name) || e.name.startsWith('/')) continue;
-    const bytes = await e.async('uint8array'); total += bytes.byteLength;
-    if (total > maxBytes) throw new Error('That archive is larger than 300 MB once unpacked.');
+    const bytes = await readEntry(e, maxBytes - total); total += bytes.byteLength; // the budget is for all entries together
     if (/\.md$/i.test(e.name)) pages.push({ path: cleanPath(e.name), markdown: notionMarkdown(Buffer.from(bytes).toString('utf8')) });
     else if (/\.(png|jpe?g|gif|webp|svg|pdf|csv|mp4|mov|mp3|wav|m4a|zip|docx|xlsx|pptx|txt)$/i.test(e.name)) files.push({ path: cleanPath(e.name), bytes });
   }
