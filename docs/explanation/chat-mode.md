@@ -99,8 +99,7 @@ Folio reads the computer's cores, RAM and free disk (no special permission, noth
 recommends one, and downloads only after the person confirms. The catalogue (`src/main/chat/local/catalog.js`) holds 15
 open models in Q4_K_M GGUF form, from 0.6B to 14B parameters; nine need 4 GB of memory or less, so they run on a dual-core PC
 with 8 GB. Each is pinned by an immutable Hugging Face revision, SHA-256 and size, with its licence shown; an entry that is not
-fully pinned is never offered. The pins come from `scripts/pin-chat-models.mjs`, run by the "Pin chat models" workflow
-(`workflow_dispatch`), which reads Hugging Face's own file records and commits the result for review.
+fully pinned is never offered. The pins were read from Hugging Face's own file records by a one-off script (in the history of PR #125, commit 'Pin chat models'); adding a model means pinning it the same way and reviewing the hash.
 
 The server is the chat's OpenAI-compatible provider `local`: it starts on the first question, listens on 127.0.0.1 only
 behind a random key, is reused, stops after ten idle minutes, when the model is removed and when Folio quits. Memory

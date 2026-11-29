@@ -1,6 +1,6 @@
 // Folio — models the chat can run on this computer through llama.cpp (the same engine the notes feature uses).
 // Static: nothing is downloaded that is not listed here, and an entry without a pinned revision and SHA-256 is never offered.
-// Pins are filled by `node scripts/pin-chat-models.mjs` (it reads Hugging Face's own file hashes); until then `pinned` is false.
+// Pins (rev, sha256, bytes) are Hugging Face's own file records, reviewed by a person; an entry without them is never offered.
 // ramGB is the memory the model needs while answering (weights plus a 4k context), measured as file size x 1.25 rounded up.
 // tools: how reliably the model calls tools (3 good, 2 usable, 1 weak). Weak models can chat but may fumble file edits.
 
