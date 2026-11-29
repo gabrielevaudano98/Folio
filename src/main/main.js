@@ -605,9 +605,10 @@ h('export:html', async (rel, html) => {
   await fs.writeFile(r.filePath, html, 'utf8'); shell.showItemInFolder(r.filePath); return r.filePath;
 });
 h('export:binary', async (rel, ext, bytes) => {
-  if (!/^[a-z0-9]{1,8}$/i.test(ext || '')) throw new Error('Unsupported file type.');
+  // one extension (excalidraw) or a double one whose last part the save dialog filters by (drawio.svg)
+  if (!/^[a-z0-9]{1,10}(\.[a-z0-9]{1,4})?$/i.test(ext || '')) throw new Error('Unsupported file type.');
   const base = rel.split('/').pop().replace(/(\.(slides|board|sheet))?\.\w+$/, '');
-  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, `${base}.${ext}`) } : await dialog.showSaveDialog(win, { defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, `${base}.${ext}`) } : await dialog.showSaveDialog(win, { defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext.split('.').pop()] }] });
   if (r.canceled) return null;
   await fs.writeFile(r.filePath, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
 });

@@ -12,6 +12,7 @@ import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
+import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from '../renderer/board-interop.js';
 import { parseWorkbook, serializeWorkbook, parseAddr, addr } from '../renderer/sheet-core.js';
 
 const MAX_ROWS = 5000, MAX_COLS = 200; // a stray address like XFD1048576 must not allocate a million rows
@@ -66,7 +67,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"resolve_note","note":1}  {"op":"remove_note","note":1}   status: {"op":"set_status","id":"pay","status":"In review"} (no id: the board; Draft, In review, Approved, Blocked; null clears)
 add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
-find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, Folio SVG), export_board (mermaid, d2, dot, canvas, svg).
+find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, Excalidraw, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, excalidraw, svg).
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
 
 EXAMPLE 1, a flowchart in one call
@@ -118,8 +119,8 @@ export const BOARD_TOOLS = [
     description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
     input: { path: bpath, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional() } },
   { name: 'export_board', title: 'Export board', write: false, annotations: ro,
-    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it: every shape at its place and size), or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).',
-    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'svg']), theme: z.enum(['light', 'dark']).optional() } },
+    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).',
+    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'svg']), theme: z.enum(['light', 'dark']).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
     input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
@@ -127,8 +128,8 @@ export const BOARD_TOOLS = [
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
     input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
   { name: 'import_diagram', title: 'Import diagram', write: true, annotations: rw,
-    description: 'Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas (places and sizes kept), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
-    input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
+    description: 'Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
+    input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'excalidraw', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
   { name: 'add_shape', title: 'Add board shape', write: true, annotations: rw,
     description: `Add a shape to a board. shape: ${SHAPES.join(', ')}. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container.`,
     input: { path: bpath, id: sid, shape: z.string().optional().describe('Defaults to rect'), label: z.string().optional(), in: z.string().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string().max(500)).max(200).optional(), base_revision: baseRev } },
@@ -358,8 +359,9 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
       if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
       if (name === 'export_board') {
-        const writer = { mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas }[a.format];
+        const writer = { mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, excalidraw: boardToExcalidraw }[a.format];
         if (writer) { const r = writer(model); return { format: a.format, text: r.text, warnings: r.warnings }; }
+        if (a.format === 'drawio_svg') { const r = boardToDrawio(model); return { format: a.format, svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: text, title: doc.title }), r.text), warnings: r.warnings }; }
         return { format: 'svg', svg: renderBoardSvg(model, { theme: a.theme, source: text, title: doc.title }) };
       }
       const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(drawn);
@@ -402,21 +404,21 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       let src = a.source, report = [];
       // detection is strict (paste must not turn prose into shapes); a tool call brings a diagram, so plain
       // key: label lines that Mermaid cannot read are D2
-      const fmt = a.format || (/<svg[\s>]/.test(src) ? 'svg' : detectDiagram(src) || (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
+      const fmt = a.format || detectDiagram(src) || (/<svg[\s>]/.test(src) ? 'svg' : (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
       if (fmt === 'svg') { const s = sourceFromSvg(src); if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).'); src = s; }
-      const reader = { d2: parseD2, dot: parseDot, canvas: parseCanvas }[fmt];
+      const reader = { d2: parseD2, dot: parseDot, canvas: parseCanvas, drawio: readDrawio, excalidraw: parseExcalidraw }[fmt];
       let exists = true; try { await notes.read(a.path); } catch { exists = false; }
       const mode = a.mode || (exists ? 'merge' : 'new');
       if (mode === 'new') {
         if (exists) throw new Error(`${a.path} exists; use mode "merge" or "replace", or another path.`);
         let text;
         if (fmt === 'svg') text = src;
-        else if (reader) { const r = boardFromImport(reader(src), { title: a.path.split('/').pop().replace(/\.board\.md$/i, '') }); text = r.text; report = r.report; }
+        else if (reader) { const r = boardFromImport(await reader(src), { title: a.path.split('/').pop().replace(/\.board\.md$/i, '') }); text = r.text; report = r.report; }
         else { const r = boardFromMermaid(src, { title: a.path.split('/').pop().replace(/\.board\.md$/i, '') }); text = r.text; report = r.report; }
         const message = await wrote(await notes.write(a.path, text, { overwrite: false }), 'Imported');
         return { message, revision: remember(text), report, mode };
       }
-      const parsed = fmt === 'svg' ? importFromBoard(boardModel(parseBoardDoc(src))) : reader ? reader(src) : parseMermaid(src);
+      const parsed = fmt === 'svg' ? importFromBoard(boardModel(parseBoardDoc(src))) : reader ? await reader(src) : parseMermaid(src);
       report = parsed.report;
       const r = await boardWrite(notes, a, wrote, 'Imported into', (model) => mergeOpsFromMermaid(model, parsed, { replace: mode === 'replace' }));
       return { ...r, report, mode };

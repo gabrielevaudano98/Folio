@@ -208,6 +208,16 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   const back = JSON.parse((await run('export_board', { path: 'canvas.board.md', format: 'canvas' })).text);
   assert.deepEqual(back.nodes.map((n) => [n.id, n.type, n.x, n.y, n.width, n.height]), [['x', 'text', 10, 20, 180, 60], ['y', 'file', 300, 20, 180, 60]]);
   assert.deepEqual(back.edges, [{ id: 'e', fromNode: 'x', toNode: 'y', fromSide: 'right', toSide: 'left' }]);
+  // draw.io and Excalidraw: detected, imported with places kept, exported (also as a .drawio.svg) and read back
+  const dx = (await run('export_board', { path: 'canvas.board.md', format: 'drawio' })).text;
+  await run('import_diagram', { path: 'dx.board.md', source: dx, mode: 'new' });
+  assert.deepEqual((await run('get_board', { path: 'dx.board.md' })).shapes.map((s) => [s.id, s.shape]), [['x', 'rect'], ['y', 'document']]);
+  const ds = await run('export_board', { path: 'canvas.board.md', format: 'drawio_svg' });
+  assert.ok(ds.svg.includes('<svg content="&lt;mxfile host=&quot;Folio&quot;&gt;') && ds.svg.includes('<folio:board'), 'a .drawio.svg is both a Folio picture and a draw.io file');
+  const ex = (await run('export_board', { path: 'canvas.board.md', format: 'excalidraw' })).text;
+  assert.equal(JSON.parse(ex).type, 'excalidraw');
+  await run('import_diagram', { path: 'ex.board.md', source: ex, mode: 'new' });
+  assert.deepEqual((await run('render_board', { path: 'ex.board.md', format: 'text' })).shapes.map((s) => [s.id, s.box]), [['x', [10, 20, 180, 60]], ['y', [300, 20, 180, 60]]]);
   // keyed D2 lines alone are not detected on paste, but a tool call without format still reads them as D2
   await run('import_diagram', { path: 'keys.board.md', source: 'a: Start\nb: End {shape: oval}\n', mode: 'new' });
   assert.deepEqual((await run('get_board', { path: 'keys.board.md' })).shapes.map((s) => [s.id, s.label, s.shape]), [['a', 'Start', 'rect'], ['b', 'End', 'ellipse']]);

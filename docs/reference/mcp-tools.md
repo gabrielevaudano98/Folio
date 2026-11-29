@@ -60,10 +60,10 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `list_shape_kinds` | no | The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name. |
 | `get_board_issues` | no | Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors). |
 | `render_board` | no | Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image. |
-| `export_board` | no | Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it: every shape at its place and size), or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). |
+| `export_board` | no | Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). |
 | `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
 | `create_flow` | yes | Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one). |
-| `import_diagram` | yes | Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas (places and sizes kept), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
+| `import_diagram` | yes | Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
 | `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
 | `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it). Give only what changes. A locked shape does not move unless force is true. |
 | `remove_shape` | yes | Remove a shape and every connector attached to it. Shapes inside it stay, outside any container. |
@@ -609,12 +609,12 @@ Draw a board to check your work: format "svg" returns an SVG image as text (ligh
 
 ## `export_board`
 
-Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it: every shape at its place and size), or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).
+Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
-| `format` | `mermaid`, `d2`, `dot`, `canvas`, `svg` | yes |  |
+| `format` | `mermaid`, `d2`, `dot`, `canvas`, `drawio`, `drawio_svg`, `excalidraw`, `svg` | yes |  |
 | `theme` | `light`, `dark` | no |  |
 
 ## `apply_board_ops`
@@ -646,13 +646,13 @@ Create a laid-out flowchart from steps, optional lanes and transitions; you give
 
 ## `import_diagram`
 
-Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas (places and sizes kept), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.
+Import a diagram into a board: a Mermaid flowchart, D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
 | `source` | string | yes |  |
-| `format` | `mermaid`, `d2`, `dot`, `canvas`, `svg` | no |  |
+| `format` | `mermaid`, `d2`, `dot`, `canvas`, `drawio`, `excalidraw`, `svg` | no |  |
 | `mode` | `new`, `merge`, `replace` | no |  |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 

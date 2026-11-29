@@ -9,7 +9,7 @@ import { mergeOpsFromMermaid } from './board-mermaid.js';
 
 const ID_OK = /^[A-Za-z_][\w-]*$/;
 /** a board id for a foreign name: kept when it is one, else made from it; never one already taken */
-function idMaker() {
+export function idMaker() {
   const used = new Set();
   return (raw) => {
     let base = String(raw).trim();
@@ -19,7 +19,7 @@ function idMaker() {
     used.add(id); return id;
   };
 }
-const opFor = ({ line = 'solid', start = false, end = true }) => {
+export const opFor = ({ line = 'solid', start = false, end = true }) => {
   if (start && end) return '<->';
   if (line === 'dashed') return end ? '-->' : '..';
   return end ? '->' : '--';
@@ -335,7 +335,7 @@ export function boardToDot(model) {
 /* ---------- JSON Canvas (jsoncanvas.org, version 1.0) ---------- */
 const CANVAS_COLORS = { 1: '#e03131', 2: '#e8590c', 3: '#f08c00', 4: '#2f9e44', 5: '#0c8599', 6: '#7048e8' };
 const SIDES = ['top', 'right', 'bottom', 'left'];
-const HEX = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i;
+export const HEX = /^#[0-9a-f]{3}([0-9a-f]{3})?$/i;
 /** read a JSON Canvas: text, file and link cards become shapes, groups containers (by geometry), edges connectors */
 export function parseCanvas(source) {
   const report = []; let c;
@@ -425,12 +425,18 @@ export function skipDotComments(t) {
   }
 }
 
-/** which format a pasted or given text is in: canvas, dot, mermaid, svg, d2 (or null when it is plain prose) */
+/** which format a pasted or given text is in: excalidraw, canvas, drawio, svg, mermaid, dot, d2 (or null for plain prose) */
 export function detectDiagram(text) {
   const t = String(text || '').trim();
   if (!t) return null;
-  if (t.startsWith('{')) { try { const j = JSON.parse(t); if (Array.isArray(j?.nodes)) return 'canvas'; } catch { /* not JSON */ } }
-  if (/^<svg[\s>]|^<\?xml/.test(t)) return 'svg';
+  if (t.startsWith('{')) { try { const j = JSON.parse(t); if (j?.type === 'excalidraw' || Array.isArray(j?.elements)) return 'excalidraw'; if (Array.isArray(j?.nodes)) return 'canvas'; } catch { /* not JSON */ } }
+  if (t.startsWith('<')) {
+    // an SVG Folio wrote carries its board (exact); a .drawio.svg from elsewhere carries a draw.io file in content=
+    const svg = /<svg[\s>]/.test(t.slice(0, 4096));
+    if (svg && t.includes('<folio:board')) return 'svg';
+    if (svg ? /\scontent="&lt;(mxfile|mxGraphModel)\b/.test(t) : /<(mxfile|mxGraphModel)\b/.test(t.slice(0, 4096))) return 'drawio';
+    if (svg || /^<\?xml/.test(t)) return 'svg';
+  }
   if (/^\s*(%%[^\n]*\n\s*)*(flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)/i.test(t)) return 'mermaid';
   if (/^(strict\s+)?(di)?graph\b[^{\n]*\{/i.test(t.slice(skipDotComments(t)))) return 'dot';
   // D2: a connection between names, or a key with a block, on a line of its own

@@ -9,7 +9,8 @@ import { diffBoards } from './board-diff.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
-const FORMAT_READERS = { d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'] };
+import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
+const FORMAT_READERS = { d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -706,12 +707,17 @@ export function mountBoard(host, ctx) {
     if (doc.readOnly) return;
     const s = e.dataTransfer.getData('text/x-folio-shape');
     if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
+    // a diagram file from another tool merges by id, as a paste does
+    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|excalidraw|canvas|d2|dot|gv|mmd)$/i.test(x.name));
+    if (dia) { e.preventDefault(); const t = await dia.text(); const fmt = detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
     const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png|jpe?g|gif|webp|avif)$/i.test(x.name));
     if (!f) return;
     e.preventDefault();
-    // an image that carries a board merges that board; any other picture is placed as an image
-    const src = /\.svg$/i.test(f.name) ? sourceFromSvg(await f.text()) : /\.png$/i.test(f.name) ? pngText(new Uint8Array(await f.arrayBuffer()), PNG_KEY) : null;
+    // an image that carries a board merges that board; a .drawio.svg its draw.io diagram; any other picture is placed
+    const svgText = /\.svg$/i.test(f.name) ? await f.text() : null;
+    const src = svgText != null ? sourceFromSvg(svgText) : /\.png$/i.test(f.name) ? pngText(new Uint8Array(await f.arrayBuffer()), PNG_KEY) : null;
     if (src) return importBoardText(src);
+    if (svgText != null && detectDiagram(svgText) === 'drawio') return importDiagram('drawio', svgText);
     placeImage(f, toModel(e));
   });
   host.querySelector('.bd-search input').addEventListener('input', (e) => renderLib(e.target.value));
@@ -971,9 +977,10 @@ export function mountBoard(host, ctx) {
     if (ops.length && !run(ops)) return;
     ctx.toast(parsed.report.length ? tr('board.mermaid-imported-report', { n: parsed.nodes.length, skipped: parsed.report.length, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.mermaid-imported', { n: parsed.nodes.length }));
   }
-  function importDiagram(fmt, source) {
+  async function importDiagram(fmt, source) {
     const [read, name] = FORMAT_READERS[fmt];
-    let parsed; try { parsed = read(source); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
+    // draw.io pages may be compressed, so its reader is async; the others answer at once
+    let parsed; try { parsed = await read(source); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
     const empty = !model.nodes.length;
     const ops = mergeOpsFromMermaid(model, parsed);
     if (ops.length && !run(ops)) return;
@@ -1012,20 +1019,24 @@ export function mountBoard(host, ctx) {
     { label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }, '-',
     { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
     { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') }, { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') }, '-',
-    { label: tr('board.export-canvas'), run: exportCanvas },
+    { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
+    { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
+    { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
+    { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw') },
   ]);
   function copyAs(writer, name) {
     const r = writer(model);
     ctx.copy ? ctx.copy(r.text) : navigator.clipboard.writeText(r.text);
     ctx.toast(r.warnings.length ? tr('board.copied-as-warn', { format: name, warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.copied-as', { format: name }));
   }
-  async function exportCanvas() {
-    // JSON Canvas holds cards and edges only: a board of drawings alone has nothing to write
+  /** a file in another tool's format; what it cannot hold is named in the toast */
+  async function exportFile(ext, writer, name) {
+    // these formats hold shapes: a board of drawings alone has nothing to write
     if (!model.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
     try {
-      const out = boardToCanvas(model);
-      const r = await ctx.saveBinary('canvas', new TextEncoder().encode(out.text));
-      if (r) ctx.toast(out.warnings.length ? tr('board.canvas-exported-warn', { warnings: out.warnings.slice(0, 2).join('; ') }) : tr('board.canvas-exported'));
+      const out = await writer(model);
+      const r = await ctx.saveBinary(ext, new TextEncoder().encode(out.text));
+      if (r) ctx.toast(out.warnings.length ? tr('board.file-exported-warn', { format: name, warnings: out.warnings.slice(0, 2).join('; ') }) : tr('board.file-exported', { format: name }));
     }
     catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }

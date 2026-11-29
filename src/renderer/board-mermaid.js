@@ -199,6 +199,12 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     // matched by =id, the import may also have moved its ends
     else if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}) });
   }
+  // pen strokes (Excalidraw freehand): added once, by id; an id a shape or connector already uses is left to the board
+  const taken = new Set([...model.nodes.map((n) => n.id), ...model.edges.map((e) => e.id).filter(Boolean)]);
+  for (const d of parsed.drawings || []) {
+    if ((model.drawings || []).some((x) => x.id === d.id)) continue;
+    ops.push({ op: 'draw', kind: d.kind, ...(taken.has(d.id) ? {} : { id: d.id }), x: d.x, y: d.y, src: d.src, ...(d.style ? { style: d.style } : {}) });
+  }
   if (replace) {
     for (const list of pool.values()) for (const e of list) ops.push({ op: 'disconnect', id: e.id || e.key });
     const keep = new Set(parsed.nodes.map((n) => n.id));
