@@ -1,0 +1,44 @@
+name: Memory sync
+
+# Keeps the generated block of docs/MEMORY.md (open PRs, open issues per milestone, version) current.
+# Runs when a pull request is opened, reopened or closed (merged), on pushes to main, daily, and by hand.
+# pull_request_target is safe here: it never checks out or runs the PR's code, only main.
+on:
+  pull_request_target:
+    types: [opened, reopened, ready_for_review, closed]
+  push:
+    branches: [main]
+    paths: ['package.json']
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: read
+  issues: read
+
+concurrency:
+  group: memory-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: main }
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: node scripts/memory-sync.mjs "$GITHUB_REPOSITORY"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Commit if changed
+        run: |
+          git diff --quiet docs/MEMORY.md && exit 0
+          git config user.name "folio-memory-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/MEMORY.md
+          git commit -m "docs: refresh generated block of MEMORY.md [skip ci]"
+          git pull --rebase origin main
+          git push origin HEAD:main
