@@ -311,14 +311,20 @@ h('workspace:reveal', (rel) => shell.showItemInFolder(rel ? notes.resolve(rel) :
 h('fs:tree', () => notes.tree());
 h('fs:read', (rel) => notes.read(rel));
 h('fs:info', async (rel) => { const st = await fs.stat(notes.resolve(rel)).catch(() => null); return st ? { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs } : null; });
-h('fs:write', async (rel, content) => {
+// opts.expect: write only if the file still holds exactly that text, compared by writeAtomic as its last step before the
+// rename (the new text is already written and synced), so a change made outside Folio since the caller looked is not
+// overwritten; throws CHANGED_ON_DISK. The window left is that read and the rename, one file-system round trip. opts.reason: keep the written
+// text as its own version with that reason ('review'), after the write succeeded.
+h('fs:write', async (rel, content, opts = {}) => {
   if (shotFailWrites) throw new Error('disk full (test)'); // only set by the dev test runner (FOLIO_SHOT, unpackaged)
   const abs = notes.resolve(rel, { mustBeNote: true });
   ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
   try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch {}
-  await writeAtomic(abs, content);
-  keep(rel, content, { reason: 'edit' });
+  try { await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
+  catch (e) { if (ownWrites.get(abs) === content) ownWrites.delete(abs); throw e; }
+  const reason = opts?.reason === 'review' ? 'review' : 'edit';
+  keep(rel, content, { reason, force: reason !== 'edit' });
   reminders.update(notes.relOf(abs), content); // our own writes are not echoed by the watcher
   return true;
 });

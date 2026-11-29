@@ -75,6 +75,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `index.html` | markup | The window's static layout: title bar, sidebar, tabs, panes, docks, sheets. |
 | `app.js` | surface (~2,600 lines) | The shell: boot, theme, tree and tabs, view switch (Write/Split/Read, Visual/Code), open and save, surfaces' host context, AI edit banner and undo, command palette, settings, export, templates, back/forward, undo routing, assets prompts, toasts and menus. |
 | `editor.js` | surface | CodeMirror 6 tuned for prose: the source view of every document type. |
+| `ai-hunks.js` | core | Per-change review of an AI edit, for every document type: split a diff into changes, accept, reject or edit one (line endings kept), keys that keep a draft across redraws. |
 | `markdown.js` | core-ish | Markdown to sanitised HTML (markdown-it + DOMPurify) for the Read view and exports, with source-line anchors and AI-edit marks; Mermaid, KaTeX, charts. |
 | `history.js` | core | Per-document undo stacks for the surfaces and the file-action undo stack. |
 | `history-view.js` | surface | Version history as a mode: compare, restore, name a version. |
@@ -135,7 +136,6 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 
 | File | Kind | Responsibility |
 |---|---|---|
-| `ai-hunks.js` | core | Per-change review of an AI edit: split a diff into hunks, accept or reject one. |
 | `slides-core.js` | core | slides-md engine (Marp superset): split, directives, layouts, render a slide to HTML. |
 | `slides-objects.js` | core | Placed objects (`::: box #id x= y= …`): parse, serialise, geometry. |
 | `slides-motion.js` | core | Transitions and animations as slides-md lines. |

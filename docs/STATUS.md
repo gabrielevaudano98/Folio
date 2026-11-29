@@ -58,7 +58,9 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
   ([#17](https://github.com/gabrielevaudano98/folio/issues/17)). Sheet `.xlsx` export carries the data, not the charts.
 - **AI**: MCP server on `127.0.0.1:47321` with token and Host/Origin checks, stdio bridge inside the app binary, one-click
   setup for Claude Desktop, Cursor, VS Code, Windsurf, LM Studio and a command for Claude Code; 56 tools
-  ([reference](reference/mcp-tools.md)); every AI write is highlighted with Undo and kept in version history.
+  ([reference](reference/mcp-tools.md)); every AI write is highlighted with Undo and kept in version history; the Review
+  sheet accepts, rejects or edits each change ([#18](https://github.com/gabrielevaudano98/folio/issues/18)), never settles a
+  change the note no longer shows, and keeps the reviewed text as its own version.
 - **Meeting recorder** ([explanation](explanation/meeting-recorder.md)): optional download, local Whisper transcription,
   notes checked against the transcript, one-click start, offer to record when a call starts.
 - **Safety**: workspace boundary, atomic writes, sandboxed window with strict CSP, web images only when asked, pinned
@@ -119,6 +121,7 @@ About 30 remote branches belong to merged pull requests (`release-*`, `fix-*`, `
 
 | Bug | Impact | Where the fix is | Issue |
 |---|---|---|---|
+| Fixed with #18: the page editor wrote LF around a block it rewrote in a CRLF page (mixed line endings after typing, or after an undo) | Unrelated bytes change (invariant 1) | `page-core.js` save uses the page's line ending; test in `formats.test.mjs` | [#18](https://github.com/gabrielevaudano98/folio/issues/18) |
 | Startup and opening a long page go over the 100 ms budget | Responsiveness | — | [#90](https://github.com/gabrielevaudano98/folio/issues/90) |
 
 ## Not started

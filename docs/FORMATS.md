@@ -9,6 +9,8 @@ Every Folio document is a Markdown file. The type comes from the file name.
 | `name.board.md` | Board (board-md) | draw.io-style canvas |
 | `name.sheet.md` | Sheet (sheet-md) | Excel-style grid, Kanban |
 
+Line endings: a file written with CRLF only stays CRLF when the page editor rewrites a block (a paragraph, a list, a fenced code block) and when an AI change is accepted, rejected or edited in the Review sheet. A file with mixed endings is not normalised: the lines the page editor rewrites are written with LF, the others keep their own endings; in the Review sheet an edited change uses the line ending of that change.
+
 ## References between documents
 
 Any document can point at a part of another one. References are plain text, so they work in pages, slides (flow text and boxes), and anything an AI writes.
