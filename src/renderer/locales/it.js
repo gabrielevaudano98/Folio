@@ -2237,4 +2237,5 @@ export default {
   "app.peek-label": "Anteprima: {name}",
   "blk.turn-into-synced": "Trasforma in blocco sincronizzato",
   "app.peek-picture": "Immagine",
+  "blk.rtl": "Da destra a sinistra",
 };

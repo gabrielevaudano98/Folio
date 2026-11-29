@@ -54,6 +54,10 @@ const steps = [
   { js: `${P}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); document.execCommand('insertParagraph'); true`, wait: 200 },
   { js: type('['), wait: 80 }, { js: type(']'), wait: 200 }, { js: type('Buy milk'), wait: 1400 },
   { js: `[...${P}.querySelectorAll('ul[data-type="taskList"] li')].map((e) => e.textContent)`, log: true, wait: 100 },
+  // block menu → Right to left on a paragraph
+  { js: `(() => { const el = [...${P}.querySelectorAll(':scope > p')].find((e) => e.textContent === 'Last line'); const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 })); return [el.getAttribute('dir')]; })()`, log: true, wait: 300 },
+  { js: "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"rtl\"]'); const c = b.getAttribute('aria-checked'); b.click(); return c; })()", wait: 1400 },
+  { js: `[...${P}.querySelectorAll(':scope > p')].find((e) => e.textContent === 'Last line').getAttribute('dir')`, log: true, wait: 100 },
   // Settings → Backlinks on the page: off hides the bar, expanded shows the list without a click
   { js: "(() => { const s = document.createElement('select'); s.dataset.setting = 'pageBacklinks'; s.innerHTML = '<option value=\"off\">off</option>'; document.body.append(s); s.dispatchEvent(new Event('change', { bubbles: true })); setTimeout(() => s.remove(), 50); return 1; })()", wait: 1400 },
   { js: "document.querySelector('.page-backlinks').hidden", log: true, wait: 100 },
@@ -68,7 +72,7 @@ child.on('close', () => {
   clearTimeout(timer);
   const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nnesting, [] and page backlinks ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 10, out.slice(-3000)); assert.deepEqual(logs.at(-1), []);
+  assert.equal(logs.length, 12, out.slice(-3000)); assert.deepEqual(logs.at(-1), []);
   assert.deepEqual(logs[0], [false, '2 backlinks', 0]); assert.deepEqual(logs[1], ['other', 'third']);
   console.log('  ✓ backlinks show at the top of the page as a count (one row per page); a click lists them');
   assert.equal(logs[2], 'Para A'); assert.deepEqual(logs[3], [true, 'twoPara A']);
@@ -81,6 +85,8 @@ child.on('close', () => {
   console.log('  ✓ dragging a block to the right of a toggle puts it inside (the drop line is indented); the rest of the file is unchanged');
   assert.match(logs[7][0], /Buy milk$/); assert.equal(logs[7].length, 1); assert.match(file, /\n- \[ \] Buy milk\n$/);
   console.log('  ✓ [] at the start of a line makes a to-do');
-  assert.equal(logs[8], true);
+  assert.deepEqual(logs[8], ['auto']); assert.equal(logs[9], 'rtl'); assert.match(file, /\nLast line\n\{dir=rtl\}\n/);
+  console.log('  ✓ blocks read their direction from their text; the block menu sets Right to left, written {dir=rtl}');
+  assert.equal(logs[10], true);
   console.log('  ✓ Settings → Backlinks on the page: off hides them');
 });

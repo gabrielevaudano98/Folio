@@ -2241,4 +2241,5 @@ export default {
   "app.peek-label": "Peek: {name}",
   "blk.turn-into-synced": "Turn into synced block",
   "app.peek-picture": "Picture",
+  "blk.rtl": "Right to left",
 };

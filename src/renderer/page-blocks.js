@@ -418,6 +418,7 @@ export const BlockHandles = Extension.create({
         });
 
         // the block menu
+        const dirOk = () => { const b = menuFor || target; return !blockRange(view.state) && !!b && /^(paragraph|heading)$/.test(b.node.type.name) && 'dir' in b.node.attrs; }; // text direction: a paragraph or heading on its own
         const topLevel = () => { const b = menuFor || target; return !!b && view.state.doc.resolve(b.pos).parent.type.name === 'doc'; }; // Turn into page: blocks directly on the page; inside a list, table or callout a [[link]] paragraph would not fit
         const items = () => {
           const key = (k) => (k ? `<kbd>${opts.keyLabel(k)}</kbd>` : '');
@@ -429,6 +430,7 @@ export const BlockHandles = Extension.create({
             <button type="button" role="menuitem" class="block-mi" data-act="down"><span>${tr('blk.move-down')}</span>${key('Mod+Shift+Down')}</button>
             <button type="button" role="menuitem" class="block-mi" data-act="link"><span>${tr('blk.copy-link-to-block')}</span>${key('Mod+Alt+L')}</button>
             ${topLevel() ? `<button type="button" role="menuitem" class="block-mi" data-act="page"><span>${tr('blk.turn-into-page')}</span></button>` : ''}
+            ${dirOk() ? `<button type="button" role="menuitemcheckbox" class="block-mi" data-act="rtl" aria-checked="${(menuFor || target).node.attrs.dir === 'rtl'}"><span>${tr('blk.rtl')}</span></button>` : ''}
             ${topLevel() ? `<button type="button" role="menuitem" class="block-mi" data-act="synced"><span>${tr('blk.turn-into-synced')}</span></button>` : ''}
             ${topLevel() && blockRange(view.state)?.n > 1 ? `<button type="button" role="menuitem" class="block-mi" data-act="pages"><span>${tr('blk.turn-into-pages', { n: blockRange(view.state).n })}</span></button>` : ''}
             <div class="block-sep" role="separator"></div>
@@ -466,6 +468,7 @@ export const BlockHandles = Extension.create({
           else if (btn.dataset.act === 'up') blockCmd.move(editor, -1, b);
           else if (btn.dataset.act === 'down') blockCmd.move(editor, 1, b);
           else if (btn.dataset.act === 'delete') blockCmd.remove(editor, b);
+          else if (btn.dataset.act === 'rtl') { const n = view.state.doc.nodeAt(b.pos); if (n && 'dir' in n.attrs) view.dispatch(view.state.tr.setNodeMarkup(b.pos, undefined, { ...n.attrs, dir: n.attrs.dir === 'rtl' ? null : 'rtl' })); view.focus(); }
           else if (btn.dataset.act === 'synced') { const R = blockRange(view.state); opts.onTurnIntoPage?.(R ? { from: R.from, to: R.to } : { from: b.pos, to: b.pos + b.node.nodeSize }, { embed: true }); view.focus(); }
           else if (btn.dataset.act === 'pages') { const R = blockRange(view.state); if (R) opts.onTurnIntoPage?.({ from: R.from, to: R.to }, { each: true }); view.focus(); }
           else if (btn.dataset.act === 'page') { const R = blockRange(view.state); opts.onTurnIntoPage?.(R ? { from: R.from, to: R.to } : { from: b.pos, to: b.pos + b.node.nodeSize }); view.focus(); }

@@ -165,6 +165,10 @@ md.inline.ruler.before('emphasis', 'folio_hidden', (state, silent) => {
   state.pos += m[0].length; // hidden: nothing is drawn
   return true;
 });
+/* {align=center}, {dir=rtl}, {align=right dir=rtl} (page-syntax.js) */
+const ALIGN_ATTRS = '\\{(?:align=(left|center|right|justify)(?:[ \\t]+dir=(rtl|ltr))?|dir=(rtl|ltr))\\}';
+const ALIGN_LINE = new RegExp(`^${ALIGN_ATTRS}\\s*$`), ALIGN_TAIL = new RegExp(`\\s+${ALIGN_ATTRS}\\s*$`);
+const setAttrs = (t, m) => { if (m[1]) t.attrSet('data-align', m[1]); if (m[2] || m[3]) t.attrSet('dir', m[2] || m[3]); };
 md.core.ruler.after('inline', 'folio_align', (state) => {
   const tk = state.tokens;
   for (let i = 0; i < tk.length - 1; i++) {
@@ -173,11 +177,11 @@ md.core.ruler.after('inline', 'folio_align', (state) => {
     const kids = inline.children, last = kids.at(-1);
     if (last.type !== 'text') continue;
     if (t.type === 'paragraph_open' && kids.length >= 2 && kids.at(-2).type === 'softbreak') {
-      const m = last.content.match(/^\{align=(left|center|right|justify)\}\s*$/);
-      if (m) { kids.splice(-2, 2); t.attrSet('data-align', m[1]); }
+      const m = last.content.match(ALIGN_LINE);
+      if (m) { kids.splice(-2, 2); setAttrs(t, m); }
     } else if (t.type === 'heading_open') {
-      const m = last.content.match(/\s+\{align=(left|center|right|justify)\}\s*$/);
-      if (m) { last.content = last.content.slice(0, m.index); inline.content = inline.content.replace(/\s+\{align=\w+\}\s*$/, ''); t.attrSet('data-align', m[1]); }
+      const m = last.content.match(ALIGN_TAIL);
+      if (m) { last.content = last.content.slice(0, m.index); inline.content = inline.content.replace(ALIGN_TAIL, ''); setAttrs(t, m); }
     }
   }
 });
@@ -312,7 +316,7 @@ export function headings(text) {
   const lines = text.split('\n');
   let start = 0;
   if (/^---\s*$/.test(lines[0] || '')) { const end = lines.findIndex((l, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(l)); if (end > 0) start = end + 1; }
-  const clean = (t) => t.replace(/\s+\{align=\w+\}$/, '').replace(/\[([^\]]+)\]\{[^}]*\}/g, '$1').replace(/%%[^%]*%%/g, '').replace(/[*_`]/g, '').trim();
+  const clean = (t) => t.replace(/\s+\{(?:align=\w+(?:[ \t]+dir=\w+)?|dir=\w+)\}$/, '').replace(/\[([^\]]+)\]\{[^}]*\}/g, '$1').replace(/%%[^%]*%%/g, '').replace(/[*_`]/g, '').trim();
   for (let i = start; i < lines.length; i++) {
     const l = lines[i];
     const fm = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(l);
