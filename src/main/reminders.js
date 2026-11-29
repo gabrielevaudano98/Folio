@@ -1,7 +1,7 @@
 // Folio — reminders (D1, D2, X13). Finds `[[2026-12-01]]{09:00 remind 30m}` mentions and front matter date properties
 // with a `<name>-remind:` line in the workspace's pages (page-when.js), keeps them in memory, and fires each one once
-// when its time comes while Folio is open: the caller shows an Electron Notification and an in-app toast. Nothing runs
-// when Folio is closed (decision 2: in-app first).
+// when its time comes while Folio runs: the caller shows an Electron Notification and an in-app toast. With Keep running
+// (background.js) Folio stays in the tray when its window closes, so reminders still fire; nothing runs once Folio quits.
 //
 // Missed reminders: the caller keeps, per folder, the moment up to which reminders were announced (seen / setSeen). The
 // first scan after a folder opens announces, once and together (onMissed), the reminders that came due after that moment

@@ -14,6 +14,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `reveal` | request | `workspace:reveal` | `src/main/main.js` |
 | `tree` | request | `fs:tree` | `src/main/main.js` |
 | `fetchBookmark` | request | `bookmark:fetch` | `src/main/main.js` |
+| `openComments` | request | `comments:open` | `src/main/main.js` |
 | `pageIcons` | request | `fs:page-icons` | `src/main/main.js` |
 | `list` | request | `fs:list` | `src/main/main.js` |
 | `read` | request | `fs:read` | `src/main/main.js` |

@@ -1,5 +1,5 @@
 // Folio — main process.
-import { app, BrowserWindow, ipcMain, safeStorage, dialog, shell, nativeTheme, systemPreferences, Menu, clipboard, net, screen, session, utilityProcess, MessageChannelMain, desktopCapturer, Notification } from 'electron';
+import { app, BrowserWindow, ipcMain, safeStorage, dialog, shell, nativeTheme, systemPreferences, Menu, clipboard, net, screen, session, utilityProcess, MessageChannelMain, desktopCapturer, Notification, Tray, nativeImage } from 'electron';
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
@@ -24,6 +24,8 @@ import { startQa, pollQa, stopQa } from './qa.js';
 import { mayUse } from './permissions.js';
 import { assertPublicHost } from './netguard.js';
 import { fetchBookmark } from './bookmark.js';
+import { openThreads } from './critic-text.js';
+import { createBackground, quitsOnLastClose, startedHidden } from './background.js';
 import { opmlToMarkdown, enexNotes, notionPages } from './importers.js';
 import { exportFolder } from './folder-export.js';
 import { pageIconOf } from '../renderer/page-icon-of.js';
@@ -287,6 +289,7 @@ h('settings:set', async (patch) => {
   Object.assign(settings, rest);
   if ('theme' in patch) nativeTheme.themeSource = settings.theme;
   if ('language' in patch) { setLocale(settings.language); buildMenu(); }
+  if ('keepRunning' in patch || 'openAtLogin' in patch || 'language' in patch) background.apply(settings);
   saveSettings();
   if (patch.mcpEnabled !== undefined || patch.mcpPort !== before.mcpPort) await restartMcp();
   return { ...settings, token: undefined };
@@ -318,6 +321,21 @@ h('fs:tree', () => notes.tree());
 let bookmarkSession = null;
 h('bookmark:fetch', (url) => fetchBookmark(url, { fetcher: (u, o) => (bookmarkSession ||= session.fromPartition('folio-bookmarks', { cache: false })).fetch(u, o) }));
 /* page icons for the sidebar (front matter `icon:`): only the first 2 KB of each page is read, a few pages at a time */
+/* the open comments of the workspace (command Open comments): every unresolved thread of the given pages */
+h('comments:open', async (rels) => {
+  // every path is resolved now, against the folder open at the start: switching folders mid-scan cannot mix two folders
+  const list = (Array.isArray(rels) ? rels : []).filter((r) => typeof r === 'string' && /\.(md|markdown|mdx)$/i.test(r)).slice(0, 5000).flatMap((rel) => { try { return [{ rel, abs: notes.resolve(rel) }]; } catch { return []; } }); const out = [];
+  for (let i = 0; i < list.length; i += 16) {
+    await Promise.all(list.slice(i, i + 16).map(async ({ rel, abs }) => {
+      let fh; try {
+        fh = await fs.open(abs, 'r'); const st = await fh.stat(); if (st.size > 4 * 1024 * 1024) return;
+        const text = await fh.readFile('utf8'); if (!text.includes('{>>')) return;
+        for (const t of openThreads(text)) out.push({ path: rel, ...t });
+      } catch { /* unreadable: skipped */ } finally { await fh?.close().catch(() => {}); }
+    }));
+  }
+  return out.sort((a, b) => a.path.localeCompare(b.path) || a.from - b.from);
+});
 h('fs:page-icons', async (rels) => {
   const out = {}; const list = (Array.isArray(rels) ? rels : []).filter((r) => typeof r === 'string' && /\.(md|markdown|mdx)$/i.test(r)).slice(0, 5000);
   for (let i = 0; i < list.length; i += 16) {
@@ -924,8 +942,9 @@ async function openPath(file) {
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', (_e, argv) => {
   const f = argv.slice(1).find((a) => !a.startsWith('-') && fss.existsSync(a));
+  if (!liveWin()) { createWindow(); if (f) win.webContents.once('did-finish-load', () => openPath(f)); return; } // Keep running: no window yet
   if (f) openPath(f);
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  if (win.isMinimized()) win.restore(); win.show(); win.focus();
 });
 /** the app page may use the microphone (narration) and nothing else; no page may attach a webview */
 function lockDownSession() {
@@ -939,6 +958,9 @@ function lockDownSession() {
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((s) => cb(s[0] ? { video: s[0], audio: 'loopback' } : {}), () => cb({}));
   });
 }
+/* reminders while the window is closed: optional tray icon and start at sign-in (background.js) */
+const background = createBackground({ app, Tray, Menu, nativeImage, iconPath: path.join(__dirname, 'tray.png'), t,
+  open: () => { if (liveWin()) { win.show(); win.focus(); } else createWindow(); }, quit: () => app.quit() });
 app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('com.folio.markdown'); // notifications carry the app's name
   lockDownSession();
@@ -950,13 +972,15 @@ app.whenReady().then(async () => {
   if (settings.workspace && fss.existsSync(settings.workspace)) await setWorkspace(settings.workspace);
   else settings.workspace = null;
   await startMcp();
-  createWindow();
+  background.apply(settings);
+  const hidden = startedHidden(process.argv, settings, isMac && app.getLoginItemSettings().wasOpenedAsHidden); // started at sign-in: no window, reminders only
+  if (!hidden) createWindow();
   updater.schedule();
   const argFile = process.argv.slice(app.isPackaged ? 1 : 2).find((a) => !a.startsWith('-') && fss.existsSync(a));
-  if (pendingOpen || argFile) win.webContents.once('did-finish-load', () => openPath(pendingOpen || argFile));
+  if (win && (pendingOpen || argFile)) win.webContents.once('did-finish-load', () => openPath(pendingOpen || argFile));
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
-app.on('window-all-closed', () => { if (!isMac) app.quit(); });
+app.on('window-all-closed', () => { if (quitsOnLastClose(settings, isMac)) app.quit(); }); // Keep running for reminders: Folio stays in the tray
 app.on('before-quit', (e) => { if (quitAgreed()) return; e.preventDefault(); quitPending = true; win.webContents.send('app:before-close'); });
 app.on('before-quit', (e) => { // a recording is saved before the app quits; a notes engine still running is stopped
   if (!quitAgreed()) return;

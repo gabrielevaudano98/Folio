@@ -20,7 +20,7 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 | Area | On `main` | In flight | Main gaps |
 |---|---|---|---|
 | App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
-| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part C (`feat/notion-wave3-c`): importers, folder export | #86; #87 leftovers (comments, reminders while closed) |
+| Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part D (`feat/notion-wave3-d`): comments, reminders while the window is closed | #86; sub-page nesting in the tree, image alignment |
 | Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0) | — | Leftovers: video/GIF export, live captions |
 | Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | **Board upgrade MVP** ([#108](https://github.com/gabrielevaudano98/folio/issues/108), branch `feat/board-mvp`, milestone 1.8): board-view layout section, line-preserving writer, `apply_board_ops`, Mermaid, images that carry their board | Waypoint editing on the canvas, sequence messages, images and pen, ELK (licence allows 0.12+, ADR 0014) |
 | Sheets (`.sheet.md`) | **Folio Sheets on Univer** (merged for 1.8) | — | Live sync and presence; area 28 (AI) |
@@ -97,12 +97,14 @@ tree, Turn into pages one per block, audio and video players for dropped media, 
 most of [#87](https://github.com/gabrielevaudano98/folio/issues/87): bulk sidebar actions (move, trash, icon), week
 start, backlinks at the top of the page (expanded, count or off), Tab and drag-to-nest for any block, `[]` to-do rule,
 right to left per block (`{dir=rtl}`), up to eight columns, Shift-click peek of a linked page, settings search, synced
-block from a selection, bookmark title and description read on request. Wave 3, part C (branch `feat/notion-wave3-c`,
-open pull request): importers in ••• → Import (WorkFlowy and other outliners .opml, Evernote .enex, Notion Markdown zip with
+block from a selection, bookmark title and description read on request. Wave 3, part C ([#134](https://github.com/gabrielevaudano98/folio/pull/134), merged 29 Nov): importers in ••• → Import (WorkFlowy and other outliners .opml, Evernote .enex, Notion Markdown zip with
 sub-pages and pictures, Dropbox Paper and Quip as .md, .docx or .html) and Export folder as Markdown (sub-pages, .asset files,
-an index.md, [[links]] made relative). Still open in #87: comments (page-level comments, suggestion author and date,
-open-comments list; Show resolved already exists), reminders while the app is closed (tray / start at login).
-Image alignment is not done: there is no lossless syntax for it without `{align=}` on images.
+an index.md, [[links]] made relative). Wave 3, part D (branch `feat/notion-wave3-d`, open pull request): Comment on page
+(a thread alone on its line under the title), who suggested a change and when (a `[suggested]` tag Suggesting mode writes,
+shown on the card, removed with the change), Open comments in this folder (every unresolved thread, click to open), and
+Keep running for reminders (tray icon; optional Start at sign-in without a window; nothing fires after Folio quits).
+Not done from #85: sub-page nesting in the tree (Turn into page makes a sibling page and a link), image alignment (no
+lossless syntax without `{align=}` on images).
 
 ### Sheets: Folio Sheets on Univer (merged for 1.8)
 

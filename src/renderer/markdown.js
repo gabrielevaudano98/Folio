@@ -239,7 +239,7 @@ md.inline.ruler.before('emphasis', 'critic', (state, silent) => {
       state.pos += 3; return true;
     }
     if (m[3] != null) { const t = state.push('critic_sub', 'span', 0); t.meta = [m[3], m[4]]; }
-    else { const t = state.push('critic_comment', 'span', 0); t.meta = parseComment(m[5]); }
+    else { const c = parseComment(m[5]); if (c.text.trim() !== '[suggested]') { const t = state.push('critic_comment', 'span', 0); t.meta = c; } } // a [suggested] tag names who suggested the change: not a comment
   }
   state.pos += m[0].length;
   return true;

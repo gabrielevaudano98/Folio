@@ -308,6 +308,24 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
     const back = open(out); assert.equal(codec.save(back.m, back.doc), out); assert.equal(back.kids[1].firstChild.marks.find((m) => m.type.name === 'link').attrs.title, 'What it is about');
     ok('a bookmark with its fetched title and description is written [Title](url "Description") and round-trips');
   }
+  { // wave 3: who suggested a change ([suggested] tag) and a comment on the page (a thread alone on its line) round-trip
+    const src = '# Title\n\n{>>Ada, 2026-11-29 10:00: Overall fine<<}\n\nOne {--old--}{++new++}{>>Bob, 2026-11-29 11:00: [suggested]<<} two {==x==}{>>Cy, 2026-11-29 12:00: Why?<<}.\n';
+    const o = open(src); assert(!o.m.blocks.some((b) => b.raw)); assert.equal(codec.save(o.m, o.doc), src);
+    const items = docReview(o.doc).filter((x) => x.kind !== 'hl');
+    assert.deepEqual(items.map((x) => [x.kind, x.author || x.comments?.[0].author, x.date || '', !!x.page]), [['thread', 'Ada', '', true], ['del', 'Bob', '2026-11-29 11:00', false], ['ins', 'Bob', '2026-11-29 11:00', false], ['thread', 'Cy', '', false]]);
+    let st = EditorState.create({ doc: o.doc }); const ins = docReview(st.doc).find((x) => x.kind === 'ins'); st = st.apply(settle(st, ins, true));
+    assert.equal(codec.save(o.m, st.doc), src.replace('{--old--}{++new++}{>>Bob, 2026-11-29 11:00: [suggested]<<}', '{--old--}{>>Bob, 2026-11-29 11:00: [suggested]<<}new')); // the deletion is still open: the tag now follows it
+    assert.equal(acceptCm(src, src.indexOf('{++')), src.replace('{--old--}{++new++}{>>Bob, 2026-11-29 11:00: [suggested]<<}', '{--old--}{>>Bob, 2026-11-29 11:00: [suggested]<<}new'));
+    assert.equal(acceptCm(src), src.replace('{--old--}{++new++}{>>Bob, 2026-11-29 11:00: [suggested]<<}', 'new')); assert.equal(rejectCm(src), src.replace('{--old--}{++new++}{>>Bob, 2026-11-29 11:00: [suggested]<<}', 'old'));
+    assert.equal(rejectCm(src, src.indexOf('{++')), src.replace('{++new++}', '')); // the deletion is still open: the tag stays and names it
+    { let s2 = EditorState.create({ doc: o.doc }); const one = docReview(s2.doc).find((x) => x.kind === 'ins'); s2 = s2.apply(settle(s2, one, false)); const left = docReview(s2.doc).find((x) => x.kind === 'del'); assert.equal(left.author, 'Bob'); } // in the editor too
+    assert.equal(acceptCm('a {++b++}{>>Bob, 2026-11-29 11:00: [suggested]<<} c {--d--}{>>Ann, 2026-11-29 12:00: [suggested]<<}.\n'), 'a b c .\n');
+    { const { openThreads: ot } = await import('../src/main/critic-text.js'); assert.deepEqual(ot('x {==y==}{>>A, 2026-11-29 10:00: Q<<}{>>B, 2026-11-29 10:01: [resolved]<<}{>>C, 2026-11-29 10:02: 👍🏽<<}\n'), []); } // a skin-tone reaction after [resolved] keeps it resolved
+    const h = markdownIt.render(src); assert.doesNotMatch(h, /\[suggested\]/);
+    const { openThreads } = await import('../src/main/critic-text.js');
+    assert.deepEqual(openThreads(src).map((t) => [t.text, t.page, t.quote]), [['Overall fine', true, ''], ['Why?', false, 'x']]);
+    ok('a [suggested] tag names who suggested the changes before it and goes with them; a thread alone on its line is a page comment; both round-trip');
+  }
   { // F1: formatting in a toggle title is written as inline HTML inside <summary> and comes back as marks
     const lit = '<details>\n<summary>**Bold** title</summary>\n\nBody text\n\n</details>\n';
     const l = open(lit); assert.equal(l.kids[0].child(0).textContent, '**Bold** title'); assert.equal(codec.save(l.m, l.doc), lit);

@@ -53,6 +53,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
     pane.innerHTML = `<div class="rv-head">
         <div class="rv-title"><span class="rv-count">${threads.length} ${threads.length === 1 ? 'comment' : 'comments'} · ${changes.length} ${changes.length === 1 ? 'suggestion' : 'suggestions'}</span></div>
         ${resolved.length ? `<button type="button" class="btn btn-quiet rv-resolved" data-rv="resolved" aria-pressed="${showResolved}">${esc(showResolved ? t('review.hideResolved') : t('review.showResolved', { n: resolved.length }))}</button>` : ''}
+        <button type="button" class="btn btn-quiet rv-page-comment" data-rv="pageComment"${locked() ? ' disabled' : ''}>${esc(t('review.commentPage'))}</button>
         <button type="button" class="btn btn-quiet rv-align" data-rv="align" aria-pressed="${aligned}" title="${esc(t('review.besideTextTip'))}">${esc(t('review.besideText'))}</button>
       </div>
       <div class="rv-tools">
@@ -96,7 +97,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
       const del = `<button type="button" class="rb" data-act="delThread" data-i="${i}" aria-label="${esc(t('review.deleteThread'))}" data-tip="${esc(t('review.deleteThreadTip'))}">${ic('trash')}</button>`;
       const state = x.resolved ? `<div class="rv-row rv-resolved-by"><span>${esc(last?.author ? t('review.resolvedBy', { who: last.author }) : t('review.resolved'))}${last?.date ? ` · ${esc(when(last.date))}` : ''}</span><button type="button" class="btn btn-quiet" data-act="reopen" data-i="${i}">${esc(t('review.reopen'))}</button>${del}</div>` : '';
       return `<article class="rv-card rv-thread${active ? ' is-active' : ''}${x.resolved ? ' is-resolved' : ''}" data-i="${i}" tabindex="0">
-        ${x.quote ? `<blockquote class="rv-quote">${esc(short(x.quote))}</blockquote>` : ''}
+        ${x.quote ? `<blockquote class="rv-quote">${esc(short(x.quote))}</blockquote>` : x.page ? `<p class="rv-on-page">${esc(t('review.onPage'))}</p>` : ''}
         ${state}
         ${comments}
         ${drafting ? '' : chips}
@@ -105,7 +106,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
     }
     const what = x.kind === 'ins' ? `Add <ins class="critic-ins">${esc(short(x.text))}</ins>` : x.kind === 'del' ? `Delete <del class="critic-del">${esc(short(x.text))}</del>` : `Replace <del class="critic-del">${esc(short(x.old))}</del> with <ins class="critic-ins">${esc(short(x.new))}</ins>`;
     return `<article class="rv-card rv-change${active ? ' is-active' : ''}" data-i="${i}" tabindex="0">
-      <div class="rv-meta"><b>Suggestion</b></div><p>${what}</p>
+      <div class="rv-meta"><b>${esc(x.author || t('review.suggestion'))}</b>${x.date ? `<span>${esc(when(x.date))}</span>` : ''}</div><p>${what}</p>
       <div class="rv-row"><button type="button" class="btn" data-act="accept" data-i="${i}">${ic('check')}<span>${esc(t('review.accept'))}</span></button><button type="button" class="btn" data-act="reject" data-i="${i}">${ic('close')}<span>${esc(t('review.reject'))}</span></button></div>
     </article>`;
   }
@@ -126,7 +127,10 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
     const tr = editor.state.tr;
     // the last comment someone wrote takes the whole thread with it: a `[resolved]` marker or a reaction alone is not a thread
     const written = splitThread(x.comments).messages.filter(({ c }) => !isResolvedMarker(c));
-    if (x.comments.length === 1 || (written.length === 1 && written[0].k === k)) deleteThread(editor.state, x, tr); else tr.delete(x.comments[k].pos, x.comments[k].pos + 1);
+    if (x.comments.length === 1 || (written.length === 1 && written[0].k === k)) {
+      deleteThread(editor.state, x, tr);
+      if (x.page) { const $p = tr.doc.resolve(tr.mapping.map(x.start)); if ($p.parent.type.name === 'paragraph' && !$p.parent.content.size) tr.delete($p.before(), $p.after()); } // a page comment's own line goes with it
+    } else tr.delete(x.comments[k].pos, x.comments[k].pos + 1);
     editor.view.dispatch(tr);
   };
 
@@ -138,6 +142,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
     if (rv === 'resolved') { showResolved = !showResolved; render(); return; }
     if (rv === 'align') { aligned = !aligned; try { localStorage.setItem(ALIGN, aligned ? 'on' : 'off'); } catch { /* no storage */ } render(); return; }
     if (rv === 'close') { show(false); editor.commands.focus(); return; }
+    if (rv === 'pageComment') { api.commentPage(); return; }
     if ((rv === 'acceptAll' || rv === 'rejectAll') && locked()) return;
     if (rv === 'acceptAll' || rv === 'rejectAll') { api.all(rv === 'acceptAll'); return; }
     const b = e.target.closest('[data-act]');
@@ -256,6 +261,16 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
       if (to > from && !editor.state.doc.rangeHasMark(from, to, schema.marks.criticHl)) tr.addMark(from, to, schema.marks.criticHl.create());
       tr.insert(to, schema.nodes.criticComment.create({ body: commentBody(author(), '') }));
       tr.setSelection(TextSelection.create(tr.doc, to));
+      focusDraft = true; show(true); editor.view.dispatch(tr); render();
+      return true;
+    },
+    /* a comment on the whole page (Notion): its own paragraph under the title, {>>Ada, …: text<<} alone on the line */
+    commentPage() {
+      if (locked()) return false;
+      const { doc, schema } = editor.state; const first = doc.firstChild;
+      const at = first?.type.name === 'heading' ? first.nodeSize : 0;
+      const tr = editor.state.tr.insert(at, schema.nodes.paragraph.create(null, schema.nodes.criticComment.create({ body: commentBody(author(), '') })));
+      tr.setSelection(TextSelection.create(tr.doc, at + 1));
       focusDraft = true; show(true); editor.view.dispatch(tr); render();
       return true;
     },

@@ -134,5 +134,6 @@ export function suggestEdit(text, { oldText = '', newText = '', insertAfter: anc
     from = locate(text, anchor, occurrence, 'suggest_edit') + anchor.length; to = from; markup = `{++${newText}++}`;
   } else fail('suggest_edit: give oldText (to change or delete) or insertAfter (to add).');
   if (String(comment).trim()) markup += `{>>${commentBody(author, String(comment).trim().replace(/\n+/g, ' '), date || stamp())}<<}`;
+  else if (String(author).trim()) markup += `{>>${commentBody(author, '[suggested]', date || stamp())}<<}`; // who suggested it, shown on the suggestion
   return text.slice(0, from) + markup + text.slice(to);
 }

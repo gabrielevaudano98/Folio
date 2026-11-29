@@ -5,6 +5,7 @@ fs.rmSync('dist', { recursive: true, force: true });
 fs.mkdirSync('dist/renderer', { recursive: true });
 fs.copyFileSync('src/renderer/index.html', 'dist/renderer/index.html');
 fs.copyFileSync('src/main/preload.cjs', 'dist/preload.cjs');
+fs.copyFileSync('build/icon.png', 'dist/tray.png'); // the tray icon of Keep running for reminders (background.js)
 fs.copyFileSync('src/renderer/meeting-worklet.js', 'dist/renderer/meeting-worklet.js');
 fs.copyFileSync('node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm', 'dist/quickjs.wasm'); // Folio Sheets' script sandbox
 // `jquery` → jquery-lite.cjs: pivottable's computations need its helpers, not a DOM (src/sheets/core/jquery-lite.cjs)

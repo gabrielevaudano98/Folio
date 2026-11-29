@@ -26,9 +26,48 @@ export function listChanges(text) {
   return out;
 }
 const apply = (text, pick) => { let out = '', at = 0; for (const c of listChanges(text)) { const r = pick(c); if (r == null) continue; out += text.slice(at, c.from) + r; at = c.to; } return out + text.slice(at); };
+/* a change settled with its [suggested] tag (who suggested it, page-critic.js): the tag right after it goes too */
+/* the tag goes when every change of its side-by-side group is settled; otherwise it moves to just after the last change
+   still open, which it goes on naming */
+function settleWith(text, from, pick) {
+  let out = '', at = 0, group = [];
+  const flush = (tag = null) => {
+    const open = group.map((g) => g.r == null).lastIndexOf(true);
+    group.forEach((g, k) => { out += text.slice(at, g.c.from) + (g.r ?? g.c.raw); at = g.c.to; if (tag && k === open) out += tag.raw; });
+    if (tag) at = tag.to; group = [];
+  };
+  for (const c of listChanges(text)) {
+    const change = c.kind === 'ins' || c.kind === 'del' || c.kind === 'sub';
+    if (c.kind === 'comment' && c.comment.text.trim() === '[suggested]' && group.length && group.at(-1).c.to === c.from) { flush(c); continue; }
+    if (group.length && (!change || group.at(-1).c.to !== c.from)) flush();
+    if (change) group.push({ c, r: from != null && c.from !== from ? null : pick(c) });
+  }
+  flush();
+  return out + text.slice(at);
+}
 /** accept one change (by its `from`) or all of them; comments and highlights stay */
-export const accept = (text, from = null) => apply(text, (c) => (from != null && c.from !== from ? null : c.kind === 'ins' ? c.text : c.kind === 'del' ? '' : c.kind === 'sub' ? c.new : null));
-export const reject = (text, from = null) => apply(text, (c) => (from != null && c.from !== from ? null : c.kind === 'ins' ? '' : c.kind === 'del' ? c.text : c.kind === 'sub' ? c.old : null));
+export const accept = (text, from = null) => settleWith(text, from, (c) => (c.kind === 'ins' ? c.text : c.kind === 'del' ? '' : c.kind === 'sub' ? c.new : null));
+export const reject = (text, from = null) => settleWith(text, from, (c) => (c.kind === 'ins' ? '' : c.kind === 'del' ? c.text : c.kind === 'sub' ? c.old : null));
+/** the comment threads of a text that are still open: [{ text, author, date, quote, replies, page, from }]. Comments next to
+ *  each other are one thread; a [resolved] reply last (one-emoji reactions aside) closes it; [suggested] tags are not comments;
+ *  a thread alone on its line is a comment on the page */
+export function openThreads(text) {
+  const src = String(text); const all = listChanges(src); const out = []; let i = 0;
+  const reaction = (s) => /^\s*\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*(\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*\s*$/u.test(s); // skin tones and ZWJ sequences too
+  while (i < all.length) {
+    const c = all[i]; const before = all[i - 1];
+    if (c.kind !== 'comment' || c.comment.text.trim() === '[suggested]') { i++; continue; }
+    const run = [c]; while (all[i + 1]?.kind === 'comment' && all[i + 1].from === run.at(-1).to && all[i + 1].comment.text.trim() !== '[suggested]') run.push(all[++i]);
+    i++;
+    const quote = before?.kind === 'hl' && before.to === c.from ? before.text : '';
+    const last = [...run].reverse().find((r, k) => k === run.length - 1 || !reaction(r.comment.text));
+    if (run.length > 1 && last.comment.text.trim() === '[resolved]') continue;
+    const lineStart = src.lastIndexOf('\n', (quote ? before.from : c.from) - 1) + 1, lineEnd = (src.indexOf('\n', run.at(-1).to) + 1 || src.length + 1) - 1;
+    const page = !quote && src.slice(lineStart, c.from).trim() === '' && src.slice(run.at(-1).to, lineEnd).trim() === '';
+    out.push({ text: c.comment.text, author: c.comment.author, date: c.comment.date, quote, replies: run.length - 1, page, from: c.from });
+  }
+  return out;
+}
 /** remove comments and highlight markup (the text stays), as Resolve all does */
 export const resolveAll = (text) => apply(text, (c) => (c.kind === 'comment' ? '' : c.kind === 'hl' ? c.text : null));
 /** the text as it would read with every suggestion accepted and no comments: for exports and AI tools */

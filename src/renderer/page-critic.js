@@ -48,7 +48,14 @@ export const CriticComment = Node.create({
   markdownTokenizer: { name: 'criticComment', level: 'inline', start: (src) => src.indexOf('{>>'), tokenize(src) { const m = /^\{>>([^\n]*?)<<\}/.exec(src); return m ? { type: 'criticComment', raw: m[0], body: m[1] } : undefined; } },
 });
 
-/** the changes and comment threads of a document, in order, with document positions */
+/* Who suggested a change, and when: a comment right after it whose text is exactly [suggested],
+   {++new++}{>>Ada, 2026-11-29 10:00: [suggested]<<}. It names every change it directly follows (a replacement is a deletion
+   and an addition side by side), is not a comment thread, and goes when that change is accepted or rejected. */
+export const SUGGESTED = '[suggested]';
+export const isSuggestedTag = (c) => String(c?.text ?? '').trim() === SUGGESTED;
+const CHANGE = new Set(['ins', 'del', 'sub']);
+/** the changes and comment threads of a document, in order, with document positions. A thread alone in its paragraph is a
+ *  comment on the page (page: true) */
 export function docReview(doc) {
   const items = []; const thread = (pos) => items.findLast?.((x) => x.kind === 'thread' && x.end === pos) || [...items].reverse().find((x) => x.kind === 'thread' && x.end === pos);
   doc.descendants((node, pos) => {
@@ -58,6 +65,16 @@ export function docReview(doc) {
       const at = pos + 1 + off;
       if (child.type.name === 'criticComment') {
         flush();
+        const parsed = parseComment(child.attrs.body);
+        if (isSuggestedTag(parsed)) { // who suggested the changes just before it (an orphan tag is ignored)
+          const prev = items.at(-1);
+          if (prev && CHANGE.has(prev.kind) && prev.to === at) {
+            const group = [];
+            for (let k = items.length - 1; k >= 0 && CHANGE.has(items[k].kind) && (k === items.length - 1 || items[k].to === items[k + 1].from); k--) group.unshift(items[k]);
+            for (const g of group) Object.assign(g, { author: parsed.author, date: parsed.date, tagPos: at, group });
+          }
+          return;
+        }
         const t = thread(at);
         if (t) { t.comments.push({ pos: at, body: child.attrs.body, ...parseComment(child.attrs.body) }); t.end = at + 1; return; }
         const prev = items.at(-1); const anchor = prev && prev.kind === 'hl' && prev.to === at ? items.pop() : null;
@@ -70,6 +87,8 @@ export function docReview(doc) {
       flush(); if (kind) run = { kind, from: at, to: at + child.nodeSize, text: child.text };
     });
     flush();
+    const own = items.filter((x) => x.kind === 'thread' && !x.hl && x.start > pos && x.end <= pos + node.nodeSize - 1);
+    if (own.length === 1 && node.textContent.trim() === '' && own[0].start === pos + 1 && own[0].end === pos + node.nodeSize - 1) own[0].page = true; // only comments in this paragraph
     return false;
   });
   for (const x of items) if (x.kind === 'thread') x.resolved = threadResolved(x.comments);
@@ -83,6 +102,11 @@ export function settle(state, item, ok, tr = state.tr) {
   if (item.kind === 'ins') ok ? tr.removeMark(from, to, schema.marks.criticIns) : tr.delete(from, to);
   else if (item.kind === 'del') ok ? tr.delete(from, to) : tr.removeMark(from, to, schema.marks.criticDel);
   else if (item.kind === 'sub') { const t = ok ? item.new : item.old; if (t) tr.replaceWith(from, to, schema.text(t, state.doc.resolve(item.from).marks())); else tr.delete(from, to); }
+  item.settled = true; // the [suggested] tag goes once every change it names is settled (Accept all settles them in one go)
+  if (item.tagPos != null && item.to === item.tagPos) { // the change right before the tag: it goes, or moves after the last change still open
+    const p = map(item.tagPos); const tag = tr.doc.nodeAt(p);
+    if (tag?.type.name === 'criticComment') { const open = (item.group || []).filter((g) => !g.settled).at(-1); tr.delete(p, p + 1); if (open) tr.insert(map(open.to), tag); }
+  } else if (item.tagPos != null && (item.group || []).every((g) => g.settled)) { const p = map(item.tagPos); if (tr.doc.nodeAt(p)?.type.name === 'criticComment') tr.delete(p, p + 1); }
   return tr;
 }
 /* Resolved threads stay in the file: Resolve adds a reply whose text is exactly [resolved] (with the usual author and
@@ -136,9 +160,10 @@ function insertSuggested(state, tr, at, text) {
 }
 export const SuggestMode = Extension.create({
   name: 'suggestMode',
+  addOptions() { return { author: () => '' }; },
   addStorage() { return { on: false }; },
   addProseMirrorPlugins() {
-    const store = this.storage;
+    const store = this.storage; const opts = this.options;
     const replace = (view, from, to, text) => {
       const { state } = view; const tr = state.tr;
       let at = to;
@@ -169,6 +194,29 @@ export const SuggestMode = Extension.create({
     };
     return [new Plugin({
       key: SUGGEST,
+      // the change at the cursor gets a [suggested] tag with the author and time once (the first keystroke of it)
+      appendTransaction(trs, _old, state) {
+        if (!trs.some((t) => t.getMeta(SUGGEST))) return null;
+        const tr = state.tr; const pos = state.selection.from;
+        // a tag whose change is gone (you deleted your own suggested text) goes too
+        const orphans = []; state.doc.descendants((n, p) => {
+          if (!n.isTextblock) return true;
+          n.forEach((ch, off, i) => { if (ch.type.name !== 'criticComment' || !isSuggestedTag(parseComment(ch.attrs.body))) return; const b = i > 0 ? n.child(i - 1) : null; if (!b || !(b.type.name === 'criticSub' || (b.isText && b.marks.some((m) => m.type.name === 'criticIns' || m.type.name === 'criticDel')))) orphans.push(p + 1 + off); });
+          return false;
+        });
+        for (const p of orphans.reverse()) tr.delete(p, p + 1);
+        const who = String(opts.author?.() || '').trim();
+        if (who) {
+          const at = tr.mapping.map(pos); const items = docReview(tr.doc);
+          let k = items.findIndex((x) => CHANGE.has(x.kind) && at >= x.from && at <= x.to);
+          if (k >= 0) {
+            while (k + 1 < items.length && CHANGE.has(items[k + 1].kind) && items[k + 1].from === items[k].to) k++; // the last change of a side-by-side group
+            const last = items[k];
+            if (last.tagPos == null) { tr.insert(last.to, state.schema.nodes.criticComment.create({ body: commentBody(who, SUGGESTED) })); if (at === last.to) tr.setSelection(TextSelection.create(tr.doc, at)); } // keep typing inside the change, before its tag
+          }
+        }
+        return tr.docChanged ? tr : null;
+      },
       props: {
         handleTextInput(view, from, to, text) { if (!store.on || view.state.selection.$from.parent.type.spec.code) return false; return replace(view, from, to, text); },
         handleKeyDown(view, e) {
