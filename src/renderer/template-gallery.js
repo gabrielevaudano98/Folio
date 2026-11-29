@@ -143,9 +143,12 @@ export function openGallery(dialog, host) {
     }
     const select = (t) => { current = t; drawMain(); drawPreview(); dialog.querySelector(`.tg-card[data-id="${CSS.escape(t.id)}"]`)?.focus({ preventScroll: true }); };
     const reload = async (keep) => { items = await host.items(); current = keep ? byId(keep) || null : current && byId(current.id) ? byId(current.id) : null; draw(); drawPreview(); };
-    const done = (v) => { dialog.close(); resolve(v); };
+    // #sheet-gallery is reused: this opening's listeners go when it closes, or every earlier opening would act again (Download ran once per opening)
+    const ac = new AbortController(); const on = { signal: ac.signal };
+    const done = (v) => { ac.abort(); dialog.close(); resolve(v); };
+    dialog.addEventListener('close', () => ac.abort(), on);
 
-    dialog.addEventListener('input', (e) => { if (e.target.matches('.tg-search input')) { query = e.target.value; drawMain(); } });
+    dialog.addEventListener('input', (e) => { if (e.target.matches('.tg-search input')) { query = e.target.value; drawMain(); } }, on);
     dialog.addEventListener('click', async (e) => {
       const star = e.target.closest('[data-star]');
       if (star) { const id = star.dataset.star; favs.has(id) ? favs.delete(id) : favs.add(id); host.setFavs([...favs]); draw(); if (current) drawPreview(); return; }
@@ -179,8 +182,8 @@ export function openGallery(dialog, host) {
           { label: tr('gal.delete'), danger: true, run: async () => { if (await host.remove(t)) { current = null; await reload(); } } },
         ]);
       }
-    });
-    dialog.addEventListener('dblclick', (e) => { const card = e.target.closest('.tg-card'); if (!card) return; const t = byId(card.dataset.id); done(t); host.use(t, { as: host.page && host.mode !== 'new' ? 'here' : 'new', name: t.name }); });
+    }, on);
+    dialog.addEventListener('dblclick', (e) => { const card = e.target.closest('.tg-card'); if (!card) return; const t = byId(card.dataset.id); done(t); host.use(t, { as: host.page && host.mode !== 'new' ? 'here' : 'new', name: t.name }); }, on);
     dialog.addEventListener('keydown', (e) => {
       const card = e.target.closest?.('.tg-card');
       if (card && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(byId(card.dataset.id)); return; }
@@ -191,7 +194,7 @@ export function openGallery(dialog, host) {
         cards[Math.max(0, Math.min(cards.length - 1, j))]?.focus();
       }
       if (e.target.matches?.('.tg-name input') && e.key === 'Enter') { e.preventDefault(); prev.querySelector('[data-act="useNew"]')?.click(); }
-    });
+    }, on);
     dialog.oncancel = (e) => { e.preventDefault(); done(null); };
     draw(); drawPreview();
     dialog.showModal();

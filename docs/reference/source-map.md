@@ -35,6 +35,8 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `mcp-board-sheet.js` | core | Structured MCP tools for boards (shapes, connectors, layout) and sheets (cells, sheets). |
 | `sheets-engine.js` | main | Starts and stops Folio Sheets' data engine (utilityProcess), resolves its paths, allows its methods. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
+| `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
+| `importers.js` | core | Other apps' exports as pages, read locally: OPML (WorkFlowy), Evernote .enex, Notion Markdown zip (ids dropped, links to [[wiki links]]). |
 | `bookmark.js` | core | A web bookmark's title and description, read on request: https and public addresses only, 1 MB, no cookies. |
 | `netguard.js` | core | Is an address loopback or private? Guards every remote image fetch. |
 | `permissions.js` | core | Which browser permissions the app page gets (microphone only). |

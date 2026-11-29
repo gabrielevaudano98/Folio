@@ -72,6 +72,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `historyCreators` | request | `history:creators` | `src/main/main.js` |
 | `readClipboard` | request | `clipboard:read` | `src/main/main.js` |
 | `importDocument` | request | `import:document` | `src/main/main.js` |
+| `exportFolder` | request | `export:folder` | `src/main/main.js` |
 | `exportHtml` | request | `export:html` | `src/main/main.js` |
 | `exportPdf` | request | `export:pdf` | `src/main/main.js` |
 | `exportBinary` | request | `export:binary` | `src/main/main.js` |
