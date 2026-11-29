@@ -23,6 +23,8 @@ export const icons = {
   strike: p('<path d="M2.5 8h11"/><path d="M11 4.6C10.5 3.4 9.4 2.75 8 2.75c-1.9 0-3.1 1-3.1 2.4 0 .9.5 1.5 1.3 2M5 11.3c.5 1.2 1.6 1.95 3.1 1.95 1.95 0 3.15-1 3.15-2.45 0-.5-.15-.95-.45-1.3"/>'),
   highlighter: p('<path d="m9.5 2.5 4 4-5.75 5.75H5.25v-2.5z"/><path d="M2.5 14h11"/>'),
   codeInline: p('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5"/>'),
+  star: p('<path d="m8 1.9 1.85 3.85 4.2.55-3.08 2.9.78 4.15L8 11.3l-3.75 2.05.78-4.15-3.08-2.9 4.2-.55z" stroke-linejoin="round"/>'),
+  starFilled: p('<path d="m8 1.9 1.85 3.85 4.2.55-3.08 2.9.78 4.15L8 11.3l-3.75 2.05.78-4.15-3.08-2.9 4.2-.55z" fill="currentColor" stroke-linejoin="round"/>'),
   link: p('<path d="M6.75 9.25a3 3 0 0 0 4.25 0l2-2a3 3 0 0 0-4.25-4.25l-.75.75"/><path d="M9.25 6.75a3 3 0 0 0-4.25 0l-2 2A3 3 0 0 0 7.25 13l.75-.75"/>'),
   clear: p('<path d="M4 3h8M8 3l-2.5 10"/><path d="m10 10 3.5 3.5M13.5 10 10 13.5"/>'),
   listBullet: p('<path d="M6 4h7.5M6 8h7.5M6 12h7.5"/><circle cx="3" cy="4" r=".8" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r=".8" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r=".8" fill="currentColor" stroke="none"/>'),

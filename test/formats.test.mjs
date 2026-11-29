@@ -278,6 +278,36 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
   const kinds = new Set(); st.doc.descendants((n) => { kinds.add(n.type.name + (n.attrs?.heading ? n.attrs.heading : '')); });
   for (const k of ['breadcrumb', 'toc', 'blockquote', 'details', 'details2', 'columns', 'column', 'pageBreak']) assert(kinds.has(k), k);
   ok('toggles, toggle headings, columns, contents, breadcrumb, page breaks and callouts are editable blocks');
+  { // wave 3: more than five columns are an editable block (up to eight), round-trip byte for byte; nine stay as written
+    const cols = (n) => `:::: columns\n${Array.from({ length: n }, (_, i) => `::: column\nC${i + 1}\n:::`).join('\n')}\n::::\n`;
+    for (const n of [6, 8]) { const o = open(cols(n)); assert(!o.m.blocks.some((b) => b.raw), String(n)); assert.equal(o.kids[0].type.name, 'columns'); assert.equal(o.kids[0].childCount, n); assert.equal(codec.save(o.m, o.doc), cols(n)); }
+    const six = open(cols(6)); const c = six.kids[0]; const next = c.copy(c.content.replaceChild(5, schema.node('column', null, [para('Changed')])));
+    assert.equal(codec.save(six.m, withKids([next])), cols(6).replace('C6', 'Changed'));
+    const nine = open(cols(9)); assert(nine.m.blocks[0].raw); assert.equal(codec.save(nine.m, nine.doc), cols(9));
+    ok('six to eight columns are editable and round-trip; an edit rewrites only that row; nine columns stay as written');
+  }
+  { // wave 3: text direction per block, {dir=rtl} after a paragraph (with alignment {align=right dir=rtl}) or a heading
+    const src = '# Title\n\nمرحبا بالعالم\n{dir=rtl}\n\nשלום\n{align=center dir=rtl}\n\n## כותרת {dir=rtl}\n\nCentred\n{align=center}\n\nPlain line\n';
+    const o = open(src); assert(!o.m.blocks.some((b) => b.raw), o.m.blocks.filter((b) => b.raw).map((b) => b.src).join('|'));
+    assert.deepEqual(o.kids.map((k) => [k.attrs.dir ?? null, k.attrs.textAlign ?? null]), [[null, null], ['rtl', null], ['rtl', 'center'], ['rtl', null], [null, 'center'], [null, null]]);
+    assert.equal(codec.save(o.m, o.doc), src);
+    const k = o.kids.slice(); k[5] = k[5].type.create({ ...k[5].attrs, dir: 'rtl' }, k[5].content);
+    assert.equal(codec.save(o.m, withKids(k)), src.replace('Plain line\n', 'Plain line\n{dir=rtl}\n'));
+    const k2 = o.kids.slice(); k2[1] = k2[1].type.create({ ...k2[1].attrs, dir: null }, k2[1].content);
+    assert.equal(codec.save(o.m, withKids(k2)), src.replace('مرحبا بالعالم\n{dir=rtl}', 'مرحبا بالعالم'));
+    const h = markdownIt.render(src); assert.match(h, /<p dir="rtl"[^>]*>مرحبا/); assert.match(h, /<p data-align="center" dir="rtl"[^>]*>שלום/); assert.match(h, /<h2[^>]*dir="rtl"[^>]*>כותרת<\/h2>/); assert.doesNotMatch(h, /\{dir=/);
+    assert.equal(portableMarkdown(src), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n');
+    assert.equal(portableMarkdown(src.replace(/\n/g, '\r\n')), '# Title\n\nمرحبا بالعالم\n\nשלום\n\n## כותרת\n\nCentred\n\nPlain line\n'.replace(/\n/g, '\r\n'));
+    ok('text direction {dir=rtl} (alone or with {align=…}) round-trips, edits only its block, reads in the Read view and leaves portable Markdown');
+  }
+  { // wave 3: a bookmark's fetched title and description are the link's text and Markdown title
+    const src = '# Title\n\n[https://site.com/a](https://site.com/a)\n';
+    const o = open(src); const s = o.kids[1].type.schema; const link = o.kids[1].firstChild.marks.find((m) => m.type.name === 'link');
+    const k = o.kids.slice(); k[1] = k[1].type.create(k[1].attrs, s.text('Site page', [s.marks.link.create({ ...link.attrs, title: 'What it is about' })]));
+    const out = codec.save(o.m, withKids(k)); assert.equal(out, '# Title\n\n[Site page](https://site.com/a "What it is about")\n');
+    const back = open(out); assert.equal(codec.save(back.m, back.doc), out); assert.equal(back.kids[1].firstChild.marks.find((m) => m.type.name === 'link').attrs.title, 'What it is about');
+    ok('a bookmark with its fetched title and description is written [Title](url "Description") and round-trips');
+  }
   { // F1: formatting in a toggle title is written as inline HTML inside <summary> and comes back as marks
     const lit = '<details>\n<summary>**Bold** title</summary>\n\nBody text\n\n</details>\n';
     const l = open(lit); assert.equal(l.kids[0].child(0).textContent, '**Bold** title'); assert.equal(codec.save(l.m, l.doc), lit);

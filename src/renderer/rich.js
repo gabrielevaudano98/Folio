@@ -9,7 +9,7 @@ import Suggestion, { exitSuggestion } from '@tiptap/suggestion';
 import { filterInserts, runInsert, INSERTS, turnIdAtSelection } from './inserts.js';
 import { mentionEntries, TAG, FIELD, statusClass } from './page-mentions.js';
 import { highlight } from './fuzzy.js';
-import { BlockHandles, blockCmd, currentBlock } from './page-blocks.js';
+import { BlockHandles, NestKeys, blockCmd, currentBlock } from './page-blocks.js';
 import { CalloutUI, HeadingFold, HFOLD, TocView, BreadcrumbView, PageBreakView } from './page-ui.js';
 import { buildRibbon, wireRibbon, COMPACT_INSERTS } from './page-ribbon.js';
 import { TableHandles, tableCmd, tableAt, popupMenu, tableMenuItems, sheetFromTable } from './page-table.js';
@@ -28,6 +28,7 @@ import { BubbleMenu } from '@tiptap/extension-bubble-menu';
 import { icons } from './icons.js';
 import CodeBlock from '@tiptap/extension-code-block';
 import { Plugin, PluginKey, NodeSelection, TextSelection, EditorState } from '@tiptap/pm/state';
+import { Fragment } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { renderMermaid, hydrateCharts, render } from './markdown.js';
 import { parseChartSpec, setSpecKey, CHART_TYPES } from './chart.js';
@@ -212,7 +213,7 @@ function chipEl(cls, label, data) {
 
 const Decorate = Extension.create({
   name: 'folioDecorate',
-  addOptions() { return { onWikiLink: null, resolveValue: null, linkKind: null, preview: null, onTag: null, onStatus: null, onDate: null, dayLabel: null, dayTitle: null, dayTense: null }; },
+  addOptions() { return { onWikiLink: null, onPeek: null, resolveValue: null, linkKind: null, preview: null, onTag: null, onStatus: null, onDate: null, dayLabel: null, dayTitle: null, dayTense: null }; },
   addProseMirrorPlugins() {
     const opts = this.options;
     const hover = { el: null, card: null, timer: 0, seq: 0, hide() { clearTimeout(this.timer); this.seq++; this.card?.remove(); this.card = null; this.el = null; } };
@@ -249,7 +250,8 @@ const Decorate = Extension.create({
           const link = n.firstChild.marks.find((m) => m.type.name === 'link'); const href = link?.attrs.href || '';
           if (link && href && !/\.(md|markdown)(#.*)?$/i.test(href)) {
             const web = /^https?:/i.test(href);
-            deco.push(Decoration.node(pos, pos + n.nodeSize, { class: web ? 'rich-bookmark' : 'rich-filecard', 'data-host': web ? href.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') : href.split('/').pop() }));
+            const host = web ? href.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') : href.split('/').pop();
+            deco.push(Decoration.node(pos, pos + n.nodeSize, { class: web ? 'rich-bookmark' : 'rich-filecard', 'data-host': web && link.attrs.title ? `${link.attrs.title} · ${host}` : host }));
           }
         }
         if (n.isText) {
@@ -350,6 +352,7 @@ const Decorate = Extension.create({
             e.preventDefault(); hover.hide();
             const from = +el.dataset.from, to = +el.dataset.to; if (!(to > from)) return true;
             if (e.altKey) { view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1))); view.focus(); return true; } // Alt-click: edit the source
+            if (e.shiftKey && opts.onPeek && el.dataset.target && !el.classList.contains('is-missing') && !el.dataset.day) { opts.onPeek(el.dataset.target); return true; } // Shift-click: peek at the page beside this one (Notion's side peek)
             activate(view, from, to, el, { modifier: e.ctrlKey || e.metaKey });
             return true;
           },
@@ -569,10 +572,25 @@ const MarkdownLinkInput = Extension.create({
   },
 });
 
+/* [] at the start of a line becomes a to-do (Notion); "[ ] " and "[x] " already do through the task list. Undo brings the text back. */
+const TodoInput = Extension.create({
+  name: 'todoInput',
+  addInputRules() {
+    return [new InputRule({
+      find: /^\[\]$/,
+      handler: ({ state, range, chain }) => {
+        const $f = state.doc.resolve(range.from);
+        if ($f.parent.type.name !== 'paragraph') return null;
+        for (let d = $f.depth; d > 0; d--) if (/^(listItem|taskItem|tableCell|tableHeader)$/.test($f.node(d).type.name)) return null; // inside a list or a table the brackets stay text
+        chain().deleteRange(range).toggleTaskList().run();
+      },
+    })];
+  },
+});
 /* images keep their relative src in Markdown, the view resolves it to a file URL */
 /* images and media (page-syntax.js): an image you can resize and caption; video and audio players; PDF, file and web cards */
 const FolioImage = PageImage.extend({
-  addOptions() { return { ...this.parent?.(), resolve: null, openFile: null, openUrl: null, blocked: null }; },
+  addOptions() { return { ...this.parent?.(), resolve: null, openFile: null, openUrl: null, blocked: null, replace: null, download: null }; },
   addNodeView() {
     return ({ node, editor, getPos }) => {
       const opts = this.options;
@@ -594,7 +612,7 @@ const FolioImage = PageImage.extend({
       const name = (node.attrs.src || '').split(/[/?#]/).filter(Boolean).pop()?.replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, '') || 'file';
       let body;
       if (kind === 'video' || kind === 'audio') {
-        body = document.createElement(kind); body.controls = true; body.preload = 'metadata'; body.className = 'rich-media-el'; setSrc(body, node.attrs.src || '', () => body.classList.add('remote-blocked'));
+        body = document.createElement(kind); body.controls = true; body.preload = 'metadata'; body.className = 'rich-media-el'; if (node.attrs.alt) body.setAttribute('aria-label', node.attrs.alt); setSrc(body, node.attrs.src || '', () => body.classList.add('remote-blocked'));
       } else if (kind === 'image') {
         body = document.createElement('div'); body.className = 'rich-img-wrap';
         const img = document.createElement('img'); img.alt = node.attrs.alt || ''; img.decoding = 'async'; setSrc(img, node.attrs.src || '', () => { img.classList.add('remote-blocked'); img.alt = img.alt || tl('rich', 'Image not loaded'); });
@@ -631,11 +649,34 @@ const FolioImage = PageImage.extend({
         input.addEventListener('blur', () => done(true));
       });
       paintCap();
-      dom.append(body, cap);
+      /* the options of a picture or media file (Notion): Alt text, Replace, Open, Download. Shown while it is selected.
+         Alt text is the text in ![…]; Replace keeps alt, size and caption and points at a new file in .asset. */
+      const tools = document.createElement('div'); tools.className = 'rich-media-bar'; tools.setAttribute('role', 'toolbar'); tools.setAttribute('aria-label', tl('rich', 'Media options'));
+      const web = /^https?:/i.test(node.attrs.src || '');
+      tools.innerHTML = [['alt', tr('rich.media-alt')], ...(web ? [] : [['replace', tr('rich.media-replace')]]), ['open', tr('rich.media-open')], ...(web ? [] : [['download', tr('rich.media-download')]])]
+        .map(([a, l]) => `<button type="button" class="rich-media-tool" data-media="${a}">${escHtml(l)}</button>`).join('');
+      const editAlt = () => {
+        const input = document.createElement('input'); input.className = 'rich-src-input rich-alt-input'; input.value = node.attrs.alt || ''; input.placeholder = tr('rich.media-alt-placeholder'); input.setAttribute('aria-label', tr('rich.media-alt'));
+        tools.replaceChildren(input); input.focus(); input.select();
+        let settled = false;
+        const done = (save) => { if (settled) return; settled = true; if (save && input.value.replace(/[\[\]\n|]/g, ' ').trim() !== (node.attrs.alt || '')) commit({ alt: input.value.replace(/[\[\]\n|]/g, ' ').trim() }); else { tools.innerHTML = paintTools; editor.commands.focus(); } };
+        input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); done(true); } if (e.key === 'Escape') { e.preventDefault(); done(false); } });
+        input.addEventListener('blur', () => done(true));
+      };
+      const paintTools = tools.innerHTML;
+      tools.addEventListener('mousedown', (e) => { if (e.target.closest('button')) e.preventDefault(); });
+      tools.addEventListener('click', async (e) => {
+        const a = e.target.closest('[data-media]')?.dataset.media; if (!a) return;
+        if (a === 'alt') return editAlt();
+        if (a === 'open') return web ? opts.openUrl?.(node.attrs.src) : opts.openFile?.(node.attrs.src);
+        if (a === 'download') return opts.download?.(node.attrs.src);
+        if (a === 'replace' && !editor.storage.pageLock?.on) { const src = await opts.replace?.(kind); if (src) commit({ src }); }
+      });
+      dom.append(tools, body, cap);
       return {
         dom,
         selectNode() { dom.classList.add('media-selected'); }, deselectNode() { dom.classList.remove('media-selected'); },
-        stopEvent: (e) => !!e.target.closest?.('.rich-img-resize, .rich-caption input, video, audio'),
+        stopEvent: (e) => !!e.target.closest?.('.rich-img-resize, .rich-caption input, video, audio, .rich-media-bar'),
         ignoreMutation: () => true,
         destroy() { gone = true; if (retry) opts.blocked?.delete(retry); retry = null; },
       };
@@ -643,6 +684,16 @@ const FolioImage = PageImage.extend({
   },
 });
 
+/** the footnote labels a fragment cites: [^label] references, also inside blocks kept as written (definitions are not citations) */
+function footnoteLabels(frag) {
+  const out = new Set();
+  frag.descendants((n) => {
+    if (n.type.name === 'footnoteRef') out.add(n.attrs.label);
+    else if (n.type.name === 'folioRaw') for (const m of n.attrs.source.replace(/^ {0,3}\[\^[^\]\s]+\]:/gm, '').matchAll(/\[\^([^\]\s]+)\]/g)) out.add(m[1]);
+    return true;
+  });
+  return out;
+}
 /* page commands shared by the ribbon, the bubble, the keyboard and the command palette */
 export const pageCmd = {
   footnote(editor) {
@@ -888,7 +939,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, appearanceDefaults = () => ({}) }) {
+export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, onPeek = null, onFetchBookmark = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -928,7 +979,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     extensions: [
       ...pageExtensions({
         codeBlock: FolioCodeBlock.configure({ readNote, isDark, onTemplateButton: (b, pos) => onTemplate?.(b, pos), onCopy: (t) => onCopyCode?.(t), plusIcon: icons.plus, HTMLAttributes: { spellcheck: 'false' } }),
-        image: FolioImage.configure({ resolve: resolveImage, blocked, inline: false, allowBase64: true, openFile: (src) => openMedia?.(src), openUrl: (u) => openMedia?.(u) }),
+        image: FolioImage.configure({ resolve: resolveImage, blocked, inline: false, allowBase64: true, openFile: (src) => openMedia?.(src), openUrl: (u) => openMedia?.(u), replace: (kind) => (kind === 'image' ? onPickImage?.() : pickMedia?.(kind)), download: (src) => downloadMedia?.(src) }),
         raw: RawBlock,
         views: [InlineMathView, BlockMathView, FootnoteRefView, FootnoteInlineView, FootnoteDefView, NoAlignKeys, TocView, BreadcrumbView.configure({ html: breadcrumb }), PageBreakView],
       }),
@@ -943,9 +994,9 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       CalloutUI.configure({ icons }),
       HeadingFold.configure({ icons }),
       PageLockGuard,
-        BlockHandles.configure({ keyLabel, onTurnIntoPage: (range) => turnIntoPage(range), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
-      MarkdownLinkInput,
-      Decorate.configure({ onWikiLink, resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
+        BlockHandles.configure({ keyLabel, onBookmark: onFetchBookmark ? (pos) => fillBookmark(pos) : null, onTurnIntoPage: (range, o) => (o?.each ? turnIntoPages(range) : turnIntoPage(range, o)), onCopyLink: (id) => onCopyBlockLink?.(id), onDelete: (n) => onBlockDeleted?.(() => editor.chain().focus().undo().run(), n), icons: { plus: icons.plus, grip: icons.grip, quote: icons.quote, listBullet: icons.listBullet, listOrdered: icons.listOrdered, listTask: icons.listTask, codeBlock: icons.codeBlock, check: icons.check } }),
+      MarkdownLinkInput, TodoInput, NestKeys,
+      Decorate.configure({ onWikiLink, onPeek: (n) => onPeek?.(n), resolveValue, linkKind, preview, onTag: (t) => onTag?.(t), onStatus: (el, cur, apply) => onStatus?.(el, cur, apply), onDate: onDate ? (el, day, apply, open) => onDate(el, day, apply, open) : null, dayLabel: (d) => formatDay(d, { style: dateStyle(), lang: locale() }), dayTitle: (d) => fullDay(d, locale()), dayTense: (d) => dayTense(d) }),
       Markdown.configure({ markedOptions: { gfm: true } }),
       Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'heading' ? 'Heading' : tl('rich', 'Write, or press / for commands')) }),
       BubbleMenu.configure({ element: bubble, shouldShow: ({ editor: e, state }) => !state.selection.empty && !e.isActive('codeBlock') && !e.isActive('image') && !(state.selection instanceof NodeSelection) }),
@@ -966,14 +1017,77 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   /** report a change still waiting for its pause now (the app calls this before the tab changes) */
   /* Turn into page (Notion): the chosen blocks become a page of their own and a [[link]] takes their place. The app creates the
      file; the blocks are replaced only after it exists, as one undo step. */
-  function turnIntoPage({ from, to }) {
+  /* with { embed: true } it is a synced block (Notion): the blocks move to a page of their own and ![[that page]] shows them
+     here, live; they are edited in that page and every page that embeds it shows the change */
+  function turnIntoPage({ from, to }, { embed = false } = {}) {
     if (!onTurnIntoPage || editor.storage.pageLock?.on) return;
-    let md;
-    try { md = codec.save(codec.load(''), editor.state.schema.topNodeType.create(null, editor.state.doc.slice(from, to).content)); } catch { return onError?.(new Error(tl('rich', 'These blocks cannot become a page.'))); }
     const doc = editor.state.doc; // the blocks are replaced only if the page is still this very document (no edit, no page switch while the file was created)
+    const slice = doc.slice(from, to).content;
+    // footnotes travel with the text that cites them: the definitions of the [^labels] used in the blocks go to the new page;
+    // the source keeps a definition only while it still cites that label (Markdown footnotes are per page)
+    const used = footnoteLabels(slice);
+    const defs = []; doc.descendants((n, pos) => { if (n.type.name === 'footnoteDef') { if (used.has(n.attrs.label) && (pos < from || pos >= to)) defs.push({ node: n, pos }); return false; } return true; });
+    const inSlice = new Set(); slice.forEach((n) => { if (n.type.name === 'footnoteDef') inSlice.add(n.attrs.label); });
+    const carried = defs.filter((d) => !inSlice.has(d.node.attrs.label) && !defs.some((e) => e !== d && e.node.attrs.label === d.node.attrs.label && e.pos < d.pos)); // the first definition wins, as in Markdown
+    let md;
+    try { md = codec.save(codec.load(''), editor.state.schema.topNodeType.create(null, slice.append(Fragment.from(carried.map((d) => d.node))))); } catch { return onError?.(new Error(tl('rich', 'These blocks cannot become a page.'))); }
     onTurnIntoPage(md, (name) => {
       if (editor.state.doc !== doc) return false;
-      try { const { schema } = editor.state; editor.view.dispatch(editor.state.tr.replaceWith(from, to, schema.nodes.paragraph.create(null, schema.text(`[[${name}]]`))).scrollIntoView()); return true; } catch { return false; }
+      try {
+        const { schema } = editor.state;
+        const tr = editor.state.tr.replaceWith(from, to, schema.nodes.paragraph.create(null, schema.text(`${embed ? '!' : ''}[[${name}]]`)));
+        const left = footnoteLabels(tr.doc.content);
+        // a definition that moved with the blocks but is still cited here stays here too
+        const keep = []; slice.forEach((n) => { if (n.type.name === 'footnoteDef' && left.has(n.attrs.label)) keep.push(n); });
+        for (const d of defs.slice().sort((a, b) => b.pos - a.pos)) {
+          if (left.has(d.node.attrs.label)) continue;
+          const at = tr.mapping.map(d.pos); if (tr.doc.nodeAt(at)?.type.name === 'footnoteDef') tr.delete(at, at + d.node.nodeSize);
+        }
+        if (keep.length) { let end = tr.doc.content.size; const last = tr.doc.lastChild; if (last?.type.name === 'paragraph' && !last.content.size) end -= last.nodeSize; tr.insert(end, keep); }
+        if (!tr.doc.childCount) tr.insert(0, schema.nodes.paragraph.create());
+        editor.view.dispatch(tr.scrollIntoView()); return true;
+      } catch { return false; }
+    });
+  }
+  /* a bookmark's title and description (asked for from the block menu; the app reads the page in the main process): the
+     link text becomes the title, the description its Markdown link title: [Title](https://… "Description") */
+  async function fillBookmark(pos) {
+    const node = editor.state.doc.nodeAt(pos); const link = node?.firstChild?.marks.find((m) => m.type.name === 'link'); if (!link) return;
+    const meta = await onFetchBookmark(link.attrs.href); if (!meta) return;
+    if (editor.state.doc.nodeAt(pos) !== node || editor.storage.pageLock?.on) return; // the page changed meanwhile: nothing is written
+    const title = String(meta.title || '').replace(/[[\]\\]/g, ' ').replace(/\s+/g, ' ').trim() || link.attrs.href;
+    const desc = String(meta.description || '').replace(/["\\]/g, '').replace(/\s+/g, ' ').trim() || null;
+    const { schema } = editor.state;
+    editor.view.dispatch(editor.state.tr.replaceWith(pos + 1, pos + node.nodeSize - 1, schema.text(title, [schema.marks.link.create({ ...link.attrs, title: desc })])));
+  }
+  /* one page per block (Notion, a multi-line selection): each chosen block becomes its own page and a [[link]] line takes its
+     place, all in one undo step once every file exists */
+  function turnIntoPages({ from, to }) {
+    if (!onTurnIntoPages || editor.storage.pageLock?.on) return;
+    const doc = editor.state.doc; const parts = [];
+    doc.nodesBetween(from, to, (n, pos) => { if (pos >= from && pos + n.nodeSize <= to) parts.push({ pos, node: n }); return false; });
+    if (parts.length < 2) return turnIntoPage({ from, to });
+    // footnotes travel as with Turn into page: each new page gets the definitions its block cites (the first one in the page)
+    const firstDef = new Map(); doc.descendants((n, pos) => { if (n.type.name === 'footnoteDef') { if (!firstDef.has(n.attrs.label)) firstDef.set(n.attrs.label, { node: n, pos }); return false; } return true; });
+    let mds;
+    try {
+      mds = parts.map(({ node }) => {
+        const own = node.type.name === 'footnoteDef' ? new Set([node.attrs.label]) : new Set();
+        const carried = [...footnoteLabels(Fragment.from(node))].filter((l) => !own.has(l) && firstDef.has(l)).map((l) => firstDef.get(l).node);
+        return codec.save(codec.load(''), editor.state.schema.topNodeType.create(null, Fragment.from([node, ...carried])));
+      });
+    } catch { return onError?.(new Error(tl('rich', 'These blocks cannot become a page.'))); }
+    onTurnIntoPages(mds, (names) => {
+      if (editor.state.doc !== doc || names.length !== parts.length) return false;
+      try {
+        const { schema } = editor.state; const tr = editor.state.tr;
+        for (let i = parts.length - 1; i >= 0; i--) tr.replaceWith(parts[i].pos, parts[i].pos + parts[i].node.nodeSize, schema.nodes.paragraph.create(null, schema.text(`[[${names[i]}]]`)));
+        const left = footnoteLabels(tr.doc.content); const gone = [];
+        tr.doc.descendants((n, pos) => { if (n.type.name === 'footnoteDef') { if (!left.has(n.attrs.label) && [...firstDef.values()].some((d) => d.node === n)) gone.push({ pos, size: n.nodeSize }); return false; } return true; });
+        for (const g of gone.reverse()) tr.delete(g.pos, g.pos + g.size); // a definition no longer cited here moved with its text
+        if (!tr.doc.childCount) tr.insert(0, schema.nodes.paragraph.create());
+        editor.view.dispatch(tr.scrollIntoView()); return true;
+      } catch { return false; }
     });
   }
   function flushEmit() { if (!emitTimer) return; clearTimeout(emitTimer); emitTimer = 0; onChange?.(api.getMarkdown()); }
@@ -1235,6 +1349,25 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   /* per-page appearance (page-appearance.js): font, small text and full width as attributes of the page, the floating contents */
   function setFm(fm) { if (editor.storage.pageLock?.on) return; if (!model) model = codec.load(''); const old = model.fm; if (!old && /\r\n/.test(model.text.split('\n', 1)[0] + '\n')) fm = fm.replace(/\r?\n/g, '\r\n'); model.fm = fm; model.text = fm + model.text.slice(old.length); emit(); applyAppearance(); }
   const toc = mountToc(host.querySelector('.rich-scroll'), { root: () => editor.view.dom });
+  /* backlinks at the top of the page (Notion): Settings → Backlinks on the page, expanded, as a count, or off.
+     The app gives the list ({ path, name, line, ref }); a link carries data-bl, which the app opens. */
+  const backBar = document.createElement('nav'); backBar.className = 'page-backlinks'; backBar.hidden = true; backBar.setAttribute('aria-label', tr('rich.backlinks'));
+  host.querySelector('.props')?.after(backBar);
+  let backOpen = false;
+  function paintBacklinks(list, mode) {
+    backBar.hidden = mode === 'off' || !list?.length;
+    if (backBar.hidden) { backBar.replaceChildren(); return; }
+    const expanded = mode === 'expanded' || backOpen;
+    backBar.dataset.mode = mode;
+    const rows = list.map((b) => `<li><a href="#" class="page-bl-link" data-bl="${escHtml(b.path)}" data-bl-line="${b.line || 0}" title="${escHtml(b.ref || b.path)}">${icons.doc || ''}<span>${escHtml(b.name)}</span></a></li>`).join('');
+    backBar.innerHTML = `<button type="button" class="page-bl-toggle" aria-expanded="${expanded}">${icons.link || ''}<span>${escHtml(tr('rich.backlinks-n', { n: list.length }))}</span></button>${expanded ? `<ul class="page-bl-list">${rows}</ul>` : ''}`;
+    backBar._list = list;
+  }
+  backBar.addEventListener('click', (e) => {
+    if (!e.target.closest('.page-bl-toggle') || backBar.dataset.mode === 'expanded') return;
+    backOpen = !backOpen; paintBacklinks(backBar._list, backBar.dataset.mode);
+    backBar.querySelector('.page-bl-toggle')?.focus();
+  });
   function applyAppearance() {
     const a = readAppearance(model?.fm || '', appearanceDefaults());
     for (const [k, v] of [['font', a.font], ['small-text', a.small], ['full-width', a.full]]) { if (v) page.dataset[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())] = v === true ? 'true' : v; else delete page.dataset[k.replace(/-(\w)/g, (_, c) => c.toUpperCase())]; }
@@ -1353,6 +1486,8 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     /** the person allowed web images: try again every one that was held back */
     /** the front matter block of the page, and a way to change it (Appearance): fn gets it and returns the new one */
     getFm() { return model?.fm || ''; },
+    /** the pages that link here, drawn at the top of the page; mode: expanded | count | off. null clears it (another page opened). */
+    setBacklinks(list, mode = 'count') { if (list == null) backOpen = false; paintBacklinks(list || [], mode); },
     editFm(fn) { const old = model?.fm || ''; const next = fn(old); if (next !== old) { setFm(next); props.render(); } },
     refreshImages() { for (const fn of [...blockedViews]) fn(); },
     editor,

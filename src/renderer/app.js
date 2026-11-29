@@ -8,20 +8,22 @@ import { createActionLog } from './history.js';
 import { createRich } from './rich.js';
 import { fuzzy, highlight } from './fuzzy.js';
 import { INSERTS } from './inserts.js';
-import { portableMarkdown } from './page-syntax.js';
+import { portableMarkdown, mediaKind } from './page-syntax.js';
+import { pageIconOf } from './page-icon-of.js';
 import { NEW_DECK, renderSlide, parseFrontmatter } from './slides-core.js';
 import { hydrateRefs, resolveRef } from './refs.js';
 import { mergeBoards } from './board-doc.js';
 import { parseRef, resolveTarget, docKind, findMentions, linkMention, linkAllMentions } from './refs-syntax.js';
 import { openDatePicker } from './page-date-ui.js';
 import { whenLabel } from './page-when.js';
-import { DATE_STYLES, formatDay, datePrefs } from './page-dates.js';
+import { DATE_STYLES, WEEK_STARTS, formatDay, datePrefs } from './page-dates.js';
 import { extractTags, blockIds, linkKind, longDay, DAY, JOURNAL, statusOptions } from './page-mentions.js';
 import { moveSection, shiftSection } from './page-outline.js';
 import { docInfo, infoRows } from './page-info.js';
 import { t as tr, setLocale, locale, applyStatic, LOCALES, tl } from './i18n.js';
 import { helpSections } from './page-help.js';
-import { renameTag, setTypeOverrides } from './page-props.js';
+import { renameTag, setTypeOverrides, setProp, removeProp } from './page-props.js';
+import { openEmojiPicker } from './page-icon.js';
 import { listTemplates, fillTemplate, askVars, splitTemplate, intoPage, mergeProps, buttonSource, TEMPLATE_DIR, DAILY, CURSOR, STARTERS, templateMeta, withoutMeta, setMeta, communityItems, templateFileName } from './page-templates.js';
 import { openGallery } from './template-gallery.js';
 import { popupMenu } from './page-table.js';
@@ -121,7 +123,7 @@ const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
 const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 const S = {
-  platform: 'darwin', settings: {}, dark: false, workspace: null, tree: [], files: [],
+  platform: 'darwin', settings: {}, dark: false, workspace: null, tree: [], files: [], treeSel: new Set(),
   tabs: [], active: null, expanded: new Set(JSON.parse(localStorageGet('folio.expanded') || '[]')),
   mcp: null, aiEdits: new Map(), cursor: { line: 1, col: 1, selection: '' }, saving: false,
 };
@@ -140,7 +142,7 @@ async function boot() {
   const init = await folio.init();
   { const before = locale(); setLocale(init.settings.language); if (locale() !== before) { location.reload(); return; } } // menus and tables are built at load: start again in the new language
   localizeCommands();
-  S.platform = init.platform; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version;
+  S.platform = init.platform; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.weekStart = init.settings.weekStart || 'auto'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version;
   folio.userName().then((n) => { S.userName = n || ''; }).catch(() => {});
   document.documentElement.dataset.platform = init.platform;
   if (init.platform === 'darwin') document.documentElement.classList.add('vibrant');
@@ -164,6 +166,9 @@ async function boot() {
     keyLabel,
     onCopyCode: (text) => { folio.copy(text); toast(tr('app.copied')); },
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
+    onTurnIntoPages: (mds, apply) => turnIntoPages(mds, apply),
+    onPeek: (name) => peekPage(name),
+    onFetchBookmark: (url) => folio.fetchBookmark(url).catch((e) => { toast(tr('app.bookmark-failed', { message: e.message }), { kind: 'error' }); return null; }),
     appearanceDefaults: () => pageDefaults(),
     onUnlock: () => setPageLock(S.active, false),
     reviewDock: $('#dock-review'),
@@ -184,6 +189,7 @@ async function boot() {
     pickMedia: (kind) => folio.pickMedia(S.active, kind).catch((e) => { toast(e.message, { kind: 'error' }); return null; }),
     askUrl: (title) => prompt({ title, label: tr('app.address'), placeholder: tr('app.https'), action: tr('app.insert') }).then((u) => { u = (u || '').trim(); if (!u) return null; return /^[a-z][\w+.-]*:/i.test(u) ? u : 'https://' + u; }),
     openMedia: (src) => openMedia(src),
+    downloadMedia: (src) => downloadMedia(src),
     createDoc: createDocHere,
     onCommand: (id) => { if (id === 'template') return insertTemplateCmd(); if (id === 'daily-note') return openDailyNote(todayKey()); if (id === 'template-button') return insertTemplateButton(); if (id === 'help') return openHelp(); if (id === 'link-health') return openLinkHealth(); if (id === 'focus') toggleFocus(); else if (id === 'outline') toggleOutline(); else if (id === 'spellcheck') { const v = !S.settings.spellcheck; saveSetting({ spellcheck: v }); editor.setSpellcheck(v); rich.editor.view.dom.setAttribute('spellcheck', String(v)); } },
     isOn: (id) => (id === 'focus' ? app.classList.contains('focus') : id === 'outline' ? app.dataset.outline === 'open' : id === 'spellcheck' ? !!S.settings.spellcheck : false),
@@ -234,7 +240,8 @@ async function boot() {
       try {
         const rel = await folio.saveImage(t.path, f.name || 'file', new Uint8Array(await f.arrayBuffer()));
         const name = (f.name || 'file').replace(/[\[\]]/g, '');
-        lines.push(f.type.startsWith('image/') ? `![${name.replace(/\.\w+$/, '')}](${encodeURI(rel)})` : `[${name}](${encodeURI(rel)})`);
+        const kind = f.type.startsWith('image/') ? 'image' : mediaKind(rel); // pictures, video and audio (real players) and PDFs use image syntax; other files are a link card
+        lines.push(['image', 'video', 'audio', 'pdf'].includes(kind) ? `![${name.replace(/\.\w+$/, '')}](${encodeURI(rel)})` : `[${name}](${encodeURI(rel)})`);
       } catch (er) { failed.push(er.message); }
     }
     if (failed.length) toast(tr('app.could-not-save-the-image-message', { message: failed[0] }), { kind: 'error' });
@@ -480,14 +487,116 @@ async function loadWorkspace(dir, { restore = false } = {}) {
     if (last) activate(last); else showNoNote();
   } else if (!S.tabs.length) showNoNote();
 }
+/* page icons in the sidebar: front matter `icon:` read in the background after the tree, kept up to date when a page is saved */
+const pageIcons = new Map(); let iconGen = 0;
+async function loadPageIcons() {
+  const g = ++iconGen; const pages = S.files.filter((f) => docType(f) === 'md');
+  const found = await folio.pageIcons(pages).catch(() => null); if (!found || g !== iconGen) return;
+  pageIcons.clear(); for (const [k, v] of Object.entries(found)) pageIcons.set(k, v);
+  if (pageIcons.size) renderTree();
+}
+function notePageIcon(p, text) { const next = pageIconOf(text); if ((pageIcons.get(p) || null) === next) return; if (next) pageIcons.set(p, next); else pageIcons.delete(p); renderTree(); }
 async function refreshTree() {
   try {
     S.tree = await folio.tree();
     S.files = flatten(S.tree); quickSoon?.();
-    renderTree(); tagsStale(); remindersSoon();
+    renderTree(); tagsStale(); remindersSoon(); loadPageIcons();
   } catch (e) {
     $('#tree').innerHTML = `<div class="side-empty">${esc(tr('app.could-not-read-folder', { message: e.message }))}<br><button class="btn" type="button" data-act="choose">${tr('app.choose-another-folder')}</button></div>`;
   }
+}
+/* several sidebar items at once (Notion): Ctrl/⌘-click and Shift-click pick rows; the menu then moves, trashes or sets an icon on all */
+let treeAnchor = null;
+function pickRow(row, range) {
+  const p = row.dataset.file || row.dataset.dir;
+  if (!S.treeSel.size && S.active && S.active !== p && $(`#tree [data-file="${CSS.escape(S.active)}"]`)?.offsetParent) S.treeSel.add(S.active); // the open page counts as picked, as in Finder and Notion
+  if (range && treeAnchor) {
+    const rows = $$('#tree .tree-row').filter((r) => r.offsetParent).map((r) => r.dataset.file || r.dataset.dir);
+    const a = rows.indexOf(treeAnchor), b = rows.indexOf(p);
+    if (a >= 0 && b >= 0) for (const q of rows.slice(Math.min(a, b), Math.max(a, b) + 1)) S.treeSel.add(q);
+  } else { if (S.treeSel.has(p)) S.treeSel.delete(p); else S.treeSel.add(p); treeAnchor = p; }
+  $('#tree').setAttribute('aria-multiselectable', String(S.treeSel.size > 0));
+  renderTree(); $(`#tree [data-${row.dataset.file ? 'file' : 'dir'}="${CSS.escape(p)}"]`)?.focus();
+}
+/** the picked items, outermost only (a page inside a picked folder goes with the folder), with whether each is a folder */
+function pickedItems() {
+  const dirs = new Set(allDirs()); const all = [...S.treeSel].filter((p) => dirs.has(p) || S.files.includes(p));
+  return all.filter((p) => !all.some((q) => q !== p && dirs.has(q) && p.startsWith(q + '/'))).map((p) => ({ p, isDir: dirs.has(p) }));
+}
+function bulkMenuItems() {
+  const list = pickedItems(); const pages = list.filter((x) => !x.isDir && docType(x.p) === 'md');
+  return [
+    { head: tr('app.n-items-picked', { n: list.length }) },
+    { label: tr('app.bulk-move'), run: () => openPalette('move', { list }) },
+    ...(pages.length ? [{ label: tr('app.bulk-icon', { n: pages.length }), run: () => bulkIcon(pages.map((x) => x.p)) }] : []),
+    '-',
+    { label: tr('app.bulk-trash', { n: list.length }), danger: true, run: () => bulkTrash() },
+  ];
+}
+async function saveOpenFirst(paths) {
+  if (isRich()) rich.flush?.();
+  for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved && paths.some((p) => x.path === p || x.path.startsWith(p + '/')))) {
+    await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) }));
+  }
+}
+/** move every picked item into one folder: one undo step */
+async function moveMany(list, dir) {
+  const todo = list.filter(({ p, isDir }) => dirOf(p) !== dir && !(isDir && (dir === p || dir.startsWith(p + '/'))));
+  if (!todo.length) return;
+  const done = [];
+  try {
+    if (isRich()) rich.flush?.();
+    for (const t of S.tabs.filter((x) => !x.dead && x.text !== x.saved)) { await saveTab(t).catch(() => {}); if (t.text !== t.saved) throw new Error(tr('app.move-not-saved', { name: stem(t.path) })); } // links are rewritten in other pages too
+    for (const { p } of todo) { const to = (dir ? dir + '/' : '') + base(p); await moveRaw(p, to); done.push([p, to]); }
+    if (dir) S.expanded.add(dir);
+    S.treeSel.clear(); renderTree();
+    toast(tr('app.moved-n-items', { n: done.length }), { action: [tr('app.undo'), () => fileUndo('undo')] });
+  } catch (e) { toast(e.message, { kind: 'error' }); }
+  finally { // the moves that happened are one undo step, even when a later one failed
+    if (done.length) { actions.push({ scope: S.workspace, label: `moved ${done.length} items`, undo: async () => { for (const [f, t] of done.slice().reverse()) await moveRaw(t, f); }, redo: async () => { for (const [f, t] of done) await moveRaw(f, t); } }); updateHistoryButtons(); }
+  }
+}
+async function bulkTrash() {
+  const list = pickedItems(); if (!list.length) return;
+  if (!(await confirmSheet({ title: tr('app.bulk-trash-title', { n: list.length }), body: tr('app.you-can-undo-this-or-restore-it-from-the-system-trash'), action: tr('app.move-to-trash'), danger: true }))) return;
+  const recs = [];
+  try {
+    for (const { p } of list) recs.push({ p, rec: await trashRaw(p) });
+    S.treeSel.clear(); renderTree();
+    toast(tr('app.trashed-n-items', { n: recs.length }), { action: [tr('app.undo'), () => fileUndo('undo')] });
+  } catch (e) { toast(e.message, { kind: 'error' }); }
+  finally { // the items that went to the Trash are one undo step (redo trashes them again), even when a later one failed
+    if (recs.length) { actions.push({ scope: S.workspace, label: `moved ${recs.length} items to the Trash`, undo: async () => { for (const r of recs.slice().reverse()) await untrashRaw(r.rec); }, redo: async () => { for (const r of recs) r.rec = await trashRaw(r.p); } }); updateHistoryButtons(); }
+  }
+}
+/** the same page icon (front matter icon:) on every picked page; only that line changes in each file. One undo step. */
+function bulkIcon(paths) {
+  const anchor = $(`#tree .is-picked`) || $('#tree');
+  const apply = async (fn) => {
+    const before = new Map();
+    try {
+      await saveOpenFirst(paths);
+      for (const p of paths) {
+        if (isLocked(p)) continue;
+        const tab = tabOf(p); const text = tab ? tab.text : await folio.read(p); const next = fn(text); if (next === text) continue;
+        before.set(p, text); await writePageText(p, next);
+      }
+      const restore = async (m) => { for (const [p, t] of m) await writePageText(p, t); };
+      const after = new Map(); for (const p of before.keys()) after.set(p, tabOf(p)?.text ?? await folio.read(p));
+      S.treeSel.clear(); renderTree();
+      actions.push({ scope: S.workspace, label: `changed the icon of ${before.size} pages`, undo: () => restore(before), redo: () => restore(after) });
+      toast(tr('app.icon-set-n', { n: before.size }), { action: [tr('app.undo'), () => fileUndo('undo')] });
+      updateHistoryButtons();
+    } catch (e) { toast(e.message, { kind: 'error' }); }
+  };
+  openEmojiPicker(anchor, { onPick: (emoji) => apply((t) => setProp(t, 'icon', emoji, 'text')), onRemove: () => apply((t) => removeProp(t, 'icon')) });
+}
+/** write a page's text, through its tab when it is open (so the editor shows it) */
+async function writePageText(p, text) {
+  const tab = tabOf(p);
+  if (tab) { tab.text = text; if (S.active === p) setActiveText(text); if (!(await saveTab(tab))) throw new Error(tr('app.move-not-saved', { name: stem(p) })); }
+  else await folio.write(p, text);
+  if (docType(p) === 'md') notePageIcon(p, text);
 }
 function flatten(nodes, out = []) { for (const n of nodes) { if (n.type === 'file') out.push(n.path); else flatten(n.children, out); } return out; }
 
@@ -500,13 +609,13 @@ function renderTree() {
   const row = (n, depth) => {
     if (n.type === 'dir') {
       const open = S.expanded.has(n.path);
-      return `<div role="none"><button class="tree-row" type="button" role="treeitem" data-dir="${esc(n.path)}" aria-expanded="${open}" style="--depth:${depth}" draggable="true">
+      return `<div role="none"><button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-dir="${esc(n.path)}" aria-expanded="${open}"${S.treeSel.size ? ` aria-selected="${S.treeSel.has(n.path)}"` : ''} style="--depth:${depth}" draggable="true">
         <span class="twisty">${icons.chevron}</span><span class="glyph">${icons.folder}</span><span class="label">${esc(n.name)}</span></button>
         <div class="tree-children" role="group" ${open ? '' : 'hidden'}>${n.children.map((c) => row(c, depth + 1)).join('')}</div></div>`;
     }
     const ai = S.aiEdits.has(n.path) ? '<span class="ai-tag">' + tr('app.ai') + '</span>' : '';
-    return `<button class="tree-row" type="button" role="treeitem" data-file="${esc(n.path)}" aria-selected="${n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
-      <span class="twisty"></span><span class="glyph">${typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>`;
+    return `<button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-file="${esc(n.path)}" aria-selected="${S.treeSel.size ? S.treeSel.has(n.path) : n.path === S.active}" style="--depth:${depth}" draggable="true" title="${esc(n.path)}">
+      <span class="twisty"></span><span class="glyph${pageIcons.has(n.path) ? ' is-emoji' : ''}">${pageIcons.has(n.path) ? esc(pageIcons.get(n.path)) : typeIcon(docTypeAny(n.path))}</span><span class="label">${esc(stem(n.name))}</span>${ai}</button>`;
   };
   host.innerHTML = S.tree.map((n) => row(n, 0)).join('');
 }
@@ -660,7 +769,7 @@ async function saveTabNow(t) {
   if (t.text === t.saved) return true;
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
   const text = t.text, before = t.saved;
-  try { await folio.write(t.path, text); t.saved = text; assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
+  try { await folio.write(t.path, text); t.saved = text; if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
   catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
 }
 /** save every open tab before they go away (close folder, switch folder, reload, quit); when some write fails, ask before dropping the unsaved text */
@@ -789,6 +898,12 @@ function openMedia(src) {
   if (/^(https?|mailto):/i.test(src)) return folio.openExternal(src);
   const d = dirOf(S.active || ''); const rel = normalize(d ? `${d}/${decodeURI(src).replace(/^\.\//, '')}` : decodeURI(src));
   return folio.openFile(rel).catch((e) => toast(tr('app.could-not-open-rel-message', { rel: base(rel), message: e.message }), { kind: 'error' }));
+}
+/** Download (picture and media options): a copy of the file, saved where the person chooses */
+async function downloadMedia(src) {
+  if (!src || /^[a-z][\w+.-]*:/i.test(src)) return;
+  const d = dirOf(S.active || ''); let rel; try { rel = normalize(d ? `${d}/${decodeURI(src).replace(/^\.\//, '')}` : decodeURI(src)); } catch { return; }
+  try { const to = await folio.saveCopy(rel); if (to) toast(tr('app.media-saved', { name: base(to) })); } catch (e) { toast(tr('app.could-not-open-rel-message', { rel: base(rel), message: e.message }), { kind: 'error' }); }
 }
 /* [BREADCRUMB]: where this page sits in the workspace */
 function breadcrumbHtml(p) {
@@ -994,6 +1109,7 @@ function toggleFav(p) {
 }
 const quickOpen = (k) => S.settings[k] !== false;
 function renderQuick() {
+  renderPageHead();
   const favs = favList(); const recent = recents.list(100).filter((p) => S.files.includes(p) && !favs.includes(p)).slice(0, 5); // filtered first, so gone or starred pages leave room
   const row = (p, fav) => `<div class="quick-item" role="listitem"><button type="button" class="quick-open${p === S.active ? ' is-active' : ''}" data-open="${esc(p)}" title="${esc(p)}"${p === S.active ? ' aria-current="true"' : ''}><span class="quick-title">${esc(stem(p))}</span></button>${fav ? `<button type="button" class="icon-btn quick-act" data-unfav="${esc(p)}" aria-label="${esc(tr('app.fav-remove'))}" data-tip="${esc(tr('app.fav-remove'))}">${icons.close}</button>` : ''}</div>`;
   for (const [sec, key, list, fav] of [['favorites', 'showFavorites', favs, true], ['recents', 'showRecents', recent, false]]) {
@@ -1003,6 +1119,34 @@ function renderQuick() {
   }
 }
 const quickSoon = debounce(() => renderQuick(), 100);
+/* the page header (Notion's top bar): where the page sits, each folder clickable (shows it in the sidebar), and a star for
+   Favorites. Above the page in the Write view; the page itself never changes. */
+function renderPageHead() {
+  const host = $('#pane-rich'); if (!host) return;
+  let head = $('#page-head');
+  if (!head) {
+    head = document.createElement('nav'); head.id = 'page-head'; head.className = 'page-head'; head.setAttribute('aria-label', tr('app.page-location'));
+    const sc = host.querySelector('.rich-scroll'); if (!sc) return; sc.parentElement.insertBefore(head, sc);
+    head.addEventListener('click', (e) => {
+      const c = e.target.closest('[data-crumb-dir]'); if (c) return revealFolder(c.dataset.crumbDir);
+      if (e.target.closest('.page-star')) toggleFav(S.active);
+    });
+  }
+  const p = S.active; const show = !!p && docType(p) === 'md';
+  head.hidden = !show; if (!show) { head.replaceChildren(); return; }
+  const dirs = dirOf(p) ? dirOf(p).split('/') : [];
+  const crumbs = dirs.map((d, i) => `<li><button type="button" class="page-crumb" data-crumb-dir="${esc(dirs.slice(0, i + 1).join('/'))}" data-tip="${esc(tr('app.show-in-sidebar'))}">${esc(d)}</button></li>`);
+  const fav = isFav(p);
+  head.innerHTML = `<ol class="page-crumbs">${[`<li><button type="button" class="page-crumb" data-crumb-dir="" data-tip="${esc(tr('app.show-in-sidebar'))}">${esc(S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : '')}</button></li>`, ...crumbs, `<li><span class="page-crumb is-current" aria-current="page">${esc(stem(p))}</span></li>`].join('')}</ol>
+    <button type="button" class="icon-btn page-star" aria-pressed="${fav}" aria-label="${esc(tr(fav ? 'app.fav-remove' : 'app.fav-add'))}" data-tip="${esc(tr(fav ? 'app.fav-remove' : 'app.fav-add'))}">${fav ? icons.starFilled : icons.star}</button>`;
+}
+/** a folder from the page header: the sidebar opens with that folder expanded, scrolled to and focused */
+function revealFolder(dir) {
+  if (app.dataset.sidebar !== 'open') toggleSidebar();
+  if (dir) { const parts = dir.split('/'); for (let i = 1; i <= parts.length; i++) S.expanded.add(parts.slice(0, i).join('/')); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); }
+  const row = dir ? $(`#tree [data-dir="${CSS.escape(dir)}"]`) : $('#tree .tree-row');
+  row?.scrollIntoView({ block: 'nearest' }); row?.focus();
+}
 /* recently opened pages: one store for the search window and the sidebar's Recent list (subscribe with recents.onChange) */
 const recents = createRecents({ workspace: () => S.workspace });
 recents.onChange(() => quickSoon()); // opened, renamed, moved or deleted: the sidebar's Recent follows
@@ -1184,6 +1328,30 @@ async function runTemplateButton(b, pos) {
   applyTemplate(t, pos);
 }
 /* the card shown when you rest the pointer on a link: the start of the target, or the section it points at */
+/* Peek (Notion's side peek): Shift-click a page link to read that page in a panel beside this one; Open makes it the
+   current page, Escape or Close puts the panel away. Read-only: drawn like the Read view. */
+let peekFor = null, peekOpener = null;
+async function peekPage(name) {
+  const { target } = parseRef(name); const path = resolveTarget(target, S.files, S.active || '');
+  if (!path || docType(path) !== 'md') return path ? openRef(path, parseRef(name).part) : null;
+  let panel = $('#peek');
+  if (!panel) {
+    panel = document.createElement('aside'); panel.id = 'peek'; panel.className = 'peek'; panel.tabIndex = -1;
+    panel.innerHTML = `<div class="peek-head"><span class="peek-title"></span><button type="button" class="btn btn-quiet" data-peek="open">${esc(tr('app.open'))}</button><button type="button" class="icon-btn" data-peek="close" aria-label="${esc(tr('app.close'))}">${icons.close}</button></div><div class="peek-body prose"></div>`;
+    document.body.append(panel);
+    panel.addEventListener('click', (e) => { const a = e.target.closest('[data-peek]')?.dataset.peek; if (a === 'close') closePeek(); if (a === 'open') { const p = peekFor; closePeek(); openFile(p); } });
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); closePeek(); } });
+  }
+  peekFor = path; peekOpener = document.activeElement;
+  panel.setAttribute('aria-label', tr('app.peek-label', { name: stem(path) }));
+  panel.querySelector('.peek-title').textContent = stem(path);
+  const text = (await textOf(path)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').slice(0, 200000);
+  if (peekFor !== path) return;
+  const body = panel.querySelector('.peek-body'); body.innerHTML = render(text); hydrateBreadcrumbs(body, path);
+  for (const img of body.querySelectorAll('img')) { const s = document.createElement('span'); s.className = 'peek-img'; s.textContent = img.alt || tr('app.peek-picture'); img.replaceWith(s); } // pictures are not loaded here (paths are relative to that page; web pictures need consent)
+  panel.hidden = false; panel.focus();
+}
+function closePeek() { const p = $('#peek'); if (!p || p.hidden) return; p.hidden = true; peekFor = null; peekOpener?.focus?.(); }
 async function previewHtml(name) {
   const { target, part } = parseRef(name);
   const path = resolveTarget(target, S.files, S.active || '');
@@ -1220,9 +1388,15 @@ function renderOutline() {
   if (activeTab()?.path !== blPath) renderBacklinks();
 }
 let blSeq = 0, blPath = null;
+/* Settings → Backlinks on the page: expanded | count (default) | off */
+const pageBacklinkMode = () => (['expanded', 'count', 'off'].includes(S.settings.pageBacklinks) ? S.settings.pageBacklinks : 'count');
+/** one row per page that links here (the dock lists every reference; the page shows pages) */
+function dedupeBacklinks(bl) { const seen = new Map(); for (const b of bl) if (b.path !== S.active && !seen.has(b.path)) seen.set(b.path, { path: b.path, name: stem(b.path), line: b.line, ref: b.ref }); return [...seen.values()]; }
 const backlinksSoon = debounce(() => renderBacklinks(), 600);
 async function renderBacklinks() {
-  const t = activeTab(); const seq = ++blSeq; if (!t) return; blPath = t.path;
+  const t = activeTab(); const seq = ++blSeq; if (!t) return;
+  if (blPath !== t.path) rich?.setBacklinks?.(null); // the last page's list never shows on this one while the new one loads
+  blPath = t.path;
   const [bl, broken, mentions] = await Promise.all([folio.backlinks(t.path).catch(() => []), folio.brokenLinks(t.path).catch(() => []), folio.unlinked(t.path).catch(() => [])]);
   if (seq !== blSeq) return;
   renderUnlinked(mentions);
@@ -1235,6 +1409,7 @@ async function renderBacklinks() {
     ...(bl.length ? [{ head: tr('app.linked-from') }, ...bl.map((b) => ({ label: `${stem(b.path)}: ${b.ref}`, run: () => openFile(b.path, { line: b.line }) }))] : []),
     ...(broken.length ? [{ head: tr('app.broken-references-here') }, ...broken.map((b) => ({ label: tr('app.line-line-ref', { line: b.line, ref: b.ref }), run: () => openFile(t.path, { line: b.line }) }))] : []),
   ]);
+  if (richTab === t) rich?.setBacklinks?.(dedupeBacklinks(bl), pageBacklinkMode());
   const box = $('#broken-links'); box.hidden = !broken.length;
   box.innerHTML = broken.length ? `<b>${tr('app.broken-references', { n: broken.length })}</b>${broken.map((b) => { const nm = /^\[\[([^\]|#]+)\]\]$/.exec(b.ref)?.[1]?.trim(); return `<span class="broken-row"><a href="#" data-bl="${esc(t.path)}" data-bl-line="${b.line}">${esc(tr('app.line-line-ref', { line: b.line, ref: b.ref }))}</a>${nm && !/\.\w{2,5}$/.test(nm) ? `<button type="button" class="btn btn-quiet" data-create-page="${esc(nm)}">${tr('app.create-page')}</button>` : ''}</span>`; }).join('')}` : '';
 }
@@ -1409,6 +1584,7 @@ function updateStart() {
     <button type="button" class="start-card start-more" data-start="import">${icons.upload || icons.plus || ''}<span class="start-name">${tr('app.import')}</span><span class="start-sub">${tr('app.word-or-html')}</span></button></div>`;
 }
 function renderStatus() {
+  renderPageHead();
   updateStart();
   if (app.dataset.dock === 'info') infoSoon();
   const t = activeTab();
@@ -1687,21 +1863,39 @@ async function duplicatePath(p, isDir) {
   } catch (e) { toast(e.message, { kind: 'error' }); }
 }
 /** Turn into page: the blocks become a new page next to this one (named after the first heading or line), a [[link]] replaces them */
-async function turnIntoPage(md, apply) {
-  if (!S.active || !S.workspace) return;
+/** the name and file of a page made from blocks: the first heading or line, numbered when taken (also by `extra` names) */
+function pageFromBlocks(md, extra = []) {
   const lines = md.split('\n'); const first = lines.find((l) => l.trim()) || '';
   const head = /^#{1,6}\s+(.+)$/.exec(first.trim());
-  let title = (head ? head[1] : first).replace(/^[>*_`~\-\s#]+/, '').replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+  let title = (head ? head[1] : first).replace(/\[\^[^\]\s]+\]|\^\[[^\]]*\]/g, '').replace(/^[>*_`~\-\s#]+/, '').replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[.\s]+$/, ''); // a trailing dot is not part of a file name on Windows
   if (!title) title = tr('app.untitled-page');
-  const dir = dirOf(S.active); const taken = (n) => S.files.some((f) => f.toLowerCase() === ((dir ? dir + '/' : '') + n + '.md').toLowerCase());
+  const dir = dirOf(S.active); const taken = (n) => [...S.files, ...extra].some((f) => f.toLowerCase() === ((dir ? dir + '/' : '') + n + '.md').toLowerCase());
   let name = title, i = 2; while (taken(name)) name = `${title} ${i++}`;
-  const file = (dir ? dir + '/' : '') + name + '.md';
+  return { name, file: (dir ? dir + '/' : '') + name + '.md', text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}` };
+}
+async function turnIntoPage(md, apply) {
+  if (!S.active || !S.workspace) return;
+  const { name, file, text } = pageFromBlocks(md);
   try {
-    const p = await folio.create(file, head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}`);
+    const p = await folio.create(file, text);
     if (!apply(name)) { await trashRaw(p).catch(() => {}); await refreshTree(); return toast(tr('app.turn-into-page-failed'), { kind: 'error' }); }
     await refreshTree();
     toast(tr('app.turned-into-page', { name }), { action: [tr('app.open'), () => openFile(p)] });
   } catch (e) { toast(e.message, { kind: 'error' }); }
+}
+/** one page per block: every file is made first; the blocks are replaced only if all of them exist and the page is unchanged */
+async function turnIntoPages(mds, apply) {
+  if (!S.active || !S.workspace) return;
+  const made = [];
+  try {
+    for (const md of mds) { const pg = pageFromBlocks(md, made.map((m) => m.file)); made.push({ ...pg, path: await folio.create(pg.file, pg.text) }); }
+    if (!apply(made.map((m) => m.name))) throw new Error(tr('app.turn-into-page-failed'));
+    await refreshTree();
+    toast(tr('app.turned-into-pages', { n: made.length }));
+  } catch (e) {
+    for (const m of made) if (m.path) await trashRaw(m.path).catch(() => {});
+    await refreshTree(); toast(e.message, { kind: 'error' });
+  }
 }
 function allDirs(nodes = S.tree || [], out = []) { for (const n of nodes) if (n.type === 'dir') { out.push(n.path); allDirs(n.children, out); } return out; }
 /** Move to…: the quick switcher, listing the folders the item can go to */
@@ -2080,12 +2274,31 @@ function activityHtml() {
 }
 
 /* ============ settings sheet ============ */
+/* Settings search (Notion): rows whose title, help or section name contain every word typed stay; empty sections hide.
+   Sections drawn later (optional features, chat) are filtered as they appear. */
+function bindSettingsSearch(d) {
+  const input = $('#settings-search', d), body = $('#settings-body', d); if (!input || !body) return;
+  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const apply = () => {
+    const words = norm(input.value).split(/\s+/).filter(Boolean); let any = false;
+    for (const g of body.querySelectorAll('.group')) {
+      const head = norm(g.querySelector('h3')?.textContent || ''); let shown = 0;
+      for (const r of g.querySelectorAll('.row')) { const text = head + ' ' + norm(r.textContent + ' ' + [...r.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' ')); const ok = words.every((w) => text.includes(w)); r.hidden = !ok; if (ok) shown++; }
+      g.hidden = words.length > 0 && !shown && !words.every((w) => head.includes(w)); if (!g.hidden) any = true;
+    }
+    $('#settings-none', d).hidden = any || !words.length;
+  };
+  input.addEventListener('input', apply);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; apply(); } });
+  new MutationObserver(() => { if (input.value) apply(); }).observe(body, { childList: true, subtree: true });
+}
 function openSettings(which) {
   const s = S.settings;
   const d = $('#sheet-settings');
   d.innerHTML = `
     <div class="sheet-head"><div><h2 id="settings-title">${tr('app.settings-2')}</h2><p>${tr('app.saved-on-this-computer')}</p></div><button class="icon-btn" type="button" data-close-sheet aria-label="${tr('app.close')}">${icons.close}</button></div>
-    <div class="sheet-body">
+    <div class="settings-search"><input class="input" type="search" id="settings-search" autocomplete="off" spellcheck="false" placeholder="${esc(tr('app.settings-search'))}" aria-label="${esc(tr('app.settings-search'))}" aria-controls="settings-body"><p class="settings-none" id="settings-none" role="status" hidden>${esc(tr('app.settings-none'))}</p></div>
+    <div class="sheet-body" id="settings-body">
       <section class="group"><h3>${tr('app.appearance')}</h3><div class="rows">
         <div class="row"><div class="row-main"><label class="row-title" for="set-theme">${tr('app.theme')}</label></div>
           <select class="select" id="set-theme" data-setting="theme"><option value="system">${tr('app.match-system')}</option><option value="light">${tr('app.light')}</option><option value="dark">${tr('app.dark')}</option></select></div>
@@ -2103,9 +2316,13 @@ function openSettings(which) {
           <label class="switch"><input type="checkbox" role="switch" id="set-page-full" data-setting="pageFullWidth" aria-labelledby="set-page-full-l"></label></div>
         <div class="row"><div class="row-main"><label class="row-title" for="set-date">${esc(tr('date.setting'))}</label><span class="row-sub">${esc(tr('date.setting-hint'))}</span></div>
           <select class="select" id="set-date" data-setting="dateStyle">${DATE_STYLES.map((k) => `<option value="${k}">${esc({ relative: tr('date.style-relative'), full: tr('date.style-full'), short: tr('date.style-short'), dmy: tr('date.style-dmy'), mdy: tr('date.style-mdy'), iso: tr('date.style-iso') }[k])} · ${esc(formatDay(todayKey(), { style: k, lang: locale() }))}</option>`).join('')}</select></div>
+        <div class="row"><div class="row-main"><label class="row-title" for="set-week">${esc(tr('date.week-start'))}</label><span class="row-sub">${esc(tr('date.week-start-hint'))}</span></div>
+          <select class="select" id="set-week" data-setting="weekStart">${WEEK_STARTS.map((k) => `<option value="${k}">${esc({ auto: tr('date.week-auto'), monday: tr('date.week-monday'), sunday: tr('date.week-sunday'), saturday: tr('date.week-saturday') }[k])}</option>`).join('')}</select></div>
       </div></section>
       <section class="group"><h3>${tr('app.writing')}</h3><div class="rows">
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.load-remote-images-always')}</span><span class="row-sub">${tr('app.load-remote-images-always-help')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="remoteImages" ${s.remoteImages ? 'checked' : ''} aria-label="${tr('app.load-remote-images-always')}"></label></div>
+        <div class="row"><div class="row-main"><label class="row-title" for="set-backlinks">${esc(tr('app.page-backlinks'))}</label><span class="row-sub">${esc(tr('app.page-backlinks-hint'))}</span></div>
+          <select class="select" id="set-backlinks" data-setting="pageBacklinks"><option value="expanded">${esc(tr('app.page-backlinks-expanded'))}</option><option value="count">${esc(tr('app.page-backlinks-count'))}</option><option value="off">${esc(tr('app.page-backlinks-off'))}</option></select></div>
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.check-spelling')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="spellcheck" ${s.spellcheck ? 'checked' : ''} aria-label="${tr('app.check-spelling')}"></label></div>
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.smart-quotes-and-dashes')}</span><span class="row-sub">${tr('app.typing-becomes-in-the-write-view')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="smartTypography" ${s.smartTypography !== false ? 'checked' : ''} aria-label="${tr('app.smart-quotes-and-dashes')}"></label></div>
       </div></section>
@@ -2122,8 +2339,9 @@ function openSettings(which) {
           <input class="input" id="set-port" type="text" inputmode="numeric" name="port" autocomplete="off" value="${s.mcpPort}" style="width:7rem" aria-describedby="port-help"></div>
       </div></section>
     </div>`;
-  $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-page-font', d).value = s.pageFont || ''; $('#set-page-small', d).checked = s.pageSmallText === true; $('#set-page-full', d).checked = s.pageFullWidth === true; $('#set-date', d).value = s.dateStyle || 'relative';
+  $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-page-font', d).value = s.pageFont || ''; $('#set-page-small', d).checked = s.pageSmallText === true; $('#set-page-full', d).checked = s.pageFullWidth === true; $('#set-date', d).value = s.dateStyle || 'relative'; $('#set-week', d).value = s.weekStart || 'auto'; $('#set-backlinks', d).value = pageBacklinkMode();
   if (!d.open) d.showModal();
+  bindSettingsSearch(d);
   $(`#${document.activeElement?.id && d.contains(document.activeElement) ? document.activeElement.id : 'set-theme'}`, d)?.focus();
   paintUpdates();
   chatMod().then(({ m }) => m.renderSettings($('#set-chat', d), { folio, toast })).then(() => { $('#set-chat', d).removeAttribute('aria-busy'); if (which === 'chat') $('#set-chat', d).scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
@@ -2494,7 +2712,7 @@ function openPalette(mode = 'commands', move = null) {
   pal = { mode, items: [], sel: 0, opener: document.activeElement, move };
   const input = $('#palette-input');
   input.value = mode === 'commands' ? '>' : '';
-  input.placeholder = mode === 'move' ? tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) }) : tr(mode === 'commands' ? 'app.type-a-command' : 'app.go-to-note');
+  input.placeholder = mode === 'move' ? (move.list ? tr('app.move-n-to', { n: move.list.length }) : tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) })) : tr(mode === 'commands' ? 'app.type-a-command' : 'app.go-to-note');
   $('#palette-hint').textContent = mode === 'move' ? tr('app.move-to-hint') : mode === 'commands' ? 'Delete the > to search notes instead.' : 'Type > for commands.';
   $('#palette').hidden = false;
   $$('#app, .toasts').forEach((e) => (e.inert = true));
@@ -2507,12 +2725,12 @@ function updatePalette() {
   const isCmd = pal.mode !== 'move' && raw.startsWith('>');
   const q = isCmd ? raw.slice(1).trim() : raw.trim();
   if (pal.mode === 'move') {
-    const { p, isDir } = pal.move; const root = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : tr('app.workspace-folder');
-    const dirs = ['', ...allDirs()].filter((d) => d !== dirOf(p) && !(isDir && (d === p || d.startsWith(p + '/'))));
+    const list = pal.move.list || [pal.move]; const { p, isDir } = list[0]; const root = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : tr('app.workspace-folder');
+    const dirs = ['', ...allDirs()].filter((d) => (pal.move.list || d !== dirOf(p)) && !list.some((x) => x.isDir && (d === x.p || d.startsWith(x.p + '/'))));
     pal.items = dirs.map((d) => ({ d, label: d || root, f: q ? fuzzy(q, d || root) : { score: 0, marks: [] } })).filter((x) => x.f)
       .sort((a, b) => b.f.score - a.f.score).slice(0, 80)
       .map(({ d, label, f }) => ({ html: `${icons.folder}<span class="palette-title">${highlight(label, f.marks)}</span>${d ? '' : `<span class="palette-sub">${esc(tr('app.top-of-the-folder'))}</span>`}`,
-        run: () => { if (d) S.expanded.add(d); return movePath(p, (d ? d + '/' : '') + base(p), isDir); } }));
+        run: () => { if (d) S.expanded.add(d); return pal.move.list ? moveMany(list, d) : movePath(p, (d ? d + '/' : '') + base(p), isDir); } }));
   } else if (isCmd) {
     pal.items = COMMANDS.map((c) => ({ c, f: fuzzy(q, c.title) || (c.en && c.en !== c.title ? fuzzy(q, c.en) : null) })).filter((x) => x.f).sort((a, b) => b.f.score - a.f.score)
       .map(({ c, f }) => ({ html: `<span class="palette-title">${highlight(c.title, f.marks)}</span>${c.key ? `<kbd>${esc(keyLabel(c.key))}</kbd>` : ''}`, run: c.run }));
@@ -2947,6 +3165,9 @@ function bindChrome() {
   const tree = $('#tree');
   tree.addEventListener('click', (e) => {
     const f = e.target.closest('[data-file]'), d = e.target.closest('[data-dir]');
+    const row = f || d;
+    if (row && (e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); return pickRow(row, e.shiftKey); } // several pages: Ctrl/⌘ adds, Shift adds a range (Notion)
+    if (S.treeSel.size) { S.treeSel.clear(); renderTree(); }
     if (f) openFile(f.dataset.file).catch((er) => toast(er.message, { kind: 'error' }));
     else if (d) { const p = d.dataset.dir; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); $(`[data-dir="${CSS.escape(p)}"]`)?.focus(); }
   });
@@ -2954,6 +3175,9 @@ function bindChrome() {
     const f = e.target.closest('[data-file]'), d = e.target.closest('[data-dir]');
     e.preventDefault();
     const at = { x: e.clientX, y: e.clientY };
+    const hit = (f || d) && (f ? f.dataset.file : d.dataset.dir);
+    if (hit && S.treeSel.size > 1 && S.treeSel.has(hit)) return showMenu(null, bulkMenuItems(), at);
+    if (hit && S.treeSel.size && !S.treeSel.has(hit)) { S.treeSel.clear(); renderTree(); }
     if (f) { const p = f.dataset.file; showMenu(null, [
       { label: tr('app.open'), run: () => openFile(p) }, '-',
       { label: tr('app.duplicate'), run: () => duplicatePath(p, false) },
@@ -2984,6 +3208,8 @@ function bindChrome() {
     else if (e.key === 'ArrowRight' && el.dataset.dir && !S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
     else if (e.key === 'ArrowLeft' && el.dataset.dir && S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
     else if (e.key === 'F2' || (e.key === 'Enter' && S.platform === 'darwin' && el.dataset.file && !e.metaKey)) { e.preventDefault(); renamePath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
+    else if (e.key === 'Escape' && S.treeSel.size) { e.preventDefault(); S.treeSel.clear(); renderTree(); el.focus(); }
+    else if (((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') && S.treeSel.size > 1) { e.preventDefault(); bulkTrash(); }
     else if ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') { e.preventDefault(); trashPath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
   });
   // drag to move
@@ -3110,6 +3336,8 @@ function bindChrome() {
     if (k === 'spellcheck') editor.setSpellcheck(v);
     if (k === 'remoteImages') allowRemote(null);
     if (k === 'dateStyle') { datePrefs.style = v; rich.refreshDecorations?.(); renderPreview(); }
+    if (k === 'pageBacklinks') { blPath = null; renderBacklinks(); }
+    if (k === 'weekStart') datePrefs.weekStart = v; // the next calendar that opens starts on the chosen day
     if (k === 'language') { setLocale(v); location.reload(); }
     if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); }
   });

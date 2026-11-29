@@ -5,7 +5,9 @@ import dns from 'node:dns';
 /** true for loopback, private, link-local, unspecified and unique-local addresses (IPv4, IPv6 and IPv4-mapped IPv6) */
 export function isPrivateAddress(ip) {
   let a = String(ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
-  const mapped = a.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/); if (mapped) a = mapped[1];
+  const mapped = a.match(/^::(?:ffff:)?(\d+\.\d+\.\d+\.\d+)$/); if (mapped) a = mapped[1];
+  const hex = a.match(/^::(?:ffff:)?([0-9a-f]{1,4}):([0-9a-f]{1,4})$/); // IPv4-mapped or -compatible written in hex (URL parsing gives [::ffff:7f00:1])
+  if (hex) { const hi = parseInt(hex[1], 16), lo = parseInt(hex[2], 16); a = [hi >> 8, hi & 255, lo >> 8, lo & 255].join('.'); }
   if (net.isIPv4(a)) {
     const [p, q] = a.split('.').map(Number);
     return p === 0 || p === 10 || p === 127 || (p === 169 && q === 254) || (p === 172 && q >= 16 && q <= 31) || (p === 192 && q === 168) || (p === 100 && q >= 64 && q <= 127) || p >= 224;

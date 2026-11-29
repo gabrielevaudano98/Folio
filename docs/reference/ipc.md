@@ -13,6 +13,8 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `closeWorkspace` | request | `workspace:close` | `src/main/main.js` |
 | `reveal` | request | `workspace:reveal` | `src/main/main.js` |
 | `tree` | request | `fs:tree` | `src/main/main.js` |
+| `fetchBookmark` | request | `bookmark:fetch` | `src/main/main.js` |
+| `pageIcons` | request | `fs:page-icons` | `src/main/main.js` |
 | `list` | request | `fs:list` | `src/main/main.js` |
 | `read` | request | `fs:read` | `src/main/main.js` |
 | `info` | request | `fs:info` | `src/main/main.js` |
@@ -50,6 +52,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `assetsUsage` | request | `assets:usage` | `src/main/main.js` |
 | `assetsMigrate` | request | `assets:migrate` | `src/main/main.js` |
 | `openFile` | request | `shell:open-file` | `src/main/main.js` |
+| `saveCopy` | request | `fs:save-copy` | `src/main/main.js` |
 | `fetchTemplate` | request | `templates:fetch` | `src/main/main.js` |
 | `importTemplateFiles` | request | `templates:import-files` | `src/main/main.js` |
 | `pickOffice` | request | `fs:pick-office` | `src/main/main.js` |

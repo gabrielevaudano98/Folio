@@ -23,6 +23,8 @@ import { buildServer, runTool, TOOLS } from './mcp-tools.js';
 import { startQa, pollQa, stopQa } from './qa.js';
 import { mayUse } from './permissions.js';
 import { assertPublicHost } from './netguard.js';
+import { fetchBookmark } from './bookmark.js';
+import { pageIconOf } from '../renderer/page-icon-of.js';
 import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
 import { createSheetsEngine } from './sheets-engine.js';
@@ -56,7 +58,7 @@ const defaults = {
   workspace: null, recent: [], lastFile: null, mode: 'edit', theme: 'system', fontSize: 16,
   lineWidth: 72, spellcheck: true, smartTypography: true, mcpEnabled: true, mcpPort: 47321, allowWrite: true, remoteImages: false,
   token: crypto.randomBytes(24).toString('hex'), showOutline: true, sidebar: true,
-  language: 'en', dateStyle: 'relative', lockedPages: {}, reminderStates: {}, remindersSeen: {}, favorites: {}, pageFont: '', pageSmallText: false, pageFullWidth: false, autoUpdate: false,
+  language: 'en', dateStyle: 'relative', weekStart: 'auto', lockedPages: {}, reminderStates: {}, remindersSeen: {}, favorites: {}, pageFont: '', pageSmallText: false, pageFullWidth: false, autoUpdate: false,
   templateGallery: 'https://raw.githubusercontent.com/gabrielevaudano98/folio/main/community/templates/index.json',
 };
 let settings = { ...defaults };
@@ -309,6 +311,22 @@ h('workspace:open', async (dir) => {
 h('workspace:close', async () => { await setWorkspace(null); return true; });
 h('workspace:reveal', (rel) => shell.showItemInFolder(rel ? notes.resolve(rel) : notes.root()));
 h('fs:tree', () => notes.tree());
+/* a bookmark's title and description, only when the person asks; an in-memory session, so no cookie of any other page is sent */
+let bookmarkSession = null;
+h('bookmark:fetch', (url) => fetchBookmark(url, { fetcher: (u, o) => (bookmarkSession ||= session.fromPartition('folio-bookmarks', { cache: false })).fetch(u, o) }));
+/* page icons for the sidebar (front matter `icon:`): only the first 2 KB of each page is read, a few pages at a time */
+h('fs:page-icons', async (rels) => {
+  const out = {}; const list = (Array.isArray(rels) ? rels : []).filter((r) => typeof r === 'string' && /\.(md|markdown|mdx)$/i.test(r)).slice(0, 5000);
+  for (let i = 0; i < list.length; i += 16) {
+    await Promise.all(list.slice(i, i + 16).map(async (rel) => {
+      let fh; try {
+        fh = await fs.open(notes.resolve(rel), 'r'); const buf = Buffer.alloc(2048); const { bytesRead } = await fh.read(buf, 0, 2048, 0);
+        const icon = pageIconOf(buf.toString('utf8', 0, bytesRead)); if (icon) out[rel] = icon;
+      } catch {} finally { await fh?.close().catch(() => {}); }
+    }));
+  }
+  return out;
+});
 h('fs:read', (rel) => notes.read(rel));
 h('fs:info', async (rel) => { const st = await fs.stat(notes.resolve(rel)).catch(() => null); return st ? { size: st.size, mtimeMs: st.mtimeMs, birthtimeMs: st.birthtimeMs } : null; });
 // opts.expect: write only if the file still holds exactly that text, compared by writeAtomic as its last step before the
@@ -506,6 +524,14 @@ h('templates:import-files', async () => {
   const out = [];
   for (const f of r.filePaths.slice(0, 50)) { const st = await fs.stat(f); if (st.size > TEMPLATE_MAX) continue; out.push({ name: path.basename(f).replace(/\.(md|markdown|txt)$/i, ''), text: await fs.readFile(f, 'utf8') }); }
   return out;
+});
+/* Download in a picture's or media file's options: a copy of a workspace file, where the person chooses (FOLIO_EXPORT_DIR in tests) */
+h('fs:save-copy', async (rel) => {
+  const abs = notes.resolve(rel, { allowAsset: true }); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.');
+  const name = path.basename(abs).replace(/^[0-9a-f]{8}-(?=.)/, '');
+  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, name) } : await dialog.showSaveDialog(win, { defaultPath: name });
+  if (r.canceled || !r.filePath) return null;
+  await fs.copyFile(abs, r.filePath); return r.filePath;
 });
 h('shell:open-file', async (rel) => { const abs = notes.resolve(rel, { allowAsset: true }); if (!mayOpenWithSystem(abs)) throw new Error('Folio opens documents and media only, not programs or scripts.'); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.'); const err = await shell.openPath(abs); if (err) throw new Error(err); return true; });
 h('clipboard:write', (text) => clipboard.writeText(text));
