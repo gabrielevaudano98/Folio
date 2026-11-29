@@ -10,7 +10,8 @@ const display = process.env.FOLIO_SKIP_UI !== '1' && (process.platform !== 'linu
 const enabled = { always: true, ui: display, visual: display && process.platform === 'linux' };
 
 // [file, optional argument, kind]. Kinds: always, ui (needs a display), visual (Linux with a display).
-const STEPS = [
+const KINDS = ['always', 'ui', 'visual'];
+const RAW = [
   ['dist/test/formats.test.mjs'],
   ['dist/test/sheets.test.mjs'],
   ['dist/test/fql.test.mjs'],
@@ -119,9 +120,11 @@ const STEPS = [
   ['test/search-ui.test.mjs', 'ui'],
   ['test/smoke.test.mjs', 'ui'],
 ];
+// ['file', 'kind'] and ['file', 'argument', 'kind'] both work; every step becomes [file, argument | undefined, kind]
+const STEPS = RAW.map(([f, a, k]) => (k === undefined && KINDS.includes(a) && a !== 'always' ? [f, undefined, a] : [f, a, k ?? 'always']));
 
 const [shard, shards] = (process.env.FOLIO_SHARD || '1/1').split('/').map(Number);
-if (!(shards >= 1 && shard >= 1 && shard <= shards)) throw new Error(`FOLIO_SHARD must look like 2/4, got ${process.env.FOLIO_SHARD}`);
+if (!(Number.isInteger(shard) && Number.isInteger(shards) && shards >= 1 && shard >= 1 && shard <= shards)) throw new Error(`FOLIO_SHARD must look like 2/4, got ${process.env.FOLIO_SHARD}`);
 const mine = STEPS.map((s, i) => [s, i]).filter(([, i]) => i % shards === shard - 1).map(([s]) => s);
 if (process.env.FOLIO_LIST === '1') { for (const [f, a = '', k = ''] of mine) console.log(f, a, k); process.exit(0); }
 
