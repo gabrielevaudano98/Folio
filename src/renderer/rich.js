@@ -27,7 +27,7 @@ import { Placeholder } from '@tiptap/extensions';
 import { BubbleMenu } from '@tiptap/extension-bubble-menu';
 import { icons } from './icons.js';
 import CodeBlock from '@tiptap/extension-code-block';
-import { Plugin, PluginKey, NodeSelection, TextSelection, EditorState } from '@tiptap/pm/state';
+import { Plugin, PluginKey, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Fragment } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { renderMermaid, hydrateCharts, render } from './markdown.js';
@@ -63,23 +63,41 @@ function highlightRanges(code, lang) {
   if (hlCache.size > 400) hlCache.clear();
   hlCache.set(key, ranges); return ranges;
 }
+// a page with more top-level blocks than this lays out only what is on screen (CSS content-visibility on .rich-large):
+// at 400 sections (about 2,000 blocks) laying out every block cost a 30 ms reflow per keystroke and most of the open
+const LARGE_BLOCKS = 600;
 const CodeHighlight = Extension.create({
   name: 'codeHighlight',
   addProseMirrorPlugins() {
+    const blockDeco = (n, pos, deco) => {
+      const lang = (n.attrs.language || '').toLowerCase();
+      if (!lang || VISUAL.includes(lang) || !hljs.getLanguage(lang) || n.content.size > 60000) return;
+      for (const [a, b, cls] of highlightRanges(n.textContent, lang)) deco.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: cls }));
+    };
     const build = (doc) => {
       const deco = [];
-      doc.descendants((n, pos) => {
+      doc.descendants((n, pos) => { if (n.type.name !== 'codeBlock') return true; blockDeco(n, pos, deco); return false; });
+      return DecorationSet.create(doc, deco);
+    };
+    // an edit re-highlights only the code blocks it touched: the rest of the set is mapped (a keystroke in a long page
+    // used to walk every block)
+    const update = (tr, old) => {
+      let from = Infinity, to = -Infinity;
+      tr.mapping.maps.forEach((map, i) => map.forEach((_s, _e, ns, ne) => { const rest = tr.mapping.slice(i + 1); from = Math.min(from, rest.map(ns, -1)); to = Math.max(to, rest.map(ne, 1)); }));
+      let set = old.map(tr.mapping, tr.doc);
+      if (from > to) return set;
+      from = Math.max(0, from); to = Math.min(tr.doc.content.size, to);
+      tr.doc.nodesBetween(from, to, (n, pos) => {
         if (n.type.name !== 'codeBlock') return true;
-        const lang = (n.attrs.language || '').toLowerCase();
-        if (!lang || VISUAL.includes(lang) || !hljs.getLanguage(lang) || n.content.size > 60000) return false;
-        for (const [a, b, cls] of highlightRanges(n.textContent, lang)) deco.push(Decoration.inline(pos + 1 + a, pos + 1 + b, { class: cls }));
+        const deco = []; blockDeco(n, pos, deco);
+        set = set.remove(set.find(pos, pos + n.nodeSize)).add(tr.doc, deco);
         return false;
       });
-      return DecorationSet.create(doc, deco);
+      return set;
     };
     return [new Plugin({
       key: HL,
-      state: { init: (_, st) => build(st.doc), apply: (tr, old) => (tr.docChanged ? build(tr.doc) : old) },
+      state: { init: (_, st) => build(st.doc), apply: (tr, old) => (tr.docChanged ? update(tr, old) : old) },
       props: { decorations: (st) => HL.getState(st) },
     })];
   },
@@ -241,7 +259,11 @@ const Decorate = Extension.create({
         deco.push(Decoration.widget(from, () => chipEl(`rich-chip ${cls}`, label, { ...data, 'data-from': from, 'data-to': to }), { side: 1, key: `chip:${from}:${to}:${cls}:${label}`, ignoreSelection: true }));
         return true;
       };
-      doc.descendants((n, pos) => {
+      // the parent and the end of its content come from the walk itself: resolving each text node's position cost two
+      // tree searches per node, most of a keystroke's time on a long page
+      let blockEnd = -1;
+      doc.descendants((n, pos, parent) => {
+        if (n.isTextblock) blockEnd = pos + n.nodeSize - 1;
         if (n.type.name === 'paragraph' && n.childCount === 1 && n.firstChild.isText && opts.preview) {
           const em = /^!\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]$/.exec(n.firstChild.text.trim());
           if (em) deco.push(Decoration.widget(pos + n.nodeSize, () => embedCard(em[1], opts), { side: -1, key: 'embed:' + em[1] + ':' + opts.version?.() }));
@@ -255,9 +277,9 @@ const Decorate = Extension.create({
           }
         }
         if (n.isText) {
-          const code = n.marks.some((mk) => mk.type.name === 'code') || doc.resolve(pos).parent.type.spec.code; // inline code and code blocks stay literal
+          const code = n.marks.some((mk) => mk.type.name === 'code') || parent.type.spec.code; // inline code and code blocks stay literal
           const bid = /\s\^[A-Za-z0-9-]+\s*$/.exec(n.text);
-          if (bid && pos + n.nodeSize === doc.resolve(pos).end()) deco.push(Decoration.inline(pos + bid.index, pos + n.text.length, { class: 'rich-block-id', title: tr('rich.block-id-links-like-note-id-point-here') }));
+          if (bid && pos + n.nodeSize === blockEnd) deco.push(Decoration.inline(pos + bid.index, pos + n.text.length, { class: 'rich-block-id', title: tr('rich.block-id-links-like-note-id-point-here') }));
           const re = /\[\[([^\]\n]+)\]\]/g; let m;
           while ((m = re.exec(n.text))) {
             const embed = n.text[m.index - 1] === '!';
@@ -1446,7 +1468,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   const ACTIVE = { bold: 'bold', italic: 'italic', underline: 'underline', strike: 'strike', highlight: 'highlight', code: 'code', link: 'link', linkInline: 'link', bullet: 'bulletList', ordered: 'orderedList', task: 'taskList', quote: 'blockquote', codeblock: 'codeBlock', superscript: 'superscript', subscript: 'subscript', hiddenComment: 'hiddenComment', colour: 'folioColor', inlineMath: 'inlineMath', blockMath: 'blockMath' };
   const ALIGN_BTN = { alignLeft: null, alignCenter: 'center', alignRight: 'right', alignJustify: 'justify' };
   function syncToolbar() {
-    host.classList.toggle('rich-large', editor.state.doc.childCount > 2500); // very long pages: blocks off screen are not laid out (CSS content-visibility), which keeps typing quick
+    host.classList.toggle('rich-large', editor.state.doc.childCount > LARGE_BLOCKS);
     for (const b of host.querySelectorAll('.rb[data-cmd]')) {
       const n = ACTIVE[b.dataset.cmd];
       if (n) b.setAttribute('aria-pressed', String(editor.isActive(n)));
@@ -1518,13 +1540,19 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       silent = true;
       try {
         model = codec.load(md);
+        host.classList.toggle('rich-large', (model.json.content?.length || 0) > LARGE_BLOCKS); // before the first layout
+        // the front matter lives outside the editor's history, so an outside change to it starts a fresh history
+        if (model.fm !== oldFm) keepHistory = false;
         editor.commands.setContent(model.json, { emitUpdate: false });
+        // a loaded document starts with a clean history, so Undo never reaches into the previous tab. Only the history
+        // plugin starts over (taken out and put back: reconfigure keeps every other plugin's state); a fresh state ran
+        // every plugin's full-document pass (highlighting, decorations) a second time when a long page opened
+        if (!keepHistory) {
+          const st = editor.state, hist = st.plugins.filter((p) => p.key.startsWith('history$'));
+          editor.view.updateState(st.reconfigure({ plugins: st.plugins.filter((p) => !hist.includes(p)) }).reconfigure({ plugins: st.plugins }));
+        }
         codec.bind(model, editor.state.doc);
       } finally { silent = false; }
-      // the front matter lives outside the editor's history, so an outside change to it starts a fresh history
-      if (model.fm !== oldFm) keepHistory = false;
-      // a loaded document starts with a clean history, so Undo never reaches into the previous tab
-      if (!keepHistory) { const st = editor.state; editor.view.updateState(EditorState.create({ schema: st.schema, doc: st.doc, plugins: st.plugins })); }
       host.querySelector('.rich-scroll').scrollTop = 0;
       props.render(); review.render(); applyAppearance();
       syncToolbar();
