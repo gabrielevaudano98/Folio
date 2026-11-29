@@ -959,6 +959,9 @@ async function devShot(w) {
         console.log('js', JSON.stringify({ metrics: m, totalMB: m.reduce((n, x) => n + x.mb, 0) }));
       }
       if (s.diskWrite) fss.writeFileSync(s.diskWrite.path, s.diskWrite.text); // another program writes a file (tests)
+      // wait, in the main process, for a file the test writes: the steps never run ahead of the test, even when a script
+      // in the page fails or the page reloads (a wait inside executeJavaScript would end with the page)
+      if (s.waitFile) { const end = Date.now() + (s.waitMs || 120000); while (!fss.existsSync(s.waitFile) && Date.now() < end) await wait(150); console.log('js', JSON.stringify(fss.existsSync(s.waitFile))); }
       if (s.profile === 'start') { w.webContents.debugger.attach('1.3'); await w.webContents.debugger.sendCommand('Profiler.enable'); await w.webContents.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 200 }); await w.webContents.debugger.sendCommand('Profiler.start'); }
       if (s.profile === 'stop') { const { profile } = await w.webContents.debugger.sendCommand('Profiler.stop'); w.webContents.debugger.detach(); fss.writeFileSync(s.profileOut, JSON.stringify(profile)); console.log('profile', s.profileOut); }
       if (s.tool) { try { const v = await appBackend.call(s.tool.name, s.tool.args, { client: s.tool.client || 'Claude Desktop' }); if (s.log) console.log('js', JSON.stringify(v ?? null)); } catch (e) { console.error('shot tool', e.message); if (s.log) console.log('js', JSON.stringify(`ERR ${e.message}`)); } }
