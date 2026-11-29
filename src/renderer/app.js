@@ -1339,12 +1339,12 @@ async function openCommentsPanel() {
   if (!panel) {
     panel = document.createElement('aside'); panel.id = 'open-comments'; panel.className = 'peek'; panel.tabIndex = -1; panel.setAttribute('aria-label', tr('app.open-comments'));
     document.body.append(panel);
-    panel.addEventListener('click', (e) => { const b = e.target.closest('[data-oc]'); if (!b) return; if (b.dataset.oc === 'close') { panel.hidden = true; return; } panel.hidden = true; openFile(b.dataset.oc).then(() => $('#dock-tab-review')?.click()); });
-    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); panel.hidden = true; } });
+    panel.addEventListener('click', (e) => { const b = e.target.closest('[data-oc]'); if (!b) return; if (b.dataset.oc === 'close') { panel.hidden = true; panel.__opener?.focus?.(); return; } panel.hidden = true; openFile(b.dataset.oc).then(() => $('#dock-tab-review')?.click()).catch((err) => toast(err.message, { kind: 'error' })); });
+    panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); panel.hidden = true; panel.__opener?.focus?.(); } });
   }
   panel.innerHTML = `<div class="peek-head"><span class="peek-title">${esc(tr('app.open-comments'))} · ${list.length}</span><button type="button" class="icon-btn" data-oc="close" aria-label="${esc(tr('app.close'))}">${icons.close}</button></div>
     <div class="peek-body oc-list">${list.length ? list.map((c) => `<button type="button" class="oc-row" data-oc="${esc(c.path)}"><span class="oc-page">${esc(stem(c.path))}${c.page ? ` · ${esc(tr('app.open-comments-page'))}` : ''}</span>${c.quote ? `<span class="oc-quote">${esc(c.quote.slice(0, 80))}</span>` : ''}<span class="oc-text"><b>${esc(c.author || '')}</b> ${esc(c.text.slice(0, 160))}</span>${c.replies ? `<span class="oc-meta">${esc(tr('app.open-comments-replies', { n: c.replies }))}</span>` : ''}</button>`).join('') : `<p class="oc-none">${esc(tr('app.open-comments-none'))}</p>`}</div>`;
-  panel.hidden = false; panel.focus();
+  panel.__opener = document.activeElement; panel.hidden = false; panel.focus(); // focus goes back there when it closes
 }
 async function peekPage(name) {
   const { target } = parseRef(name); const path = resolveTarget(target, S.files, S.active || '');
@@ -2492,6 +2492,18 @@ function openHelp(query = '') {
 }
 
 /* command titles come from the catalogue (cmd.<id>); English stays in `en`, which the dedupe below compares against */
+/** the open board against its last saved version that differs from it, or against the last commit: changes drawn on the canvas */
+async function showBoardChanges(since) {
+  const t = activeTab();
+  if (curType() !== 'board' || !t?.path) return toast(tr('app.open-a-board-first'));
+  let base = null;
+  try {
+    if (since === 'commit') { const c = (await folio.historyGit?.(t.path).catch(() => [])) || []; if (c[0]) base = await folio.historyGitGet(t.path, c[0].hash); }
+    else for (const v of (await folio.historyList(t.path)).slice(0, 30)) { const x = await folio.historyGet(t.path, v.id); if (x != null && x !== t.text) { base = x; break; } }
+  } catch (e) { console.error('[board] changes', e); }
+  if (base == null) return toast(tr(since === 'commit' ? 'app.board-no-commit' : 'app.board-no-version'));
+  curSurface()?.showChanges?.(base, tr(since === 'commit' ? 'board.changes-since-commit' : 'board.changes-since-version'));
+}
 function localizeCommands() { for (const c of COMMANDS) { c.en ??= c.title; const k = c.id === 'reveal' && S.platform === 'darwin' ? 'cmd.reveal-mac' : `cmd.${c.id}`; const v = tr(k); c.title = v === k ? c.en : v; } }
 
 /* ============ palette ============ */
@@ -2633,6 +2645,8 @@ const COMMANDS = [
     if (![1, 2, 3, 4, 6, 9].includes(per)) return toast('Choose 1, 2, 3, 4, 6 or 9 slides per page.', { kind: 'error' });
     curSurface()?.exportHandouts?.({ perPage: per });
   } },
+  { id: 'board-changes-version', title: 'Show board changes since the last saved version', run: () => showBoardChanges('version') },
+  { id: 'board-changes-commit', title: 'Show board changes since the last commit', run: () => showBoardChanges('commit') },
   { id: 'export-notes', title: 'Export slide notes pages as PDF…', run: () => (curType() === 'slides' ? curSurface()?.exportHandouts?.({ notes: true }) : toast('Open a slides document first.')) },
   { id: 'present', title: 'Present slides', key: 'Mod+Enter', run: () => {
     if (curType() !== 'slides') return toast('Open a slides document to present it.');

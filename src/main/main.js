@@ -323,11 +323,12 @@ h('bookmark:fetch', (url) => fetchBookmark(url, { fetcher: (u, o) => (bookmarkSe
 /* page icons for the sidebar (front matter `icon:`): only the first 2 KB of each page is read, a few pages at a time */
 /* the open comments of the workspace (command Open comments): every unresolved thread of the given pages */
 h('comments:open', async (rels) => {
-  const list = (Array.isArray(rels) ? rels : []).filter((r) => typeof r === 'string' && /\.(md|markdown|mdx)$/i.test(r)).slice(0, 5000); const out = [];
+  // every path is resolved now, against the folder open at the start: switching folders mid-scan cannot mix two folders
+  const list = (Array.isArray(rels) ? rels : []).filter((r) => typeof r === 'string' && /\.(md|markdown|mdx)$/i.test(r)).slice(0, 5000).flatMap((rel) => { try { return [{ rel, abs: notes.resolve(rel) }]; } catch { return []; } }); const out = [];
   for (let i = 0; i < list.length; i += 16) {
-    await Promise.all(list.slice(i, i + 16).map(async (rel) => {
+    await Promise.all(list.slice(i, i + 16).map(async ({ rel, abs }) => {
       let fh; try {
-        fh = await fs.open(notes.resolve(rel), 'r'); const st = await fh.stat(); if (st.size > 4 * 1024 * 1024) return;
+        fh = await fs.open(abs, 'r'); const st = await fh.stat(); if (st.size > 4 * 1024 * 1024) return;
         const text = await fh.readFile('utf8'); if (!text.includes('{>>')) return;
         for (const t of openThreads(text)) out.push({ path: rel, ...t });
       } catch { /* unreadable: skipped */ } finally { await fh?.close().catch(() => {}); }
@@ -941,8 +942,9 @@ async function openPath(file) {
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', (_e, argv) => {
   const f = argv.slice(1).find((a) => !a.startsWith('-') && fss.existsSync(a));
+  if (!liveWin()) { createWindow(); if (f) win.webContents.once('did-finish-load', () => openPath(f)); return; } // Keep running: no window yet
   if (f) openPath(f);
-  if (win) { if (win.isMinimized()) win.restore(); win.focus(); }
+  if (win.isMinimized()) win.restore(); win.show(); win.focus();
 });
 /** the app page may use the microphone (narration) and nothing else; no page may attach a webview */
 function lockDownSession() {
@@ -1014,6 +1016,9 @@ async function devShot(w) {
         console.log('js', JSON.stringify({ metrics: m, totalMB: m.reduce((n, x) => n + x.mb, 0) }));
       }
       if (s.diskWrite) fss.writeFileSync(s.diskWrite.path, s.diskWrite.text); // another program writes a file (tests)
+      // wait, in the main process, for a file the test writes: the steps never run ahead of the test, even when a script
+      // in the page fails or the page reloads (a wait inside executeJavaScript would end with the page)
+      if (s.waitFile) { const end = Date.now() + (s.waitMs || 120000); while (!fss.existsSync(s.waitFile) && Date.now() < end) await wait(150); console.log('js', JSON.stringify(fss.existsSync(s.waitFile))); }
       if (s.profile === 'start') { w.webContents.debugger.attach('1.3'); await w.webContents.debugger.sendCommand('Profiler.enable'); await w.webContents.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 200 }); await w.webContents.debugger.sendCommand('Profiler.start'); }
       if (s.profile === 'stop') { const { profile } = await w.webContents.debugger.sendCommand('Profiler.stop'); w.webContents.debugger.detach(); fss.writeFileSync(s.profileOut, JSON.stringify(profile)); console.log('profile', s.profileOut); }
       if (s.tool) { try { const v = await appBackend.call(s.tool.name, s.tool.args, { client: s.tool.client || 'Claude Desktop' }); if (s.log) console.log('js', JSON.stringify(v ?? null)); } catch (e) { console.error('shot tool', e.message); if (s.log) console.log('js', JSON.stringify(`ERR ${e.message}`)); } }

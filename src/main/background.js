@@ -24,10 +24,9 @@ export function createBackground({ app, Tray, Menu, nativeImage, iconPath, t, op
       try { app.setLoginItemSettings(loginItem(settings, app.isPackaged)); } catch (e) { console.error('[folio] login item', e.message); }
       if (settings.keepRunning && !tray) {
         let img = nativeImage.createFromPath(iconPath); if (!img.isEmpty()) img = img.resize({ width: 18, height: 18 });
-        tray = new Tray(img); tray.setToolTip('Folio');
-        tray.setContextMenu(Menu.buildFromTemplate([{ label: t('bg.open'), click: open }, { type: 'separator' }, { label: t('bg.quit'), click: quit }]));
-        tray.on('click', open);
+        tray = new Tray(img); tray.setToolTip('Folio'); tray.on('click', open);
       } else if (!settings.keepRunning && tray) { tray.destroy(); tray = null; }
+      if (tray) tray.setContextMenu(Menu.buildFromTemplate([{ label: t('bg.open'), click: open }, { type: 'separator' }, { label: t('bg.quit'), click: quit }])); // again after a language change
     },
     get active() { return !!tray; },
   };

@@ -39,12 +39,17 @@ function serial(key, fn) {
  *  fresh handle, as the last step before the rename (the new text is already written and synced), so the window left is
  *  that read and the rename; writes from Folio itself are serialised per file. A mismatch removes the temporary file and
  *  throws an error with code CHANGED_ON_DISK. */
-export async function writeAtomic(file, data, { mode, expect } = {}) {
+export async function writeAtomic(file, data, opts = {}) {
+  // queued by the path as given, before anything is awaited, so writes to one path run in the order they were called
+  // (resolving the link first let a later call that resolved sooner go first); then by the real target, for aliases
+  return serial(path.resolve(file), () => writeResolved(file, data, opts));
+}
+async function writeResolved(file, data, { mode, expect }) {
   const target = await fs.realpath(file).catch(async () => { // a link whose target does not exist yet still writes through to it
     const l = await fs.lstat(file).catch(() => null);
     return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
   });
-  return serial(target, async () => {
+  return serial('real:' + target, async () => {
     const m = modeFor((await current(target))?.stat ?? null, mode);
     if (m.readOnly) throw readOnly(target);
     const tmp = tmpName(target);

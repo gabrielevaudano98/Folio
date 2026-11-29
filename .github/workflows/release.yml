@@ -10,16 +10,15 @@ on:
 permissions:
   contents: write
 
+# Runs for the same commit (a push and a tag) never overlap. The group is per commit, so a later version bump
+# is never dropped as the single "pending" run of a shared group.
+concurrency:
+  group: release-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
   test:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v5
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: sudo apt-get update && sudo apt-get install -y xvfb
-      - run: xvfb-run -a npm test
+    uses: ./.github/workflows/tests.yml
 
   build:
     needs: test
@@ -28,11 +27,24 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
-      - run: npm ci
+      - name: Electron and electron-builder download cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: eb-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: eb-${{ runner.os }}-
+      - run: npm ci --prefer-offline --no-audit --no-fund
       - name: Build macOS (universal .dmg and .zip)
         if: runner.os == 'macOS'
         shell: bash
@@ -73,6 +85,7 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - id: v

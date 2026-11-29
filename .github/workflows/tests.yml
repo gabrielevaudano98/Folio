@@ -1,0 +1,37 @@
+name: Tests
+
+# Reusable: the whole suite split over parallel shards (see FOLIO_SHARD in test/run.mjs).
+# Called by ci.yml and release.yml. Raise `shards` only together with the matrix below.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    name: Shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - name: Electron download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Virtual display for the UI tests
+        run: command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
+      - name: Run shard ${{ matrix.shard }} of 4
+        run: xvfb-run -a npm test
+        env:
+          FOLIO_SHARD: ${{ matrix.shard }}/4

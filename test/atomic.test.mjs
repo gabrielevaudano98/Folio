@@ -32,8 +32,10 @@ await t('expect: replaces only a file that still holds the expected text', async
   assert.equal(fs.readFileSync(f, 'utf8'), 'changed outside'); assert.deepEqual(leftovers(), []);
   // two writes from Folio that both expect the same text: they run one after another, so exactly one wins
   const r = await Promise.allSettled([writeAtomic(f, 'first', { expect: 'changed outside' }), writeAtomic(f, 'second', { expect: 'changed outside' })]);
-  assert.deepEqual(r.map((x) => x.status), ['fulfilled', 'rejected']); assert.equal(r[1].reason.code, 'CHANGED_ON_DISK');
-  assert.equal(fs.readFileSync(f, 'utf8'), 'first'); assert.deepEqual(leftovers(), []);
+  // which one wins depends on which realpath() lookup answers first, so the test does not name the winner
+  const won = r.findIndex((x) => x.status === 'fulfilled'), lost = 1 - won;
+  assert.equal(r.filter((x) => x.status === 'fulfilled').length, 1); assert.equal(r[lost].status, 'rejected'); assert.equal(r[lost].reason.code, 'CHANGED_ON_DISK');
+  assert.equal(fs.readFileSync(f, 'utf8'), ['first', 'second'][won]); assert.deepEqual(leftovers(), []);
   // a file that does not exist does not hold the expected text
   await assert.rejects(writeAtomic(path.join(dir, 'gone.md'), 'x', { expect: '' }), (e) => e.code === 'CHANGED_ON_DISK');
 });
@@ -70,6 +72,13 @@ await t('writeNew creates a file and never replaces one', async () => {
   const f = path.join(dir, 'new.md'); await writeNew(f, 'first');
   await assert.rejects(writeNew(f, 'second'), (e) => e.code === 'EEXIST');
   assert.equal(fs.readFileSync(f, 'utf8'), 'first'); assert.deepEqual(leftovers(), []);
+  // in the order they were called, every time: the queue is taken before the path is resolved (it once raced in CI)
+  for (let i = 0; i < 40; i++) {
+    fs.writeFileSync(f, 'base');
+    const q = await Promise.allSettled([writeAtomic(f, 'a', { expect: 'base' }), writeAtomic(f, 'b', { expect: 'base' }), writeAtomic(f, 'c')]);
+    assert.deepEqual(q.map((x) => x.status), ['fulfilled', 'rejected', 'fulfilled'], `round ${i}`); assert.equal(fs.readFileSync(f, 'utf8'), 'c');
+  }
+  assert.deepEqual(leftovers(), []);
 });
 if (process.platform !== 'win32') await t('an explicit mode replaces a wider one (the bridge file holds the token)', () => {
   const f = path.join(dir, 'bridge.json'); fs.writeFileSync(f, '{}'); fs.chmodSync(f, 0o644);

@@ -27,11 +27,24 @@ export function listChanges(text) {
 }
 const apply = (text, pick) => { let out = '', at = 0; for (const c of listChanges(text)) { const r = pick(c); if (r == null) continue; out += text.slice(at, c.from) + r; at = c.to; } return out + text.slice(at); };
 /* a change settled with its [suggested] tag (who suggested it, page-critic.js): the tag right after it goes too */
-const settleWith = (text, from, pick) => { let prev = null, prevDone = false; return apply(text, (c) => {
-  const isTag = c.kind === 'comment' && c.comment.text.trim() === '[suggested]';
-  const r = isTag ? (prev && prevDone && prev.to === c.from ? '' : null) : (from != null && c.from !== from ? null : pick(c));
-  prevDone = !isTag && r != null && ['ins', 'del', 'sub'].includes(c.kind); prev = c; return r;
-}); };
+/* the tag goes when every change of its side-by-side group is settled; otherwise it moves to just after the last change
+   still open, which it goes on naming */
+function settleWith(text, from, pick) {
+  let out = '', at = 0, group = [];
+  const flush = (tag = null) => {
+    const open = group.map((g) => g.r == null).lastIndexOf(true);
+    group.forEach((g, k) => { out += text.slice(at, g.c.from) + (g.r ?? g.c.raw); at = g.c.to; if (tag && k === open) out += tag.raw; });
+    if (tag) at = tag.to; group = [];
+  };
+  for (const c of listChanges(text)) {
+    const change = c.kind === 'ins' || c.kind === 'del' || c.kind === 'sub';
+    if (c.kind === 'comment' && c.comment.text.trim() === '[suggested]' && group.length && group.at(-1).c.to === c.from) { flush(c); continue; }
+    if (group.length && (!change || group.at(-1).c.to !== c.from)) flush();
+    if (change) group.push({ c, r: from != null && c.from !== from ? null : pick(c) });
+  }
+  flush();
+  return out + text.slice(at);
+}
 /** accept one change (by its `from`) or all of them; comments and highlights stay */
 export const accept = (text, from = null) => settleWith(text, from, (c) => (c.kind === 'ins' ? c.text : c.kind === 'del' ? '' : c.kind === 'sub' ? c.new : null));
 export const reject = (text, from = null) => settleWith(text, from, (c) => (c.kind === 'ins' ? '' : c.kind === 'del' ? c.text : c.kind === 'sub' ? c.old : null));
@@ -40,13 +53,13 @@ export const reject = (text, from = null) => settleWith(text, from, (c) => (c.ki
  *  a thread alone on its line is a comment on the page */
 export function openThreads(text) {
   const src = String(text); const all = listChanges(src); const out = []; let i = 0;
-  const reaction = (s) => /^\s*\p{Extended_Pictographic}(\uFE0F|\u200D\p{Extended_Pictographic})*\s*$/u.test(s);
+  const reaction = (s) => /^\s*\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*(\u200D\p{Extended_Pictographic}[\uFE0F\p{Emoji_Modifier}]*)*\s*$/u.test(s); // skin tones and ZWJ sequences too
   while (i < all.length) {
-    const c = all[i];
+    const c = all[i]; const before = all[i - 1];
     if (c.kind !== 'comment' || c.comment.text.trim() === '[suggested]') { i++; continue; }
     const run = [c]; while (all[i + 1]?.kind === 'comment' && all[i + 1].from === run.at(-1).to && all[i + 1].comment.text.trim() !== '[suggested]') run.push(all[++i]);
     i++;
-    const before = all[all.indexOf(c) - 1]; const quote = before?.kind === 'hl' && before.to === c.from ? before.text : '';
+    const quote = before?.kind === 'hl' && before.to === c.from ? before.text : '';
     const last = [...run].reverse().find((r, k) => k === run.length - 1 || !reaction(r.comment.text));
     if (run.length > 1 && last.comment.text.trim() === '[resolved]') continue;
     const lineStart = src.lastIndexOf('\n', (quote ? before.from : c.from) - 1) + 1, lineEnd = (src.indexOf('\n', run.at(-1).to) + 1 || src.length + 1) - 1;

@@ -3,9 +3,10 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
-import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout } from './board-doc.js';
+import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge } from './board-render.js';
+import { diffBoards } from './board-diff.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { perDoc } from './history.js';
 
@@ -75,6 +76,7 @@ export function mountBoard(host, ctx) {
         </svg>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
+        <div class="bd-changes" hidden role="status"><span class="bd-changes-text"></span><button class="btn" type="button" data-changes-close>${tr('board.changes-close')}</button></div>
         <div class="bd-empty" hidden><p><b>${tr('board.empty-board')}</b> ${tr('board.drag-a-shape-from-the-left-or-write-it')} <code>${tr('board.a-rect-idea')}</code>${tr('board.then')} <code>a -> b</code>.</p></div>
       </div>
       <aside class="bd-inspector" aria-label="${tr('board.format')}"></aside>
@@ -85,6 +87,32 @@ export function mountBoard(host, ctx) {
   const canvas = host.querySelector('.bd-canvas'), editorEl = host.querySelector('.bd-editor'), marquee = host.querySelector('.bd-marquee');
   const inspector = host.querySelector('.bd-inspector'), banner = host.querySelector('.bd-banner');
   const findBox = host.querySelector('.bd-find'), findInput = findBox.querySelector('input');
+  // "what changed since…": an earlier version's model; the changes from it are drawn over the board until closed
+  const changesBar = host.querySelector('.bd-changes');
+  let changesBase = null, changesLabel = '';
+  changesBar.querySelector('[data-changes-close]').addEventListener('click', () => { hideChanges(); canvas.focus(); });
+  function hideChanges() { changesBase = null; changesBar.hidden = true; render(); }
+  function changesMarkup() {
+    if (!changesBase) return '';
+    const { changes, summary } = diffBoards(changesBase, model);
+    changesBar.hidden = false;
+    changesBar.querySelector('.bd-changes-text').textContent = `${changesLabel}: ${changes.length ? summary : tr('board.changes-none')}`;
+    const box = (n, cls, pad = 5) => `<rect class="bd-diff ${cls}" x="${n.x - pad}" y="${n.y - pad}" width="${n.w + 2 * pad}" height="${n.h + 2 * pad}" rx="6"/>`;
+    const at = (id) => vis.get(id) || vis.get(shown(id));
+    let h = '';
+    for (const c of changes) {
+      if (['added', 'relabelled', 'changed', 'status', 'resized', 'moved'].includes(c.type)) {
+        const n = at(c.id); if (!n || n.x == null) continue;
+        if (c.type === 'moved') h += `<rect class="bd-diff bd-diff-was" x="${c.from[0]}" y="${c.from[1]}" width="${c.size[0]}" height="${c.size[1]}" rx="6"/>`; // where it was, at the size it had
+        h += box(n, c.type === 'added' ? 'bd-diff-add' : 'bd-diff-chg');
+      } else if (c.type === 'removed' && c.box) h += `<rect class="bd-diff bd-diff-del" x="${c.box[0]}" y="${c.box[1]}" width="${c.box[2]}" height="${c.box[3]}" rx="6"/>`;
+      else if (c.type === 'connected' || c.type === 'connector') {
+        const e = drawnEdges.find((x) => x.key === c.key), a = e && vis.get(e.from), b = e && vis.get(e.to);
+        if (a && b && a.x != null && b.x != null) { try { h += `<path class="bd-diff ${c.type === 'connected' ? 'bd-diff-add' : 'bd-diff-chg'}" d="${edgePath(a, b, { ...e, style: effectiveStyle(model, e) }, obstacles).d}"/>`; } catch { /* a connector that cannot be drawn is listed in the summary only */ } }
+      }
+    }
+    return `<g class="bd-diffs" aria-hidden="true">${h}</g>`;
+  }
 
   let text = '', doc = parseBoardDoc(''), model = emptyModel();
   let ghosts = { nodes: [], edges: [] }; // elements whose line does not parse right now: drawn faded, never written
@@ -235,6 +263,7 @@ export function mountBoard(host, ctx) {
     const notes = model.notes.filter((x) => x.on.includes(n.id)).length;
     if (notes) inner += `<g class="b-note-mark" transform="translate(${n.w - 6},-6)"><circle r="8"/><text text-anchor="middle" y="3.5" font-size="10">${notes}</text></g>`;
     if (n.hiddenCount) inner += countBadge(n);
+    inner += statusBadge(n);
     const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
     return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
@@ -285,7 +314,7 @@ export function mountBoard(host, ctx) {
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
-    drawG.innerHTML = model.drawings.map(drawingMarkup).join('');
+    drawG.innerHTML = model.drawings.map(drawingMarkup).join('') + changesMarkup();
     applyView(); drawOverlay(); renderInspector(); renderBanner();
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
@@ -1022,7 +1051,8 @@ export function mountBoard(host, ctx) {
         <p class="bd-ins-note">${esc(tr('board.ins-keys'))}</p>
         <div class="bd-ins-row"><button class="btn" type="button" data-ins="layout-lr">${tr('board.auto-layout-2')}</button><button class="btn" type="button" data-ins="layout-tb">${tr('board.auto-layout-3')}</button></div>
         ${doc.mode === 'inline' && !doc.readOnly ? `<h3 class="bd-ins-h">${tr('board.layout-in-code')}</h3><p class="bd-ins-note">${tr('board.separate-layout-help')}</p><div class="bd-ins-row"><button class="btn" type="button" data-ins="separate">${tr('board.separate-layout')}</button></div>` : ''}
-        ${model.notes.length ? `<h3 class="bd-ins-h">${tr('board.notes')}</h3><ul class="bd-notes">${model.notes.map((x) => `<li><button type="button" class="bd-note" data-note="${esc(x.on[0] || '')}">${x.on.length ? `<b>${esc(x.on.join(', '))}</b> ` : ''}${esc(x.text)}${x.kind !== 'note' ? ` <span class="bd-note-kind">${esc(x.kind)}</span>` : ''}</button></li>`).join('')}</ul>` : ''}
+        <div class="field"><label for="${uid}-bstatus">${tr('board.board-status')}</label>${statusSelect(model.settings?.status, 'data-board-status', `${uid}-bstatus`)}</div>
+        ${notesHtml(null)}
         <h3 class="bd-ins-h" id="${uid}-code">${tr('board.in-code')}</h3>
         <pre class="bd-cheat" tabindex="0" role="region" aria-labelledby="${uid}-code">api: component "Orders API"
 db: cylinder "Orders DB" in backend
@@ -1079,6 +1109,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
       <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
+      <div class="field"><label for="${uid}-nstatus">${tr('board.status')}</label>${statusSelect(ns.every((x) => statusOf(x.data?.status) === statusOf(n.data?.status)) ? n.data?.status : null, 'data-n-status', `${uid}-nstatus`)}</div>
+      ${one ? notesHtml(n.id) : ''}
       <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
     if (one) { inspector.querySelector('[data-n="shape"]').value = n.shape; inspector.querySelector('[data-n-parent]').value = n.parent && containers.some((c) => c.id === n.parent) ? n.parent : ''; }
     inspector.querySelector('[data-n="line"]').value = n.style.line || (n.style.dashed ? 'dashed' : '');
@@ -1087,12 +1119,32 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     inspector.querySelector('[data-n="align"]').value = n.style.align || '';
     inspector.querySelectorAll('input, select, textarea, button').forEach((x) => { if (doc.readOnly) x.disabled = true; });
   }
+  /** a status picker: none, then Draft, In review, Approved, Blocked (written in English, shown in the user's language) */
+  function statusSelect(value, attr, id) {
+    const cur = statusOf(value);
+    return `<select class="select" id="${id}" ${attr}><option value="">${tr('board.status-none')}</option>${STATUSES.map((s) => `<option value="${s}"${s === cur ? ' selected' : ''}>${tr({ Draft: 'board.status-draft', 'In review': 'board.status-in-review', Approved: 'board.status-approved', Blocked: 'board.status-blocked' }[s])}</option>`).join('')}</select>`;
+  }
+  /** the notes under the board (all of them, or those on one shape), each with Resolve, and a field to add one */
+  function notesHtml(on) {
+    const list = model.notes.map((x, i) => ({ x, i })).filter(({ x }) => !on || x.on.includes(on));
+    const items = list.map(({ x, i }) => `<li class="${x.kind === 'done' ? 'is-done' : ''}"><button type="button" class="bd-note" data-note="${esc(x.on[0] || '')}">${x.on.length && !on ? `<b>${esc(x.on.join(', '))}</b> ` : ''}${esc(x.text)}${x.kind !== 'note' ? ` <span class="bd-note-kind">${esc(x.kind)}</span>` : ''}</button>${x.kind !== 'done' && x.kind !== 'note' && !doc.readOnly ? `<button type="button" class="btn bd-note-resolve" data-resolve="${i + 1}">${tr('board.resolve-note')}</button>` : ''}</li>`).join('');
+    return `<h3 class="bd-ins-h">${tr('board.notes')}</h3>${items ? `<ul class="bd-notes">${items}</ul>` : ''}${doc.readOnly ? '' : `<div class="field"><input class="input" data-add-note="${esc(on || '')}" placeholder="${esc(tr('board.add-note'))}" aria-label="${esc(tr('board.add-note'))}"></div>`}`;
+  }
   const selNodes = () => [...sel].filter((s) => !s.startsWith('e:')).map(node).filter(Boolean);
   const selEdges = () => [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
   const setStyle = (k, v) => { for (const n of selNodes()) { n.style = { ...n.style }; if (v) n.style[k] = v; else delete n.style[k]; if (k === 'line') delete n.style.dashed; } commit(); };
   inspector.addEventListener('click', (e) => {
-    const note = e.target.closest('[data-note]'); if (note && note.dataset.note) { sel = new Set([note.dataset.note]); const n = node(note.dataset.note); if (n) fitTo([n], Math.max(view.k, 1)); render(); return; }
+    const note = e.target.closest('[data-note]');
+    if (note && note.dataset.note) {
+      // a note's anchor is a shape (shown as itself, or as the collapsed container that hides it) or a named connector
+      const id = note.dataset.note, n = node(id) && vnode(shown(id)), ed = !n && model.edges.find((x) => x.id === id);
+      if (n) { sel = new Set([n.id]); fitTo([n], Math.max(view.k, 1)); }
+      else if (ed) { sel = new Set(['e:' + ed.key]); const a = vnode(ed.from), c = vnode(ed.to); if (a && c) fitTo([a, c], Math.max(view.k, 1)); }
+      else return ctx.toast(tr('board.note-anchor-missing', { id }));
+      render(); describe(); return;
+    }
     const b = e.target.closest('button'); if (!b || doc.readOnly) return;
+    if (b.dataset.resolve) return run([{ op: 'resolve_note', note: Number(b.dataset.resolve) }]);
     if (b.dataset.fill !== undefined) return setStyle('fill', b.dataset.fill);
     if (b.dataset.stroke !== undefined) return setStyle('stroke', b.dataset.stroke);
     if (b.dataset.estroke !== undefined) { for (const ed of selEdges()) { ed.style = { ...ed.style }; if (b.dataset.estroke) ed.style.stroke = b.dataset.estroke; else delete ed.style.stroke; } return commit(); }
@@ -1106,11 +1158,21 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (a === 'unbend') run(selEdges().filter((ed) => ed.via?.length).map((ed) => ({ op: 'update_connector', id: ed.key, via: null })));
     if (a === 'swap') { for (const ed of selEdges()) { [ed.from, ed.to] = [ed.to, ed.from]; [ed.fromPort, ed.toPort] = [ed.toPort, ed.fromPort]; [ed.start, ed.end] = [ed.end, ed.start]; } commit(); }
   });
+  inspector.addEventListener('keydown', (e) => {
+    const f = e.target.closest?.('[data-add-note]');
+    if (!f || e.key !== 'Enter' || e.isComposing || doc.readOnly) return;
+    e.preventDefault(); e.stopPropagation();
+    const text = f.value.trim(); if (!text) return;
+    const on = f.dataset.addNote;
+    if (run([{ op: 'add_note', on: on ? [on] : [], text }])) say(tr('board.say-note-added'));
+  });
   inspector.addEventListener('change', (e) => {
     const t = e.target;
     if (t.matches('[data-reend]')) { const ed = selEdges()[0]; if (ed && t.value && t.value !== ed[t.dataset.reend]) run([{ op: 'update_connector', id: ed.key, ['new_' + t.dataset.reend]: t.value }]); return; }
     if (t.matches('[data-connect]')) { const a = selNodes()[0]; if (a && t.value) connect(a.id, t.value); return; }
     if (doc.readOnly) return;
+    if (t.matches('[data-board-status]')) return run([{ op: 'set_status', status: t.value || null }]);
+    if (t.matches('[data-n-status]')) return run([{ op: 'set_status', id: selNodes().map((x) => x.id), status: t.value || null }]);
     if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
     if (t.matches('[data-n-parent]')) { const n = selNodes()[0]; return run([{ op: 'set_parent', id: n.id, parent: t.value || null }]); }
     if (t.matches('[data-n-tags]')) { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, tags: t.value.split(/[\s,]+/).filter(Boolean) }]); }
@@ -1210,7 +1272,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const key = ctx.docKey?.();
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
-      if (moved) autoPos.clear();
+      if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; } // changes shown were another board's
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
@@ -1237,6 +1299,15 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       if (id && !(sel.size === 1 && sel.has(id))) { sel = new Set([id]); render(); }
     },
     exportPng: () => exportImage('png'),
+    /** draw what changed since `baseText` (an earlier version of this board) until closed; returns the summary */
+    showChanges(baseText, label = '') {
+      try { changesBase = loadBoard(baseText).model; } catch (e) { ctx.toast(e.message, { kind: 'error' }); return null; }
+      // shapes the old version left to auto layout get a place (drawn there, still auto), so a removed one has a box
+      if (changesBase.nodes.some((n) => n.x == null)) autoLayout(changesBase, { dir: changesBase.settings?.direction || 'LR' });
+      changesLabel = label || tr('board.changes-since-version'); render();
+      const { summary } = diffBoards(changesBase, model); say(summary); return summary;
+    },
+    hideChanges,
     undo: () => doUndo(), redo: () => doRedo(), canUndo: () => undo.length > 0, canRedo: () => redo.length > 0,
     focus() { canvas.focus(); },
   };
