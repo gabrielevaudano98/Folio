@@ -2318,4 +2318,5 @@ export default {
   "set.keep-running-hint": "Chiudendo la finestra Folio resta nell’area di notifica e i promemoria arrivano comunque. Esci dall’icona; dopo l’uscita non arriva nulla.",
   "set.open-at-login": "Avvia all’accesso, senza finestra",
   "set.open-at-login-hint": "Solo con Resta attivo per i promemoria.",
+  "app.new-sub-page": "Nuova sottopagina",
 };

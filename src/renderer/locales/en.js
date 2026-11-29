@@ -2322,4 +2322,5 @@ export default {
   "set.keep-running-hint": "Closing the window leaves Folio in the tray, so reminders still notify. Quit from the tray icon; nothing fires after Folio quits.",
   "set.open-at-login": "Start at sign-in, without a window",
   "set.open-at-login-hint": "Only with Keep running for reminders.",
+  "app.new-sub-page": "New sub-page",
 };
