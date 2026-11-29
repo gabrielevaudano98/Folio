@@ -1536,5 +1536,104 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(ib.nodes.find((x) => x.id === 'a').x, 100); assert.equal(ib.nodes.find((x) => x.id === 'b').x, undefined);
     ok('board-md v1: declared implicit shapes, truncated and one-line view sections, merge extras and deletions, container cycles, style whitelist, nested layout, Mermaid edge cases, SVG source with a literal end tag');
   }
+  // #11 waypoints and reconnecting: through update_connector, written to the view, read back the same
+  {
+    const { edgeAnchors, waypointIndex } = await import('../src/renderer/board-core.js');
+    const src = '```board\na: rect @0,0\nb: rect @300,0\nc: rect @300,200\na -> b "go"\n```\n';
+    const bent = edit(src, [{ op: 'update_connector', from: 'a', to: 'b', via: [[150, -80], [250, -80]] }]);
+    assert.ok(bent.includes('a: rect\nb: rect\nc: rect\na -> b "go" =e1\n```'), bent); // an inline board moves its layout to the view
+    assert.match(bent, /<!-- board-view\n(?:.*\n)*.* via 150,-80 250,-80\n(?:.*\n)*-->/, bent);
+    const rb = loadBoard(bent).model; assert.deepEqual(rb.edges[0].via, [[150, -80], [250, -80]]);
+    assert.equal(writeBoardDoc(parseBoardDoc(bent), rb), bent, 'unchanged board writes the same bytes');
+    const anc = edgeAnchors(rb.nodes[0], rb.nodes[1], rb.edges[0]);
+    assert.equal(anc.length, 4); assert.deepEqual(anc.slice(1, 3), [[150, -80], [250, -80]]);
+    assert.equal(waypointIndex(anc, [200, -70]), 1, 'a point near the middle segment goes between the two waypoints');
+    const cleared = edit(bent, [{ op: 'update_connector', from: 'a', to: 'b', via: null }]);
+    assert.ok(!cleared.includes('via'), cleared); assert.equal(loadBoard(cleared).model.edges[0].via ?? null, null);
+    const moved = edit(src, [{ op: 'update_connector', from: 'a', to: 'b', new_to: 'c' }]);
+    assert.ok(moved.includes('a -> c "go"') && !moved.includes('a -> b'), moved);
+    assert.throws(() => edit(src, [{ op: 'update_connector', from: 'a', to: 'b', new_to: 'zz' }]), /No shape "zz"/);
+    ok('board-md v1: waypoints and reconnected ends go through update_connector and round-trip through the view');
+  // #12 sequence diagrams: ->> and -->> round-trip; messages between lifelines run top to bottom with activation bars
+  {
+    const { applySequence, SEQ, edgePath } = await import('../src/renderer/board-core.js');
+    const { boardIssues } = await import('../src/renderer/board-lint.js');
+    const src = '# Login\n\n```board\nu: lifeline "User"\napi: lifeline "API"\ndb: lifeline "DB"\nu ->> api "login"\napi ->> db "find user"\ndb -->> api "row"\napi ->> api "check"\napi -->> u "token"\nu ->> api "login"\n```\n';
+    const L = loadBoard(src);
+    assert.deepEqual(L.model.edges.map((e) => e.op), ['->>', '->>', '-->>', '->>', '-->>', '->>']);
+    assert.equal(writeBoardDoc(L.doc, L.model), src, 'unchanged board writes the same bytes');
+    const relabeled = edit(src, [{ op: 'update_connector', from: 'db', to: 'api', label: 'user row' }]);
+    assert.ok(relabeled.includes('db -->> api "user row"') && relabeled.includes('u ->> api "login"\napi ->> db'), relabeled);
+    assert.ok(edit(src, [{ op: 'connect', from: 'u', to: 'db', arrow: '->>' }]).includes('u ->> db'));
+    // drawn: lifelines in a row (in message order), messages in code order, each one step lower
+    const m = { ...L.model, nodes: L.model.nodes.map((n) => ({ ...n })), edges: L.model.edges.map((e) => ({ ...e })) };
+    autoLayout(m);
+    const [u, api, db] = ['u', 'api', 'db'].map((id) => m.nodes.find((n) => n.id === id));
+    assert.ok(u.y === api.y && api.y === db.y && u.x < api.x && api.x < db.x, JSON.stringify([u, api, db].map((n) => [n.x, n.y])));
+    const bars = applySequence(m);
+    const ys = m.edges.map((e) => e.seq.y);
+    for (let i = 1; i < ys.length; i++) assert.ok(ys[i] > ys[i - 1], `message ${i} is below message ${i - 1}`);
+    assert.equal(ys[0], u.y + SEQ.head + SEQ.first);
+    // api is active from the first login to its token; db from find user to row; the last login opens a bar to the end
+    const apiBars = bars.filter((b) => b.id === 'api').map((b) => [b.y, b.y + b.h]);
+    assert.ok(apiBars.some(([a, b]) => a === ys[0] && b === ys[4]), JSON.stringify(apiBars));
+    assert.ok(bars.some((b) => b.id === 'db' && b.y === ys[1] && b.y + b.h === ys[2]));
+    assert.ok(m.nodes.every((n) => n.y + n.h > ys.at(-1)), 'lifelines grow to hold every message');
+    const p = edgePath(u, api, { ...m.edges[0], style: {} }); assert.match(p.d, /^M[\d.]+,[\d.]+ H[\d.]+$/, p.d);
+    assert.ok(!boardIssues(L.doc, L.model).some((i) => i.code === 'duplicate-connector'), 'a message sent twice is not a duplicate');
+    const svg = renderBoardSvg(L.model); assert.ok(svg.includes('login') && (svg.match(/class="b-shape" x=/g) || []).length >= 3, 'activation bars in the export');
+    ok('board-md v1: sequence messages (->>, -->>) round-trip; lifelines in a row, messages top to bottom, activation bars, lifelines grow');
+  }
+  // #13 images and pen strokes: view-only lines, through draw / update_drawing / erase, round-trip byte for byte
+  {
+    const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
+    const drawn = edit(base, [{ op: 'draw', kind: 'image', x: 200, y: 10, w: 160, h: 90, src: 'assets/shot.png' }, { op: 'draw', kind: 'pen', id: 'p1', x: 5, y: 120, src: 'M0,0 l4,2 6,1 3,-2', style: { stroke: '#d33', width: 2 } }]);
+    assert.equal(drawn, '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\nimage image @200,10 160x90 "assets/shot.png"\npen p1 @5,120 "M0,0 l4,2 6,1 3,-2" {stroke: #d33; width: 2}\n-->\n');
+    const D = loadBoard(drawn);
+    assert.deepEqual(D.model.drawings.map((d) => [d.kind, d.id, d.x, d.y]), [['image', 'image', 200, 10], ['pen', 'p1', 5, 120]]);
+    assert.equal(writeBoardDoc(D.doc, D.model), drawn, 'unchanged drawings write the same bytes');
+    const moved = edit(drawn, [{ op: 'update_drawing', id: 'p1', dx: 10, dy: -5 }]);
+    assert.ok(moved.includes('pen p1 @15,115 "M0,0 l4,2 6,1 3,-2" {stroke: #d33; width: 2}') && moved.includes('image image @200,10 160x90'), moved);
+    const r = applyOps(D.model, [{ op: 'erase', id: 'image' }]);
+    assert.ok(!writeBoardDoc(D.doc, r.model).includes('image image'));
+    assert.deepEqual(applyOps(r.model, r.inverse).model.drawings, D.model.drawings, 'undo brings the drawing back');
+    // what is refused, and what is kept as it is
+    for (const bad of [{ src: 'https://x.org/a.png' }, { src: '/etc/a.png' }, { src: '../up.png' }, { src: 'a.exe' }]) assert.throws(() => edit(base, [{ op: 'draw', kind: 'image', x: 0, y: 0, w: 10, h: 10, ...bad }]), /inside the folder/);
+    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', src: 'M0,0 C1,1 2,2 3,3' }]), /M and L/);
+    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', id: 'a', src: 'M0,0 l1,1' }]), /cannot be used/);
+    assert.throws(() => edit(drawn, [{ op: 'add', id: 'p1', kind: 'rect' }]), /names a drawing/);
+    const odd = base.replace('-->', 'image x @0,0 "javascript:alert(1)"\n-->');
+    const O = loadBoard(odd); assert.equal(O.model.drawings.length, 0); assert.ok(O.doc.warnings.some((w) => w.kind === 'view'));
+    assert.equal(writeBoardDoc(O.doc, O.model), odd, 'an unreadable drawing line is kept');
+    // drawn in the export, escaped; a shape named image or pen still has its view line
+    const svg = renderBoardSvg(D.model);
+    assert.ok(svg.includes('<image ') && svg.includes('href="assets/shot.png"') && svg.includes('class="b-pen"') && svg.includes('d="M0,0 l4,2 6,1 3,-2"'), svg.slice(-600));
+    const named = loadBoard('```board\nimage: rect\npen: rect\n```\n\n<!-- board-view\nimage @10,10\npen @200,10\n-->\n').model;
+    assert.deepEqual(named.nodes.map((n) => [n.id, n.x]), [['image', 10], ['pen', 200]]);
+    // an inline board moves its layout to the view when it gets a drawing
+    assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen pen @0,0 "M0,0 l1,1"\n-->\n/);
+    ok('board-md v1: images and pen strokes are view lines; draw, update_drawing and erase round-trip and undo; unsafe pictures and paths are refused or kept unread');
+  }
+  // #132 review: drawings merge per id; drawing ids stay unique; a locked drawing does not move; lifelines do not land on auto shapes; embeds show bars
+  {
+    const base = '```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen p @0,0 "M0,0 l5,5"\n-->\n';
+    const mine = base.replace('pen p @0,0', 'pen p @40,40'), theirs = base.replace('a: rect', 'a: rect "Theirs"');
+    const mg = mergeBoards(base, mine, theirs);
+    assert.ok(mg.text && mg.text.includes('pen p @40,40') && mg.text.includes('a: rect "Theirs"'), JSON.stringify(mg));
+    assert.equal(mergeBoards(base, mine, base.replace('pen p @0,0', 'pen p @9,9')).conflicts[0].field, 'drawing');
+    const withPen = loadBoard(base).model;
+    assert.throws(() => applyOps(withPen, [{ op: 'connect', from: 'a', to: 'a', id: 'p' }]), /taken/);
+    assert.throws(() => applyOps(loadBoard('```board\na: rect\nb: rect\na -> b =e1\n```\n\n<!-- board-view\npen p @0,0 "M0,0 l1,1"\n-->\n').model, [{ op: 'update_connector', id: 'e1', new_id: 'p' }]), /cannot be used/);
+    const locked = loadBoard(base.replace('"M0,0 l5,5"', '"M0,0 l5,5" locked')).model;
+    assert.throws(() => applyOps(locked, [{ op: 'update_drawing', id: 'p', dx: 10 }]), /locked/);
+    const mix = loadBoard('```board\nu: lifeline\nv: lifeline\nr: rect\nu ->> v\n```\n').model;
+    autoLayout(mix); const [u, v, r] = ['u', 'v', 'r'].map((id) => mix.nodes.find((n) => n.id === id));
+    assert.ok(r.x >= v.x + v.w, `the auto rect is right of the lifelines: ${JSON.stringify([u.x, v.x, r.x])}`);
+    const { boardSvg } = await import('../src/renderer/refs.js');
+    const emb = boardSvg('```board\nu: lifeline\nv: lifeline\nu ->> v "go"\nv -->> u\n```\n\n<!-- board-view\npen sk @0,300 "M0,0 l5,5"\n-->\n');
+    assert.ok(emb.includes('class="ref-act"') && emb.includes('class="b-pen"'), emb);
+    ok('board-md v1: drawings merge per id, ids stay unique, locked drawings do not move, lifelines keep clear of auto shapes, embeds draw bars and strokes');
+  }
+  }
 }
 console.log(`\n${n} format checks passed`);

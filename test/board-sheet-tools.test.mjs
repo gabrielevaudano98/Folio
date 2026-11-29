@@ -141,6 +141,22 @@ ok('a stale base_revision is refused with what changed; a move on a code-only bo
   assert.ok(files.get('g.board.md').includes('b: diamond "Bee"'), files.get('g.board.md'));
   assert.equal((await run('get_board', { path: 'g.board.md' })).shapes.find((s) => s.id === 'b').shape, 'diamond');
   ok('around takes one ring per depth; a text render with ids keeps only their connectors; add_shape on an implicit shape writes its line');
+  // #11: waypoints and a reconnected end through update_connector
+  files.set('w.board.md', '```board\na: rect\nb: rect\nc: rect\na -> b "go"\n```\n\n<!-- board-view\na @0,0\nb @300,0\nc @300,200\n-->\n');
+  await run('update_connector', { path: 'w.board.md', from: 'a', to: 'b', via: [[150, -80]] });
+  assert.equal(files.get('w.board.md'), '```board\na: rect\nb: rect\nc: rect\na -> b "go" =e1\n```\n\n<!-- board-view\na @0,0\nb @300,0\nc @300,200\ne1 via 150,-80\n-->\n');
+  await run('update_connector', { path: 'w.board.md', id: 'e1', new_to: 'c', via: null });
+  assert.equal((await run('get_board', { path: 'w.board.md' })).connectors[0].to, 'c');
+  assert.ok(!files.get('w.board.md').includes('via'), files.get('w.board.md'));
+  ok('update_connector sets and clears waypoints and reconnects an end');
+  // #13: drawings through apply_board_ops, listed by get_board
+  await run('apply_board_ops', { path: 'w.board.md', ops: [{ op: 'draw', kind: 'pen', id: 'sk', x: 10, y: 10, src: 'M0,0 l5,5', style: { stroke: '#333' } }] });
+  assert.ok(files.get('w.board.md').includes('pen sk @10,10 "M0,0 l5,5" {stroke: #333}\n-->'), files.get('w.board.md'));
+  assert.deepEqual((await run('get_board', { path: 'w.board.md' })).drawings.map((d) => d.id), ['sk']);
+  await assert.rejects(run('apply_board_ops', { path: 'w.board.md', ops: [{ op: 'draw', kind: 'image', w: 10, h: 10, src: 'https://x.org/a.png' }] }), /inside the folder/);
+  const er = await run('apply_board_ops', { path: 'w.board.md', ops: [{ op: 'erase', id: 'sk' }] });
+  assert.deepEqual(er.changes, { erased: ['sk'] });
+  ok('apply_board_ops draws and erases view-only pen strokes and images; get_board lists them');
 }
 // a big board: the outline is much smaller than the full read
 {

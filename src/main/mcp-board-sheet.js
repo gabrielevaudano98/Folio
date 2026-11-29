@@ -44,7 +44,7 @@ CODE (one element per line)
   a -> b, c                   fan-out: two connectors
   a -> b -> c                 chain
   a.right -> b.left           pick the sides
-  operators: -> arrow  --> dashed arrow  -- line  .. dashed line  <-> both ends  -|> inheritance  ..|> realization  *-- composition  o-- aggregation  ..> dependency
+  operators: -> arrow  --> dashed arrow  -- line  .. dashed line  <-> both ends  -|> inheritance  ..|> realization  *-- composition  o-- aggregation  ..> dependency  ->> message (call)  -->> return
 VIEW (by id, one line each, line order = drawing order)
   api @400,100 150x70 {fill: #eee} locked     e1 {route: curved} from=right to=left     #critical {stroke: #555}
 
@@ -53,10 +53,12 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"add","id":"api","kind":"component","label":"Orders API","in":"backend","tags":["critical"],"data":{"owner":"payments"}}
   {"op":"update","id":"api","label":"…","kind":"…","in":"…","data":{"status":null},"style":{"fill":"#eee"},"x":10,"y":20,"locked":true}
   {"op":"remove","id":"api"}   {"op":"connect","from":"a","to":"b","arrow":"->","label":"…","id":"e1"}
-  {"op":"update_connector","id":"e1","label":"…","arrow":"-->","style":{"route":"curved"}}  (or "from"+"to" instead of id)
+  {"op":"update_connector","id":"e1","label":"…","arrow":"-->","style":{"route":"curved"}}  (or "from"+"to" instead of id); also "via":[[x,y],…] (null clears), "new_from"/"new_to" to reconnect an end
   {"op":"disconnect","from":"a","to":"b"}   {"op":"move","id":"a","x":0,"y":0}   {"op":"move","ids":["a","b"],"dx":40,"dy":0}
   {"op":"resize","id":"a","w":160,"h":80}  {"op":"set_parent","id":"a","parent":"g"}  {"op":"lock","ids":["a"]}
   {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"layout","dir":"LR"}
+  drawings (view only; nothing connects to them): {"op":"draw","kind":"pen","x":0,"y":0,"src":"M0,0 l10,4 8,-2","style":{"stroke":"#d33","width":2}}
+  {"op":"draw","kind":"image","x":0,"y":0,"w":200,"h":120,"src":".asset/shot.png"}  {"op":"update_drawing","id":"pen","dx":10}  {"op":"erase","ids":["pen"]}
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
 find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid), export_board (mermaid, svg).
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
@@ -134,8 +136,8 @@ export const BOARD_TOOLS = [
     description: `Add a connector between two shapes that exist on the board. op: ${Object.keys(ARROWS).join('  ')}. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).`,
     input: { path: bpath, from: sid, to: sid, op: z.enum(Object.keys(ARROWS)).optional().describe('Defaults to ->'), label: z.string().optional(), id: cid.optional(), fromPort: port.optional(), toPort: port.optional(), style, base_revision: baseRev } },
   { name: 'update_connector', title: 'Update board connector', write: true, annotations: rw,
-    description: 'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, reverse, or give it an id.',
-    input: { path: bpath, id: z.string().optional(), from: z.string().optional(), to: z.string().optional(), index: z.number().int().min(0).optional(), label: z.string().optional(), op: z.enum(Object.keys(ARROWS)).optional(), fromPort: port.nullable().optional(), toPort: port.nullable().optional(), style, data, reverse: z.boolean().optional(), new_id: z.string().optional(), base_revision: baseRev } },
+    description: 'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id.',
+    input: { path: bpath, id: z.string().optional(), from: z.string().optional(), to: z.string().optional(), index: z.number().int().min(0).optional(), label: z.string().optional(), op: z.enum(Object.keys(ARROWS)).optional(), fromPort: port.nullable().optional(), toPort: port.nullable().optional(), style, data, reverse: z.boolean().optional(), new_id: z.string().optional(), new_from: sid.optional(), new_to: sid.optional(), via: z.array(z.tuple([z.number(), z.number()])).max(50).nullable().optional(), base_revision: baseRev } },
   { name: 'disconnect', title: 'Remove board connector', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Remove the connector(s) from one shape to another, or one connector by id.',
     input: { path: bpath, from: sid.optional(), to: sid.optional(), id: z.string().optional(), base_revision: baseRev } },
@@ -343,8 +345,8 @@ export async function runBoardSheetTool(notes, name, a, wrote) {
         shapes: scoped.nodes.map((n) => concise ? { id: n.id, shape: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.tags?.length ? { tags: n.tags } : {}), ...(Object.keys(n.data || {}).length ? { data: n.data } : {}) }
           : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
         connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
-          : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data }),
-        ...(concise ? {} : { rules: model.rules, notes: model.notes }),
+          : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}) }),
+        ...(concise ? {} : { rules: model.rules, notes: model.notes, ...(model.drawings.length ? { drawings: model.drawings } : {}) }),
         unreadable: doc.errors, warnings: doc.warnings,
       };
     }
@@ -399,7 +401,7 @@ export async function runBoardSheetTool(notes, name, a, wrote) {
     });
     case 'remove_shape': return single(boardWrite)(notes, a, wrote, 'Removed a shape from', () => [{ op: 'remove', id: a.id }]);
     case 'connect': return single(boardWrite)(notes, a, wrote, 'Connected shapes in', () => [{ op: 'connect', from: a.from, to: a.to, arrow: a.op || '->', label: a.label, id: a.id, fromPort: a.fromPort, toPort: a.toPort, style: a.style }]);
-    case 'update_connector': return single(boardWrite)(notes, a, wrote, 'Updated a connector in', () => [{ op: 'update_connector', id: a.id, from: a.from, to: a.to, index: a.index, label: a.label, arrow: a.op, fromPort: a.fromPort, toPort: a.toPort, style: a.style, data: a.data, reverse: a.reverse, new_id: a.new_id }]);
+    case 'update_connector': return single(boardWrite)(notes, a, wrote, 'Updated a connector in', () => [{ op: 'update_connector', id: a.id, from: a.from, to: a.to, index: a.index, label: a.label, arrow: a.op, fromPort: a.fromPort, toPort: a.toPort, style: a.style, data: a.data, reverse: a.reverse, new_id: a.new_id, new_from: a.new_from, new_to: a.new_to, via: a.via }]);
     case 'disconnect': return single(boardWrite)(notes, a, wrote, 'Removed a connector from', () => [{ op: 'disconnect', id: a.id, from: a.from, to: a.to }]);
     case 'auto_layout_board': return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', scope: a.all ? 'all' : 'auto' }]);
     case 'set_cells': {
