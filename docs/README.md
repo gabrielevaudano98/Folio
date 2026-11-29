@@ -5,11 +5,11 @@
 | You are… | Read, in this order |
 |---|---|
 | **New to Folio** (product, leadership, anyone) | [Folio in ten minutes](overview.md) → [Project status](STATUS.md) → [Roadmap](ROADMAP.md) |
-| **Picking up the work** | [Project status](STATUS.md) (in flight, bugs, next, how to pick up) → [`AGENTS.md`](../AGENTS.md) → the issue you take |
+| **Picking up the work** | [Project memory](MEMORY.md) → [Project status](STATUS.md) (in flight, bugs, next, how to pick up) → [`AGENTS.md`](../AGENTS.md) → the issue you take |
 | **Developer** | [Build, run and test](how-to/build-run-test.md) → [Source map](reference/source-map.md) → [How the editors work](explanation/editors.md) → [Testing, CI and review](explanation/testing.md) |
 | **Architect** | [Architecture (arc42)](architecture/README.md) → [Decisions (ADR)](adr/README.md) → [Process model](explanation/process-model.md) → [Security](explanation/security.md) → [Data safety](explanation/data-safety.md) |
 | **Designer** | [Design system](explanation/design-system.md) → [Folio in ten minutes](overview.md) → [Slide templates](TEMPLATES.md) |
-| **AI agent working on the code** | [`AGENTS.md`](../AGENTS.md) → [Project status](STATUS.md) → [Source map](reference/source-map.md) |
+| **AI agent working on the code** | [`AGENTS.md`](../AGENTS.md) → [Project memory](MEMORY.md) → [Project status](STATUS.md) → [Source map](reference/source-map.md) |
 | **AI assistant using Folio over MCP** | [MCP tools](reference/mcp-tools.md) → [File formats](FORMATS.md) (also served by the `get_format_guide` tool) |
 
 ## All pages
