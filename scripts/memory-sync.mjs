@@ -16,7 +16,11 @@ const get = async (path) => {
   if (!res.ok) throw new Error(`${path}: ${res.status}`);
   return res.json();
 };
-const clean = (t) => String(t).replace(/\s+/g, ' ').replace(/\|/g, '/').trim().slice(0, 110);
+// Titles come from the network and anyone can write them: keep letters, digits and plain punctuation only, so a title
+// can never add HTML, a comment end marker, a link or any other Markdown to the file.
+const clean = (t) => String(t).replace(/[^\p{L}\p{N} .,:;()/#+&'?!-]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 110);
+// Branch names are restricted by GitHub, but are cleaned the same way.
+const branch = (t) => String(t).replace(/[^\w./-]+/g, '').slice(0, 80);
 
 const version = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const prs = await get('pulls?state=open&per_page=50');
