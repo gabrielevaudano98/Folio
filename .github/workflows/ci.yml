@@ -114,7 +114,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Electron and electron-builder download cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ matrix.cache }}
           key: eb-${{ runner.os }}-${{ hashFiles('package-lock.json') }}

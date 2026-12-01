@@ -24,7 +24,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Electron download cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/electron
           key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
