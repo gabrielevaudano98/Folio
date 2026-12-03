@@ -122,5 +122,20 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:stop', async () => { run?.ctrl.abort(); for (const r of approvals.values()) r('deny'); approvals.clear(); return true; });
   h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); r(['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
 
-  return { reset() { run?.ctrl.abort(); cur = null; }, state };
+  /** the meeting assistant (src/main/meeting/assistant.js) uses the provider chosen here; it never starts a model on this computer */
+  async function meetingAi() {
+    const p = settings.chat.provider, info = PROVIDERS[p];
+    if (!info) return { provider: '', local: false, ready: false };
+    if (info.local) return { provider: p, label: info.label, local: true, ready: false };
+    const model = settings.chat.models[p];
+    const key = await keys.get(p).catch(() => null);
+    return { provider: p, label: info.label, local: false, ready: !!model && (!!key || (p === 'openai' && !!settings.chat.openaiBase)) };
+  }
+  async function meetingProvider({ maxTokens } = {}) {
+    const p = settings.chat.provider;
+    if (!PROVIDERS[p] || PROVIDERS[p].local) throw new Error('Choose a provider with your own API key in Settings → AI.');
+    return createProvider({ provider: p, key: await needKey(), model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
+  }
+
+  return { reset() { run?.ctrl.abort(); cur = null; }, state, meetingAi, meetingProvider };
 }

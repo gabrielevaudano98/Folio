@@ -130,7 +130,7 @@ function openai({ key, fetchImpl, baseUrl, model }) {
   };
 }
 
-function google({ key, fetchImpl, baseUrl, model }) {
+function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const host = baseUrl || PROVIDERS.google.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
     if (m.role === 'user') return { role: 'user', parts: [{ text: m.text }] };
@@ -139,7 +139,7 @@ function google({ key, fetchImpl, baseUrl, model }) {
   });
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      const body = { systemInstruction: { parts: [{ text: system }] }, contents: toWire(messages), ...(tools?.length ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] } : {}) };
+      const body = { systemInstruction: { parts: [{ text: system }] }, contents: toWire(messages), ...(maxTokens ? { generationConfig: { maxOutputTokens: maxTokens } } : {}), ...(tools?.length ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] } : {}) };
       const res = await post(fetchImpl, `${host}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { 'x-goog-api-key': key }, body, signal, key);
       let text = ''; const toolCalls = []; let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
@@ -157,12 +157,12 @@ function google({ key, fetchImpl, baseUrl, model }) {
   };
 }
 
-/** @param {{provider:string,key:string,model:string,baseUrl?:string,fetchImpl?:typeof fetch}} o */
-export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch }) {
+/** @param {{provider:string,key:string,model:string,baseUrl?:string,fetchImpl?:typeof fetch,maxTokens?:number}} o — `maxTokens` caps the answer where the API takes it (Anthropic, Google); OpenAI-style endpoints differ on the field, so it is left to the prompt there */
+export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch, maxTokens }) {
   if (!PROVIDERS[provider]) throw new ProviderError('Unknown provider.');
   if (!model) throw new ProviderError('Choose a model in Settings → AI.');
   if (!key && !(provider === 'openai' && baseUrl)) throw new ProviderError('Add an API key in Settings → AI.');
   const wire = PROVIDERS[provider].wire || provider;
-  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl };
+  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(maxTokens ? { maxTokens } : {}) };
   return wire === 'anthropic' ? anthropic(o) : wire === 'google' ? google(o) : openai(o);
 }

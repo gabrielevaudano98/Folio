@@ -39,7 +39,30 @@ body { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--co
   padding: var(--space-sm); border-radius: var(--radius-lg); background: var(--color-paper); border: 0.5px solid var(--color-rule-strong);
   user-select: text;
 }
-.mw-panel[hidden] { display: none; }
+.mw-panel[hidden], .mw-panel [hidden] { display: none; }
+.mw-panel-head { display: flex; align-items: center; justify-content: space-between; }
+.mw-title { margin: 0; font-size: var(--text-sm); font-weight: var(--weight-medium); }
+.mw-btn-sm { width: 28px; height: 28px; }
+.mw-presets { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
+.mw-chip {
+  font: inherit; font-size: var(--text-xs); color: var(--color-ink); cursor: pointer; white-space: nowrap;
+  padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-pill); border: 0.5px solid var(--color-rule-strong); background: var(--color-paper);
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+.mw-chip:hover { background: var(--color-paper-2); }
+.mw-chip:disabled { opacity: 0.45; cursor: default; }
+.mw-primary { background: var(--color-accent); color: var(--color-accent-ink); border-color: var(--color-accent); }
+.mw-primary:hover { background: var(--color-accent); opacity: 0.9; }
+.mw-notice p { margin: 0 0 var(--space-xs); color: var(--color-ink-2); line-height: 1.45; }
+.mw-answer { flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; line-height: 1.5; color: var(--color-ink); padding: var(--space-xs); border-radius: var(--radius-md); background: var(--color-paper-2); }
+.mw-answer[data-empty="true"] { color: var(--color-muted); }
+.mw-answer-actions { display: flex; gap: var(--space-2xs); justify-content: flex-end; }
+.mw-ask { display: flex; gap: var(--space-2xs); }
+.mw-input {
+  flex: 1; min-width: 0; font: inherit; color: var(--color-ink); padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-sm); border: 0.5px solid var(--color-rule-strong); background: var(--color-paper);
+}
+.mw-input::placeholder { color: var(--color-faint); }
 
 @media (prefers-reduced-motion: no-preference) {
   .mw-dot[data-live="true"] { animation: mw-pulse 1.4s var(--ease-in-out) infinite alternate; }

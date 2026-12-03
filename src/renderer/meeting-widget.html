@@ -20,7 +20,14 @@
       <button class="mw-btn" type="button" id="mw-ask" aria-expanded="false" aria-controls="mw-panel" hidden></button>
       <button class="mw-btn" type="button" id="mw-open"></button>
     </div>
-    <section class="mw-panel" id="mw-panel" hidden></section>
+    <section class="mw-panel" id="mw-panel" hidden>
+      <div class="mw-panel-head"><h1 class="mw-title" id="mw-title"></h1><button class="mw-btn mw-btn-sm" type="button" id="mw-close"></button></div>
+      <div class="mw-notice" id="mw-notice" hidden><p id="mw-notice-text"></p><button class="mw-chip mw-primary" type="button" id="mw-notice-ok"></button></div>
+      <div class="mw-presets" id="mw-presets" role="group"></div>
+      <div class="mw-answer" id="mw-answer" aria-live="polite" tabindex="0"></div>
+      <div class="mw-answer-actions" id="mw-answer-actions" hidden><button class="mw-chip" type="button" id="mw-copy"></button><button class="mw-chip" type="button" id="mw-ask-stop"></button></div>
+      <form class="mw-ask" id="mw-ask-form"><input class="mw-input" id="mw-q" type="text" maxlength="500" autocomplete="off"><button class="mw-chip mw-primary" type="submit" id="mw-send"></button></form>
+    </section>
   </main>
   <script src="./meeting-widget.js"></script>
 </body>

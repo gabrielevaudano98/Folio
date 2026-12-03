@@ -142,6 +142,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `meeting.stop` | request | `meeting:stop` | `src/main/meeting/service.js` |
 | `meeting.status` | request | `meeting:status` | `src/main/meeting/service.js` |
 | `meeting.control` | request | `meeting:control` | `src/main/meeting/service.js` |
+| `meeting.openAssistant` | request | `meeting:assistant-open` | `src/main/main.js` |
 | `meeting.recover` | request | `meeting:recover` | `src/main/meeting/service.js` |
 | `meeting.discard` | request | `meeting:discard` | `src/main/meeting/service.js` |
 | `meeting.onState` | event | `meeting:state` | — |

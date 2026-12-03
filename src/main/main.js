@@ -31,7 +31,8 @@ import { exportFolder } from './folder-export.js';
 import { pageIconOf } from '../renderer/page-icon-of.js';
 import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
-import { createWidget } from './meeting/widget.js';
+import { createWidget, ASSISTANT_STRINGS } from './meeting/widget.js';
+import { createAssistant } from './meeting/assistant.js';
 import { createSheetsEngine } from './sheets-engine.js';
 import { createUpdater } from './updater.js';
 import { createChat } from './chat/service.js';
@@ -301,13 +302,18 @@ h('settings:set', async (patch) => {
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
 const features = createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin: () => win, settings, saveSettings, notes, workerPath: path.join(__dirname, 'meeting-asr.cjs'),
-  onState: (st) => widget?.update(st),
+  onState: (st) => widget?.update(st), assistantStatus: () => meetingAssistant.status(),
   // Windows only: a notification when another app starts using the microphone, and the registry query that finds it
   notify: ({ title, body, onClick }) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, silent: true }); n.on('click', onClick); n.show(); },
   execReg: process.platform === 'win32' ? (args) => new Promise((res, rej) => execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true, timeout: 5000, maxBuffer: 1 << 20 }, (e, out) => (e ? rej(e) : res(out)))) : null });
+// the meeting assistant: a question about the live transcript, answered by the provider chosen for chat mode (own key)
+const meetingAssistant = createAssistant({ ai: () => chat, recorder: () => features.recorder(), segments: () => features.segments(),
+  emit: (ev) => widget?.answer(ev), ack: () => features.acknowledgeAssistant() });
 widget = createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getWin: () => (liveWin() ? win : null), settings, saveSettings,
   preloadPath: path.join(__dirname, 'widget-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'meeting-widget.html'),
-  onControl: (patch) => features.control(patch), onCommand: (cmd) => (cmd === 'stop' ? features.requestStop() : false) });
+  onControl: (patch) => features.control(patch), onCommand: (cmd) => (cmd === 'stop' ? features.requestStop() : false),
+  assistant: meetingAssistant, strings: ASSISTANT_STRINGS });
+h('meeting:assistant-open', () => widget.openPanel());
 // updates from GitHub releases: a check at startup and every six hours (Settings → Updates switches it off)
 const updater = createUpdater({ app, shell, h, getWin: () => win, settings, saveSettings, autoUpdater: electronUpdater.autoUpdater });
 // Folio Sheets' data engine: imports, exports, queries, scripts, Python, what-if (src/sheets/engine/worker.js)

@@ -147,6 +147,7 @@ contextBridge.exposeInMainWorld('folio', {
     stop: () => { meetingPort?.close(); meetingPort = null; return call('meeting:stop'); },
     status: () => call('meeting:status'),
     control: (patch) => call('meeting:control', patch),
+    openAssistant: () => call('meeting:assistant-open'),
     recover: (id) => call('meeting:recover', id),
     discard: (id) => call('meeting:discard', id),
     /** one block of 16 kHz mono Int16 samples for a track ('me' or 'them') */
