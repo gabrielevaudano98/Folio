@@ -181,6 +181,7 @@ export function createMeeting(ui) {
   folio.meeting.onCommand((cmd) => { if (cmd === 'stop') stop(); }); // Stop pressed on the floating controller
   async function control(patch) { try { state = await folio.meeting.control(patch); paintBar(); } catch (e) { toast(e.message, { kind: 'error' }); } }
 
+  let stops = 0; // counts Stops: a start still opening devices gives up when one came in meanwhile
   let starting = false; // set before the first await: two quick clicks (or a click and a notification) must not start two sessions, the second would stop the first
   async function start(o = {}) {
     if (rec || starting) return;
@@ -203,12 +204,15 @@ export function createMeeting(ui) {
       state = { phase: 'starting', started: new Date().toISOString() }; paintBar();
       await folio.meeting.start({ title });
       for (let i = 0; i < 40 && !folio.meeting.ready(); i++) await new Promise((r) => setTimeout(r, 50));
+      const mine = stops;
       const ctx = new AudioContext({ sampleRate: 16000 });
       await ctx.audioWorklet.addModule('./meeting-worklet.js');
+      if (stops !== mine) { ctx.close().catch(() => {}); return; } // stopped (from the floating controls) while starting
       const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination); // keeps the graph running without playing anything
       rec = { ctx, sink, inputs: {}, last: {}, busy: {}, tried: {}, lost: {}, t0: performance.now() };
       try { await connect('me', await getMic()); } catch (e) { throw new Error(tr('mtg.mic-unavailable', { err: e.message })); }
       try { await connect('them', await getSystem()); } catch { rec.lost.them = true; toast(tr('mtg.sound-unavailable'), { kind: 'error' }); }
+      if (!rec) return; // stopped while the devices were opening; connect() released them
       rec.timer = setInterval(watchdog, 1000);
     } catch (e) {
       toast(e.message, { kind: 'error' });
@@ -226,6 +230,7 @@ export function createMeeting(ui) {
   }
   async function stop() {
     if (!rec && state?.phase !== 'recording') return;
+    stops++;
     teardown();
     try {
       const r = await folio.meeting.stop();

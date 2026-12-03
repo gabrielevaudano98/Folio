@@ -177,6 +177,8 @@ function createWindow() {
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   win.once('ready-to-show', () => win.show());
   widget?.watch(win);
+  // the window owns a recording's sound: closing it (Keep running keeps the app alive) saves the recording
+  win.on('closed', () => { if (features.active()) features.stop(); });
   // mouse and trackpad back/forward: Windows app commands, macOS swipes
   win.on('app-command', (_e, c) => { if (c === 'browser-backward') win.webContents.send('menu:command', 'nav-back'); else if (c === 'browser-forward') win.webContents.send('menu:command', 'nav-forward'); });
   win.on('swipe', (_e, dir) => { if (dir === 'left') win.webContents.send('menu:command', 'nav-back'); else if (dir === 'right') win.webContents.send('menu:command', 'nav-forward'); });

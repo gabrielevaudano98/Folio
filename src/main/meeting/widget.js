@@ -43,11 +43,12 @@ export function createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getW
     w.on('closed', () => { w = null; open = false; up = false; });
     w.once('ready-to-show', () => sync());
   }
-  function destroy() { if (w && !w.isDestroyed()) w.destroy(); w = null; open = false; up = false; }
+  function destroy() { clearTimeout(timer); timer = null; if (w && !w.isDestroyed()) w.destroy(); w = null; open = false; up = false; }
 
   function syncNow() {
     timer = null;
     const app = getWin();
+    if (!app) return destroy(); // no Folio window: nothing to come back to
     const active = !!state && ['starting', 'recording', 'transcribing', 'notes'].includes(state.phase);
     if (!active) return destroy();
     if (!enabled()) return destroy();
