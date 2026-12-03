@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Folio — meeting</title>
+  <link rel="stylesheet" href="./meeting-widget.css">
+</head>
+<body>
+  <main class="mw" id="mw" data-open="false" data-up="false">
+    <div class="mw-bar" role="toolbar" id="mw-bar">
+      <div class="mw-grip" title="">
+        <span class="mw-dot" id="mw-dot" aria-hidden="true"></span>
+        <span class="mw-label" id="mw-label" aria-live="polite"></span>
+      </div>
+      <button class="mw-btn" type="button" id="mw-mute" aria-pressed="false"></button>
+      <button class="mw-btn" type="button" id="mw-pause" aria-pressed="false"></button>
+      <button class="mw-btn mw-stop" type="button" id="mw-stop"></button>
+      <button class="mw-btn" type="button" id="mw-ask" aria-expanded="false" aria-controls="mw-panel" hidden></button>
+      <button class="mw-btn" type="button" id="mw-open"></button>
+    </div>
+    <section class="mw-panel" id="mw-panel" hidden></section>
+  </main>
+  <script src="./meeting-widget.js"></script>
+</body>
+</html>

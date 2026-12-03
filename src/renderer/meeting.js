@@ -4,10 +4,11 @@
 // 16 kHz into an AudioWorklet, which posts 100 ms Int16 blocks; they travel on a MessagePort straight to the worker.
 
 import { t as tr, tl } from './i18n.js';
+import { stateLine, gate } from './meeting-core.js';
+import { icons } from './icons.js';
 
 const GB = (n) => `${(n / 2 ** 30).toFixed(n >= 2 ** 30 ? 1 : 2)} GB`;
 const pct = (d, t) => (t ? Math.min(100, Math.floor((d / t) * 100)) : 0);
-const clock = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
 export function createMeeting(ui) {
   const { esc, toast, confirm, prompt, openFile, refreshTree, openSettings } = ui;
@@ -54,6 +55,7 @@ export function createMeeting(ui) {
         ${f.enabled && f.notes.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-auto">${tr('mtg.auto-notes')}</span><span class="row-sub">${tr('mtg.auto-notes-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="auto" aria-labelledby="feat-auto" ${f.autoNotes ? 'checked' : ''}></label></div>` : ''}
         ${f.enabled ? `<div class="row"><div class="row-main"><label class="row-title" for="feat-lang">${tr('mtg.language')}</label><span class="row-sub">${tr('mtg.language-sub')}</span></div>
           <select class="select" id="feat-lang" data-feat="lang">${[['', tr('mtg.detect')], ['it', 'Italiano'], ['en', 'English']].map(([v, l]) => `<option value="${v}" ${f.language === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+        ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-float">${tr('mtg.float')}</span><span class="row-sub">${tr('mtg.float-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="float" aria-labelledby="feat-float" ${f.floatingControls ? 'checked' : ''}></label></div>` : ''}
         ${f.enabled && req.ready && f.detectSupported ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-detect">${tr('mtg.detect-calls')}</span><span class="row-sub">${tr('mtg.detect-calls-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="detect" aria-labelledby="feat-detect" ${f.detectCalls ? 'checked' : ''}></label></div>` : ''}
         ${unsaved}
         ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title">${tr('mtg.record')}</span><span class="row-sub">${tr('mtg.record-sub')}</span></div><button class="btn btn-primary" type="button" data-feat="start" ${f.session ? 'disabled' : ''}>${f.session ? tr('mtg.recording-btn') : tr('mtg.start')}</button></div>` : ''}
@@ -80,6 +82,7 @@ export function createMeeting(ui) {
     try {
       if (el.dataset.feat === 'enable') { setFeature((await folio.features.set('meeting-recorder', { enabled: el.checked }))[0]); paint(); }
       if (el.dataset.feat === 'auto') { setFeature((await folio.features.set('meeting-recorder', { autoNotes: el.checked }))[0]); }
+      if (el.dataset.feat === 'float') { setFeature((await folio.features.set('meeting-recorder', { floatingControls: el.checked }))[0]); }
       if (el.dataset.feat === 'detect') { setFeature((await folio.features.set('meeting-recorder', { detectCalls: el.checked }))[0]); }
       if (el.dataset.feat === 'lang') { setFeature((await folio.features.set('meeting-recorder', { language: el.value }))[0]); }
     } catch (er) { toast(er.message, { kind: 'error' }); }
@@ -102,7 +105,7 @@ export function createMeeting(ui) {
   async function connect(track, stream) {
     const src = rec.ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(rec.ctx, 'folio-pcm16');
-    node.port.onmessage = (e) => { rec.last[track] = performance.now(); folio.meeting.push(track, e.data); };
+    node.port.onmessage = (e) => { rec.last[track] = performance.now(); const b = gate(track, e.data, state); if (b) folio.meeting.push(track, b); }; // paused: nothing; mic muted: silence
     src.connect(node); node.connect(rec.sink);
     for (const t of stream.getAudioTracks()) t.onended = () => rec && reacquire(track);
     rec.inputs[track] = { stream, src, node };
@@ -136,11 +139,18 @@ export function createMeeting(ui) {
   /* ---------------- recording bar ---------------- */
   function paintBar() {
     if (!state || state.phase === 'idle') { bar?.remove(); bar = null; return; }
-    if (!bar) { bar = document.createElement('div'); bar.className = 'meeting-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', tr('mtg.bar-label')); document.body.appendChild(bar); bar.addEventListener('click', (e) => { if (e.target.closest('[data-meeting-stop]')) stop(); }); }
-    const p = state.phase, pr = state.progress;
-    const label = p === 'starting' ? tr('mtg.starting') : p === 'recording' ? tr('mtg.rec-clock', { time: clock(Date.now() - new Date(state.started).getTime()) }) : p === 'transcribing' ? tr('mtg.finishing')
-      : p === 'notes' ? (pr?.step === 'loading' ? tr('mtg.loading-notes') : pr?.total ? tr('mtg.writing-n', { n: Math.min(pr.done + 1, pr.total), total: pr.total }) : tr('mtg.writing')) : p === 'saved' ? tr('mtg.saved') : '';
-    const html = `<span class="meeting-dot" data-live="${p === 'recording'}" aria-hidden="true"></span><span class="meeting-label" aria-live="polite">${esc(label)}</span>${rec?.lost?.them ? `<span class="meeting-warn">${tr('mtg.no-sound')}</span>` : ''}${p === 'recording' ? `<button class="btn" type="button" data-meeting-stop>${tr('mtg.stop')}</button>` : ''}`;
+    if (!bar) {
+      bar = document.createElement('div'); bar.className = 'meeting-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', tr('mtg.bar-label')); document.body.appendChild(bar);
+      bar.addEventListener('click', (e) => {
+        if (e.target.closest('[data-meeting-stop]')) stop();
+        else if (e.target.closest('[data-meeting-pause]')) control({ paused: !state?.paused });
+        else if (e.target.closest('[data-meeting-mute]')) control({ micMuted: !state?.micMuted });
+      });
+    }
+    const p = state.phase, live = p === 'recording';
+    const label = stateLine(state, tr);
+    const tog = (attr, on, icon, onLabel, offLabel) => `<button class="icon-btn" type="button" ${attr} aria-pressed="${on}" aria-label="${on ? onLabel : offLabel}" data-tip="${on ? onLabel : offLabel}">${icon}</button>`;
+    const html = `<span class="meeting-dot" data-live="${live && !state.paused}" aria-hidden="true"></span><span class="meeting-label" aria-live="polite">${esc(label)}</span>${state.micMuted && live ? `<span class="meeting-warn">${tr('mtg.mic-muted')}</span>` : ''}${rec?.lost?.them ? `<span class="meeting-warn">${tr('mtg.no-sound')}</span>` : ''}${live ? tog('data-meeting-mute', !!state.micMuted, state.micMuted ? icons.micOff : icons.mic, tr('mtg.unmute'), tr('mtg.mute')) + tog('data-meeting-pause', !!state.paused, state.paused ? icons.play : icons.pause, tr('mtg.resume-rec'), tr('mtg.pause')) + `<button class="btn" type="button" data-meeting-stop>${tr('mtg.stop')}</button>` : ''}`;
     if (bar.innerHTML !== html) bar.innerHTML = html;
   }
   let lastError = null;
@@ -151,6 +161,8 @@ export function createMeeting(ui) {
     if (s?.phase === 'idle' && s.path && state?.progress !== undefined) refreshTree();
   });
   folio.meeting.onStopRequest(({ reason }) => { toast(reason, { kind: 'error' }); stop(); });
+  folio.meeting.onCommand((cmd) => { if (cmd === 'stop') stop(); }); // Stop pressed on the floating controller
+  async function control(patch) { try { state = await folio.meeting.control(patch); paintBar(); } catch (e) { toast(e.message, { kind: 'error' }); } }
 
   let starting = false; // set before the first await: two quick clicks (or a click and a notification) must not start two sessions, the second would stop the first
   async function start(o = {}) {

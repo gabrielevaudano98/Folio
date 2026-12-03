@@ -2224,6 +2224,7 @@ button.prop-key:hover { background: var(--color-hover); color: var(--color-ink);
 .meeting-label { font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); }
 .meeting-warn { color: var(--color-muted); }
 .meeting-bar:not(:has(.btn)) { padding-right: var(--space-md); }
+.meeting-bar .icon-btn[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-ink); }
 @media (prefers-reduced-motion: no-preference) {
   .meeting-dot[data-live="true"] { animation: pulse 1.4s var(--ease-in-out) infinite alternate; }
 }

@@ -29,6 +29,20 @@ short blip (dictation, a notification sound) is ignored, and muting inside a cal
 ends after 30 seconds without the microphone). Folio offers only while a folder is open (a recording needs somewhere to be saved). Clicking the notification starts the recording; ignoring it does nothing.
 Nothing is listened to or stored by the watcher: it reads app names and timestamps only.
 
+## Pause, mute and the floating controls
+
+**Pause** stops sending sound to the worker (both streams), and the clock leaves the paused time out. **Mute my microphone**
+sends silence in place of your microphone's blocks, so the **You** track keeps the same timeline as the computer sound;
+the voice detector finds nothing in it. The main process keeps both flags in the session; the window that captures the
+sound applies them (`gate` in `src/renderer/meeting-core.js`).
+
+While you record and Folio is not in front (minimised, in the tray, or another app has the focus), a small bar stays on top
+of other windows: clock, mute, pause, stop and *Open Folio*. Drag it anywhere; it opens where you left it next time, pulled
+back onto a screen if that display is gone. It is its own window (`src/main/meeting/widget.js`), created when a recording
+starts and closed when the note is saved, so it costs nothing otherwise. Its page has no access to the app beyond the
+`widget:*` channels of its own preload, and the main process accepts those only from that page. Stop on the controller asks
+the Folio window to stop, because the window owns the sound. Turn it off in Settings with **Floating controls**.
+
 ## Why the notes quote the transcript
 
 A small local model writes fluent notes but invents details: owners, dates, questions nobody asked. So the model only

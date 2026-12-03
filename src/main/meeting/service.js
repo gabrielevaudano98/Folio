@@ -36,11 +36,12 @@ function wavPcm(buf) {
   throw new Error('no data chunk');
 }
 
-export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin, settings, saveSettings, notes, workerPath, notify = null, execReg = null, detect = {}, platform = process.platform, env = process.env }) {
+export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin, settings, saveSettings, notes, workerPath, notify = null, execReg = null, detect = {}, platform = process.platform, env = process.env, onState = null }) {
   const platformKey = `${process.platform}-${process.arch}`;
   const root = componentsRoot(app, env);
   const workDir = path.join(root, '..', 'meetings');
   const send = (ch, data) => getWin()?.webContents.send(ch, data);
+  const sendState = (data) => { send('meeting:state', data); onState?.(data); }; // the window and the floating controller follow the same state
   const installer = createInstaller({
     root, platformKey,
     fetch: (url, o) => net.fetch(url, { ...o, bypassCustomProtocolHandlers: true }),
@@ -70,7 +71,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       id: FEATURE, name: f.name, description: f.description,
       supported: featureSupported(FEATURE, process.platform, platformKey, env),
       enabled: !!st.enabled, noticeSeen: !!st.noticeSeen, autoNotes: st.autoNotes !== false, language: st.language || '',
-      detectSupported: detectSupported(), detectCalls: st.detectCalls === true,
+      detectSupported: detectSupported(), detectCalls: st.detectCalls === true, floatingControls: st.floatingControls !== false,
       required: { ready: f.required.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.required, platformKey), components: f.required.map(comp) },
       notes: { ready: f.notes.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.notes, platformKey), components: f.notes.map(comp) },
       busy: installer.busy(), session: session ? publicSession() : null, unsaved: await unsaved(),
@@ -86,6 +87,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     if (typeof patch?.enabled === 'boolean') st.enabled = patch.enabled;
     if (typeof patch?.autoNotes === 'boolean') st.autoNotes = patch.autoNotes;
     if (typeof patch?.detectCalls === 'boolean') st.detectCalls = patch.detectCalls;
+    if (typeof patch?.floatingControls === 'boolean') st.floatingControls = patch.floatingControls;
     if (patch?.noticeSeen === true) st.noticeSeen = true;
     if (typeof patch?.language === 'string' && ['', 'it', 'en'].includes(patch.language)) st.language = patch.language; // '' = detect
     saveSettings();
@@ -131,8 +133,22 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   syncWatch();
 
   /* ---------- the recording session ---------- */
-  const publicSession = () => ({ id: session.id, title: session.title, phase: session.phase, started: session.started.toISOString(), path: session.path || null, error: session.error || null, progress: session.progress || null, segments: session.segments.length });
-  const phase = (p, extra = {}) => { if (!session) return; Object.assign(session, { phase: p }, extra); send('meeting:state', publicSession()); };
+  const publicSession = () => ({ id: session.id, title: session.title, phase: session.phase, started: session.started.toISOString(), path: session.path || null, error: session.error || null, progress: session.progress || null, segments: session.segments.length,
+    paused: !!session.pausedAt, pausedAt: session.pausedAt ? new Date(session.pausedAt).toISOString() : null, pausedMs: session.pausedMs || 0, micMuted: !!session.micMuted });
+  /** recording time so far without the pauses (the 'no sound' warning counts only this) */
+  const activeMs = () => (session?.recordingAt ? Date.now() - session.recordingAt - (session.pausedMs || 0) - (session.pausedAt ? Date.now() - session.pausedAt : 0) : 0);
+  /** pause, resume, mute or unmute the microphone; the window that captures the audio applies it (meeting-core.js gate) */
+  function control(patch = {}) {
+    if (!session || session.phase !== 'recording') throw new Error(t('mtg.err-nothing'));
+    if (typeof patch.paused === 'boolean' && patch.paused !== !!session.pausedAt) {
+      if (patch.paused) session.pausedAt = Date.now();
+      else { session.pausedMs = (session.pausedMs || 0) + (Date.now() - session.pausedAt); session.pausedAt = null; }
+    }
+    if (typeof patch.micMuted === 'boolean') session.micMuted = patch.micMuted;
+    sendState(publicSession());
+    return publicSession();
+  }
+  const phase = (p, extra = {}) => { if (!session) return; Object.assign(session, { phase: p }, extra); sendState(publicSession()); };
 
   async function readWork(file) {
     const rows = (await fs.readFile(file, 'utf8')).split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
@@ -183,7 +199,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     const clean = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Meeting'; // the file name already carries the date and time
     await fs.writeFile(workFile, JSON.stringify({ type: 'meta', id, title: clean, started: started.toISOString(), asr: asrId }) + '\n');
     session = { id, title: clean, started, workFile, asrId, segments: [], phase: 'starting', peak: { worker: 0, app: 0 }, ready: null };
-    send('meeting:state', publicSession());
+    sendState(publicSession());
     const worker = utilityProcess.fork(workerPath, [], { serviceName: 'Folio meeting transcription', stdio: 'pipe' });
     session.worker = worker;
     let stderr = ''; worker.stderr?.on('data', (b) => { stderr = (stderr + b).slice(-2000); });
@@ -199,13 +215,13 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
           session.queueSec = m.queueSec;
           // no sound has reached the speech engine 12 s into the recording (nothing at all, or only digital silence from a
           // muted or wrong input): say so now, not with an empty note at the end
-          if (session.phase === 'recording' && !m.signalSec && !session.silentWarned && session.recordingAt && Date.now() - session.recordingAt > 12000) {
+          if (session.phase === 'recording' && !m.signalSec && !session.silentWarned && !session.pausedAt && activeMs() > 12000) {
             session.silentWarned = true;
-            send('meeting:state', { ...publicSession(), error: t('mtg.err-no-sound') });
+            sendState({ ...publicSession(), error: t('mtg.err-no-sound') });
           }
         }
         else if (m.type === 'done' && session) session.done?.(m);
-        else if (m.type === 'error') { if (m.fatal) { clearTimeout(timer); reject(new Error(m.error)); } else send('meeting:state', { ...publicSession(), error: m.error }); }
+        else if (m.type === 'error') { if (m.fatal) { clearTimeout(timer); reject(new Error(m.error)); } else sendState({ ...publicSession(), error: m.error }); }
       });
       worker.on('exit', (code) => {
         clearTimeout(timer);
@@ -226,7 +242,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
         language: state().language || '', threads: asrThreads(asr.threads, os.availableParallelism?.() || os.cpus().length), maxSegmentSec: asr.maxSegmentSec }, [port1]);
       session.port = port2;
     });
-    try { await ready; } catch (e) { const s = session; session = null; try { s.worker.kill(); } catch {} await fs.rm(workFile, { force: true }); send('meeting:state', null); throw e; }
+    try { await ready; } catch (e) { const s = session; session = null; try { s.worker.kill(); } catch {} await fs.rm(workFile, { force: true }); sendState(null); throw e; }
     getWin()?.webContents.postMessage('meeting:port', { id }, [session.port]);
     session.port = null;
     phase('recording'); session.recordingAt = Date.now();
@@ -254,6 +270,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     if (!session) throw new Error(t('mtg.err-nothing'));
     if (session.phase !== 'recording' && session.phase !== 'starting') return publicSession();
     const s = session;
+    if (s.pausedAt) { s.pausedMs = (s.pausedMs || 0) + (Date.now() - s.pausedAt); s.pausedAt = null; }
     phase('transcribing');
     const done = new Promise((resolve) => { s.done = resolve; });
     let result = null;
@@ -274,7 +291,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     } catch (e) { phase('failed', { error: t('mtg.err-save', { err: e.message }) }); session = null; throw e; }
     const out = publicSession();
     const d = (await describe())[0];
-    const finish = () => { if (session === s) { session = null; send('meeting:state', { ...out, phase: 'idle' }); } };
+    const finish = () => { if (session === s) { session = null; sendState({ ...out, phase: 'idle' }); } };
     if (d.notes.ready && d.autoNotes && s.segments.length) { // the notes come later: the transcript is already saved
       writeNotesFor(s, base).catch((e) => phase('saved', { error: t('mtg.err-notes', { err: e.message }) })).finally(() => setTimeout(finish, 1500));
     } else finish();
@@ -320,6 +337,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   h('meeting:start', (o) => start(o));
   h('meeting:stop', () => stop());
   h('meeting:status', () => (session ? publicSession() : null));
+  h('meeting:control', (patch) => control(patch));
   h('meeting:recover', (id) => recover(id));
   h('meeting:discard', async (workId) => { if (!/^[a-z0-9-]+$/.test(String(workId))) throw new Error(t('mtg.err-unknown-recording')); await fs.rm(path.join(workDir, `${workId}.jsonl`), { force: true }); return true; });
 
@@ -332,6 +350,11 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     allowLoopback: (frame) => !!session && (session.phase === 'starting' || session.phase === 'recording') && frame === getWin()?.webContents.mainFrame,
     active: () => !!session && ['starting', 'recording', 'transcribing'].includes(session.phase),
     stop: () => (session ? stop().catch(() => {}) : Promise.resolve()),
+    control,
+    /** the floating controller asks the window to stop: the window owns the audio, so it tears it down and saves */
+    requestStop: () => { if (!session || session.phase !== 'recording') return false; send('meeting:command', 'stop'); return true; },
+    /** the session as the window sees it, or null */
+    current: () => (session ? publicSession() : null),
     settle,
     /** stops a notes engine still running (the app is quitting); the transcript is already saved */
     abortNotes: () => session?.notesAbort?.abort(),

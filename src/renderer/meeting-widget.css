@@ -1,0 +1,45 @@
+/* Folio — the floating meeting controller. Tokens only (tokens.css), grey palette, like the rest of the app. */
+@import "./tokens.css";
+
+html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+body { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--color-ink); -webkit-font-smoothing: antialiased; user-select: none; }
+
+.mw { box-sizing: border-box; height: 100%; padding: 4px; display: flex; flex-direction: column; gap: 6px; }
+.mw[data-up="true"] { flex-direction: column-reverse; }
+
+.mw-bar {
+  box-sizing: border-box; flex: none; height: 48px; display: flex; align-items: center; gap: var(--space-3xs);
+  padding: 0 var(--space-2xs) 0 var(--space-sm); border-radius: var(--radius-pill);
+  background: var(--color-paper); border: 0.5px solid var(--color-rule-strong);
+  -webkit-app-region: drag; /* the whole bar moves the window; the buttons do not */
+}
+.mw-grip { display: flex; align-items: center; gap: var(--space-xs); flex: 1; min-width: 0; cursor: grab; }
+.mw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-muted); flex-shrink: 0; }
+.mw-dot[data-live="true"] { background: var(--color-ink); }
+.mw-label { font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.mw-btn {
+  -webkit-app-region: no-drag; flex: none; display: inline-grid; place-items: center; width: 34px; height: 34px;
+  border: 0; border-radius: 50%; background: transparent; color: var(--color-ink-2); cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+.mw-btn:hover { background: var(--color-hover); color: var(--color-ink); }
+.mw-btn:active { background: var(--color-press); }
+.mw-btn[aria-pressed="true"], .mw-btn[aria-expanded="true"] { background: var(--color-accent-soft); color: var(--color-ink); }
+.mw-btn:disabled { opacity: 0.45; cursor: default; }
+.mw-btn:focus-visible, .mw-panel :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.mw-stop { color: var(--color-ink); }
+.mw-btn .icon { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.mw-stop .icon rect { fill: currentColor; }
+
+.mw-panel {
+  box-sizing: border-box; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--space-xs);
+  padding: var(--space-sm); border-radius: var(--radius-lg); background: var(--color-paper); border: 0.5px solid var(--color-rule-strong);
+  user-select: text;
+}
+.mw-panel[hidden] { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .mw-dot[data-live="true"] { animation: mw-pulse 1.4s var(--ease-in-out) infinite alternate; }
+}
+@keyframes mw-pulse { from { opacity: 1; } to { opacity: 0.35; } }

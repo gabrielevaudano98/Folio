@@ -46,6 +46,7 @@ const RAW = [
   ['test/features.test.mjs'],
   ['test/updater.test.mjs'],
   ['test/mic-watch.test.mjs'],
+  ['test/meeting-widget.test.mjs'],
   ['test/threads.test.mjs'],
   ['test/chat.test.mjs'],
   ['test/chat-local.test.mjs'],
