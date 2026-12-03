@@ -38,6 +38,7 @@ import { openAppearance, openCoverPicker, mountToc, paintCover } from './page-ap
 import { clean as cleanCm } from './page-critic.js';
 import { createSearchWindow } from './search-window.js';
 import { createRecents } from './recents.js';
+import { renderSettings, bindSettings, resetPatch } from './settings-view.js';
 import tokensCss from './tokens.css';
 import stylesCss from './styles.css';
 
@@ -142,7 +143,7 @@ async function boot() {
   const init = await folio.init();
   { const before = locale(); setLocale(init.settings.language); if (locale() !== before) { location.reload(); return; } } // menus and tables are built at load: start again in the new language
   localizeCommands();
-  S.platform = init.platform; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.weekStart = init.settings.weekStart || 'auto'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version;
+  S.platform = init.platform; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.weekStart = init.settings.weekStart || 'auto'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version; S.defaults = init.defaults || {};
   folio.userName().then((n) => { S.userName = n || ''; }).catch(() => {});
   document.documentElement.dataset.platform = init.platform;
   if (init.platform === 'darwin') document.documentElement.classList.add('vibrant');
@@ -293,6 +294,7 @@ function paintStaticIcons() {
   $('#btn-undo').innerHTML = icons.undo; $('#btn-redo').innerHTML = icons.redo;
   $('#btn-outline').innerHTML = icons.outline;
   $('#btn-more').innerHTML = icons.more;
+  $('#btn-settings').innerHTML = icons.gear;
   $('.workspace-chev').innerHTML = icons.chevronDown;
   $$('.search-glyph').forEach((e) => (e.innerHTML = icons.search));
   $('.ai-status-icon').innerHTML = icons.spark;
@@ -316,6 +318,7 @@ function applyLayoutSettings() {
   setView(s.mode || 'split', { persist: false });
   document.documentElement.style.setProperty('--editor-size', `${s.fontSize || 16}px`);
   document.documentElement.style.setProperty('--measure', `${s.lineWidth || 72}ch`);
+  if (s.motion === 'reduce') document.documentElement.dataset.motion = 'reduce'; else delete document.documentElement.dataset.motion; // Settings → Appearance → Reduce motion
   const sw = Number(localStorageGet('folio.sidebarW')); if (sw) document.documentElement.style.setProperty('--sidebar-w', `${sw}px`);
   $('#btn-outline').setAttribute('aria-pressed', String(app.dataset.outline === 'open'));
   layoutPanes();
@@ -637,6 +640,7 @@ const tabOf = (p) => S.tabs.find((t) => t.path === p);
 const activeTab = () => tabOf(S.active);
 
 async function openFile(p, { line, background = false } = {}) {
+  if (!background && settingsOpen()) closeSettings(); // opening a page (search, palette, a link) leaves Settings
   let t = tabOf(p);
   if (!t) {
     const text = await folio.read(p);
@@ -2305,85 +2309,61 @@ function activityHtml() {
   return `<ul class="activity">${a.slice(0, 12).map((x) => `<li><span class="a-time">${new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span class="a-client">${esc(x.client)}</span><span class="a-what">${esc(verbs[x.tool] || x.tool)} ${esc(x.path || '')}</span></li>`).join('')}</ul>`;
 }
 
-/* ============ settings sheet ============ */
-/* Settings search (Notion): rows whose title, help or section name contain every word typed stay; empty sections hide.
-   Sections drawn later (optional features, chat) are filtered as they appear. */
-function bindSettingsSearch(d) {
-  const input = $('#settings-search', d), body = $('#settings-body', d); if (!input || !body) return;
-  const norm = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const apply = () => {
-    const words = norm(input.value).split(/\s+/).filter(Boolean); let any = false;
-    for (const g of body.querySelectorAll('.group')) {
-      const head = norm(g.querySelector('h3')?.textContent || ''); let shown = 0;
-      for (const r of g.querySelectorAll('.row')) { const text = head + ' ' + norm(r.textContent + ' ' + [...r.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' ')); const ok = words.every((w) => text.includes(w)); r.hidden = !ok; if (ok) shown++; }
-      g.hidden = words.length > 0 && !shown && !words.every((w) => head.includes(w)); if (!g.hidden) any = true;
-    }
-    $('#settings-none', d).hidden = any || !words.length;
-  };
-  input.addEventListener('input', apply);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Escape' && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ''; apply(); } });
-  new MutationObserver(() => { if (input.value) apply(); }).observe(body, { childList: true, subtree: true });
-}
+/* ============ settings page (settings-view.js: categories, search, Changed filter, reset; issue #159) ============ */
 function openSettings(which) {
-  const s = S.settings;
-  const d = $('#sheet-settings');
-  d.innerHTML = `
-    <div class="sheet-head"><div><h2 id="settings-title">${tr('app.settings-2')}</h2><p>${tr('app.saved-on-this-computer')}</p></div><button class="icon-btn" type="button" data-close-sheet aria-label="${tr('app.close')}">${icons.close}</button></div>
-    <div class="settings-search"><input class="input" type="search" id="settings-search" autocomplete="off" spellcheck="false" placeholder="${esc(tr('app.settings-search'))}" aria-label="${esc(tr('app.settings-search'))}" aria-controls="settings-body"><p class="settings-none" id="settings-none" role="status" hidden>${esc(tr('app.settings-none'))}</p></div>
-    <div class="sheet-body" id="settings-body">
-      <section class="group"><h3>${tr('app.appearance')}</h3><div class="rows">
-        <div class="row"><div class="row-main"><label class="row-title" for="set-theme">${tr('app.theme')}</label></div>
-          <select class="select" id="set-theme" data-setting="theme"><option value="system">${tr('app.match-system')}</option><option value="light">${tr('app.light')}</option><option value="dark">${tr('app.dark')}</option></select></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-lang">${esc(tr('settings.language'))}</label><span class="row-sub">${esc(tr('settings.languageHint'))}</span></div>
-          <select class="select" id="set-lang" data-setting="language">${Object.entries(LOCALES).map(([c, l]) => `<option value="${c}">${esc(l.name)}</option>`).join('')}</select></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-size">${tr('app.text-size')}</label><span class="row-sub">${tr('app.editor-and-preview')}</span></div>
-          <select class="select" id="set-size" data-setting="fontSize">${[14, 15, 16, 17, 18, 20, 22].map((n) => `<option value="${n}">${n} pt</option>`).join('')}</select></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-width">${tr('app.line-length')}</label><span class="row-sub">${tr('app.characters-per-line')}</span></div>
-          <select class="select" id="set-width" data-setting="lineWidth">${[60, 66, 72, 80, 96, 120].map((n) => `<option value="${n}">${n}</option>`).join('')}</select></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-page-font">${esc(tr('settings.page-font'))}</label><span class="row-sub">${esc(tr('settings.page-defaults-hint'))}</span></div>
-          <select class="select" id="set-page-font" data-setting="pageFont"><option value="">${esc(tr('appearance.font-sans'))}</option><option value="serif">${esc(tr('appearance.font-serif'))}</option><option value="mono">${esc(tr('appearance.font-mono'))}</option></select></div>
-        <div class="row"><div class="row-main"><span class="row-title" id="set-page-small-l">${esc(tr('settings.page-small-text'))}</span><span class="row-sub">${esc(tr('settings.page-small-text-hint'))}</span></div>
-          <label class="switch"><input type="checkbox" role="switch" id="set-page-small" data-setting="pageSmallText" aria-labelledby="set-page-small-l"></label></div>
-        <div class="row"><div class="row-main"><span class="row-title" id="set-page-full-l">${esc(tr('settings.page-full-width'))}</span><span class="row-sub">${esc(tr('settings.page-full-width-hint'))}</span></div>
-          <label class="switch"><input type="checkbox" role="switch" id="set-page-full" data-setting="pageFullWidth" aria-labelledby="set-page-full-l"></label></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-date">${esc(tr('date.setting'))}</label><span class="row-sub">${esc(tr('date.setting-hint'))}</span></div>
-          <select class="select" id="set-date" data-setting="dateStyle">${DATE_STYLES.map((k) => `<option value="${k}">${esc({ relative: tr('date.style-relative'), full: tr('date.style-full'), short: tr('date.style-short'), dmy: tr('date.style-dmy'), mdy: tr('date.style-mdy'), iso: tr('date.style-iso') }[k])} · ${esc(formatDay(todayKey(), { style: k, lang: locale() }))}</option>`).join('')}</select></div>
-        <div class="row"><div class="row-main"><span class="row-title">${esc(tr('set.keep-running'))}</span><span class="row-sub">${esc(tr('set.keep-running-hint'))}</span></div>
-          <label class="switch"><input type="checkbox" role="switch" id="set-keep-running" data-setting="keepRunning" aria-label="${esc(tr('set.keep-running'))}"></label></div>
-        <div class="row"><div class="row-main"><span class="row-title">${esc(tr('set.open-at-login'))}</span><span class="row-sub">${esc(tr('set.open-at-login-hint'))}</span></div>
-          <label class="switch"><input type="checkbox" role="switch" id="set-open-at-login" data-setting="openAtLogin" aria-label="${esc(tr('set.open-at-login'))}"></label></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-week">${esc(tr('date.week-start'))}</label><span class="row-sub">${esc(tr('date.week-start-hint'))}</span></div>
-          <select class="select" id="set-week" data-setting="weekStart">${WEEK_STARTS.map((k) => `<option value="${k}">${esc({ auto: tr('date.week-auto'), monday: tr('date.week-monday'), sunday: tr('date.week-sunday'), saturday: tr('date.week-saturday') }[k])}</option>`).join('')}</select></div>
-      </div></section>
-      <section class="group"><h3>${tr('app.writing')}</h3><div class="rows">
-        <div class="row"><div class="row-main"><span class="row-title">${tr('app.load-remote-images-always')}</span><span class="row-sub">${tr('app.load-remote-images-always-help')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="remoteImages" ${s.remoteImages ? 'checked' : ''} aria-label="${tr('app.load-remote-images-always')}"></label></div>
-        <div class="row"><div class="row-main"><label class="row-title" for="set-backlinks">${esc(tr('app.page-backlinks'))}</label><span class="row-sub">${esc(tr('app.page-backlinks-hint'))}</span></div>
-          <select class="select" id="set-backlinks" data-setting="pageBacklinks"><option value="expanded">${esc(tr('app.page-backlinks-expanded'))}</option><option value="count">${esc(tr('app.page-backlinks-count'))}</option><option value="off">${esc(tr('app.page-backlinks-off'))}</option></select></div>
-        <div class="row"><div class="row-main"><span class="row-title">${tr('app.check-spelling')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="spellcheck" ${s.spellcheck ? 'checked' : ''} aria-label="${tr('app.check-spelling')}"></label></div>
-        <div class="row"><div class="row-main"><span class="row-title">${tr('app.smart-quotes-and-dashes')}</span><span class="row-sub">${tr('app.typing-becomes-in-the-write-view')}</span></div><label class="switch"><input type="checkbox" role="switch" data-setting="smartTypography" ${s.smartTypography !== false ? 'checked' : ''} aria-label="${tr('app.smart-quotes-and-dashes')}"></label></div>
-      </div></section>
-      <section class="group" id="set-chat" aria-busy="true"></section>
-      <section class="group" id="set-features" aria-busy="true"><h3>${tr('app.optional-features')}</h3></section>
-      <section class="group" id="set-sheets-components" aria-busy="true"><h3>${tr('sc.title')}</h3></section>
-      <section class="group"><h3>${tr('app.about')}</h3><div class="rows">
-        <div class="row"><div class="row-main"><span class="row-title">Folio ${esc(S.version || '')}</span><span class="row-sub">${tr('app.based-on-folio-by-gabriele-vaudano-fre')}</span></div>
-          <button class="btn" type="button" data-open-url="https://github.com/gabrielevaudano98/folio">${tr('app.source-code')}</button></div>
-      </div></section>
-      <section class="group" id="set-updates"><h3>${tr('upd.title')}</h3><div class="rows" id="set-updates-rows"></div></section>
-      <section class="group"><h3>${tr('app.ai-server')}</h3><div class="rows">
-        <div class="row"><div class="row-main"><label class="row-title" for="set-port">${tr('app.port')}</label><span class="row-sub field-help" id="port-help">${tr('app.local-only-1024-to-65535')}</span></div>
-          <input class="input" id="set-port" type="text" inputmode="numeric" name="port" autocomplete="off" value="${s.mcpPort}" style="width:7rem" aria-describedby="port-help"></div>
-      </div></section>
-    </div>`;
-  $('#set-keep-running', d).checked = !!s.keepRunning; $('#set-open-at-login', d).checked = !!s.openAtLogin; $('#set-open-at-login', d).disabled = !s.keepRunning;
-  $('#set-theme', d).value = s.theme; $('#set-lang', d).value = s.language || 'en'; $('#set-size', d).value = s.fontSize; $('#set-width', d).value = s.lineWidth; $('#set-page-font', d).value = s.pageFont || ''; $('#set-page-small', d).checked = s.pageSmallText === true; $('#set-page-full', d).checked = s.pageFullWidth === true; $('#set-date', d).value = s.dateStyle || 'relative'; $('#set-week', d).value = s.weekStart || 'auto'; $('#set-backlinks', d).value = pageBacklinkMode();
-  if (!d.open) d.showModal();
-  bindSettingsSearch(d);
-  $(`#${document.activeElement?.id && d.contains(document.activeElement) ? document.activeElement.id : 'set-theme'}`, d)?.focus();
+  const d = $('#settings-page'), wasOpen = !d.hidden;
+  const keep = wasOpen && d.contains(document.activeElement) ? document.activeElement.id : null; // redrawn while open (a feature changed): focus stays put
+  const query = wasOpen ? $('#settings-search', d)?.value || '' : '';
+  const { def } = renderSettings(d, typeof which === 'string' ? which : null, {
+    settings: S.settings, defaults: S.defaults, esc, icons, version: S.version, locales: LOCALES, dateStyles: DATE_STYLES, weekStarts: WEEK_STARTS,
+    dateLabel: (k) => `${{ relative: tr('date.style-relative'), full: tr('date.style-full'), short: tr('date.style-short'), dmy: tr('date.style-dmy'), mdy: tr('date.style-mdy'), iso: tr('date.style-iso') }[k]} · ${formatDay(todayKey(), { style: k, lang: locale() })}`,
+    backlinks: pageBacklinkMode(), mcp: S.mcp, findKey: keyLabel('Mod+F'),
+  });
+  if (!wasOpen) {
+    settingsReturn = document.activeElement;
+    d.hidden = false; app.inert = true; document.documentElement.dataset.settings = 'open'; // the rest of the window is out of reach while Settings is open
+  }
+  settingsUi = bindSettings(d, { def, resetAll: (keys) => resetAllSettings(keys, def), close: closeSettings });
+  if (query) settingsUi.openFind(query);
+  else (keep && $(`#${CSS.escape(keep)}`, d) ? $(`#${CSS.escape(keep)}`, d) : $('.settings-nav [aria-selected="true"]', d)).focus();
   paintUpdates();
   chatMod().then(({ m }) => m.renderSettings($('#set-chat', d), { folio, toast, confirm: confirmSheet })).then(() => { $('#set-chat', d).removeAttribute('aria-busy'); if (which === 'chat') $('#set-chat', d).scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
   meeting().then((m) => m.renderSettings($('#set-features', d))).catch((e) => toast(e.message, { kind: 'error' }));
   import('./sheets-components.js').then((m) => m.renderSheetsComponents($('#set-sheets-components', d), { esc, toast, confirm: confirmSheet })).catch((e) => toast(e.message, { kind: 'error' }));
+}
+let settingsReturn = null;
+const settingsOpen = () => !$('#settings-page').hidden;
+/** back to the notes: the window is as it was, focus where it was */
+function closeSettings() {
+  const d = $('#settings-page'); if (d.hidden) return;
+  d.hidden = true; app.inert = false; delete document.documentElement.dataset.settings; d.innerHTML = ''; settingsUi = null;
+  (settingsReturn?.isConnected && settingsReturn !== document.body ? settingsReturn : $('#btn-settings'))?.focus?.();
+  settingsReturn = null;
+}
+let settingsUi = null;
+/** the AI rows of Settings follow a change made from the AI sheet or the server (port, on/off) */
+function syncAiToggles() {
+  const d = $('#settings-page'); if (d.hidden) return;
+  const m = S.mcp || {}, on = $('#set-mcp-enabled', d), w = $('#set-allow-write', d), h = $('#set-mcp-enabled-h', d);
+  if (on) on.checked = !!m.enabled; if (w) w.checked = !!m.allowWrite;
+  if (h) h.textContent = m.port ? tr('set.ai-listening', { port: m.port }) : tr('set.ai-stopped');
+  settingsUi?.mark();
+}
+/** Reduce motion: the OS asks for it, or Settings → Appearance does */
+const reduceMotion = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** Reset all: every changed setting goes back to Folio's default in one save, then the window reloads so each one is applied
+   the way it is at start (open notes are saved first, as for a language change). Notes, folders, tabs and the AI token stay. */
+async function resetAllSettings(keys, def) {
+  if (!keys.length) return;
+  if (!(await confirmSheet({ title: tr('set.reset-all-title'), body: tr('set.reset-all-body', { n: keys.length }), action: tr('set.reset-all-btn'), danger: true }))) return;
+  if (!(await saveAllOrAsk())) return;
+  try {
+    const patch = resetPatch(keys.filter((k) => k !== 'autoUpdate'), def);
+    if (keys.includes('autoUpdate')) S.settings.autoUpdate = await folio.update.setAuto(!!def('autoUpdate'));
+    await saveSetting(patch);
+    if ('language' in patch) setLocale(patch.language);
+    location.reload();
+  } catch (e) { toast(e.message, { kind: 'error' }); }
 }
 
 /* ============ updates (GitHub releases, see docs/explanation/updates.md) ============ */
@@ -2397,14 +2377,14 @@ function paintUpdates() {
     : `<button class="btn" type="button" data-update="check" ${u.phase === 'checking' || u.phase === 'downloading' ? 'disabled' : ''}>${tr('upd.check')}</button>`;
   el.innerHTML = `
     <div class="row"><div class="row-main"><span class="row-title" role="status" aria-live="polite">${esc(text)}</span><span class="row-sub">${esc(tr(u.mode === 'install' ? 'upd.help-install' : 'upd.help-notify'))}</span></div>${act}</div>
-    <div class="row"><div class="row-main"><span class="row-title">${tr('upd.auto')}</span><span class="row-sub">${tr('upd.auto-help')}</span></div><label class="switch"><input type="checkbox" role="switch" data-update-auto ${S.settings.autoUpdate === true ? 'checked' : ''} aria-label="${tr('upd.auto')}"></label></div>`;
+    <div class="row" data-key="autoUpdate"><div class="row-main"><span class="row-title">${tr('upd.auto')}</span><span class="row-sub">${tr('upd.auto-help')}</span></div><button class="btn btn-quiet set-reset" type="button" data-reset="autoUpdate" aria-label="${esc(tr('set.reset-one', { name: tr('upd.auto') }))}" hidden>${esc(tr('set.reset'))}</button><label class="switch"><input type="checkbox" role="switch" data-update-auto ${S.settings.autoUpdate === true ? 'checked' : ''} aria-label="${tr('upd.auto')}"></label></div>`;
 }
 async function initUpdates() {
   S.update = await folio.update.state().catch(() => null);
   let told = null;
   folio.update.onState((u) => {
     S.update = u; paintUpdates();
-    if (u.phase === 'available' && told !== u.version) { told = u.version; toast(tr('upd.available', { version: u.version || '' }), { action: [tr('upd.see'), openSettings] }); }
+    if (u.phase === 'available' && told !== u.version) { told = u.version; toast(tr('upd.available', { version: u.version || '' }), { action: [tr('upd.see'), () => openSettings('updates')] }); }
   });
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-update]'); if (!b) return;
@@ -2679,7 +2659,14 @@ const COMMANDS = [
   { id: 'copy-page-link', title: 'Copy link to note', run: () => copyPageLink(S.active) },
   { id: 'page-info', title: 'Page info', run: () => { if (S.active) setDock('info', { focus: true }); } },
   { id: 'toggle-favorite', title: 'Add to or remove from favorites', run: () => toggleFav(S.active) },
-  { id: 'settings', title: 'Settings…', key: 'Mod+,', run: openSettings },
+  { id: 'settings', title: 'Settings…', key: 'Mod+,', run: () => openSettings() },
+  // each category of Settings straight from the palette
+  { id: 'settings-general', title: 'Settings: General', run: () => openSettings('general') },
+  { id: 'settings-appearance', title: 'Settings: Appearance', run: () => openSettings('appearance') },
+  { id: 'settings-pages', title: 'Settings: Pages and writing', run: () => openSettings('pages') },
+  { id: 'settings-dates', title: 'Settings: Dates and time', run: () => openSettings('dates') },
+  { id: 'settings-ai', title: 'Settings: AI', run: () => openSettings('ai') },
+  { id: 'settings-features', title: 'Settings: Optional features', run: () => openSettings('features') },
   { id: 'reopen-tab', title: 'Reopen closed tab', key: 'Mod+Shift+T', run: () => reopenClosedTab() },
   { id: 'toggle-theme', title: 'Switch between light and dark', run: () => saveSetting({ theme: S.dark ? 'light' : 'dark' }) }, // A7: Notion's Ctrl+Shift+L is Align left here, so no shortcut
   { id: 'meeting', title: 'Record a meeting… / Stop recording', run: () => meeting().then((m) => m.toggle()) },
@@ -3228,6 +3215,7 @@ function bindChrome() {
   $('#st-zoom').addEventListener('click', (e) => { const b = e.target.closest('[data-zoom]'); if (b && isRich()) rich.zoom(+b.dataset.zoom); });
   $('#st-words').addEventListener('click', () => { if (isRich() && curType() === 'md') rich.run('counts', $('#st-words')); });
   $('#ai-status').onclick = openAiSheet;
+  $('#btn-settings').onclick = () => (settingsOpen() ? closeSettings() : openSettings());
   $('#mode-switch').onclick = (e) => { const b = e.target.closest('[data-set-mode]'); if (b) setAppMode(b.dataset.setMode).catch((er) => toast(er.message, { kind: 'error' })); };
   $('#mode-switch').onkeydown = (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault(); const next = appMode() === 'chat' ? 'work' : 'chat'; setAppMode(next).catch((er) => toast(er.message, { kind: 'error' })); $(`#mode-switch [data-set-mode="${next}"]`).focus(); };
   $('#chat').addEventListener('folio:allow-write', async () => { S.mcp = await folio.mcpStatus().catch(() => S.mcp); renderAiStatus(); });
@@ -3250,7 +3238,7 @@ function bindChrome() {
     { label: tr('app.focus-mode'), key: 'Mod+.', run: toggleFocus },
     { label: tr('app.command-palette'), key: 'Mod+Shift+P', run: () => openPalette('commands') }, '-',
     { label: tr('app.connect-ai-assistants'), key: 'Mod+Shift+A', run: openAiSheet },
-    { label: tr('app.settings'), key: 'Mod+,', run: openSettings },
+    { label: tr('app.settings'), key: 'Mod+,', run: () => openSettings() },
   ]);
   $('#workspace-switch').onclick = (e) => showMenu(e.currentTarget, [
     ...(S.settings.recent || []).filter((d) => d !== S.workspace).slice(0, 5).map((d) => ({ label: d.split(/[\\/]/).filter(Boolean).pop(), run: () => switchWorkspace(d).catch((er) => toast(er.message, { kind: 'error' })) })),
@@ -3355,7 +3343,7 @@ function bindChrome() {
     if (app.dataset.modeView !== 'preview') editor.scrollToLine(line + 1, { select: true });
     const h = currentHeads[Number(a.dataset.i)];
     const target = $(`#preview #${CSS.escape(slugify(h.text))}`) || $$('#preview [data-line]').find((el) => Number(el.dataset.line) === line);
-    if (target && app.dataset.modeView !== 'edit') { syncLock = Date.now() + 400; $('#pane-preview').scrollTo({ top: target.offsetTop - 24, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }
+    if (target && app.dataset.modeView !== 'edit') { syncLock = Date.now() + 400; $('#pane-preview').scrollTo({ top: target.offsetTop - 24, behavior: reduceMotion() ? 'auto' : 'smooth' }); }
   });
 
   // preview interactions
@@ -3419,6 +3407,7 @@ function bindChrome() {
   document.addEventListener('click', async (e) => {
     const close = e.target.closest('[data-close-sheet]'); if (close && !(reviewBusy && close.closest('#sheet-diff'))) close.closest('dialog').close();
     const url = e.target.closest('[data-open-url]'); if (url) folio.openExternal(url.dataset.openUrl);
+    if (e.target.closest('[data-open-ai]')) openAiSheet(); // the AI sheet opens over Settings
     const hk = e.target.closest('[data-hunk-act]'); if (hk) { if (!hk.disabled) hunkAction(hk); return; }
     const diff = e.target.closest('[data-diff]'); if (diff) { if (reviewBusy) return; $('#sheet-diff').close(); if (diff.dataset.diff === 'undo') undoAi(); else dismissAi(); }
     const inst = e.target.closest('[data-install]');
@@ -3432,11 +3421,11 @@ function bindChrome() {
   });
   document.addEventListener('change', async (e) => {
     const el = e.target.closest('[data-setting]'); if (!el) return;
-    const k = el.dataset.setting; const v = el.type === 'checkbox' ? el.checked : /fontSize|lineWidth/.test(k) ? Number(el.value) : el.value;
+    const k = el.dataset.setting; const v = el.type === 'checkbox' ? el.checked : /^(fontSize|lineWidth|uiScale)$/.test(k) ? Number(el.value) : el.value;
     if (k === 'language' && !(await saveAllOrAsk())) { el.value = locale(); return; } // kept the old language: nothing saved, the menu shows it again
     await saveSetting({ [k]: v });
     if (k === 'keepRunning') { const o = $('#set-open-at-login'); if (o) o.disabled = !v; }
-    if (k === 'fontSize' || k === 'lineWidth') applyLayoutSettings();
+    if (k === 'fontSize' || k === 'lineWidth' || k === 'motion') applyLayoutSettings();
     if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') { rich.refreshAppearance?.(); renderPreview(); }
     if (k === 'spellcheck') editor.setSpellcheck(v);
     if (k === 'remoteImages') allowRemote(null);
@@ -3444,7 +3433,7 @@ function bindChrome() {
     if (k === 'pageBacklinks') { blPath = null; renderBacklinks(); }
     if (k === 'weekStart') datePrefs.weekStart = v; // the next calendar that opens starts on the chosen day
     if (k === 'language') { setLocale(v); location.reload(); }
-    if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); }
+    if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); syncAiToggles(); }
   });
   document.addEventListener('input', (e) => {
     if (e.target.id !== 'set-port') return;
@@ -3485,7 +3474,7 @@ function bindChrome() {
     if (e.key === 'Escape' && app.classList.contains('focus') && $('#palette').hidden) toggleFocus();
   });
 }
-const debouncedPort = debounce(async (n) => { await saveSetting({ mcpPort: n }); S.mcp = await folio.mcpStatus(); renderAiStatus(); }, 700);
+const debouncedPort = debounce(async (n) => { await saveSetting({ mcpPort: n }); S.mcp = await folio.mcpStatus(); renderAiStatus(); syncAiToggles(); }, 700);
 function flashCopied(btn) { const old = btn.innerHTML; btn.innerHTML = icons.check; setTimeout(() => (btn.innerHTML = old), 1200); }
 function dragResize(handle, onMove) {
   handle.addEventListener('pointerdown', (e) => {
@@ -3525,6 +3514,7 @@ function bindIpc() {
   });
   folio.onMenu((id) => {
     if (id === 'quick-open') return openQuickSearch('menu');
+    if (settingsOpen() && id !== 'palette' && !/^settings(-|$)/.test(id)) closeSettings(); // a menu command acts on the notes: leave Settings first
     const c = COMMANDS.find((x) => x.id === id);
     if (c) return c.run();
     if (id === 'save') saveActive(); if (id === 'close-tab') closeTab(); if (id === 'palette') openPalette('commands');

@@ -89,7 +89,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
     const built = Math.min(at, next.prep.steps.length);
     for (let s = 0; s < built; s++) next.prep.play(s, { instant: true });
     const t = parseTransition(order[n].transition ?? deck.global.transition ?? 'none');
-    if (from && animate && t.name !== 'none' && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (from && animate && t.name !== 'none' && !win.matchMedia('(prefers-reduced-motion: reduce)').matches && document.documentElement.dataset.motion !== 'reduce') {
       const ms = t.duration * 1000;
       if (t.name === 'morph') busy = morph(from, next, ms);
       else { const [outF, inF] = transitionFrames(t.name, deck.width, deck.height); busy = [from.l.firstElementChild.animate(outF, { duration: ms, easing: EASE, fill: 'forwards' }), next.l.firstElementChild.animate(inF, { duration: ms, easing: EASE, fill: 'backwards' })]; }
