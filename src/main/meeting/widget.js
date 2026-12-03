@@ -7,7 +7,7 @@ import { t } from '../../renderer/i18n.js';
 
 /** the strings the controller's page shows, translated here so the page does not load the whole catalogue */
 export const WIDGET_STRINGS = ['mtg.starting', 'mtg.rec-clock', 'mtg.paused-clock', 'mtg.finishing', 'mtg.loading-notes', 'mtg.writing-n', 'mtg.writing', 'mtg.saved',
-  'mtg.mute', 'mtg.unmute', 'mtg.pause', 'mtg.resume-rec', 'mtg.stop', 'mtg.open-folio', 'mtg.widget-label'];
+  'mtg.mute', 'mtg.unmute', 'mtg.pause', 'mtg.resume-rec', 'mtg.stop', 'mtg.open-folio', 'mtg.widget-label', 'mtg.rec-on', 'mtg.rec-paused', 'mtg.mic-muted'];
 
 export function createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getWin, settings, saveSettings, preloadPath, htmlPath, platform = process.platform, onControl, onCommand, handlers = {}, strings = [] }) {
   let w = null, state = null, up = false, open = false, timer = null;

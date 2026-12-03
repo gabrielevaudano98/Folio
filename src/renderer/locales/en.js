@@ -1824,6 +1824,8 @@ export default {
   'mtg.mute': 'Mute my microphone',
   'mtg.unmute': 'Unmute my microphone',
   'mtg.mic-muted': 'Microphone muted',
+  'mtg.rec-on': 'Recording',
+  'mtg.rec-paused': 'Recording paused',
   'mtg.open-folio': 'Open Folio',
   'mtg.widget-label': 'Meeting recording controls',
   'mtg.float': 'Floating controls',

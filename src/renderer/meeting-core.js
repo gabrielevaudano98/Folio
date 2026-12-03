@@ -26,6 +26,12 @@ export function stateLine(s, t, now = Date.now()) {
   return '';
 }
 
+/** what a screen reader is told when the state changes: like the state line, without the ticking clock */
+export function announce(s, t) {
+  if (s?.phase !== 'recording') return stateLine(s, t);
+  return [s.paused ? t('mtg.rec-paused') : t('mtg.rec-on'), s.micMuted ? t('mtg.mic-muted') : ''].filter(Boolean).join(', ');
+}
+
 /** what the window sends to the speech engine for one 100 ms block: the block, a silent block of the same length, or nothing.
  *  Muting sends silence rather than nothing, so the microphone's timeline stays aligned with the computer sound's. */
 export function gate(track, block, s) {

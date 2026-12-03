@@ -4,7 +4,7 @@
 // 16 kHz into an AudioWorklet, which posts 100 ms Int16 blocks; they travel on a MessagePort straight to the worker.
 
 import { t as tr, tl } from './i18n.js';
-import { stateLine, gate } from './meeting-core.js';
+import { stateLine, announce, gate } from './meeting-core.js';
 import { icons } from './icons.js';
 
 const GB = (n) => `${(n / 2 ** 30).toFixed(n >= 2 ** 30 ? 1 : 2)} GB`;
@@ -103,6 +103,7 @@ export function createMeeting(ui) {
 
   /* ---------------- capture ---------------- */
   async function connect(track, stream) {
+    if (!rec) { for (const t of stream.getTracks()) t.stop(); return; } // stopped while the device was being opened: release it
     const src = rec.ctx.createMediaStreamSource(stream);
     const node = new AudioWorkletNode(rec.ctx, 'folio-pcm16');
     node.port.onmessage = (e) => { rec.last[track] = performance.now(); const b = gate(track, e.data, state); if (b) folio.meeting.push(track, b); }; // paused: nothing; mic muted: silence
@@ -137,21 +138,37 @@ export function createMeeting(ui) {
   }
 
   /* ---------------- recording bar ---------------- */
+  // The bar is built once and then only its text and attributes change, so a focused button keeps the focus while the
+  // clock ticks. The clock is not a live region; a separate status line announces changes of state only.
   function paintBar() {
     if (!state || state.phase === 'idle') { bar?.remove(); bar = null; return; }
     if (!bar) {
-      bar = document.createElement('div'); bar.className = 'meeting-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', tr('mtg.bar-label')); document.body.appendChild(bar);
+      bar = document.createElement('div'); bar.className = 'meeting-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', tr('mtg.bar-label'));
+      bar.innerHTML = `<span class="meeting-dot" aria-hidden="true"></span><span class="meeting-label"></span><span class="visually-hidden" role="status" data-meeting-status></span>
+        <span class="meeting-warn" data-meeting-muted hidden>${tr('mtg.mic-muted')}</span><span class="meeting-warn" data-meeting-nosound hidden>${tr('mtg.no-sound')}</span>
+        <button class="icon-btn" type="button" data-meeting-mute hidden></button><button class="icon-btn" type="button" data-meeting-pause hidden></button>
+        <button class="btn" type="button" data-meeting-stop hidden>${tr('mtg.stop')}</button>`;
+      document.body.appendChild(bar);
       bar.addEventListener('click', (e) => {
         if (e.target.closest('[data-meeting-stop]')) stop();
         else if (e.target.closest('[data-meeting-pause]')) control({ paused: !state?.paused });
         else if (e.target.closest('[data-meeting-mute]')) control({ micMuted: !state?.micMuted });
       });
     }
-    const p = state.phase, live = p === 'recording';
-    const label = stateLine(state, tr);
-    const tog = (attr, on, icon, onLabel, offLabel) => `<button class="icon-btn" type="button" ${attr} aria-pressed="${on}" aria-label="${on ? onLabel : offLabel}" data-tip="${on ? onLabel : offLabel}">${icon}</button>`;
-    const html = `<span class="meeting-dot" data-live="${live && !state.paused}" aria-hidden="true"></span><span class="meeting-label" aria-live="polite">${esc(label)}</span>${state.micMuted && live ? `<span class="meeting-warn">${tr('mtg.mic-muted')}</span>` : ''}${rec?.lost?.them ? `<span class="meeting-warn">${tr('mtg.no-sound')}</span>` : ''}${live ? tog('data-meeting-mute', !!state.micMuted, state.micMuted ? icons.micOff : icons.mic, tr('mtg.unmute'), tr('mtg.mute')) + tog('data-meeting-pause', !!state.paused, state.paused ? icons.play : icons.pause, tr('mtg.resume-rec'), tr('mtg.pause')) + `<button class="btn" type="button" data-meeting-stop>${tr('mtg.stop')}</button>` : ''}`;
-    if (bar.innerHTML !== html) bar.innerHTML = html;
+    const live = state.phase === 'recording', q = (sel) => bar.querySelector(sel);
+    q('.meeting-dot').dataset.live = String(live && !state.paused);
+    const text = stateLine(state, tr); if (q('.meeting-label').textContent !== text) q('.meeting-label').textContent = text;
+    const said = announce(state, tr); if (q('[data-meeting-status]').textContent !== said) q('[data-meeting-status]').textContent = said;
+    q('[data-meeting-muted]').hidden = !(live && state.micMuted);
+    q('[data-meeting-nosound]').hidden = !rec?.lost?.them;
+    const toggle = (b, on, icon, onLabel, offLabel) => {
+      b.hidden = !live; const l = on ? onLabel : offLabel;
+      if (b.getAttribute('aria-label') === l) return;
+      b.innerHTML = icon; b.setAttribute('aria-pressed', String(on)); b.setAttribute('aria-label', l); b.dataset.tip = l;
+    };
+    toggle(q('[data-meeting-mute]'), !!state.micMuted, state.micMuted ? icons.micOff : icons.mic, tr('mtg.unmute'), tr('mtg.mute'));
+    toggle(q('[data-meeting-pause]'), !!state.paused, state.paused ? icons.play : icons.pause, tr('mtg.resume-rec'), tr('mtg.pause'));
+    q('[data-meeting-stop]').hidden = !live;
   }
   let lastError = null;
   folio.meeting.onState((s) => {

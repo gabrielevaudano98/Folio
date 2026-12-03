@@ -2,7 +2,7 @@
 // and pause/mute gate shared with the recording bar. No Electron needed.
 import assert from 'node:assert/strict';
 import { SIZE, PANEL_HEIGHT, placeWidget, growWidget, barOf, wantWidget } from '../src/main/meeting/widget-core.js';
-import { elapsedMs, clock, stateLine, gate } from '../src/renderer/meeting-core.js';
+import { elapsedMs, clock, stateLine, announce, gate } from '../src/renderer/meeting-core.js';
 
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('  ok', name); };
 const primary = { x: 0, y: 0, width: 1920, height: 1040 }, right = { x: 1920, y: 0, width: 1280, height: 984 };
@@ -61,6 +61,9 @@ await t('state line', () => {
   assert.equal(stateLine({ ...s, paused: true, pausedAt: new Date(T0 + 5000).toISOString() }, tt, T0 + 9000), 'mtg.paused-clock{"time":"0:05"}');
   assert.equal(stateLine({ phase: 'notes', progress: { done: 1, total: 3 } }, tt), 'mtg.writing-n{"n":2,"total":3}');
   assert.equal(stateLine(null, tt), '');
+  assert.equal(announce(s, tt), 'mtg.rec-on'); // no clock for screen readers
+  assert.equal(announce({ ...s, paused: true, micMuted: true }, tt), 'mtg.rec-paused, mtg.mic-muted');
+  assert.equal(announce({ phase: 'transcribing' }, tt), 'mtg.finishing');
 });
 await t('pause sends nothing, mute sends silence for the microphone only', () => {
   const block = new Int16Array([5, -5, 7]).buffer;

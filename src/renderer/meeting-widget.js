@@ -1,18 +1,21 @@
 // Folio — the floating meeting controller's page (its own small window, see src/main/meeting/widget.js).
 // Shows the clock and state of the recording and its basic commands. Its strings come translated from the main process,
 // so the page does not load the whole catalogue; its only door to the app is `window.folioWidget` (widget-preload.cjs).
-import { stateLine } from './meeting-core.js';
+import { stateLine, announce } from './meeting-core.js';
 import { icons } from './icons.js';
 
 const api = window.folioWidget;
 const $ = (id) => document.getElementById(id);
-let strings = {}, state = null;
+let strings = {}, state = null, shownError = null, errorUntil = 0; // a warning (no sound, an engine error) shows for 8 s in place of the clock
 const t = (k, v = {}) => String(strings[k] ?? k).replace(/\{(\w+)\}/g, (_, n) => (v[n] ?? ''));
 
 function label(btn, text) { btn.setAttribute('aria-label', text); btn.title = text; }
 function paint() {
   const live = state?.phase === 'recording';
-  $('mw-label').textContent = stateLine(state, t);
+  if (state?.error && state.error !== shownError) { shownError = state.error; errorUntil = Date.now() + 8000; }
+  const err = Date.now() < errorUntil ? shownError : '';
+  const l = $('mw-label'); l.textContent = err || stateLine(state, t); l.dataset.error = String(!!err); l.title = err;
+  const said = err || announce(state, t); if ($('mw-status').textContent !== said) $('mw-status').textContent = said;
   $('mw-dot').dataset.live = String(live && !state.paused);
   const mute = $('mw-mute'), pause = $('mw-pause'), stop = $('mw-stop');
   mute.innerHTML = state?.micMuted ? icons.micOff : icons.mic; mute.setAttribute('aria-pressed', String(!!state?.micMuted));

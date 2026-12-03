@@ -1820,6 +1820,8 @@ export default {
   'mtg.mute': 'Disattiva il mio microfono',
   'mtg.unmute': 'Riattiva il mio microfono',
   'mtg.mic-muted': 'Microfono disattivato',
+  'mtg.rec-on': 'Registrazione in corso',
+  'mtg.rec-paused': 'Registrazione in pausa',
   'mtg.open-folio': 'Apri Folio',
   'mtg.widget-label': 'Comandi della registrazione',
   'mtg.float': 'Comandi fluttuanti',

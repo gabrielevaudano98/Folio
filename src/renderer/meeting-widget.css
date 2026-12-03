@@ -16,6 +16,8 @@ body { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--co
 .mw-grip { display: flex; align-items: center; gap: var(--space-xs); flex: 1; min-width: 0; cursor: grab; }
 .mw-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-muted); flex-shrink: 0; }
 .mw-dot[data-live="true"] { background: var(--color-ink); }
+.mw-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.mw-label[data-error="true"] { font-weight: var(--weight-regular); }
 .mw-label { font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .mw-btn {

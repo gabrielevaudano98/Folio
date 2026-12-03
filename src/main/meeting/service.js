@@ -280,7 +280,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       result = await Promise.race([done, new Promise((r) => setTimeout(() => r(null), wait))]);
     }
     try { s.worker.kill(); } catch {}
-    const durationSec = (Date.now() - s.started.getTime()) / 1000;
+    const durationSec = (Date.now() - s.started.getTime() - (s.pausedMs || 0)) / 1000; // recorded time: pauses left out, like the clock
     const audio = Math.max(result?.audioSec?.me || 0, result?.audioSec?.them || 0);
     const base = { title: s.title, started: s.started, durationSec, asrModel: s.asrId, segments: s.segments,
       stats: { workerPeakMB: s.peak.worker || null, appPeakMB: s.peak.app || null, speed: result?.decodeSec && audio ? +(result.decodeSec / audio).toFixed(3) : null } };
