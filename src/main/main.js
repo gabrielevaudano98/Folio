@@ -108,7 +108,7 @@ const guardAsset = (rel) => { if (isAssetPath(rel)) throw new Error('The .asset 
 /* history must never get in the way of saving */
 const keep = async (rel, text, o) => { try { if (settings.workspace && !/(^|\/)\.folio\//.test(rel)) return await history.snapshot(rel, text, o); } catch (e) { console.error('history', e.message); return false; } return null; }; // false: it could not be stored (null: nothing new to store)
 let win = null;
-let widget = null; // the floating meeting controller (src/main/meeting/widget.js), shown while recording with Folio in the background
+let widget = null, lastPhase = 'idle'; // the floating meeting controller (src/main/meeting/widget.js), shown while recording with Folio in the background
 let chat = null; // chat mode (src/main/chat), created once the MCP backend exists
 const liveWin = () => !!win && !win.isDestroyed() && !win.webContents.isDestroyed();
 /* reminders (D1, X13): fired while Folio is open, and the ones missed while it was closed announced at the next start;
@@ -302,7 +302,8 @@ h('settings:set', async (patch) => {
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
 const features = createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin: () => win, settings, saveSettings, notes, workerPath: path.join(__dirname, 'meeting-asr.cjs'),
-  onState: (st) => widget?.update(st), assistantStatus: () => meetingAssistant.status(), onAssistantChange: () => notifyAssistant(),
+  onState: (st) => { widget?.update(st); if ((st?.phase || 'idle') !== lastPhase) { lastPhase = st?.phase || 'idle'; notifyAssistant(); } }, // the bar's Ask button follows the recording too
+  assistantStatus: () => meetingAssistant.status(), onAssistantChange: () => notifyAssistant(),
   // Windows only: a notification when another app starts using the microphone, and the registry query that finds it
   notify: ({ title, body, onClick }) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, silent: true }); n.on('click', onClick); n.show(); },
   execReg: process.platform === 'win32' ? (args) => new Promise((res, rej) => execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true, timeout: 5000, maxBuffer: 1 << 20 }, (e, out) => (e ? rej(e) : res(out)))) : null });

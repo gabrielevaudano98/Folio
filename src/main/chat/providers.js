@@ -109,8 +109,9 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
   };
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      // OpenAI's own API wants max_completion_tokens; compatible services (OpenRouter, xAI, local servers) take max_tokens
-      const cap = maxTokens ? { [host === PROVIDERS.openai.host ? 'max_completion_tokens' : 'max_tokens']: maxTokens } : {};
+      // OpenAI's own API wants max_completion_tokens, which also counts a reasoning model's hidden thinking: four times the
+      // answer's cap leaves room for it. Compatible services (OpenRouter, xAI, local servers) take max_tokens.
+      const cap = !maxTokens ? {} : host === PROVIDERS.openai.host ? { max_completion_tokens: maxTokens * 4 } : { max_tokens: maxTokens };
       const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
       const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key);
       let text = ''; const calls = new Map(); let stop = 'end', usage = {};

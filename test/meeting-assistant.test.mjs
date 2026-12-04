@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { availability, transcriptWindow, buildAsk, PRESETS, MAX_CHARS, MAX_TOKENS } from '../src/main/meeting/assistant-core.js';
 import { createAssistant } from '../src/main/meeting/assistant.js';
-import { meetingProviderInfo } from '../src/main/chat/providers.js';
+import { meetingProviderInfo, createProvider } from '../src/main/chat/providers.js';
 
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('  ok', name); };
 const seg = (track, t0, text) => ({ track, t0, t1: t0 + 4, text });
@@ -45,6 +45,17 @@ await t('provider info from chat mode: names, local addresses, keys', () => {
   assert.equal(relay.ready, true); assert.equal(relay.label, 'relay.example.com (OpenAI-compatible)'); assert.equal(relay.id, 'openai|relay.example.com');
   const lm = meetingProviderInfo({ provider: 'openai', model: 'llama', openaiBase: 'http://127.0.0.1:1234/v1', hasKey: false });
   assert.equal(lm.local, true); assert.equal(lm.ready, false); // a server on this computer would not fit next to the recording
+});
+await t('the answer cap reaches each kind of API under its own name', async () => {
+  const bodies = [];
+  const fetchImpl = async (url, o) => { bodies.push({ url, body: JSON.parse(o.body) }); return new Response('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n', { status: 200 }); };
+  for (const [provider, baseUrl] of [['openai', undefined], ['openrouter', undefined], ['openai', 'https://relay.example.com/v1']]) {
+    await createProvider({ provider, key: 'k', model: 'm', baseUrl, fetchImpl, maxTokens: 700 }).stream({ system: 's', messages: [{ role: 'user', text: 'q' }], tools: [] });
+  }
+  assert.equal(bodies[0].body.max_completion_tokens, 2800, 'OpenAI: room for a reasoning model'); assert.equal(bodies[0].body.max_tokens, undefined);
+  assert.equal(bodies[1].body.max_tokens, 700); assert.equal(bodies[2].body.max_tokens, 700);
+  await createProvider({ provider: 'openai', key: 'k', model: 'm', fetchImpl }).stream({ system: 's', messages: [{ role: 'user', text: 'q' }], tools: [] });
+  assert.ok(!('max_tokens' in bodies[3].body) && !('max_completion_tokens' in bodies[3].body), 'chat mode is unchanged');
 });
 await t('each preset and a free question make one user message; the transcript is marked as data', () => {
   for (const p of PRESETS) {
