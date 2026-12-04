@@ -2331,7 +2331,7 @@ function openSettings(which) {
   const live = (sel) => { const el = $(sel, d); return el?.isConnected ? el : null; };
   chatMod().then(async ({ m }) => { const el = live('#set-chat'); if (!el) return; await m.renderSettings(el, { folio, toast, confirm: confirmSheet }); el.removeAttribute('aria-busy'); if (which === 'chat') el.scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
   meeting().then((m) => { const el = live('#set-features'); if (el) return m.renderSettings(el); }).catch((e) => toast(e.message, { kind: 'error' }));
-  import('./sheets-components.js').then((m) => { const el = live('#set-sheets-components'); if (el) m.renderSheetsComponents(el, { esc, toast, confirm: confirmSheet }); }).catch((e) => toast(e.message, { kind: 'error' }));
+  import('./sheets-components.js').then((m) => { const el = live('#set-sheets-components'); if (el) return m.renderSheetsComponents(el, { esc, toast, confirm: confirmSheet }); }).catch((e) => toast(e.message, { kind: 'error' }));
 }
 let settingsReturn = null;
 const settingsOpen = () => !$('#settings-page').hidden;

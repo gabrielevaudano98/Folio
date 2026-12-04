@@ -164,7 +164,7 @@ export function bindSettings(d, { def, resetAll, close }) {
     }
     setText(d.querySelector('#set-changed-count'), n ? String(n) : '');
     for (const t of tabs()) t.querySelector('.set-dot').hidden = !per[t.dataset.pane];
-    const all = d.querySelector('[data-reset-all]'); if (all) all.disabled = !n;
+    const all = d.querySelector('[data-reset-all]'); if (all) all.disabled = !changedKeys().length; // AI permissions alone are not reset by it
     if (filter === 'changed') apply();
   }
   /** search and filter: with either on, every category shows, cut down to the rows that match */

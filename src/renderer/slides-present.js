@@ -43,7 +43,7 @@ export function prepareSlide(sec, slide, { W = 1280, H = 720 } = {}) {
         if (end) run.finished.then(() => { el.style.visibility = 'hidden'; }).catch(() => {});
         if (anim.kind === 'entrance' && start > 0) { el.style.visibility = 'hidden'; setTimeout(() => { el.style.visibility = ''; }, start * 1000); }
         running.push(run);
-        if (instant || reducedMotion()) run.finish();
+        if (instant || (reducedMotion() && anim.repeat !== Infinity)) run.finish(); // a looping emphasis has no end to jump to
       }
     }
   };
