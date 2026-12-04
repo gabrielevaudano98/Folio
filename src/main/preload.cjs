@@ -146,6 +146,7 @@ contextBridge.exposeInMainWorld('folio', {
     start: (o) => call('meeting:start', o),
     stop: () => { meetingPort?.close(); meetingPort = null; return call('meeting:stop'); },
     status: () => call('meeting:status'),
+    control: (patch) => call('meeting:control', patch),
     recover: (id) => call('meeting:recover', id),
     discard: (id) => call('meeting:discard', id),
     /** one block of 16 kHz mono Int16 samples for a track ('me' or 'them') */
@@ -156,5 +157,6 @@ contextBridge.exposeInMainWorld('folio', {
     onSegment: on('meeting:segment'),
     onStopRequest: on('meeting:stop-request'),
     onAutoStart: on('meeting:auto-start'),
+    onCommand: on('meeting:command'),
   },
 });

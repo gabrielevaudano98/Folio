@@ -19,13 +19,14 @@ Folio Sheets targets: recalculation under 1 s, opening a big workbook under 4 s,
 ## Decisions
 - **No code signing for now.** There are no certificates. Signing and notarisation (#3 macOS, #4 Windows) move to milestone 2.0, a few weeks out. Builds are unsigned.
 - **Release rule.** When a batch of tasks is merged to `main`, even if follow-ups remain, bump the version and publish a GitHub release (see [release how-to](how-to/release.md)). Auto-update reads GitHub releases.
-- **Milestone 1.8 keeps everything except signing.** Later milestones (1.9, 1.10 and on) will be defined by the maintainer.
+- **Milestone 1.8 keeps everything except signing.** Later milestones are defined by the maintainer.
 - **Merging is delegated.** Agents may merge their own green PRs and cut releases without asking, unless a step needs a person.
 - **Budget.** Avoid heavy token use. At most about two parallel jobs; rely on CI instead of local full test suites.
 - **Review bots.** CodeRabbit, cubic and CodeAnt review every PR. Address their findings before merging.
 - **Board upgrade** is planned as epic #107 with phases MVP #108, V1 #109, V2 #110 (see ADR 0014 for ELK).
 - **Chat mode** (BYOK AI chat bound to a folder) is merged (#114, #125). Phase 3 (#105, use an AI subscription) needs a person to read each provider's terms of service first; never reuse another vendor's OAuth tokens or reverse-engineered sessions.
 - **Folio Sheets** runs on Univer; the Excel-style ribbon and Univer UI land in 1.8 (PR #122).
+- **Milestone 1.9 (meeting recorder, set by the maintainer):** floating controller while Folio is in the background (#157) and a live AI assistant on the transcript (#158). The assistant runs only when the person turns it on and an AI provider is ready (own API key, or a subscription once #105 allows it); never a local model during a recording (RAM budget). Nothing is sent to the provider until the person asks.
 - **Settings** (#159): a full-window page, not a dialog: categories replace the sidebar, the search is an icon that opens on click, Mod+F or typing, Esc goes back to the notes. Categories (General, Appearance, Pages and writing, Dates and time, AI, Optional features, About), opened from the gear in the sidebar footer, `Mod+,`, the More menu or the palette (one command for each category except About). Every setting the person chooses is listed in `RESETTABLE` in `main.js` and gets a default there, so it shows under *Changed* and can be reset; a new setting must be added to both that list and `settings-view.js`. Optional features (meeting recorder, Sheets components) keep their own controls and are not part of Changed or Reset. Reset all never touches the token, folders, tabs, per-workspace state or the two AI permissions (access, editing), which are reset only row by row.
 
 ## Current focus

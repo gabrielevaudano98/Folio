@@ -65,6 +65,9 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `meeting/notes-engine.js` | main | Starts `llama-server` as a child process for one meeting, asks it for notes, stops it. |
 | `meeting/mic-watch.js` | main (Windows) | Notices when another app holds the microphone (a call) by reading the consent store with `reg query`. |
 | `meeting/threads.js` | core | How many CPU threads the speech model may use (2 to 5). |
+| `meeting/widget.js` | main | The floating meeting controller: a small always-on-top window shown while recording with Folio in the background; created per recording, `widget:*` IPC from its own page only. |
+| `meeting/widget-core.js` | core | Where the controller goes on screen (saved place kept inside a display), how its panel opens, when it shows. |
+| `meeting/widget-preload.cjs` | bridge | The controller page's only door: `window.folioWidget` with the `widget:*` channels. |
 
 ## MCP bridge — `src/mcp/`
 
@@ -106,6 +109,10 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, composer and the Settings → AI group. Loaded on demand. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
+| `meeting-core.js` | core | Recording clock without paused time, the one-line state, and the pause/mute gate on audio blocks; shared by the bar and the controller. |
+| `meeting-widget.js` | surface (own window) | The floating meeting controller's page: clock, mute, pause, stop, open Folio. Bundled alone (about 20 KB); strings come translated from the main process. |
+| `meeting-widget.html` | page | The controller's page, strict CSP, copied into `dist/renderer/`. |
+| `meeting-widget.css` | style | The controller's styles, tokens only. |
 | `template-gallery.js` | surface | Template gallery: browse, search, preview, favourites, community templates. |
 | `template-starters.js` | data | The template collection that ships with Folio. |
 
