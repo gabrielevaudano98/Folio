@@ -74,9 +74,9 @@ export function createMeeting(ui) {
     try {
       if (a === 'install') { b.disabled = true; progress = {}; const p = folio.features.install('meeting-recorder', b.dataset.part); setTimeout(refresh, 50); setFeature((await p)[0]); progress = {}; paint(); }
       else if (a === 'cancel') await folio.features.cancel();
-      else if (a === 'remove') { if (await confirm({ title: tr('mtg.remove-title'), body: tr('mtg.remove-body'), action: tr('mtg.remove'), danger: true })) { await folio.features.uninstall('meeting-recorder', b.dataset.part); openSettings(); } }
+      else if (a === 'remove') { if (await confirm({ title: tr('mtg.remove-title'), body: tr('mtg.remove-body'), action: tr('mtg.remove'), danger: true })) { await folio.features.uninstall('meeting-recorder', b.dataset.part); openSettings('features'); } }
       else if (a === 'recover') { const p = await folio.meeting.recover(b.dataset.work); await refreshTree(); toast(tr('mtg.transcript-saved'), { action: [tr('mtg.open'), () => openFile(p)] }); await refresh(); }
-      else if (a === 'discard') { if (await confirm({ title: tr('mtg.discard-title'), body: tr('mtg.discard-body'), action: tr('mtg.discard'), danger: true })) { await folio.meeting.discard(b.dataset.work); } openSettings(); }
+      else if (a === 'discard') { if (await confirm({ title: tr('mtg.discard-title'), body: tr('mtg.discard-body'), action: tr('mtg.discard'), danger: true })) { await folio.meeting.discard(b.dataset.work); } openSettings('features'); }
       else if (a === 'start') { b.closest('dialog')?.close(); start(); }
     } catch (er) { toast(er.message, { kind: 'error' }); refresh(); }
   }
@@ -201,7 +201,7 @@ export function createMeeting(ui) {
     try {
       const f = await refresh();
       if (f.session) return toast(tr('mtg.still-saving'));
-      if (!f.supported || !f.enabled || !f.required.ready) { toast(tr('mtg.turn-on')); return openSettings(); }
+      if (!f.supported || !f.enabled || !f.required.ready) { toast(tr('mtg.turn-on')); return openSettings('features'); }
       if (!f.noticeSeen) {
         const ok = await confirm({ title: tr('mtg.notice-title'), body: tr('mtg.notice-body'), action: tr('mtg.understand') });
         if (!ok) return;

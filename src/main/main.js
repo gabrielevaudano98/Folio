@@ -66,9 +66,15 @@ const defaults = {
   lineWidth: 72, spellcheck: true, smartTypography: true, mcpEnabled: true, mcpPort: 47321, allowWrite: true, remoteImages: false,
   token: crypto.randomBytes(24).toString('hex'), showOutline: true, sidebar: true,
   language: 'en', dateStyle: 'relative', weekStart: 'auto', lockedPages: {}, reminderStates: {}, remindersSeen: {}, favorites: {}, pageFont: '', pageSmallText: false, pageFullWidth: false, autoUpdate: false,
+  keepRunning: false, openAtLogin: false, pageBacklinks: 'count', uiScale: 1, motion: 'system',
   templateGallery: 'https://raw.githubusercontent.com/gabrielevaudano98/folio/main/community/templates/index.json',
 };
 let settings = { ...defaults };
+// what Settings can put back with Reset: the person's choices only (never the token, folders, tabs or per-workspace state)
+const RESETTABLE = ['language', 'keepRunning', 'openAtLogin', 'autoUpdate', 'theme', 'uiScale', 'motion', 'fontSize', 'lineWidth', 'pageFont', 'pageSmallText', 'pageFullWidth',
+  'spellcheck', 'smartTypography', 'pageBacklinks', 'remoteImages', 'dateStyle', 'weekStart', 'mcpEnabled', 'allowWrite', 'mcpPort'];
+/** Settings → Appearance → Interface size: the whole window's zoom, kept within 80–150 % */
+const uiScale = () => { const n = Number(settings.uiScale); return Number.isFinite(n) ? Math.min(1.5, Math.max(0.8, n)) : 1; };
 try { settings = { ...defaults, ...JSON.parse(fss.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
 // settings change often (every tab switch records the last file), so writes are batched and done off the main thread;
 // quitting writes any pending change at once. It holds the MCP token (0600) and is atomic, so a crash cannot leave it half written.
@@ -176,6 +182,7 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', () => { if (liveWin()) win.webContents.setZoomFactor(uiScale()); });
   win.once('ready-to-show', () => win.show());
   widget?.watch(win);
   // the window owns a recording's sound: closing it (Keep running keeps the app alive) saves the recording
@@ -287,7 +294,7 @@ const h = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => {
 h('app:init', () => ({
   settings: { ...settings, token: undefined }, platform: process.platform,
   dark: nativeTheme.shouldUseDarkColors, accent: accent(), version: app.getVersion(),
-  mcp: mcpStatus(),
+  mcp: mcpStatus(), defaults: Object.fromEntries(RESETTABLE.map((k) => [k, defaults[k]])),
 }));
 h('settings:set', async (patch) => {
   const before = { ...settings };
@@ -296,6 +303,7 @@ h('settings:set', async (patch) => {
   if ('theme' in patch) nativeTheme.themeSource = settings.theme;
   if ('language' in patch) { setLocale(settings.language); buildMenu(); widget?.retheme(); }
   if ('keepRunning' in patch || 'openAtLogin' in patch || 'language' in patch) background.apply(settings);
+  if ('uiScale' in patch && liveWin()) win.webContents.setZoomFactor(uiScale());
   saveSettings();
   if (patch.mcpEnabled !== undefined || patch.mcpPort !== before.mcpPort) await restartMcp();
   return { ...settings, token: undefined };

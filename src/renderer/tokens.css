@@ -127,6 +127,8 @@
   --content-red: oklch(50% 0.17 25);
   --content-red-bg: oklch(93% 0.049 25);
 }
+/* Settings → Appearance → Reduce motion: every duration collapses (styles.css also stops animations that do not use them) */
+:root[data-motion="reduce"] { --dur-micro: 0.01ms; --dur-short: 0.01ms; --dur-long: 0.01ms; }
 
 [data-mode="dark"] {
   --color-paper: oklch(19.5% 0 0);

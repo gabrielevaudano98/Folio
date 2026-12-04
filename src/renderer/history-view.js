@@ -147,7 +147,7 @@ export function mountHistory(host, api) {
   function go(step) {
     const doc = host.querySelector('[data-doc]'); const marks = [...doc.querySelectorAll('.hv-mark')]; if (!marks.length) return;
     st.hunk = (st.hunk + step + marks.length) % marks.length; doc.querySelectorAll('.hv-cur-chg').forEach((x) => x.classList.remove('hv-cur-chg'));
-    doc.querySelectorAll(`[data-h="${st.hunk}"]`).forEach((x) => x.classList.add('hv-cur-chg')); marks[st.hunk].scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    doc.querySelectorAll(`[data-h="${st.hunk}"]`).forEach((x) => x.classList.add('hv-cur-chg')); marks[st.hunk].scrollIntoView({ block: 'center', behavior: (document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
   }
 
   async function select(id) { st.sel = id; st.hunk = 0; if (id === 'current') st.view = 'changes'; renderList(); host.querySelectorAll('[data-act=name],[data-act=copy],[data-act=restore]').forEach((b) => (b.disabled = id === 'current')); host.querySelectorAll('[data-act=name]').forEach((b) => { if (st.versions.find((x) => x.id === id)?.git) b.disabled = true; }); await showVersion(); }

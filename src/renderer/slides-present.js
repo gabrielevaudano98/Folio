@@ -23,6 +23,8 @@ export function targetsOf(sec, slide, a) {
 }
 
 /** a rendered slide made ready to build: entrance targets hidden, steps computed */
+/** the system or Settings → Appearance asks for less motion: builds and zooms land at once */
+const reducedMotion = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function prepareSlide(sec, slide, { W = 1280, H = 720 } = {}) {
   const anims = withFragments(slide.animations, fragmentsIn(sec, slide).length);
   const steps = buildSteps(anims, (a) => targetsOf(sec, slide, a).length);
@@ -41,7 +43,7 @@ export function prepareSlide(sec, slide, { W = 1280, H = 720 } = {}) {
         if (end) run.finished.then(() => { el.style.visibility = 'hidden'; }).catch(() => {});
         if (anim.kind === 'entrance' && start > 0) { el.style.visibility = 'hidden'; setTimeout(() => { el.style.visibility = ''; }, start * 1000); }
         running.push(run);
-        if (instant) run.finish();
+        if (instant || (reducedMotion() && anim.repeat !== Infinity)) run.finish(); // a looping emphasis has no end to jump to
       }
     }
   };
@@ -89,7 +91,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
     const built = Math.min(at, next.prep.steps.length);
     for (let s = 0; s < built; s++) next.prep.play(s, { instant: true });
     const t = parseTransition(order[n].transition ?? deck.global.transition ?? 'none');
-    if (from && animate && t.name !== 'none' && !win.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (from && animate && t.name !== 'none' && !win.matchMedia('(prefers-reduced-motion: reduce)').matches && !reducedMotion()) {
       const ms = t.duration * 1000;
       if (t.name === 'morph') busy = morph(from, next, ms);
       else { const [outF, inF] = transitionFrames(t.name, deck.width, deck.height); busy = [from.l.firstElementChild.animate(outF, { duration: ms, easing: EASE, fill: 'forwards' }), next.l.firstElementChild.animate(inF, { duration: ms, easing: EASE, fill: 'backwards' })]; }
@@ -121,6 +123,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
     show(n); const lay = layer.l.firstElementChild; busy?.forEach((a2) => a2.cancel());
     const sx = r.width / st.width, sy = r.height / st.height;
     busy = [lay.animate([{ transform: `translate(${(r.left - st.left) / k}px,${(r.top - st.top) / k}px) scale(${sx},${sy})`, transformOrigin: '0 0' }, { transform: 'none', transformOrigin: '0 0' }], { duration: 650, easing: EASE })];
+    if (reducedMotion()) busy[0].finish();
     busy[0].finished.then(() => { busy = null; [...stage.children].slice(0, -1).forEach((c) => c.remove()); }).catch(() => {});
   };
   /** where a link goes: next, prev, first, last, back, end, slide:N, a web address or a Folio document */
