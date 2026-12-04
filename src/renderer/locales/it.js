@@ -2351,7 +2351,7 @@ export default {
   "set.reset-one": "Ripristina {name} al valore predefinito",
   "set.g-reset": "Valori predefiniti",
   "set.reset-all": "Ripristina tutte le impostazioni",
-  "set.reset-all-hint": "Riporta ogni impostazione al valore predefinito di Folio. Note, cartelle, schede aperte e token AI restano come sono.",
+  "set.reset-all-hint": "Riporta ogni impostazione al valore predefinito di Folio. Note, cartelle, schede aperte, token AI e permessi dell’AI restano come sono.",
   "set.reset-all-btn": "Ripristina tutto…",
   "set.reset-all-title": "Ripristinare tutte le impostazioni?",
   "set.reset-all-body_one": "{n} impostazione torna al valore predefinito. Prima si salvano le note aperte, poi la finestra si ricarica.",

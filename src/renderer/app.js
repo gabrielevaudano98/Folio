@@ -2327,9 +2327,11 @@ function openSettings(which) {
   if (query) settingsUi.openFind(query);
   else (keep && $(`#${CSS.escape(keep)}`, d) ? $(`#${CSS.escape(keep)}`, d) : $('.settings-nav [aria-selected="true"]', d)).focus();
   paintUpdates();
-  chatMod().then(({ m }) => m.renderSettings($('#set-chat', d), { folio, toast, confirm: confirmSheet })).then(() => { $('#set-chat', d).removeAttribute('aria-busy'); if (which === 'chat') $('#set-chat', d).scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
-  meeting().then((m) => m.renderSettings($('#set-features', d))).catch((e) => toast(e.message, { kind: 'error' }));
-  import('./sheets-components.js').then((m) => m.renderSheetsComponents($('#set-sheets-components', d), { esc, toast, confirm: confirmSheet })).catch((e) => toast(e.message, { kind: 'error' }));
+  // drawn when their modules load; Settings may have been closed or redrawn by then, so each one checks its section is still there
+  const live = (sel) => { const el = $(sel, d); return el?.isConnected ? el : null; };
+  chatMod().then(async ({ m }) => { const el = live('#set-chat'); if (!el) return; await m.renderSettings(el, { folio, toast, confirm: confirmSheet }); el.removeAttribute('aria-busy'); if (which === 'chat') el.scrollIntoView({ block: 'start' }); }).catch((e) => toast(e.message, { kind: 'error' }));
+  meeting().then((m) => { const el = live('#set-features'); if (el) return m.renderSettings(el); }).catch((e) => toast(e.message, { kind: 'error' }));
+  import('./sheets-components.js').then((m) => { const el = live('#set-sheets-components'); if (el) m.renderSheetsComponents(el, { esc, toast, confirm: confirmSheet }); }).catch((e) => toast(e.message, { kind: 'error' }));
 }
 let settingsReturn = null;
 const settingsOpen = () => !$('#settings-page').hidden;
@@ -3514,6 +3516,7 @@ function bindIpc() {
   });
   folio.onMenu((id) => {
     if (id === 'quick-open') return openQuickSearch('menu');
+    if (settingsOpen() && id === 'find') return settingsUi?.openFind(); // Mod+F searches Settings while it is open
     if (settingsOpen() && id !== 'palette' && !/^settings(-|$)/.test(id)) closeSettings(); // a menu command acts on the notes: leave Settings first
     const c = COMMANDS.find((x) => x.id === id);
     if (c) return c.run();

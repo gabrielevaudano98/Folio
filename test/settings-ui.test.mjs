@@ -12,10 +12,10 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.mkdirSync(ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47643 }));
 fs.writeFileSync(path.join(ws, 'a.md'), '# A\n');
-const set = (sel, v) => `(() => { const el = document.querySelector('${sel}'); if (el.type === 'checkbox') el.checked = ${JSON.stringify(v)}; else el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`;
+const set = (sel, v) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el.type === 'checkbox') el.checked = ${JSON.stringify(v)}; else el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`;
 const panes = "[...document.querySelectorAll('.set-pane')].filter((p) => !p.hidden).map((p) => p.dataset.pane)";
 const rows = "[...document.querySelectorAll('#settings-body .row')].filter((r) => r.offsetParent).map((r) => r.dataset.key || r.querySelector('.row-title')?.textContent)";
-const search = (q) => `(() => { const i = document.querySelector('#settings-search'); i.value = ${JSON.stringify(q)}; i.dispatchEvent(new Event('input')); return [${panes}, ${rows}]; })()`;
+const search = (q) => `(() => { const i = document.querySelector('#settings-search'); i.value = ${JSON.stringify(String(q))}; i.dispatchEvent(new Event('input')); return [${panes}, ${rows}]; })()`;
 const steps = [
   { size: [1400, 900], wait: 1500 },
   // 0: the gear is on screen and opens Settings on General
@@ -27,7 +27,8 @@ const steps = [
   // 3: typing a letter while Settings is open opens the search with it; search looks across categories
   { js: "(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true, cancelable: true })); return [document.querySelector('.set-find').dataset.open, document.activeElement.id, document.querySelector('#settings-search').value]; })()", log: true, wait: 300 },
   { js: search('dark'), log: true, wait: 100 },
-  // 4: also by keyword ("zoom" finds the sizes)
+  // 4: also by keyword ("zoom" finds the sizes); a Reset button or a menu option is not what a row is called
+  { js: search('reset'), log: true, wait: 100 },
   { js: search('zoom'), log: true, wait: 100 },
   // 5: Escape clears the search and the last category comes back; a second Escape folds the search back into its icon
   { js: `(() => { const i = document.querySelector('#settings-search'); const esc = () => i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); esc(); const a = [i.value, document.querySelector('#settings-body').dataset.view, ${panes}]; esc(); return [...a, document.querySelector('.set-find').dataset.open, !document.querySelector('#settings-page').hidden]; })()`, log: true, wait: 300 },
@@ -64,14 +65,15 @@ child.on('close', () => {
   clearTimeout(timer);
   const logs = log.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nsettings ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 15, log.slice(-3000)); assert.deepEqual(logs.at(-1), []);
-  const [gear, open, nav, typed, dark, zoom, esc, port, changed, reset, left, ask, after, none] = logs;
+  assert.equal(logs.length, 16, log.slice(-3000)); assert.deepEqual(logs.at(-1), []);
+  const [gear, open, nav, typed, dark, resetWord, zoom, esc, port, changed, reset, left, ask, after, none] = logs;
   assert.equal(gear[0], true); assert.equal(gear[1], 'Settings'); assert.match(gear[2], /^Settings \((⌘|Ctrl\+),\)$/);
   console.log('  ✓ the gear in the sidebar is on screen, named, with its shortcut');
   assert.deepEqual(open, [true, true, 'general', ['general'], 'set-tab-general', 'false']); console.log('  ✓ it opens Settings as a page on General, the notes out of reach, the search folded into its icon');
   assert.deepEqual(nav, [['appearance'], ['pages'], 'set-tab-pages']); console.log('  ✓ a category shows only its pane; arrow keys move between categories');
   assert.deepEqual(typed, ['true', 'settings-search', 'd']); console.log('  ✓ typing opens the search with what was typed');
   assert.deepEqual(dark[0], ['appearance']); assert.deepEqual(dark[1], ['theme']); console.log('  ✓ search finds a setting in another category');
+  assert.deepEqual(resetWord[1], ['Reset all settings']); console.log('  ✓ search reads what a row is called, not its Reset button or menu options');
   assert.deepEqual(zoom[0], ['appearance']); assert.deepEqual(zoom[1], ['uiScale', 'fontSize']); console.log('  ✓ search matches keywords, not only titles');
   assert.deepEqual(esc, ['', 'pane', ['pages'], 'false', true]); console.log('  ✓ Escape clears the search, the category comes back, a second Escape folds the search');
   assert.deepEqual(port.slice(0, 2), [['mcpPort'], true]); console.log('  ✓ the Changed filter lists only settings that differ from the defaults');

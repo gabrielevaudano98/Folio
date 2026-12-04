@@ -2355,7 +2355,7 @@ export default {
   "set.reset-one": "Reset {name} to the default",
   "set.g-reset": "Defaults",
   "set.reset-all": "Reset all settings",
-  "set.reset-all-hint": "Puts every setting back to Folio’s default. Your notes, folders, open tabs and AI token stay as they are.",
+  "set.reset-all-hint": "Puts every setting back to Folio’s default. Your notes, folders, open tabs, AI token and what AI may do stay as they are.",
   "set.reset-all-btn": "Reset all…",
   "set.reset-all-title": "Reset all settings?",
   "set.reset-all-body_one": "{n} setting goes back to Folio’s default. Open notes are saved first, then the window reloads.",

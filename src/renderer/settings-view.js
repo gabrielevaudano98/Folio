@@ -178,7 +178,9 @@ export function bindSettings(d, { def, resetAll, close }) {
       for (const g of pane.querySelectorAll('.group')) {
         const head = paneName + ' ' + norm(g.querySelector('h3')?.textContent || ''); let shown = 0;
         for (const r of g.querySelectorAll('.row')) {
-          const text = head + ' ' + norm(r.textContent + ' ' + (r.dataset.kw || '') + ' ' + [...r.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join(' '));
+          // what a row is called and what it is for, never its menu's options or its Reset button ("mono" or "reset" would match everything)
+          const main = r.querySelector('.row-main'), named = [...r.querySelectorAll('[aria-label]:not([data-reset])')].map((e) => e.getAttribute('aria-label')).join(' ');
+          const text = head + ' ' + norm((main ? main.textContent : r.textContent) + ' ' + (r.dataset.kw || '') + ' ' + named);
           const ok = (!searching || words.every((w) => text.includes(w))) && (filter !== 'changed' || r.hasAttribute('data-changed'));
           r.hidden = !ok; if (ok) shown++;
         }
@@ -255,7 +257,9 @@ export function bindSettings(d, { def, resetAll, close }) {
     }
     if (e.target.closest('[data-reset-all]')) resetAll(changedKeys());
   });
-  function changedKeys() { return [...body.querySelectorAll('.row[data-key][data-changed]')].map((row) => row.dataset.key); }
+  // Reset all leaves what AI may do as the person set it: turning access or editing back on must be a choice made row by row
+  const KEEP_ON_RESET_ALL = ['mcpEnabled', 'allowWrite'];
+  function changedKeys() { return [...body.querySelectorAll('.row[data-key][data-changed]')].map((row) => row.dataset.key).filter((k) => !KEEP_ON_RESET_ALL.includes(k)); }
   body.addEventListener('change', () => mark());
   body.addEventListener('input', () => mark());
   // sections drawn later (optional features, chat, updates) are searched and marked as they appear
