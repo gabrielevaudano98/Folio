@@ -22,6 +22,8 @@ const steps = [
   { js: "(() => { const b = document.querySelector('#btn-settings'); const r = b.getBoundingClientRect(); const seen = r.width > 0 && r.bottom <= innerHeight && !!b.offsetParent; b.click(); return [seen, b.getAttribute('aria-label'), b.dataset.tip]; })()", log: true, wait: 800 },
   // 1
   { js: `[!document.querySelector('#settings-page').hidden, document.querySelector('#app').inert, document.querySelector('.settings-nav [aria-selected=true]').dataset.pane, ${panes}, document.activeElement.id, document.querySelector('.set-find').dataset.open]`, log: true, wait: 100 },
+  // icons on every category; opened with the pointer, the focused category shows no ring; the bar lines up with the content column
+  { js: "(() => { const col = document.querySelector('.settings-col').getBoundingClientRect(), find = document.querySelector('.set-find').getBoundingClientRect(), filter = document.querySelector('.set-filter').getBoundingClientRect(); return [[...document.querySelectorAll('.settings-nav [role=tab]')].every((t) => t.querySelector('.set-tab-icon svg')), document.querySelector('.settings-shell').hasAttribute('data-quiet-focus'), Math.abs(find.left - col.left) <= 1, Math.abs(filter.right - col.right) <= 1]; })()", log: true, wait: 100 },
   // 2: a category shows its pane only; arrow keys move between categories
   { js: `(() => { document.querySelector('#set-tab-appearance').click(); const a = ${panes}; const t = document.querySelector('#set-tab-appearance'); t.focus(); t.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); return [a, ${panes}, document.activeElement.id]; })()`, log: true, wait: 100 },
   // 3: typing a letter while Settings is open opens the search with it; search looks across categories
@@ -69,11 +71,12 @@ child.on('close', () => {
   clearTimeout(timer);
   const logs = log.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nsettings ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 17, log.slice(-3000)); assert.deepEqual(logs.at(-1), []);
-  const [gear, open, nav, typed, dark, resetWord, zoom, esc, port, changed, reset, fields, left, ask, after, none] = logs;
+  assert.equal(logs.length, 18, log.slice(-3000)); assert.deepEqual(logs.at(-1), []);
+  const [gear, open, look, nav, typed, dark, resetWord, zoom, esc, port, changed, reset, fields, left, ask, after, none] = logs;
   assert.equal(gear[0], true); assert.equal(gear[1], 'Settings'); assert.match(gear[2], /^Settings \((⌘|Ctrl\+),\)$/);
   console.log('  ✓ the gear in the sidebar is on screen, named, with its shortcut');
   assert.deepEqual(open, [true, true, 'general', ['general'], 'set-tab-general', 'false']); console.log('  ✓ it opens Settings as a page on General, the notes out of reach, the search folded into its icon');
+  assert.deepEqual(look, [true, true, true, true]); console.log('  ✓ every category has its icon, no focus ring after a click, the bar lines up with the content');
   assert.deepEqual(nav, [['appearance'], ['pages'], 'set-tab-pages']); console.log('  ✓ a category shows only its pane; arrow keys move between categories');
   assert.deepEqual(typed, ['true', 'settings-search', 'd']); console.log('  ✓ typing opens the search with what was typed');
   assert.deepEqual(dark[0], ['appearance']); assert.deepEqual(dark[1], ['theme']); console.log('  ✓ search finds a setting in another category');

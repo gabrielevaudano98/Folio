@@ -7,6 +7,8 @@ import { t as tr, instance } from './i18n.js';
 
 /** the categories, in order; `id` is also what openSettings(which) accepts */
 export const PANES = ['general', 'appearance', 'pages', 'dates', 'ai', 'features', 'about'];
+/** each category's icon in the list (icons.js), so the list reads at a glance as System Settings does */
+const PANE_ICON = { general: 'gear', appearance: 'palette', pages: 'doc', dates: 'calendar', ai: 'spark', features: 'plug', about: 'info' };
 /** names other parts of Folio use for a place in Settings */
 const ALIASES = { chat: 'ai', updates: 'general', meeting: 'features', sheets: 'features' };
 export const paneOf = (which) => (PANES.includes(which) ? which : ALIASES[which] || null);
@@ -22,6 +24,10 @@ export const UI_SCALES = [0.9, 1, 1.1, 1.25];
 const SIZES = [14, 15, 16, 17, 18, 20, 22], WIDTHS = [60, 66, 72, 80, 96, 120];
 
 let lastPane = 'general';
+/** how the person last acted (pointer or keyboard), so a focus moved by the page only shows its ring to keyboard users */
+let lastInputWasPointer = true;
+addEventListener('pointerdown', () => { lastInputWasPointer = true; }, { capture: true, passive: true });
+addEventListener('keydown', (e) => { if (!['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) lastInputWasPointer = false; }, { capture: true, passive: true });
 
 /**
  * Draw the page into `d` (#settings-page).
@@ -96,12 +102,13 @@ export function renderSettings(d, which, ctx) {
         <div class="settings-side-top drag"><button class="btn btn-quiet settings-back no-drag" type="button" data-close-settings aria-label="${esc(tr('set.back-label'))}" data-tip="${esc(tr('set.back-tip'))}">${icons.back}<span>${esc(tr('set.back'))}</span></button></div>
         <h2 class="settings-heading" id="settings-title">${esc(tr('app.settings-2'))}</h2>
         <nav class="settings-nav" role="tablist" aria-orientation="vertical" aria-label="${esc(tr('set.categories'))}">
-          ${PANES.map((p) => `<button type="button" role="tab" id="set-tab-${p}" data-pane="${p}" aria-controls="set-pane-${p}" aria-selected="${p === pane}" tabindex="${p === pane ? 0 : -1}"><span>${esc(name(p))}</span><span class="set-dot" aria-hidden="true" hidden></span></button>`).join('')}
+          ${PANES.map((p) => `<button type="button" role="tab" id="set-tab-${p}" data-pane="${p}" aria-controls="set-pane-${p}" aria-selected="${p === pane}" tabindex="${p === pane ? 0 : -1}"><span class="set-tab-icon" aria-hidden="true">${icons[PANE_ICON[p]] || ''}</span><span class="set-tab-name">${esc(name(p))}</span><span class="set-dot" aria-hidden="true" hidden></span></button>`).join('')}
         </nav>
         <p class="settings-side-note">${esc(tr('app.saved-on-this-computer'))}</p>
       </aside>
       <div class="settings-main">
         <header class="settings-bar drag">
+          <div class="settings-bar-inner">
           <div class="set-find no-drag" data-open="false">
             <button class="icon-btn set-find-btn" type="button" aria-label="${esc(tr('app.settings-search'))}" data-tip="${esc(tr('set.search-tip', { key: ctx.findKey || 'Ctrl+F' }))}" aria-expanded="false" aria-controls="settings-search">${icons.search}</button>
             <input class="set-find-input" type="search" id="settings-search" autocomplete="off" spellcheck="false" tabindex="-1" placeholder="${esc(tr('app.settings-search'))}" aria-label="${esc(tr('app.settings-search'))}" aria-controls="settings-body">
@@ -111,7 +118,7 @@ export function renderSettings(d, which, ctx) {
             <button type="button" role="radio" data-filter="all" aria-checked="true">${esc(tr('set.filter-all'))}</button>
             <button type="button" role="radio" data-filter="changed" aria-checked="false">${esc(tr('set.filter-changed'))} <span class="set-count" id="set-changed-count"></span></button>
           </div>
-          <div class="settings-bar-spacer"></div>
+          </div>
           <div class="winctl-space"></div>
         </header>
         <div class="settings-body" id="settings-body" data-view="pane">
@@ -249,6 +256,10 @@ export function bindSettings(d, { def, resetAll, close }) {
     if (!field && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openFind(e.key); }
   });
   d.querySelector('[data-close-settings]').addEventListener('click', () => close());
+  // opened with the mouse: the category that takes focus shows no ring until a key is pressed (the ring is for keyboard use)
+  const shell = d.querySelector('.settings-shell');
+  if (lastInputWasPointer) shell.dataset.quietFocus = '';
+  shell.addEventListener('keydown', () => delete shell.dataset.quietFocus, { capture: true });
 
   body.addEventListener('click', async (e) => {
     const r = e.target.closest('[data-reset]');
