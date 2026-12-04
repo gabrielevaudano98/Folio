@@ -96,7 +96,7 @@ function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
   };
 }
 
-function openai({ key, fetchImpl, baseUrl, model }) {
+function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const host = baseUrl ? checkEndpoint(baseUrl) : PROVIDERS.openai.host;
   const toWire = (system, messages) => {
     const out = [{ role: 'system', content: system }];
@@ -109,7 +109,10 @@ function openai({ key, fetchImpl, baseUrl, model }) {
   };
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      const body = { model, stream: true, stream_options: { include_usage: true }, messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
+      // OpenAI's own API wants max_completion_tokens, which also counts a reasoning model's hidden thinking: four times the
+      // answer's cap leaves room for it. Compatible services (OpenRouter, xAI, local servers) take max_tokens.
+      const cap = !maxTokens ? {} : host === PROVIDERS.openai.host ? { max_completion_tokens: maxTokens * 4 } : { max_tokens: maxTokens };
+      const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
       const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key);
       let text = ''; const calls = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
@@ -130,7 +133,7 @@ function openai({ key, fetchImpl, baseUrl, model }) {
   };
 }
 
-function google({ key, fetchImpl, baseUrl, model }) {
+function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const host = baseUrl || PROVIDERS.google.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
     if (m.role === 'user') return { role: 'user', parts: [{ text: m.text }] };
@@ -139,7 +142,7 @@ function google({ key, fetchImpl, baseUrl, model }) {
   });
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      const body = { systemInstruction: { parts: [{ text: system }] }, contents: toWire(messages), ...(tools?.length ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] } : {}) };
+      const body = { systemInstruction: { parts: [{ text: system }] }, contents: toWire(messages), ...(maxTokens ? { generationConfig: { maxOutputTokens: maxTokens } } : {}), ...(tools?.length ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] } : {}) };
       const res = await post(fetchImpl, `${host}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { 'x-goog-api-key': key }, body, signal, key);
       let text = ''; const toolCalls = []; let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
@@ -157,12 +160,29 @@ function google({ key, fetchImpl, baseUrl, model }) {
   };
 }
 
-/** @param {{provider:string,key:string,model:string,baseUrl?:string,fetchImpl?:typeof fetch}} o */
-export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch }) {
+/** @param {{provider:string,key:string,model:string,baseUrl?:string,fetchImpl?:typeof fetch,maxTokens?:number}} o — `maxTokens` caps the answer */
+export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch, maxTokens }) {
   if (!PROVIDERS[provider]) throw new ProviderError('Unknown provider.');
   if (!model) throw new ProviderError('Choose a model in Settings → AI.');
   if (!key && !(provider === 'openai' && baseUrl)) throw new ProviderError('Add an API key in Settings → AI.');
   const wire = PROVIDERS[provider].wire || provider;
-  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl };
+  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(maxTokens ? { maxTokens } : {}) };
   return wire === 'anthropic' ? anthropic(o) : wire === 'google' ? google(o) : openai(o);
+}
+
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
+/**
+ * What the meeting assistant may use from chat mode's settings, without the key: the provider's name as the person should
+ * read it (a custom OpenAI-compatible address shows its host), whether it runs on this computer (the local provider, or an
+ * OpenAI-compatible address on localhost), and whether it can answer (a model and a key, or a custom address).
+ */
+export function meetingProviderInfo({ provider, model, openaiBase = '', hasKey }) {
+  const info = PROVIDERS[provider];
+  if (!info) return { provider: '', label: '', local: false, ready: false };
+  let host = '';
+  if (provider === 'openai' && openaiBase) { try { host = new URL(openaiBase).hostname; } catch { host = ''; } }
+  const local = !!info.local || (!!host && LOCAL_HOSTS.includes(host));
+  const label = host ? `${host} (OpenAI-compatible)` : info.label;
+  const ready = !local && !!model && (!!hasKey || (provider === 'openai' && !!openaiBase));
+  return { provider, label, local, ready, id: `${provider}|${host}` };
 }

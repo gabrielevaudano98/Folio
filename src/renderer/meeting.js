@@ -8,6 +8,8 @@ import { stateLine, announce, gate } from './meeting-core.js';
 import { icons } from './icons.js';
 
 const GB = (n) => `${(n / 2 ** 30).toFixed(n >= 2 ** 30 ? 1 : 2)} GB`;
+/** why the assistant, switched on, cannot answer yet (no key, or a local model) */
+const aiNote = (a) => (!a?.on ? '' : a.reason === 'local' ? ` ${tr('mtg.ask-local')}` : a.reason === 'no-key' || a.reason === 'no-provider' ? ` ${tr('mtg.ask-no-key')}` : '');
 const pct = (d, t) => (t ? Math.min(100, Math.floor((d / t) * 100)) : 0);
 
 export function createMeeting(ui) {
@@ -56,6 +58,7 @@ export function createMeeting(ui) {
         ${f.enabled ? `<div class="row"><div class="row-main"><label class="row-title" for="feat-lang">${tr('mtg.language')}</label><span class="row-sub">${tr('mtg.language-sub')}</span></div>
           <select class="select" id="feat-lang" data-feat="lang">${[['', tr('mtg.detect')], ['it', 'Italiano'], ['en', 'English']].map(([v, l]) => `<option value="${v}" ${f.language === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
         ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-float">${tr('mtg.float')}</span><span class="row-sub">${tr('mtg.float-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="float" aria-labelledby="feat-float" ${f.floatingControls ? 'checked' : ''}></label></div>` : ''}
+        ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-assist">${tr('mtg.assistant')}</span><span class="row-sub">${tr('mtg.assistant-sub')}${aiNote(f.assistant)}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="assist" aria-labelledby="feat-assist" ${f.assistant?.on ? 'checked' : ''}></label></div>` : ''}
         ${f.enabled && req.ready && f.detectSupported ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-detect">${tr('mtg.detect-calls')}</span><span class="row-sub">${tr('mtg.detect-calls-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="detect" aria-labelledby="feat-detect" ${f.detectCalls ? 'checked' : ''}></label></div>` : ''}
         ${unsaved}
         ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title">${tr('mtg.record')}</span><span class="row-sub">${tr('mtg.record-sub')}</span></div><button class="btn btn-primary" type="button" data-feat="start" ${f.session ? 'disabled' : ''}>${f.session ? tr('mtg.recording-btn') : tr('mtg.start')}</button></div>` : ''}
@@ -82,6 +85,7 @@ export function createMeeting(ui) {
     try {
       if (el.dataset.feat === 'enable') { setFeature((await folio.features.set('meeting-recorder', { enabled: el.checked }))[0]); paint(); }
       if (el.dataset.feat === 'auto') { setFeature((await folio.features.set('meeting-recorder', { autoNotes: el.checked }))[0]); }
+      if (el.dataset.feat === 'assist') { setFeature((await folio.features.set('meeting-recorder', { assistant: el.checked }))[0]); paint(); }
       if (el.dataset.feat === 'float') { setFeature((await folio.features.set('meeting-recorder', { floatingControls: el.checked }))[0]); }
       if (el.dataset.feat === 'detect') { setFeature((await folio.features.set('meeting-recorder', { detectCalls: el.checked }))[0]); }
       if (el.dataset.feat === 'lang') { setFeature((await folio.features.set('meeting-recorder', { language: el.value }))[0]); }
@@ -146,6 +150,7 @@ export function createMeeting(ui) {
       bar = document.createElement('div'); bar.className = 'meeting-bar'; bar.setAttribute('role', 'region'); bar.setAttribute('aria-label', tr('mtg.bar-label'));
       bar.innerHTML = `<span class="meeting-dot" aria-hidden="true"></span><span class="meeting-label"></span><span class="visually-hidden" role="status" data-meeting-status></span>
         <span class="meeting-warn" data-meeting-muted hidden>${tr('mtg.mic-muted')}</span><span class="meeting-warn" data-meeting-nosound hidden>${tr('mtg.no-sound')}</span>
+        <button class="icon-btn" type="button" data-meeting-ask hidden aria-label="${tr('mtg.ask')}" data-tip="${tr('mtg.ask')}">${icons.spark}</button>
         <button class="icon-btn" type="button" data-meeting-mute hidden></button><button class="icon-btn" type="button" data-meeting-pause hidden></button>
         <button class="btn" type="button" data-meeting-stop hidden>${tr('mtg.stop')}</button>`;
       document.body.appendChild(bar);
@@ -153,6 +158,7 @@ export function createMeeting(ui) {
         if (e.target.closest('[data-meeting-stop]')) stop();
         else if (e.target.closest('[data-meeting-pause]')) control({ paused: !state?.paused });
         else if (e.target.closest('[data-meeting-mute]')) control({ micMuted: !state?.micMuted });
+        else if (e.target.closest('[data-meeting-ask]')) folio.meeting.openAssistant().catch((er) => toast(er.message, { kind: 'error' }));
       });
     }
     const live = state.phase === 'recording', q = (sel) => bar.querySelector(sel);
@@ -169,6 +175,7 @@ export function createMeeting(ui) {
     toggle(q('[data-meeting-mute]'), !!state.micMuted, state.micMuted ? icons.micOff : icons.mic, tr('mtg.unmute'), tr('mtg.mute'));
     toggle(q('[data-meeting-pause]'), !!state.paused, state.paused ? icons.play : icons.pause, tr('mtg.resume-rec'), tr('mtg.pause'));
     q('[data-meeting-stop]').hidden = !live;
+    q('[data-meeting-ask]').hidden = !(live && feature?.assistant?.available);
   }
   let lastError = null;
   folio.meeting.onState((s) => {
@@ -179,6 +186,7 @@ export function createMeeting(ui) {
   });
   folio.meeting.onStopRequest(({ reason }) => { toast(reason, { kind: 'error' }); stop(); });
   folio.meeting.onCommand((cmd) => { if (cmd === 'stop') stop(); }); // Stop pressed on the floating controller
+  folio.meeting.onAssistant((st) => { if (!feature) return; feature = { ...feature, assistant: { ...feature.assistant, ...st } }; paintBar(); paint(); }); // provider, key or switch changed
   async function control(patch) { try { state = await folio.meeting.control(patch); paintBar(); } catch (e) { toast(e.message, { kind: 'error' }); } }
 
   let stops = 0; // counts Stops: a start still opening devices gives up when one came in meanwhile

@@ -36,7 +36,7 @@ function wavPcm(buf) {
   throw new Error('no data chunk');
 }
 
-export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin, settings, saveSettings, notes, workerPath, notify = null, execReg = null, detect = {}, platform = process.platform, env = process.env, onState = null }) {
+export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin, settings, saveSettings, notes, workerPath, notify = null, execReg = null, detect = {}, platform = process.platform, env = process.env, onState = null, assistantStatus = null, onAssistantChange = null }) {
   const platformKey = `${process.platform}-${process.arch}`;
   const root = componentsRoot(app, env);
   const workDir = path.join(root, '..', 'meetings');
@@ -72,6 +72,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       supported: featureSupported(FEATURE, process.platform, platformKey, env),
       enabled: !!st.enabled, noticeSeen: !!st.noticeSeen, autoNotes: st.autoNotes !== false, language: st.language || '',
       detectSupported: detectSupported(), detectCalls: st.detectCalls === true, floatingControls: st.floatingControls !== false,
+      assistant: { on: st.assistant === true, ...(assistantStatus ? await assistantStatus().catch(() => ({})) : {}) },
       required: { ready: f.required.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.required, platformKey), components: f.required.map(comp) },
       notes: { ready: f.notes.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.notes, platformKey), components: f.notes.map(comp) },
       busy: installer.busy(), session: session ? publicSession() : null, unsaved: await unsaved(),
@@ -88,6 +89,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     if (typeof patch?.autoNotes === 'boolean') st.autoNotes = patch.autoNotes;
     if (typeof patch?.detectCalls === 'boolean') st.detectCalls = patch.detectCalls;
     if (typeof patch?.floatingControls === 'boolean') st.floatingControls = patch.floatingControls;
+    if (typeof patch?.assistant === 'boolean') { st.assistant = patch.assistant; onAssistantChange?.(); }
     if (patch?.noticeSeen === true) st.noticeSeen = true;
     if (typeof patch?.language === 'string' && ['', 'it', 'en'].includes(patch.language)) st.language = patch.language; // '' = detect
     saveSettings();
@@ -353,6 +355,11 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     control,
     /** the floating controller asks the window to stop: the window owns the audio, so it tears it down and saves */
     requestStop: () => { if (!session || session.phase !== 'recording') return false; send('meeting:command', 'stop'); return true; },
+    /** what the meeting assistant needs to know of the recorder's settings */
+    recorder: () => { const st = state(); return { on: !!st.enabled, assistantOn: st.assistant === true, noticeFor: st.assistantNoticeFor || '', language: st.language || '' }; },
+    acknowledgeAssistant: (providerId) => { state().assistantNoticeFor = String(providerId).slice(0, 300); saveSettings(); },
+    /** the lines transcribed so far in the recording under way, or null */
+    segments: () => (session && ['recording', 'transcribing'].includes(session.phase) ? session.segments.slice() : null),
     /** the session as the window sees it, or null */
     current: () => (session ? publicSession() : null),
     settle,
