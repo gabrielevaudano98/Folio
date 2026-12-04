@@ -2469,6 +2469,8 @@ html[data-platform="darwin"] .settings-side-top { padding-left: 84px; }
 .settings-bar-inner { grid-column: 2; display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .settings-bar-inner .set-filter { margin-left: auto; }
 .settings-bar .winctl-space { grid-column: 3; justify-self: end; }
+/* where the system draws the window buttons over the top right, the last track never gets narrower than they are */
+html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 46rem) minmax(138px, 1fr); }
 .set-filter { flex-shrink: 0; }
 .set-filter button { display: inline-flex; align-items: center; }
 .set-count:empty { display: none; }
