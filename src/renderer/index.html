@@ -57,13 +57,16 @@
         </section>
       </div>
 
-      <button class="ai-status no-drag" type="button" id="ai-status" data-tip="AI connections" data-i18n-attr="data-tip:ui.ai-connections">
-        <span class="ai-status-icon" aria-hidden="true"></span>
-        <span class="ai-status-text">
-          <span class="ai-status-title" id="ai-status-title">AI access</span>
-          <span class="ai-status-sub" id="ai-status-sub">Starting…</span>
-        </span>
-      </button>
+      <div class="sidebar-foot">
+        <button class="ai-status no-drag" type="button" id="ai-status" data-tip="AI connections" data-i18n-attr="data-tip:ui.ai-connections">
+          <span class="ai-status-icon" aria-hidden="true"></span>
+          <span class="ai-status-text">
+            <span class="ai-status-title" id="ai-status-title">AI access</span>
+            <span class="ai-status-sub" id="ai-status-sub">Starting…</span>
+          </span>
+        </button>
+        <button class="icon-btn no-drag sidebar-settings" type="button" id="btn-settings" aria-label="Settings" data-tip="Settings (⌘,)" data-i18n-attr="aria-label:ui.settings;data-tip:ui.settings-cmd"></button>
+      </div>
     </aside>
 
     <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="200" aria-valuemax="420" aria-valuenow="260" tabindex="0" data-i18n-attr="aria-label:ui.resize-sidebar"></div>
@@ -159,11 +162,12 @@
     </div>
   </div>
 
+  <!-- Settings (#159): a page over the whole window, categories in the sidebar's place; drawn by settings-view.js -->
+  <section class="settings-page" id="settings-page" hidden aria-labelledby="settings-title"></section>
   <dialog class="sheet" id="sheet-ai" aria-labelledby="ai-title"></dialog>
   <dialog class="sheet sheet-wide" id="sheet-diff" aria-labelledby="diff-title"></dialog>
   <dialog class="sheet" id="sheet-links" aria-labelledby="links-title"></dialog>
   <dialog class="sheet sheet-wide help-sheet" id="sheet-help" aria-labelledby="help-title"></dialog>
-  <dialog class="sheet" id="sheet-settings" aria-labelledby="settings-title"></dialog>
   <dialog class="sheet" id="sheet-assets" aria-labelledby="assets-title"></dialog>
   <dialog class="sheet sheet-small" id="sheet-prompt" aria-labelledby="prompt-title"></dialog>
   <dialog class="sheet tg-dialog" id="sheet-gallery" aria-label="Templates" data-i18n-attr="aria-label:ui.templates"></dialog>
