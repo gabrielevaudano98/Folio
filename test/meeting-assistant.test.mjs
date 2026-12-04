@@ -88,6 +88,8 @@ await t('nothing is sent before the notice is read, or without a key; one questi
   assert.equal((await r.a.acknowledge()).noticeSeen, true);
   r = rig({ ready: false });
   await assert.rejects(r.a.ask({ preset: 'summary' }), /not available/);
+  r = rig(); r.a = createAssistant({ ai: () => ({ meetingAi: async () => ({ provider: 'anthropic', label: 'Anthropic', local: false, ready: true, id: 'anthropic|' }) }), recorder: () => ({ on: true, assistantOn: true, noticeFor: 'anthropic|' }), segments: () => null, emit: () => {}, ack: () => {} });
+  assert.equal((await r.a.status()).reason, 'idle', 'not offered while the recording is starting or saved');
   r = rig({ stream: (req) => new Promise((_, rej) => req.signal.addEventListener('abort', () => rej(new Error('aborted')))) });
   const both = await Promise.allSettled([r.a.ask({ preset: 'summary' }), r.a.ask({ preset: 'questions' })]); // two clicks at once
   assert.deepEqual(both.map((x) => x.status), ['fulfilled', 'rejected']); assert.match(both[1].reason.message, /Wait for the answer/);

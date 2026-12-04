@@ -104,7 +104,7 @@ export function createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getW
     /** the session the main process publishes changed */
     update(s) {
       const was = state?.phase; state = s && s.phase !== 'idle' ? s : null;
-      if (!state) { pinned = false; assistant?.stop(); }
+      if (!state) { pinned = false; pinFresh = false; assistant?.stop(); } // the next recording starts without the panel
       send('widget:state', state); if (state?.phase !== was) pushAssistant(); sync();
     },
     /** the app's recording bar asked for the assistant: show the controller with its panel open, even over Folio */

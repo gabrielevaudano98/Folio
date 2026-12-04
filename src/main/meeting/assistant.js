@@ -15,7 +15,9 @@ export function createAssistant({ ai, recorder, segments, emit, ack }) {
     const chat = ai();
     const info = chat ? await chat.meetingAi().catch(() => null) : null;
     // the notice names the provider: one seen for another provider (or address) is not enough
-    return { ...availability({ recorderOn: r.on, assistantOn: r.assistantOn, ai: info }), provider: info?.label || '', noticeSeen: !!info?.id && r.noticeFor === info.id, presets: PRESETS };
+    const a = availability({ recorderOn: r.on, assistantOn: r.assistantOn, ai: info });
+    if (a.available && !segments()) Object.assign(a, { available: false, reason: 'idle' }); // still starting, or already saved: nothing to ask about
+    return { ...a, provider: info?.label || '', noticeSeen: !!info?.id && r.noticeFor === info.id, presets: PRESETS };
   }
 
   async function ask({ preset, question } = {}) {
