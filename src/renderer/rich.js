@@ -1581,7 +1581,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     scrollToHeading(i) {
       const pos = api.headings()[i]; if (pos == null) return;
       const dom = editor.view.nodeDOM(pos);
-      dom?.scrollIntoView?.({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+      dom?.scrollIntoView?.({ block: 'start', behavior: (document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
       editor.commands.setTextSelection(pos + 1);
     },
     currentHeading() {

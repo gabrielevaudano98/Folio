@@ -91,7 +91,7 @@ export function mountToc(scroller, { root }) {
   scroller.prepend(nav);
   const rail = nav.querySelector('.page-toc-rail'), list = nav.querySelector('.page-toc-list');
   let heads = [], sig = '', on = false, raf = 0;
-  const reduce = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduce = () => document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches;
   function mark() {
     raf = 0; if (nav.hidden || !heads.length) return;
     const top = scroller.getBoundingClientRect().top + 96; let cur = 0;
