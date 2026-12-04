@@ -44,6 +44,10 @@ const steps = [
   // 8: Reset puts one setting back
   { js: "document.querySelector('[data-reset=theme]').click(); 1", wait: 700 },
   { js: `[document.querySelector('#set-theme').value, ${rows}, document.querySelector('#set-changed-count').textContent]`, log: true, wait: 100 },
+  // a port written with a leading zero is the same port: not changed. Escape in a text field only leaves the field;
+  // Escape on a switch leaves Settings
+  { js: "(() => { const p = document.querySelector('#set-port'); p.value = '047321'; p.dispatchEvent(new Event('input', { bubbles: true })); const changed = document.querySelector('[data-key=mcpPort]').hasAttribute('data-changed'); p.value = '47643'; p.dispatchEvent(new Event('input', { bubbles: true })); p.focus(); p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); const after = [document.querySelector('#settings-page').hidden, document.activeElement.getAttribute('role')]; const sw = document.querySelector('#set-spellcheck'); sw.focus(); sw.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return [changed, ...after, document.querySelector('#settings-page').hidden]; })()", log: true, wait: 1200 },
+  { js: "document.querySelector('#btn-settings').click(); 1", wait: 500 },
   // Escape outside a field leaves Settings and gives the notes back
   { js: "(() => { document.querySelector('#set-tab-general').focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return [document.querySelector('#settings-page').hidden, document.querySelector('#app').inert, document.activeElement.id]; })()", log: true, wait: 300 },
   { js: "document.querySelector('#btn-settings').click(); 1", wait: 500 },
@@ -65,8 +69,8 @@ child.on('close', () => {
   clearTimeout(timer);
   const logs = log.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nsettings ui'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 16, log.slice(-3000)); assert.deepEqual(logs.at(-1), []);
-  const [gear, open, nav, typed, dark, resetWord, zoom, esc, port, changed, reset, left, ask, after, none] = logs;
+  assert.equal(logs.length, 17, log.slice(-3000)); assert.deepEqual(logs.at(-1), []);
+  const [gear, open, nav, typed, dark, resetWord, zoom, esc, port, changed, reset, fields, left, ask, after, none] = logs;
   assert.equal(gear[0], true); assert.equal(gear[1], 'Settings'); assert.match(gear[2], /^Settings \((⌘|Ctrl\+),\)$/);
   console.log('  ✓ the gear in the sidebar is on screen, named, with its shortcut');
   assert.deepEqual(open, [true, true, 'general', ['general'], 'set-tab-general', 'false']); console.log('  ✓ it opens Settings as a page on General, the notes out of reach, the search folded into its icon');
@@ -80,6 +84,7 @@ child.on('close', () => {
   assert.deepEqual(changed, [['theme', 'uiScale', 'motion', 'weekStart', 'mcpPort'], '5', true, true, 'reduce', 125]);
   console.log('  ✓ changed settings are marked, counted per category and listed; size and motion apply to the window');
   assert.deepEqual(reset, ['system', ['uiScale', 'motion', 'weekStart', 'mcpPort'], '4']); console.log('  ✓ Reset puts one setting back');
+  assert.deepEqual(fields, [false, false, 'tab', true]); console.log('  ✓ a leading zero is the same port; Escape leaves a text field first, a switch goes straight back');
   assert.deepEqual(left, [true, false, 'btn-settings']); console.log('  ✓ Escape leaves Settings and gives the notes back');
   assert.equal(ask, 'Reset all settings?');
   assert.deepEqual(after, [null, 100]);

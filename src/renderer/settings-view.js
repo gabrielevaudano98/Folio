@@ -133,7 +133,9 @@ function controlValue(row) {
 }
 /** text is set only when it differs, so the sheet's own MutationObserver does not wake itself */
 const setText = (el, v) => { if (el && el.textContent !== v) el.textContent = v; };
-const same = (a, b) => (typeof b === 'boolean' ? !!a === b : String(a) === String(b));
+const same = (a, b) => (typeof b === 'boolean' ? !!a === b
+  : typeof b === 'number' ? String(a).trim() !== '' && Number(a) === b // "047321" is the port 47321, saved as such
+  : String(a) === String(b));
 
 /**
  * Navigation, search, filter and reset for a page drawn by renderSettings. `def(key)` gives a default;
@@ -239,8 +241,10 @@ export function bindSettings(d, { def, resetAll, close }) {
   input.addEventListener('blur', () => { if (!input.value) setTimeout(() => { if (!input.value && !find.contains(document.activeElement)) { find.dataset.open = 'false'; findBtn.setAttribute('aria-expanded', 'false'); input.tabIndex = -1; findClose.tabIndex = -1; findBtn.tabIndex = 0; } }, 120); });
   d.querySelector('.settings-shell').addEventListener('keydown', (e) => {
     const field = e.target.closest('input, select, textarea, [contenteditable="true"]');
+    // a field you type into (the port, an API key) keeps the first Escape: it only leaves the field; switches and menus go straight back
+    const typing = e.target.closest('textarea, [contenteditable="true"], input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=button])');
     if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); openFind(); return; }
-    if (e.key === 'Escape' && !field) { e.preventDefault(); close(); return; }
+    if (e.key === 'Escape') { e.preventDefault(); if (typing) d.querySelector('.settings-nav [aria-selected="true"]')?.focus(); else close(); return; }
     // typing a letter anywhere but a field starts a search with it
     if (!field && e.key.length === 1 && e.key !== ' ' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); openFind(e.key); }
   });
