@@ -3,7 +3,7 @@
 // "Let AI edit notes", version history, the live ai:edit highlight and undo) applies unchanged.
 import fs from 'node:fs/promises';
 import { z } from 'zod';
-import { PROVIDERS, DEFAULT_MODEL, createProvider, checkEndpoint } from './providers.js';
+import { PROVIDERS, DEFAULT_MODEL, createProvider, checkEndpoint, meetingProviderInfo } from './providers.js';
 import { createKeyStore } from './keystore.js';
 import { createChatStore } from './store.js';
 import { createAgent } from './agent.js';
@@ -14,7 +14,7 @@ import { assertUnlocked } from '../locks.js';
 
 export const CLIENT = 'Folio chat';
 
-export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local }) {
+export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null }) {
   settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
   const keys = createKeyStore({ file: keyFile, safeStorage });
@@ -80,10 +80,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.provider !== undefined) c.provider = patch.provider;
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) c.openaiBase = base;
-    saveSettings(); return state();
+    saveSettings(); onConfig?.(); return state();
   });
-  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); return state(); });
-  h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); return state(); });
+  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
+  h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); onConfig?.(); return state(); });
   h('chat:key-test', async () => {
     const r = await (await providerNow(await needKey())).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
     return { ok: true, text: r.text.slice(0, 40) };
@@ -124,16 +124,13 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   /** the meeting assistant (src/main/meeting/assistant.js) uses the provider chosen here; it never starts a model on this computer */
   async function meetingAi() {
-    const p = settings.chat.provider, info = PROVIDERS[p];
-    if (!info) return { provider: '', local: false, ready: false };
-    if (info.local) return { provider: p, label: info.label, local: true, ready: false };
-    const model = settings.chat.models[p];
-    const key = await keys.get(p).catch(() => null);
-    return { provider: p, label: info.label, local: false, ready: !!model && (!!key || (p === 'openai' && !!settings.chat.openaiBase)) };
+    const p = settings.chat.provider;
+    const hasKey = PROVIDERS[p] && !PROVIDERS[p].local ? !!(await keys.get(p).catch(() => null)) : false;
+    return meetingProviderInfo({ provider: p, model: settings.chat.models[p], openaiBase: settings.chat.openaiBase, hasKey });
   }
   async function meetingProvider({ maxTokens } = {}) {
     const p = settings.chat.provider;
-    if (!PROVIDERS[p] || PROVIDERS[p].local) throw new Error('Choose a provider with your own API key in Settings → AI.');
+    if (!PROVIDERS[p] || (await meetingAi()).local) throw new Error('Choose a provider with your own API key in Settings → AI.');
     return createProvider({ provider: p, key: await needKey(), model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
   }
 

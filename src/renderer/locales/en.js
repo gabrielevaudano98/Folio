@@ -1848,6 +1848,7 @@ export default {
   'mtg.ask-no-key': 'Add an API key in Settings → AI to use the assistant.',
   'mtg.ask-local': 'A model on this computer cannot run next to the recording. Choose a provider with your own key in Settings → AI.',
   'mtg.ask-stopped': 'Stopped.',
+  'mtg.ask-cut': '(The answer was cut short. Ask for a shorter one or a part of it.)',
   'mtg.assistant': 'Meeting assistant',
   'mtg.assistant-sub': 'Ask your AI provider about what has been said, from the recording bar or the floating controls. The transcript text is sent only when you ask, with the key set in Settings → AI.',
   'mtg.float': 'Floating controls',

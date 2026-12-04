@@ -5,7 +5,7 @@ import { availability, buildAsk, PRESETS, MAX_TOKENS } from './assistant-core.js
 
 /**
  * deps: { ai: () => chat service or null (meetingAi, meetingProvider), recorder: () => ({ on, assistantOn, noticeSeen, language }),
- *         segments: () => current recording's lines or null, emit: (event) => void, ack: () => void }
+ *         segments: () => current recording's lines or null, emit: (event) => void, ack: (providerId) => void }
  */
 export function createAssistant({ ai, recorder, segments, emit, ack }) {
   let run = null, seq = 0;
@@ -14,7 +14,8 @@ export function createAssistant({ ai, recorder, segments, emit, ack }) {
     const r = recorder();
     const chat = ai();
     const info = chat ? await chat.meetingAi().catch(() => null) : null;
-    return { ...availability({ recorderOn: r.on, assistantOn: r.assistantOn, ai: info }), provider: info?.label || '', noticeSeen: !!r.noticeSeen, presets: PRESETS };
+    // the notice names the provider: one seen for another provider (or address) is not enough
+    return { ...availability({ recorderOn: r.on, assistantOn: r.assistantOn, ai: info }), provider: info?.label || '', noticeSeen: !!info?.id && r.noticeFor === info.id, presets: PRESETS };
   }
 
   async function ask({ preset, question } = {}) {
@@ -36,8 +37,8 @@ export function createAssistant({ ai, recorder, segments, emit, ack }) {
       try {
         const provider = await ai().meetingProvider({ maxTokens: MAX_TOKENS });
         if (ctrl.signal.aborted) throw new Error('stopped');
-        await provider.stream({ system: req.system, messages: req.messages, tools: [], signal: ctrl.signal, onText: (d) => emit({ id, type: 'text', text: d }) });
-        emit({ id, type: 'done' });
+        const r = await provider.stream({ system: req.system, messages: req.messages, tools: [], signal: ctrl.signal, onText: (d) => emit({ id, type: 'text', text: d }) });
+        emit({ id, type: 'done', cut: r?.stop === 'length' });
       } catch (e) {
         emit(ctrl.signal.aborted ? { id, type: 'stopped' } : { id, type: 'error', message: e.message });
       } finally { if (run?.id === id) run = null; }
@@ -49,7 +50,7 @@ export function createAssistant({ ai, recorder, segments, emit, ack }) {
     status,
     ask,
     stop() { run?.ctrl.abort(); return true; },
-    acknowledge() { ack(); return status(); },
+    async acknowledge() { const chat = ai(); const info = chat ? await chat.meetingAi().catch(() => null) : null; if (info?.id) ack(info.id); return status(); },
     busy: () => !!run,
   };
 }

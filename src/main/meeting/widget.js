@@ -11,7 +11,7 @@ export const WIDGET_STRINGS = ['mtg.starting', 'mtg.rec-clock', 'mtg.paused-cloc
 /** the assistant panel's strings */
 export const ASSISTANT_STRINGS = ['mtg.ask', 'mtg.ask-close', 'mtg.ask-p-summary', 'mtg.ask-p-questions', 'mtg.ask-p-missed', 'mtg.ask-p-actions', 'mtg.ask-p-explain',
   'mtg.ask-placeholder', 'mtg.ask-send', 'mtg.ask-stop', 'mtg.ask-copy', 'mtg.ask-copied', 'mtg.ask-thinking', 'mtg.ask-empty', 'mtg.ask-notice', 'mtg.ask-notice-ok',
-  'mtg.ask-no-key', 'mtg.ask-local', 'mtg.ask-stopped', 'mtg.ask-label'];
+  'mtg.ask-no-key', 'mtg.ask-local', 'mtg.ask-stopped', 'mtg.ask-label', 'mtg.ask-cut'];
 
 export function createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getWin, settings, saveSettings, preloadPath, htmlPath, platform = process.platform, onControl, onCommand, assistant = null, strings = [] }) {
   let w = null, state = null, up = false, open = false, timer = null;

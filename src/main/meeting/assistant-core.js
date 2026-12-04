@@ -1,5 +1,6 @@
 // Folio — the meeting assistant's pure rules: when it is offered, and what is sent to the AI provider when the person asks.
 // No network, no Electron: tested in test/meeting-assistant.test.mjs.
+import { dropEcho } from './transcript.js';
 
 export const PRESETS = ['summary', 'questions', 'missed', 'actions', 'explain'];
 const TASK = {
@@ -33,7 +34,8 @@ const clean = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 /** the transcript lines to send: in time order, the last `windowSec` only when given, at most `maxChars` keeping the newest */
 export function transcriptWindow(segments, { windowSec = 0, maxChars = MAX_CHARS } = {}) {
-  const rows = (segments || []).filter((s) => clean(s?.text)).slice().sort((a, b) => (a.t0 || 0) - (b.t0 || 0));
+  // the computer's sound leaking into the microphone would repeat others' words as "You": dropped, as in the saved note
+  const rows = dropEcho((segments || []).filter((s) => clean(s?.text))).slice().sort((a, b) => (a.t0 || 0) - (b.t0 || 0));
   if (!rows.length) return { text: '', from: 0, to: 0, cut: false, count: 0 };
   const end = rows.reduce((m, s) => Math.max(m, s.t1 || s.t0 || 0), 0);
   const inWindow = windowSec ? rows.filter((s) => (s.t1 || s.t0 || 0) >= end - windowSec) : rows;

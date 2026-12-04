@@ -1,6 +1,7 @@
 /* Folio — the floating meeting controller. Tokens only (tokens.css), grey palette, like the rest of the app. */
 @import "./tokens.css";
 
+[hidden] { display: none !important; } /* .mw-btn and the panel set display; hidden must still win */
 html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
 body { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--color-ink); -webkit-font-smoothing: antialiased; user-select: none; }
 

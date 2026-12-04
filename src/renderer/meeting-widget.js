@@ -42,7 +42,7 @@ $('mw-open').addEventListener('click', () => act(api.command('open')));
 
 /* ---------- the assistant (only when Settings and an AI provider allow it) ---------- */
 const PANEL = 420;
-let ai = null, current = null, answer = '', panelOpen = false;
+let ai = null, current = null, answer = '', panelOpen = false, chips = '';
 const PRESET_KEY = { summary: 'mtg.ask-p-summary', questions: 'mtg.ask-p-questions', missed: 'mtg.ask-p-missed', actions: 'mtg.ask-p-actions', explain: 'mtg.ask-p-explain' };
 function paintAssistant() {
   const askBtn = $('mw-ask');
@@ -54,7 +54,9 @@ function paintAssistant() {
   $('mw-notice').hidden = !notice; $('mw-notice-text').textContent = t('mtg.ask-notice', { provider: ai?.provider || '' }); $('mw-notice-ok').textContent = t('mtg.ask-notice-ok');
   const busy = !!current;
   $('mw-presets').hidden = notice; $('mw-ask-form').hidden = notice; $('mw-answer').hidden = notice;
-  $('mw-presets').innerHTML = (ai?.presets || []).map((p) => `<button class="mw-chip" type="button" data-preset="${p}" ${busy ? 'disabled' : ''}>${t(PRESET_KEY[p] || p).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</button>`).join('');
+  const want = (ai?.presets || []).join() + '|' + document.documentElement.lang; // built again only when the list or the language changes, so a focused chip keeps the focus
+  if (want !== chips) { chips = want; $('mw-presets').innerHTML = (ai?.presets || []).map((p) => `<button class="mw-chip" type="button" data-preset="${p}">${t(PRESET_KEY[p] || p).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</button>`).join(''); }
+  for (const b of $('mw-presets').querySelectorAll('button')) b.disabled = busy;
   $('mw-presets').setAttribute('aria-label', t('mtg.ask-label'));
   $('mw-q').placeholder = t('mtg.ask-placeholder'); $('mw-q').setAttribute('aria-label', t('mtg.ask-placeholder'));
   $('mw-send').textContent = t('mtg.ask-send'); $('mw-send').disabled = busy;
@@ -71,11 +73,13 @@ async function setPanel(on) {
   await act(api.resize(on ? PANEL : 0));
   paintAssistant();
   if (on) ($('mw-notice').hidden ? $('mw-q') : $('mw-notice-ok')).focus();
+  else $('mw-ask').focus(); // the focus was inside the panel that just closed
 }
 async function ask(q) {
   if (current) return;
   answer = ''; current = -1; paintAssistant(); // held until the main process gives the question its id
-  try { current = (await api.ask(q)).id; } catch (e) { current = null; answer = e.message; }
+  $('mw-ask-status').textContent = t('mtg.ask-thinking');
+  try { const { id } = await api.ask(q); if (current === -1) current = id; } catch (e) { current = null; answer = e.message; $('mw-ask-status').textContent = e.message; } // the answer may be over before the id arrives
   paintAssistant();
 }
 $('mw-ask').addEventListener('click', async () => { if (!panelOpen) ai = await api.assistant().catch(() => ai); setPanel(!panelOpen); });
@@ -90,9 +94,9 @@ api.onAnswer((ev) => {
   if (ev.type === 'start') { current = ev.id; answer = ''; }
   else if (ev.id !== current) return;
   else if (ev.type === 'text') answer += ev.text;
-  else if (ev.type === 'done') current = null;
-  else if (ev.type === 'stopped') { current = null; answer = answer ? `${answer}\n\n${t('mtg.ask-stopped')}` : t('mtg.ask-stopped'); }
-  else if (ev.type === 'error') { current = null; answer = ev.message; }
+  else if (ev.type === 'done') { current = null; if (ev.cut) answer += `\n\n${t('mtg.ask-cut')}`; $('mw-ask-status').textContent = answer; } // read once, whole, not token by token
+  else if (ev.type === 'stopped') { current = null; answer = answer ? `${answer}\n\n${t('mtg.ask-stopped')}` : t('mtg.ask-stopped'); $('mw-ask-status').textContent = t('mtg.ask-stopped'); }
+  else if (ev.type === 'error') { current = null; answer = ev.message; $('mw-ask-status').textContent = ev.message; }
   paintAssistant();
   const a = $('mw-answer'); a.scrollTop = a.scrollHeight;
 });

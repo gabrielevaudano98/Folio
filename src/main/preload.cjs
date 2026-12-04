@@ -159,5 +159,6 @@ contextBridge.exposeInMainWorld('folio', {
     onStopRequest: on('meeting:stop-request'),
     onAutoStart: on('meeting:auto-start'),
     onCommand: on('meeting:command'),
+    onAssistant: on('meeting:assistant'),
   },
 });

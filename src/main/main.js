@@ -302,18 +302,20 @@ h('settings:set', async (patch) => {
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
 const features = createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin: () => win, settings, saveSettings, notes, workerPath: path.join(__dirname, 'meeting-asr.cjs'),
-  onState: (st) => widget?.update(st), assistantStatus: () => meetingAssistant.status(),
+  onState: (st) => widget?.update(st), assistantStatus: () => meetingAssistant.status(), onAssistantChange: () => notifyAssistant(),
   // Windows only: a notification when another app starts using the microphone, and the registry query that finds it
   notify: ({ title, body, onClick }) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, silent: true }); n.on('click', onClick); n.show(); },
   execReg: process.platform === 'win32' ? (args) => new Promise((res, rej) => execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true, timeout: 5000, maxBuffer: 1 << 20 }, (e, out) => (e ? rej(e) : res(out)))) : null });
 // the meeting assistant: a question about the live transcript, answered by the provider chosen for chat mode (own key)
 const meetingAssistant = createAssistant({ ai: () => chat, recorder: () => features.recorder(), segments: () => features.segments(),
-  emit: (ev) => widget?.answer(ev), ack: () => features.acknowledgeAssistant() });
+  emit: (ev) => widget?.answer(ev), ack: (id) => features.acknowledgeAssistant(id) });
+/** the assistant's switch, the AI provider or its key changed: the recording bar and the floating controller follow at once */
+const notifyAssistant = () => meetingAssistant.status().then((st) => { widget?.send('widget:assistant', st); if (liveWin()) win.webContents.send('meeting:assistant', st); }, () => {});
 widget = createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getWin: () => (liveWin() ? win : null), settings, saveSettings,
   preloadPath: path.join(__dirname, 'widget-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'meeting-widget.html'),
   onControl: (patch) => features.control(patch), onCommand: (cmd) => (cmd === 'stop' ? features.requestStop() : false),
   assistant: meetingAssistant, strings: ASSISTANT_STRINGS });
-h('meeting:assistant-open', () => widget.openPanel());
+h('meeting:assistant-open', async () => ((await meetingAssistant.status()).available ? widget.openPanel() : false));
 // updates from GitHub releases: a check at startup and every six hours (Settings → Updates switches it off)
 const updater = createUpdater({ app, shell, h, getWin: () => win, settings, saveSettings, autoUpdater: electronUpdater.autoUpdater });
 // Folio Sheets' data engine: imports, exports, queries, scripts, Python, what-if (src/sheets/engine/worker.js)
@@ -746,6 +748,7 @@ const appBackend = {
 const chatLocal = createLocal({ installer: features.installer, h, settings, saveSettings, dir: () => app.getPath('userData') });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
+  onConfig: () => notifyAssistant(),
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'),
   mkdir: async (rel) => { guardAsset(rel); await fs.mkdir(notes.resolve(rel, { notRoot: true }), { recursive: true }); },

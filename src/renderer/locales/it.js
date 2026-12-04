@@ -1844,6 +1844,7 @@ export default {
   'mtg.ask-no-key': 'Aggiungi una chiave API in Impostazioni → AI per usare l’assistente.',
   'mtg.ask-local': 'Un modello su questo computer non può girare accanto alla registrazione. Scegli un provider con la tua chiave in Impostazioni → AI.',
   'mtg.ask-stopped': 'Interrotto.',
+  'mtg.ask-cut': '(La risposta è stata troncata. Chiedine una più breve o una parte.)',
   'mtg.assistant': 'Assistente della riunione',
   'mtg.assistant-sub': 'Chiedi al tuo provider AI cosa è stato detto, dalla barra di registrazione o dai comandi fluttuanti. Il testo della trascrizione viene inviato solo quando chiedi, con la chiave impostata in Impostazioni → AI.',
   'mtg.float': 'Comandi fluttuanti',

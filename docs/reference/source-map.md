@@ -69,7 +69,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `meeting/widget-core.js` | core | Where the controller goes on screen (saved place kept inside a display), how its panel opens, when it shows. |
 | `meeting/widget-preload.cjs` | bridge | The controller page's only door: `window.folioWidget` with the `widget:*` channels. |
 | `meeting/assistant.js` | main | The meeting assistant: one question at a time about the live transcript, streamed from the provider chosen in chat mode (own key); never a local model while recording. |
-| `meeting/assistant-core.js` | core | When the assistant is offered, the ready-made questions, and the request sent (time-ordered lines, last 5 minutes, newest 40 000 characters, transcript marked as data). |
+| `meeting/assistant-core.js` | core | When the assistant is offered, the ready-made questions, and the request sent (time-ordered lines without echoes, newest 40 000 characters, only the last 5 minutes for “What did I miss?”, transcript marked as data). |
 
 ## MCP bridge — `src/mcp/`
 

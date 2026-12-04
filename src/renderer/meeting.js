@@ -186,6 +186,7 @@ export function createMeeting(ui) {
   });
   folio.meeting.onStopRequest(({ reason }) => { toast(reason, { kind: 'error' }); stop(); });
   folio.meeting.onCommand((cmd) => { if (cmd === 'stop') stop(); }); // Stop pressed on the floating controller
+  folio.meeting.onAssistant((st) => { if (!feature) return; feature = { ...feature, assistant: { ...feature.assistant, ...st } }; paintBar(); paint(); }); // provider, key or switch changed
   async function control(patch) { try { state = await folio.meeting.control(patch); paintBar(); } catch (e) { toast(e.message, { kind: 'error' }); } }
 
   let stops = 0; // counts Stops: a start still opening devices gives up when one came in meanwhile

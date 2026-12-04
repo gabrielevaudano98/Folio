@@ -36,7 +36,7 @@ function wavPcm(buf) {
   throw new Error('no data chunk');
 }
 
-export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin, settings, saveSettings, notes, workerPath, notify = null, execReg = null, detect = {}, platform = process.platform, env = process.env, onState = null, assistantStatus = null }) {
+export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin, settings, saveSettings, notes, workerPath, notify = null, execReg = null, detect = {}, platform = process.platform, env = process.env, onState = null, assistantStatus = null, onAssistantChange = null }) {
   const platformKey = `${process.platform}-${process.arch}`;
   const root = componentsRoot(app, env);
   const workDir = path.join(root, '..', 'meetings');
@@ -89,7 +89,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     if (typeof patch?.autoNotes === 'boolean') st.autoNotes = patch.autoNotes;
     if (typeof patch?.detectCalls === 'boolean') st.detectCalls = patch.detectCalls;
     if (typeof patch?.floatingControls === 'boolean') st.floatingControls = patch.floatingControls;
-    if (typeof patch?.assistant === 'boolean') st.assistant = patch.assistant;
+    if (typeof patch?.assistant === 'boolean') { st.assistant = patch.assistant; onAssistantChange?.(); }
     if (patch?.noticeSeen === true) st.noticeSeen = true;
     if (typeof patch?.language === 'string' && ['', 'it', 'en'].includes(patch.language)) st.language = patch.language; // '' = detect
     saveSettings();
@@ -356,10 +356,10 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     /** the floating controller asks the window to stop: the window owns the audio, so it tears it down and saves */
     requestStop: () => { if (!session || session.phase !== 'recording') return false; send('meeting:command', 'stop'); return true; },
     /** what the meeting assistant needs to know of the recorder's settings */
-    recorder: () => { const st = state(); return { on: !!st.enabled, assistantOn: st.assistant === true, noticeSeen: st.assistantNoticeSeen === true, language: st.language || '' }; },
-    acknowledgeAssistant: () => { state().assistantNoticeSeen = true; saveSettings(); },
+    recorder: () => { const st = state(); return { on: !!st.enabled, assistantOn: st.assistant === true, noticeFor: st.assistantNoticeFor || '', language: st.language || '' }; },
+    acknowledgeAssistant: (providerId) => { state().assistantNoticeFor = String(providerId).slice(0, 300); saveSettings(); },
     /** the lines transcribed so far in the recording under way, or null */
-    segments: () => (session && ['recording', 'transcribing', 'notes', 'saved'].includes(session.phase) ? session.segments.slice() : null),
+    segments: () => (session && ['recording', 'transcribing'].includes(session.phase) ? session.segments.slice() : null),
     /** the session as the window sees it, or null */
     current: () => (session ? publicSession() : null),
     settle,
