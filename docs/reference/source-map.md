@@ -33,7 +33,8 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `mcp-slides.js` | core | Slide-specific MCP tools (objects, motion, links, alt text, notes, design ideas). |
 | `open-guard.js` | core | Which workspace files "Open" may hand to the system (documents and media; never programs, scripts or shortcuts). |
 | `mcp-board-sheet.js` | core | Structured MCP tools for boards (shapes, connectors, layout) and sheets (cells, sheets). |
-| `folio-check.js` | core | `folio check` for CI (run as `node bin/folio.mjs check`): board lint errors, links to missing documents or shapes, exported images older than their board; exit 1 on errors. |
+| `folio-check.js` | core | `folio check` for CI (run as `node bin/folio.mjs check`): board lint errors, links to missing documents or shapes, exported images older than their board, stale `src:` paths (warnings); exit 1 on errors. |
+| `board-consistency.js` | core | A board against its folder: `src:` paths gone or changed after the board (git or file times), links out of and into it; used by `folio check` and `check_board_consistency`. |
 | `merge-driver.js` | core | The git merge driver for `.board.md` (`folio merge-driver`, `--install` registers it): per-element merge through `mergeBoards`, falling back to `git merge-file` on a real conflict. |
 | `sheets-engine.js` | main | Starts and stops Folio Sheets' data engine (utilityProcess), resolves its paths, allows its methods. |
 | `matting.js` | main | Slides background removal: consent-gated download of the model and runtime through the shared installer, and the engine process that runs it. |
