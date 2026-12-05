@@ -87,6 +87,8 @@ const CodeHighlight = Extension.create({
       let set = old.map(tr.mapping, tr.doc);
       if (from > to) return set;
       from = Math.max(0, from); to = Math.min(tr.doc.content.size, to);
+      // what lay in the changed range goes first: a block that stopped being code (or changed language) keeps no colours
+      set = set.remove(set.find(from, to));
       tr.doc.nodesBetween(from, to, (n, pos) => {
         if (n.type.name !== 'codeBlock') return true;
         const deco = []; blockDeco(n, pos, deco);

@@ -3,7 +3,7 @@
 // process's cached full-text search over a folder (changed notes are read again, deleted ones dropped).
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { parseQuery, matchContent, snippetOf, titleMatch, rankResults, recencyGroups, iconOf, termMarks, inDateRange, creatorOf, creatorChoices } from '../src/renderer/search-core.js';
+import { parseQuery, matchContent, snippetOf, titleMatch, rankResults, recencyGroups, iconOf, termMarks, inDateRange, creatorOf, creatorChoices, previewSlice } from '../src/renderer/search-core.js';
 import { createRecents, RECENT_KEY } from '../src/renderer/recents.js';
 import { createNotes } from '../src/main/notes.js';
 
@@ -179,4 +179,52 @@ ok(`main: 1,502 notes searched by content (first pass ${cold} ms, then ${warm} m
   const cr2 = await h2.creators(); assert.equal(cr2['Long.md']?.by, 'Cursor', 'still the assistant that created it'); assert.equal(cr2['New.md']?.by, 'you');
   fs.rmSync(dir, { recursive: true, force: true });
   ok('main: a note’s creation time (birth time, or its modification time when that is older); its creator from version history, cached, following renames');
+}
+
+{
+  // the preview of a long page is a slice: it starts and ends at blank lines outside fenced code, never inside a fence
+  const para = (i) => `Paragraph ${i} ` + 'words '.repeat(30);
+  const code = '```js\nconst a = 1;\n\nconst b = 2;\n\n' + 'x();\n'.repeat(40) + '```';
+  const parts = []; for (let i = 0; i < 60; i++) parts.push(i % 3 === 1 ? code : para(i));
+  const lf = parts.join('\n\n') + '\n\nneedle here\n\n' + parts.join('\n\n');
+  const fences = (s) => (s.match(/^```/gm) || []).length;
+  for (const text of [lf, lf.replace(/\n/g, '\r\n')]) {
+    for (const max of [1200, 2000, 3333, 5000]) {
+      const head = previewSlice(text, '', max), mid = previewSlice(text, 'needle', max);
+      assert.ok(head.length <= max && text.startsWith(head), 'from the top');
+      assert.ok(head.length > max / 2, `cut at a paragraph break, not the fallback (max ${max})`);
+      assert.equal(fences(head) % 2, 0, `no fence left open (max ${max})`); assert.equal(fences(mid) % 2, 0, `no fence left open around the match (max ${max})`);
+      assert.ok(mid.includes('needle'), 'the match is in the slice (also with CRLF line ends)');
+    }
+  }
+  // one code block longer than the slice: cut inside it, and closed
+  const big = '```\n' + 'line();\n'.repeat(500) + '```\n';
+  const s = previewSlice(big, '', 1000); assert.equal(fences(s), 2); assert.ok(s.trimEnd().endsWith('```'));
+  // a match deep in a block longer than the slice: the slice holds it, and the fence is opened and closed
+  for (const nl of ['\n', '\r\n']) {
+    const deep = ('intro\n\n```\n' + 'line();\n'.repeat(500) + 'needle();\n' + 'line();\n'.repeat(500) + '```\n\nafter\n').replace(/\n/g, nl);
+    const d = previewSlice(deep, 'needle', 1000);
+    assert.ok(d.includes('needle'), 'the match is in the slice'); assert.ok(d.length <= 1010);
+    assert.equal(fences(d), 2); assert.ok(d.startsWith('```'));
+  }
+  // a fence nested in a list item (indented) is a fence too: no cut at its inner blank lines
+  const item = '- step\n  - sub\n\n    ```sh\n    one\n\n    two\n\n    three\n    ```\n';
+  const listy = Array.from({ length: 80 }, () => item).join('\n');
+  for (const max of [700, 1000, 1500]) assert.equal((previewSlice(listy, '', max).match(/```/g) || []).length % 2, 0, `list fence kept whole (max ${max})`);
+  // a late match after a long stretch of prose with no break: the earlier break is not returned, the match is shown
+  const late = 'start\n\n' + 'word '.repeat(2000) + 'needle ' + 'word '.repeat(300) + '\n\nend';
+  assert.ok(previewSlice(late, 'needle', 1000).includes('needle'));
+  // a hard cut never splits an emoji, and lowercasing that changes lengths (İ) does not shift the match
+  const emo = '😀'.repeat(800);
+  const e = previewSlice(emo, '', 1001); assert.equal(e.length, 1000); assert.ok(!/[\ud800-\udbff]$/.test(e));
+  const dotted = 'İ'.repeat(3000) + ' needle ' + 'x'.repeat(3000);
+  assert.ok(previewSlice(dotted, 'needle', 1000).includes('needle'));
+  // a term matchContent finds (İ lowercases to i + combining dot) is the one the preview centres on
+  const ist = 'İ'.repeat(2000) + '\n\n' + 'word '.repeat(1500) + 'İstanbul ' + 'word '.repeat(1500), term = 'İstanbul'.toLowerCase();
+  assert.ok(matchContent(ist, [term])); assert.ok(previewSlice(ist, term, 1000).includes('İstanbul'), 'same matcher as matchContent');
+  // ``` with a backtick in its info string is not a fence, so it does not swallow the blank lines after it
+  const notFence = '```not `a` fence\n\n' + Array.from({ length: 50 }, (_, i) => `para ${i} ` + 'w '.repeat(40)).join('\n\n');
+  { const n = previewSlice(notFence, '', 1000); assert.ok(n.length < 1000 && !n.endsWith('```\n'), 'cut at a paragraph break, no fence added'); }
+  assert.equal(previewSlice('short', 'x'), 'short');
+  ok('preview slice: long pages (LF or CRLF) cut at blank lines outside fenced code; a too-long block is closed');
 }

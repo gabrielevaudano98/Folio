@@ -21,6 +21,9 @@ const steps = [
   // highlighting is per touched block: an edited code block is highlighted again, the others keep theirs
   { js: "(()=>{const ed=document.querySelector('.ProseMirror').editor;let at=null;ed.state.doc.descendants((n,p)=>{if(at==null&&n.type.name==='codeBlock')at=p;return at==null});ed.commands.insertContentAt(at+1,'return ');return 1})()", wait: 300 },
   { js: "(()=>{const pre=[...document.querySelectorAll('.ProseMirror pre')];const kw=(el)=>[...el.querySelectorAll('[class*=hljs-keyword]')].map((s)=>s.textContent);return {hl:[kw(pre[0]),kw(pre[1]),pre.length]}})()", log: true, wait: 10 },
+  // a code block turned into a paragraph keeps no colours
+  { js: "(()=>{const ed=document.querySelector('.ProseMirror').editor;let at=null;ed.state.doc.descendants((n,p)=>{if(at==null&&n.type.name==='codeBlock')at=p;return at==null});ed.chain().setTextSelection(at+2).setParagraph().run();return 1})()", wait: 300 },
+  { js: "({unhl:[document.querySelectorAll('.ProseMirror p [class*=hljs-]').length,document.querySelectorAll('.ProseMirror pre').length]})", log: true, wait: 10 },
   { js: "window.__folioRun('palette');1", wait: 800 }, take('palette'),
   { js: "document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));1", wait: 300 },
   { js: "window.__folioRun('quick-open')||1", wait: 1000 }, take('quick open'),
@@ -29,12 +32,15 @@ const r = await runApp(w, steps, {}, 180000);
 const by = Object.fromEntries(r.js.filter((x) => x?.action).map((x) => [x.action, x]));
 console.log('performance budgets on a 400-section page');
 console.log('  ' + JSON.stringify(by));
-const ok = (m) => console.log(`  ✓ ${m}`);
+let passed = 0; const ok = (m) => { passed++; console.log(`  ✓ ${m}`); };
 assert.equal(r.js.find((x) => x && 'large' in x)?.large, true, 'a page this long lays out only what is on screen (rich-large)');
 ok('a 400-section page turns on content-visibility before its first layout');
 const hl = r.js.find((x) => x && 'hl' in x).hl;
 assert.deepEqual([hl[0], hl[1], hl[2]], [['return', 'const'], ['const'], 400], JSON.stringify(hl));
 ok('an edit re-highlights the code block it touched and leaves the other 399 highlighted');
+const unhl = r.js.find((x) => x && 'unhl' in x).unhl;
+assert.deepEqual(unhl, [0, 399], JSON.stringify(unhl));
+ok('a code block turned into a paragraph loses its highlighting');
 // before: 300–353 ms per key (a full reflow plus two document walks); a count of keys over 50 ms sits on the line and is noise
 assert.ok(by.typing.longest <= 150, `typing: longest key ${by.typing.longest} ms (budget 150)`);
 ok(`typing 40 keys: longest ${by.typing.longest} ms (budget 150; it was 300–353)`);
@@ -43,4 +49,4 @@ for (const [k, max] of [['scroll', 200], ['palette', 160], ['quick open', 200]])
 ok(`scroll ${by.scroll.longest} ms, palette ${by.palette.longest} ms, quick open ${by['quick open'].longest} ms: under 200, 160 and 200`);
 assert.ok(by.open.longest <= 300, `open: longest task ${by.open.longest} ms (budget 300)`);
 ok(`opening the page: longest task ${by.open.longest} ms (budget 300; it was 330–415)`);
-console.log('\n6 performance checks passed');
+console.log(`\n${passed} performance checks passed`);
