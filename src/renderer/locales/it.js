@@ -1935,6 +1935,8 @@ export default {
   'cmd.export-html': 'Esporta come HTML…',
   'cmd.export-md': 'Esporta come Markdown portabile…',
   'cmd.export-pptx': 'Esporta le slide come PowerPoint…',
+  'cmd.export-png': 'Esporta le slide come immagini (PNG)…',
+  'cmd.export-gif': 'Esporta le slide come GIF animata…',
   'cmd.present': 'Presenta le slide',
   'cmd.new-slides': 'Nuove slide…',
   'cmd.export-pdf': 'Esporta come PDF…',

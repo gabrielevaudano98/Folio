@@ -1939,6 +1939,8 @@ export default {
   'cmd.export-html': 'Export as HTML…',
   'cmd.export-md': 'Export as portable Markdown…',
   'cmd.export-pptx': 'Export slides as PowerPoint…',
+  'cmd.export-png': 'Export slides as pictures (PNG)…',
+  'cmd.export-gif': 'Export slides as an animated GIF…',
   'cmd.present': 'Present slides',
   'cmd.new-slides': 'New slides…',
   'cmd.export-pdf': 'Export as PDF…',
