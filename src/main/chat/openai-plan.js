@@ -70,7 +70,7 @@ export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', n
   const { verifier, challenge } = newPkce(); const state = b64url(crypto.randomBytes(16)), nonce = b64url(crypto.randomBytes(16));
   let finish; const done = new Promise((res, rej) => { finish = { res, rej }; });
   const server = http.createServer((req, res) => {
-    const u = new URL(req.url, 'http://127.0.0.1');
+    let u; try { u = new URL(req.url, 'http://127.0.0.1'); } catch { res.writeHead(400).end(); return; } // a malformed request line never throws out of the listener
     if (u.pathname !== PLAN.callbackPath || req.method !== 'GET' || !/^127\.0\.0\.1:\d+$/.test(req.headers.host || '')) { res.writeHead(404).end(); return; }
     const page = (msg) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(`<!doctype html><meta charset="utf-8"><title>Folio</title><p style="font:16px system-ui;margin:3rem auto;max-width:28rem">${msg}</p>`); };
     if (u.searchParams.get('state') !== state) { page('This sign-in was not started by Folio. You can close this tab.'); return; } // a stray or forged callback is ignored: the real one may still come
@@ -82,6 +82,7 @@ export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', n
     finish.res({ code, issued: issuedId });
   });
   await new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', res); });
+  if (signal?.aborted) { server.close(); throw new PlanError('The sign-in was cancelled.', 'cancelled'); } // cancelled while the listener was starting
   const timer = setTimeout(() => finish.rej(new PlanError('The sign-in took too long. Try again.', 'timeout')), waitMs);
   const onAbort = () => finish.rej(new PlanError('The sign-in was cancelled.', 'cancelled'));
   signal?.addEventListener('abort', onAbort, { once: true });
@@ -121,7 +122,7 @@ export function createPlanStore({ file, safeStorage }) {
     /** signing out removes the tokens and keeps the issued client id (not a secret), so the next sign-in reuses the registration */
     async clear() {
       const t = await this.load().catch(() => null);
-      if (t?.clientId && usable()) return this.save({ clientId: t.clientId });
+      if (t?.clientId && usable()) { try { return await this.save({ clientId: t.clientId }); } catch { /* fall through: the tokens must go even if the id cannot be kept */ } }
       return fs.rm(file(), { force: true });
     },
   };
