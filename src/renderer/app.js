@@ -2341,6 +2341,7 @@ const settingsOpen = () => !$('#settings-page').hidden;
 function closeSettings() {
   const d = $('#settings-page'); if (d.hidden) return;
   d.hidden = true; app.inert = false; delete document.documentElement.dataset.settings; d.innerHTML = ''; settingsUi = null;
+  if (app.dataset.appMode === 'chat') chatMod().then(({ view }) => view.refresh()).catch(() => {}); // a sign-in or key saved in Settings opens the composer
   (settingsReturn?.isConnected && settingsReturn !== document.body ? settingsReturn : $('#btn-settings'))?.focus?.();
   settingsReturn = null;
 }

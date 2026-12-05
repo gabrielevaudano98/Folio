@@ -11,11 +11,16 @@ export const PROVIDERS = {
   // OpenAI-compatible services with a fixed address: the same adapter, their own key
   openrouter: { label: 'OpenRouter', host: 'https://openrouter.ai/api/v1', models: [], custom: false, wire: 'openai' },
   local: { label: 'On this computer', host: 'http://127.0.0.1', models: [], custom: false, wire: 'openai', local: true },
+  // the person's ChatGPT Plus or Pro plan through OpenAI's "Sign in with ChatGPT" for open-source apps (openai-plan.js); the key is the access token
+  'openai-plan': { label: 'ChatGPT plan (Plus or Pro)', host: 'https://api.openai.com/v1', models: [], custom: false, wire: 'responses', plan: true },
   xai: { label: 'xAI (Grok)', host: 'https://api.x.ai/v1', models: [], custom: false, wire: 'openai' },
 };
-export const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: '', google: '', openrouter: '', xai: '', local: '' };
+export const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: '', google: '', openrouter: '', xai: '', local: '', 'openai-plan': '' };
 
 export class ProviderError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+
+/** the tools the model may call, grouped as one namespace (OpenAI's plan route takes function tools in namespaces) */
+export const PLAN_NAMESPACE = 'folio';
 
 /** an endpoint the person typed: https anywhere, http only for this computer (local models) */
 export function checkEndpoint(url) {
@@ -143,6 +148,55 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
   };
 }
 
+/**
+ * OpenAI's Responses API as the ChatGPT-plan route wants it: stateless (store:false), streamed, the history sent in `input`,
+ * the system prompt as `instructions`, no max_output_tokens, function tools inside one namespace. A stream counts as an answer
+ * only after response.completed; failed, incomplete and cut streams are errors (an incomplete answer is never kept).
+ */
+function responses({ key, fetchImpl, baseUrl, model }) {
+  const host = baseUrl || PROVIDERS['openai-plan'].host;
+  const toWire = (messages) => {
+    const out = [];
+    for (const m of messages.filter(keepable)) {
+      if (m.role === 'user') out.push({ type: 'message', role: 'user', content: userText(m) });
+      else if (m.role === 'assistant') {
+        if (m.text) out.push({ type: 'message', role: 'assistant', content: m.text });
+        for (const c of m.toolCalls || []) out.push({ type: 'function_call', call_id: c.id, name: c.name, namespace: PLAN_NAMESPACE, arguments: JSON.stringify(c.args || {}) });
+      } else for (const r of m.results) out.push({ type: 'function_call_output', call_id: r.id, name: r.name, namespace: PLAN_NAMESPACE, output: r.isError ? `Error: ${r.text}` : r.text });
+    }
+    return out;
+  };
+  const failure = (e) => {
+    const code = e?.code || '';
+    if (code === 'subscription_sharing_usage_limit_exceeded') return 'The share of your ChatGPT plan that Folio may use is used up for now. Try again later, or raise the limit in ChatGPT settings.';
+    if (code === 'subscription_sharing_usage_unavailable') return 'ChatGPT plan use is not available right now. Try again in a moment.';
+    return String(e?.message || 'The provider stopped the answer.').slice(0, 300);
+  };
+  return {
+    async stream({ system, messages, tools, signal, onText }) {
+      const body = { model, store: false, stream: true, instructions: system, input: toWire(messages),
+        ...(tools?.length ? { tools: [{ type: 'namespace', name: PLAN_NAMESPACE, description: 'Tools for reading and changing the notes in the open folder', tools: tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: schemaOf(t) })) }] } : {}) };
+      const res = await post(fetchImpl, `${host}/responses`, { authorization: `Bearer ${key}` }, body, signal, key);
+      let text = '', completed = false; const stop = 'end'; let usage = {}; const calls = new Map(); // by output index
+      for await (const ev of sse(res, signal)) {
+        if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') { text += ev.delta; onText?.(ev.delta); }
+        else if (ev.type === 'response.output_item.added' && ev.item?.type === 'function_call') calls.set(ev.output_index ?? calls.size, { id: ev.item.call_id, name: ev.item.name, json: ev.item.arguments || '' });
+        else if (ev.type === 'response.function_call_arguments.delta') { const c = calls.get(ev.output_index); if (c) c.json += ev.delta || ''; }
+        else if (ev.type === 'response.output_item.done' && ev.item?.type === 'function_call') calls.set(ev.output_index ?? calls.size, { id: ev.item.call_id, name: ev.item.name, json: ev.item.arguments ?? calls.get(ev.output_index)?.json ?? '' });
+        else if (ev.type === 'response.completed') {
+          completed = true; const u = ev.response?.usage || {}; const c = u.input_tokens_details?.cached_tokens || 0;
+          usage = { input: Math.max(0, (u.input_tokens || 0) - c), output: u.output_tokens, ...(c ? { cacheRead: c } : {}) };
+        } else if (ev.type === 'response.incomplete') throw new ProviderError(`OpenAI ended the answer early (${String(ev.response?.incomplete_details?.reason || 'incomplete').slice(0, 60)}). Try again, or ask for less at a time.`);
+        else if (ev.type === 'response.failed') throw new ProviderError(failure(ev.response?.error));
+        else if (ev.type === 'error') throw new ProviderError(failure(ev.error || ev));
+      }
+      if (!completed) throw new ProviderError('The answer was cut off before it finished. Try again.');
+      const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c], i) => ({ id: c.id || `call_${i}`, name: c.name, args: parseArgs(c.json) }));
+      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage };
+    },
+  };
+}
+
 function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const host = baseUrl || PROVIDERS.google.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
@@ -178,7 +232,7 @@ export function createProvider({ provider, key, model, baseUrl, fetchImpl = glob
   if (!key && !(provider === 'openai' && baseUrl)) throw new ProviderError('Add an API key in Settings → AI.');
   const wire = PROVIDERS[provider].wire || provider;
   const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(maxTokens ? { maxTokens } : {}) };
-  return wire === 'anthropic' ? anthropic(o) : wire === 'google' ? google(o) : openai(o);
+  return wire === 'anthropic' ? anthropic(o) : wire === 'google' ? google(o) : wire === 'responses' ? responses(o) : openai(o);
 }
 
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]', '::1'];
