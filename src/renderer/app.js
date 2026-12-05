@@ -89,6 +89,7 @@ function surfaceFor(type) {
 function surfaceCtx(type) {
   return {
     icons, keyLabel, toast, prompt, confirm: confirmSheet, showMenu,
+    openSettings: (which) => openSettings(typeof which === 'string' ? which : undefined),
     // every change a surface reports names the tab whose document it holds (the tab object, which a rename keeps; see
     // docKey): a change that lands after the tab changed (notes and labels wait for a pause) goes to its own tab, never
     // into the one now shown

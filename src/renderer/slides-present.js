@@ -67,7 +67,7 @@ export function customShows(deck) {
 }
 const secsOf = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
 
-export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit, onChange, decorate, navigate, openLink, root = null, win = window, fullscreen = true, keys = true }) {
+export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit, onChange, decorate, navigate, openLink, onCaptionsKey = null, root = null, win = window, fullscreen = true, keys = true }) {
   const doc = win.document;
   const ov = doc.createElement('div');
   ov.className = 'presenter'; ov.tabIndex = 0; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', 'Presentation');
@@ -206,6 +206,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
     if (!ctrl && /^[0-9]$/.test(e.key)) { typed += e.key; e.preventDefault(); return; }
     if (e.key === 'Enter' && typed) { const n = order.findIndex((x) => x.number === +typed); typed = ''; if (n >= 0) go(n); e.preventDefault(); return; }
     typed = '';
+    if (!ctrl && key === 'c' && onCaptionsKey) { onCaptionsKey(); e.preventDefault(); return; } // live captions on or off (slides-captions.js)
     if (!ctrl && (key === 'b' || e.key === '.')) { screen('black'); e.preventDefault(); return; }
     if (!ctrl && (key === 'w' || e.key === ',')) { screen('white'); e.preventDefault(); return; }
     if (!ctrl && key === 'e' && !e.shiftKey) { ink.delete(i); redraw(); e.preventDefault(); return; }
