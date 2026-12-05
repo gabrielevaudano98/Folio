@@ -788,7 +788,7 @@ export function mountBoard(host, ctx) {
   function order() {
     const ns = model.nodes.filter((n) => !hiddenIds.has(n.id)).sort((a, b) => (Math.round(a.y / 20) - Math.round(b.y / 20)) || (a.x - b.x)).map((n) => n.id);
     const drawnKeys = new Set(drawnEdges.map((e) => e.key)); // a connector inside a collapsed container is not drawn, so not in the order
-    return [...ns, ...model.edges.filter((e) => drawnKeys.has(e.key)).map((e) => 'e:' + e.key), ...model.drawings.map((d) => 'd:' + d.id)];
+    return [...ns, ...model.edges.filter((e) => drawnKeys.has(e.key)).map((e) => 'e:' + e.key), ...(activeView == null ? model.drawings : []).map((d) => 'd:' + d.id)]; // a view draws no drawings
   }
   /** Tab and Shift+Tab walk the board; past either end the selection clears and focus leaves the canvas (no trap) */
   function walk(e) {
