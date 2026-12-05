@@ -50,7 +50,7 @@ const utilityProcess = { fork(file, args, opts) {
   c.postMessage = (m) => { c.sent.push(m); setImmediate(() => c.emit('message', { id: m.id, ok: true, value: new Float32Array(SIZE * SIZE).fill(0.5).buffer })); };
   c.kill = () => { c.killed = true; setImmediate(() => c.emit('exit', 0)); }; forks.push(c); return c;
 } };
-const m = createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, workerPath: '/w.cjs', components: comps, idleMs: 30, callMs: 500 });
+createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, workerPath: '/w.cjs', components: comps, idleMs: 30, callMs: 500 });
 {
   const st = await handlers['matting:state']();
   assert.equal(st.ready, false); assert.equal(st.bytes, rt.length + model.length);
