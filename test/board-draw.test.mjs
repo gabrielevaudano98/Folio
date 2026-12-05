@@ -8,6 +8,7 @@ import { workspace, runApp, open, errors, log, step } from './harness.mjs';
 
 const w = workspace('board-draw', 47643);
 fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b "go" =e1\n```\n\n<!-- board-view\na @40,40\nb @400,40\nc @400,300\n-->\n\n## Notes\n\n- [e1] Check the arrow (question)\n');
+fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n  views:\n    onlya: id:a\n---\n# Views\n\n```board\na: rect "Aye"\nb: rect "Bee"\n```\n\n<!-- board-view\na @40,40\nb @300,40\n-->\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
 const B = '.surface-board';
 // pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
@@ -60,11 +61,19 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   // a sequence: messages go down, the API is active from the call to the return
   open('Seq.board.md'), { js: '1', wait: 1000 },
   log(`[[...document.querySelectorAll('${B} .b-edge[data-e] .b-edge-line')].map((p)=>p.getAttribute('d')), ${count('.b-act')}]`), // 8
+  // a named view: a marquee over everything and Delete touch only the shapes shown; find skips the others
+  open('Views.board.md'), { js: '1', wait: 1000 },
+  step(`document.querySelector('${B} [data-b="arrange"]').click()`, 300),
+  step(`[...document.querySelectorAll('.menu-item')].find((b)=>b.textContent.trim()==='onlya').click()`, 400),
+  step(`const f=document.querySelector('${B} .bd-find input');f.value='Bee';f.dispatchEvent(new Event('input',{bubbles:true}))`, 300),
+  log(`[${count('.b-node')}, document.querySelector('${B} .bd-find-n').textContent]`), // 9
+  step(`__bd.fire('pointerdown',-200,-200);__bd.fire('pointermove',300,200);__bd.fire('pointermove',900,600);__bd.fire('pointerup',900,600)`, 400),
+  kc('Delete', '', 800),
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 10, fail);
+assert.equal(j.length, 11, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -88,6 +97,10 @@ const ys = paths.map((d) => Number(/^M[\d.]+,([\d.]+)/.exec(d)[1]));
 assert.equal(paths.length, 2); assert.ok(ys[1] > ys[0], JSON.stringify(paths)); assert.equal(acts, 1);
 assert.equal(w.read('Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n', 'opening a sequence writes nothing');
 console.log('  ✓ a sequence draws its messages top to bottom with an activation bar, and opening it writes nothing');
-assert.deepEqual(j[9], [], 'no errors in the page');
-console.log('\n6 board drawing checks passed');
+assert.deepEqual(j[9], [1, 'No match'], 'a view draws its shapes only, and find skips the others');
+const views = w.read('Views.board.md');
+assert.ok(views.includes('b: rect "Bee"') && !views.includes('a: rect "Aye"'), views);
+console.log('  ✓ with a named view, a marquee over everything and Delete remove only the shapes shown; find skips the others');
+assert.deepEqual(j[10], [], 'no errors in the page');
+console.log('\n7 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

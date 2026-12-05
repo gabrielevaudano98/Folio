@@ -288,7 +288,7 @@ export function mountBoard(host, ctx) {
   }
   let seqOf = new Map();
   let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
-  let activeView = null; // the name of the view shown (front matter board → views), null for every shape
+  let activeView = null, viewHidden = new Set(); // the view shown (front matter board → views; null: every shape) and the shapes it leaves out
   const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
   function edgeMarkup(e) {
     const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
@@ -315,7 +315,7 @@ export function mountBoard(host, ctx) {
     const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })) };
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
     // shapes outside the view count as hidden: Select all, keyboard moves, find and the panel skip them
-    if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) hiddenIds.add(n.id); }
+    viewHidden = new Set(); if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) { hiddenIds.add(n.id); viewHidden.add(n.id); } }
     vis = new Map(drawn.nodes.map((n) => [n.id, n]));
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
@@ -617,7 +617,7 @@ export function mountBoard(host, ctx) {
       marquee.hidden = false;
       Object.entries({ x, y, width: Math.abs(ev.clientX - drag.cx), height: Math.abs(ev.clientY - drag.cy) }).forEach(([k, v]) => marquee.setAttribute(k, v));
       const [x0, y0, x1, y1] = [Math.min(drag.mx, mx), Math.min(drag.my, my), Math.max(drag.mx, mx), Math.max(drag.my, my)];
-      sel = new Set(model.nodes.filter((n) => n.x >= x0 && n.y >= y0 && n.x + n.w <= x1 && n.y + n.h <= y1).map((n) => n.id));
+      sel = new Set(model.nodes.filter((n) => !hiddenIds.has(n.id) && n.x >= x0 && n.y >= y0 && n.x + n.w <= x1 && n.y + n.h <= y1).map((n) => n.id));
       drawOverlay();
     }
   });
@@ -889,7 +889,7 @@ export function mountBoard(host, ctx) {
   function openFind() { findBox.hidden = false; findInput.focus(); findInput.select(); }
   function runFind(step = 0) {
     const q = findInput.value.trim().toLowerCase();
-    found = q ? model.nodes.filter((n) => [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) => String(s).toLowerCase().includes(q))).map((n) => shown(n.id)).filter((id, i, a) => a.indexOf(id) === i) : []; // a match inside a collapsed container finds the container
+    found = q ? model.nodes.filter((n) => !viewHidden.has(n.id) && [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) => String(s).toLowerCase().includes(q))).map((n) => shown(n.id)).filter((id, i, a) => a.indexOf(id) === i) : []; // a match inside a collapsed container finds the container
     foundAt = found.length ? (foundAt + step + found.length) % found.length : -1;
     findBox.querySelector('.bd-find-n').textContent = q ? (found.length ? `${foundAt + 1} / ${found.length}` : tr('board.find-no-match')) : '';
     if (foundAt >= 0) { const n = node(found[foundAt]); sel = new Set([n.id]); fitTo([n], Math.max(view.k, 1)); }
