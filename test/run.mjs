@@ -34,6 +34,7 @@ const RAW = [
   ['test/dates.test.mjs'],
   ['test/bookmark.test.mjs'],
   ['test/gif.test.mjs'],
+  ['test/video-timeline.test.mjs'],
   ['test/importers.test.mjs'],
   ['test/background.test.mjs'],
   ['test/search.test.mjs'],
