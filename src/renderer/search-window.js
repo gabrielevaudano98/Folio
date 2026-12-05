@@ -5,7 +5,7 @@
 // the selected page on the right. Title only is the old "Go to note" switcher (fuzzy names, open tabs first, Create note).
 // Arrows move, Enter opens, Mod+Enter opens in a tab behind the current one, Esc closes; ">" hands over to the commands.
 import { t as tr } from './i18n.js';
-import { parseQuery, rankResults, recencyGroups, termMarks, inDateRange, creatorOf, creatorChoices, DATE_FILTERS } from './search-core.js';
+import { parseQuery, rankResults, recencyGroups, termMarks, inDateRange, creatorOf, creatorChoices, DATE_FILTERS, previewSlice } from './search-core.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const mark = (s, marks, tag = 'mark') => { let out = '', last = 0; for (const [a, b] of marks) { if (a < last) continue; out += esc(s.slice(last, a)) + `<${tag}>` + esc(s.slice(a, b)) + `</${tag}>`; last = b; } return out + esc(s.slice(last)); };
@@ -221,17 +221,6 @@ export function createSearchWindow(deps) {
 
   /* ---- preview: the Read view's rendering, read-only; web pictures stay blocked, local ones resolve from the page */
   let previewTimer = 0;
-  // the pane shows a screenful or two: a long page is previewed from a slice (around the first match, cut at a
-  // paragraph break), since rendering a 400-section page took a 200 ms task on every selection
-  const PREVIEW_MAX = 12000;
-  const previewSlice = (text, q) => {
-    if (text.length <= PREVIEW_MAX) return text;
-    const hit = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
-    let at = 0;
-    if (hit > PREVIEW_MAX / 2) { const p = text.lastIndexOf('\n\n', hit - 1500); at = p < 0 ? 0 : p + 2; }
-    const cut = text.lastIndexOf('\n\n', at + PREVIEW_MAX);
-    return text.slice(at, cut > at ? cut : at + PREVIEW_MAX);
-  };
   function drawPreview() {
     clearTimeout(previewTimer);
     const pane = root.querySelector('#search-preview');

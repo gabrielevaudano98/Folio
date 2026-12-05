@@ -154,3 +154,29 @@ export function creatorChoices(creators, files) {
   const rank = (v) => (v === 'you' ? 0 : v ? 1 : 2);
   return [...n.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0])).map(([value, count]) => ({ value, count }));
 }
+
+// the pane shows a screenful or two: a long page is previewed from a slice (around the first match, cut at a
+// paragraph break), since rendering a 400-section page took a 200 ms task on every selection
+export const PREVIEW_MAX = 12000;
+export function previewSlice(text, q, max = PREVIEW_MAX) {
+  if (text.length <= max) return text;
+  // blank lines outside fenced code: the only places a slice may start or end (a cut inside a fence would turn the
+  // rest of the slice into code, or code into prose)
+  const breaks = [], fences = []; let fence = null, off = 0, blank = false;
+  for (const line of text.split('\n')) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) { if (!fence) fence = f[1]; else if (f[1][0] === fence[0] && f[1].length >= fence.length && !line.trim().slice(f[1].length).trim()) fence = null; }
+    const isBlank = !line.trim();
+    if (isBlank && !fence && !blank) breaks.push(off);
+    fences.push([off, fence]); blank = isBlank; off += line.length + 1;
+  }
+  const before = (pos) => { let b = 0; for (const x of breaks) { if (x > pos) break; b = x; } return b; };
+  const hit = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  const at = hit > max / 2 ? before(hit - max / 8) : 0; // a little context above the match
+  const cut = before(at + max);
+  if (cut > at) return text.slice(at, cut);
+  // no break in reach (one long code block): cut anyway, and close the fence the cut falls in
+  const end = at + max; let open = null;
+  for (const [o, f] of fences) { if (o >= end) break; open = f; }
+  return text.slice(at, end) + (open ? `\n${open}\n` : '');
+}

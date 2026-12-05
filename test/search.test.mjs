@@ -3,7 +3,7 @@
 // process's cached full-text search over a folder (changed notes are read again, deleted ones dropped).
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { parseQuery, matchContent, snippetOf, titleMatch, rankResults, recencyGroups, iconOf, termMarks, inDateRange, creatorOf, creatorChoices } from '../src/renderer/search-core.js';
+import { parseQuery, matchContent, snippetOf, titleMatch, rankResults, recencyGroups, iconOf, termMarks, inDateRange, creatorOf, creatorChoices, previewSlice } from '../src/renderer/search-core.js';
 import { createRecents, RECENT_KEY } from '../src/renderer/recents.js';
 import { createNotes } from '../src/main/notes.js';
 
@@ -179,4 +179,27 @@ ok(`main: 1,502 notes searched by content (first pass ${cold} ms, then ${warm} m
   const cr2 = await h2.creators(); assert.equal(cr2['Long.md']?.by, 'Cursor', 'still the assistant that created it'); assert.equal(cr2['New.md']?.by, 'you');
   fs.rmSync(dir, { recursive: true, force: true });
   ok('main: a note’s creation time (birth time, or its modification time when that is older); its creator from version history, cached, following renames');
+}
+
+{
+  // the preview of a long page is a slice: it starts and ends at blank lines outside fenced code, never inside a fence
+  const para = (i) => `Paragraph ${i} ` + 'words '.repeat(30);
+  const code = '```js\nconst a = 1;\n\nconst b = 2;\n\n' + 'x();\n'.repeat(40) + '```';
+  const parts = []; for (let i = 0; i < 60; i++) parts.push(i % 3 === 1 ? code : para(i));
+  const lf = parts.join('\n\n') + '\n\nneedle here\n\n' + parts.join('\n\n');
+  const fences = (s) => (s.match(/^```/gm) || []).length;
+  for (const text of [lf, lf.replace(/\n/g, '\r\n')]) {
+    for (const max of [1200, 2000, 3333, 5000]) {
+      const head = previewSlice(text, '', max), mid = previewSlice(text, 'needle', max);
+      assert.ok(head.length <= max && text.startsWith(head), 'from the top');
+      assert.ok(head.length > max / 2, `cut at a paragraph break, not the fallback (max ${max})`);
+      assert.equal(fences(head) % 2, 0, `no fence left open (max ${max})`); assert.equal(fences(mid) % 2, 0, `no fence left open around the match (max ${max})`);
+      assert.ok(mid.includes('needle'), 'the match is in the slice (also with CRLF line ends)');
+    }
+  }
+  // one code block longer than the slice: cut inside it, and closed
+  const big = '```\n' + 'line();\n'.repeat(500) + '```\n';
+  const s = previewSlice(big, '', 1000); assert.equal(fences(s), 2); assert.ok(s.trimEnd().endsWith('```'));
+  assert.equal(previewSlice('short', 'x'), 'short');
+  ok('preview slice: long pages (LF or CRLF) cut at blank lines outside fenced code; a too-long block is closed');
 }
