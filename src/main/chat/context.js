@@ -11,7 +11,7 @@ const stem = (p) => base(p).replace(/\.(slides|board|sheet)\.md$|\.(md|markdown|
 /**
  * Notes the person named in a message: `@Plan.md`, `@notes/Plan.md`, `@Plan`, `@"My plan.md"` or `@[[My plan]]`.
  * A name that matches several notes (or none) is left out and reported, so the model is never handed a guess.
- * @returns {{paths:string[], unresolved:string[]}}
+ * @returns {{paths:string[], unresolved:string[], skipped:string[]}}
  */
 export function parseMentions(text, files) {
   const names = [];
@@ -25,7 +25,7 @@ export function parseMentions(text, files) {
     if (hit.length !== 1) hit = files.filter((f) => stem(f).toLowerCase() === key.replace(/\.(md|markdown|mdx|txt)$/, '') || base(f).toLowerCase() === key);
     if (hit.length === 1) { if (!paths.includes(hit[0])) paths.push(hit[0]); } else if (!unresolved.includes(name)) unresolved.push(name);
   }
-  return { paths: paths.slice(0, LIMITS.mentions), unresolved };
+  return { paths: paths.slice(0, LIMITS.mentions), unresolved, skipped: paths.slice(LIMITS.mentions) }; // skipped: named beyond the limit, said so in the chat
 }
 
 const STOP = new Set('the and for with that this from have what which about into your please could would should there their then than them they note notes file files folder make write create show give tell find look read need want just also some more only like does when where while how why who all any can you are was were been being has had its our out not but now one two new una uno che per con del della delle dei degli gli non sono come questo questa quali quale fare fammi dammi dimmi nota note file cartella'.split(' '));

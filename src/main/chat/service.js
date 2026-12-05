@@ -12,7 +12,7 @@ import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
 import { buildSystem } from './prompt.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine } from './context.js';
 import { createTurnLog } from './turns.js';
-import { cost as costOf, cleanPrice } from './usage.js';
+import { costBy, cleanPrice } from './usage.js';
 import { assertUnlocked } from '../locks.js';
 
 export const CLIENT = 'Folio chat';
@@ -31,11 +31,12 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map();
   const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
-  const turns = createTurnLog({ dir: () => store.folder(), read: readOrNull });
-  const priceOf = () => settings.chat.prices[`${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`];
-  const meter = (c) => ({ total: c?.usage || null, cost: c?.usage ? costOf(c.usage, priceOf()) : null }); // total: tokens used by the whole chat; cost: only with a price the person entered
+  const modelKey = () => `${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`;
+  const priceOf = () => settings.chat.prices[modelKey()];
+  const meter = (c) => ({ total: c?.usage || null, cost: costBy(c?.usageBy, settings.chat.prices) }); // priced per model; null when any model used has no price // total: tokens used by the whole chat; cost: only with a price the person entered
   const isDir = async (p) => { try { return (await fs.stat(notes.resolve(p))).isDirectory(); } catch { return false; } };
   const exists = async (p) => { try { notes.resolve(p); return !!(await notes.read(p).then(() => true, () => false)); } catch { return false; } };
+  const turns = createTurnLog({ dir: () => store.folder(), read: readOrNull, isDir });
 
   /** every note a write step may change: its own paths, the notes that link to a note being moved, the memory note */
   async function touched(name, args) {
@@ -70,7 +71,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
-    allowWrite: () => !!settings.allowWrite, exists, isDir,
+    allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
   });
 
   async function providerNow(key) {
@@ -106,7 +107,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.provider !== undefined) c.provider = patch.provider;
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) c.openaiBase = base;
-    if (patch.price !== undefined) { const key = `${c.provider}/${c.models[c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
+    if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });
   h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
@@ -129,7 +130,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   /** the notes attached to a message: the ones named with @, then the ones Folio judges relevant. Reading never throws. */
   async function attachments(text, list) {
     const files = list.map((f) => f.path);
-    const { paths, unresolved } = parseMentions(text, files);
+    const { paths, unresolved, skipped } = parseMentions(text, files);
     let auto = [];
     if (keywords(text).length) {
       const hits = files.length <= 1500 ? await notes.search(keywords(text).join('|'), { regex: true, limit: 40 }).catch(() => []) : [];
@@ -137,7 +138,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     }
     const items = [];
     for (const [how, ps] of [['mention', paths], ['auto', auto]]) for (const p of ps) { const t = await readOrNull(p); if (t != null) items.push({ path: p, text: t, how }); }
-    return { items, unresolved };
+    return { items, unresolved, skipped };
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
@@ -146,13 +147,13 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
     let provider; try { provider = await providerNow(await needKey()); } catch (e) { run = null; throw e; }
-    let system, context = '', unresolved = [], items = [], index;
+    let system, context = '', unresolved = [], skipped = [], items = [], index;
     try {
       await before?.();
       cur = cur || store.create(); index = cur.messages.length;
-      const list = await notes.list({ limit: 301 }).catch(() => []);
+      const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(text, list)]);
-      items = att.items; unresolved = att.unresolved; context = contextBlock(items);
+      items = att.items; unresolved = att.unresolved; skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
         instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
         files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
@@ -160,7 +161,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     } catch (e) { run = null; throw e; }
     const conv = cur; run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title });
-    if (items.length || unresolved.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved });
+    if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
       .then(async () => { if (root !== settings.workspace) return; const files = await turn.commit().catch(() => []); if (files.length) send(conv.id, { type: 'changed', index, files }); })
       .finally(() => { for (const r of approvals.values()) r('deny'); approvals.clear(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });

@@ -14,6 +14,16 @@ export function cost(u, price) {
   const p = (v, fallback) => (Number.isFinite(v) && v >= 0 ? v : fallback);
   return (n(u.input) * price.input + n(u.output) * price.output + n(u.cacheRead) * p(price.cacheRead, price.input) + n(u.cacheWrite) * p(price.cacheWrite, price.input)) / 1e6;
 }
+/**
+ * Cost of a chat that may have used several models: `by` is { "provider/model": usage }, `prices` { "provider/model": price }.
+ * null as soon as one model used has no price, so a partial sum is never shown as the total.
+ */
+export function costBy(by, prices) {
+  const keys = Object.keys(by || {}); if (!keys.length) return null;
+  let sum = 0;
+  for (const k of keys) { const c = cost(by[k], prices?.[k]); if (c == null) return null; sum += c; }
+  return sum;
+}
 /** keeps a price from the settings window to numbers that make sense, or null to clear it */
 export function cleanPrice(p) {
   if (!p) return null;

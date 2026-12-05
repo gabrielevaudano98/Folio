@@ -7,6 +7,7 @@ import { workspace, runApp, errors, log } from './harness.mjs';
 
 console.log('\nchat mode (in the app)');
 const w = workspace('chat', 47611);
+let asked = 0;
 const server = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
     const msgs = JSON.parse(body).messages; const last = msgs[msgs.length - 1];
@@ -14,7 +15,7 @@ const server = http.createServer((req, res) => {
     const call = (name, args) => send([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c' + msgs.length, function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }] }]);
     if (last.role === 'tool') return send([{ choices: [{ delta: { content: 'All **done**.' }, finish_reason: 'stop' }] }]);
     const made = /make (\S+\.md)/.exec(last.content); if (made) return call('create_note', { path: made[1], content: '# Idea\n' });
-    if (/summarise/.test(last.content)) return send([{ choices: [{ delta: { content: last.content.includes('<note path="Plan.md"') ? 'ctx:yes' : 'ctx:no' }, finish_reason: 'stop' }] }]);
+    if (/summarise/.test(last.content)) return send([{ choices: [{ delta: { content: (last.content.includes('<note path="Plan.md"') ? 'ctx:yes' : 'ctx:no') + ':' + ++asked }, finish_reason: 'stop' }] }]);
     if (/create/.test(last.content)) return call('create_note', { path: 'Plan.md', content: '# Plan\n\nStart here.\n' });
     if (/delete/.test(last.content)) return call('delete_path', { path: 'Plan.md', reason: 'You asked' });
     send([{ choices: [{ delta: { content: 'Hello' }, finish_reason: 'stop' }] }]);
@@ -85,8 +86,8 @@ assert.equal(at(7).convs, 1); assert.deepEqual(at(8), [['Plan.md', 'Folio chat']
   assert.match(at(10).row, /Changed|1 note/); assert.match(at(10).meter, /in · .* out/); assert.match(at(10).meter, /cost 0\.\d+/, 'a price was entered, so the cost shows'); assert.match(at(10).title, /Read from cache: [1-9]/); assert.equal(at(10).hidden, false);
   assert.equal(at(11), 'there'); assert.equal(at(12), 'gone', 'Undo this step removed the note the turn created'); assert.equal(at(13).rows, 1, 'only the first turn (Plan.md) still has its Undo row');
   assert.equal(at(14).open, true); assert.deepEqual(at(14).opts, ['Plan.md']); assert.deepEqual(at(15), { value: 'read @Plan.md ', open: false });
-  assert.equal(at(16).ai, 'ctx:yes', 'the note named with @ reached the model'); assert.match(at(16).ctx, /Plan\.md/);
-  assert.equal(at(17).ai, 'ctx:yes'); assert.equal(at(17).users, at(16).users, 'Retry replaces the answer, it does not add a message'); assert.equal(at(17).retry, 1);
+  assert.match(at(16).ai, /^ctx:yes:\d+$/, 'the note named with @ reached the model'); assert.match(at(16).ctx, /Plan\.md/);
+  assert.match(at(17).ai, /^ctx:yes:\d+$/); assert.notEqual(at(17).ai, at(16).ai, 'Retry asked the model again'); assert.equal(at(17).users, at(16).users, 'Retry replaces the answer, it does not add a message'); assert.equal(at(17).retry, 1);
   assert.deepEqual(at(18).users.at(-1), 'hello again'); assert.equal(at(18).ai, 'Hello', 'Edit and send again cut the conversation back and asked anew');
   assert.deepEqual(at(n), [], 'no errors in the window after the second part');
   console.log('  ✓ meter with a price, Undo this step, @ suggestions and attached notes, Retry, Edit and send again');

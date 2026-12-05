@@ -157,7 +157,8 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
       let text = ''; const toolCalls = []; let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
         if (ev.error) throw new ProviderError(ev.error.message || 'The provider stopped the answer.');
-        if (ev.usageMetadata) { const c = ev.usageMetadata.cachedContentTokenCount || 0; usage = { input: Math.max(0, (ev.usageMetadata.promptTokenCount || 0) - c), output: ev.usageMetadata.candidatesTokenCount, ...(c ? { cacheRead: c } : {}) }; }
+        if (ev.usageMetadata) { // thinking tokens are billed as output
+           const c = ev.usageMetadata.cachedContentTokenCount || 0; usage = { input: Math.max(0, (ev.usageMetadata.promptTokenCount || 0) - c), output: (ev.usageMetadata.candidatesTokenCount || 0) + (ev.usageMetadata.thoughtsTokenCount || 0), ...(c ? { cacheRead: c } : {}) }; }
         const c = ev.candidates?.[0]; if (!c) continue;
         for (const p of c.content?.parts || []) {
           if (p.text) { text += p.text; onText?.(p.text); }

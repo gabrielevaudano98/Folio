@@ -117,9 +117,9 @@ note in the folder, not a hidden setting.
   prompt. (A folder without that note still honours the older `chatInstructions` setting.)
 - **Memory**: `FOLIO-memory.md`. The assistant adds one short line at a time with the `remember` tool when the person states
   something that should hold in later chats; the person edits or deletes lines like any note. The first 6 000 characters go
-  into the system prompt. It is a normal write: version history, locks, "Let AI edit notes" and the highlight apply.
+  into the system prompt, framed as reminders, not commands (the assistant writes this note, so text from notes it read must not turn into standing orders). It is a normal write: version history, locks, "Let AI edit notes" and the highlight apply.
 - **`@` mentions**: `@Plan`, `@notes/Plan.md`, `@"My plan.md"` or `@[[My plan]]` (the composer suggests notes as you type).
-  A name that matches no note or several notes is reported in the chat and not guessed. Up to five notes, 20 000 characters each.
+  A name that matches no note or several notes is reported in the chat and not guessed. Up to five notes, 20 000 characters each; names beyond five are reported too. When attached notes make the history too long, older messages lose their attached notes first.
 - **Relevant notes**: Folio also attaches up to three notes that look relevant (words of the question found in note names and
   text; note names weigh more), 4 000 characters each. The chat says which notes it read for context.
   Attached text is stored beside the person's message (`context`), sent to the model before the question and fenced as data
@@ -129,17 +129,17 @@ note in the folder, not a hidden setting.
   how many tokens were served from the cache.
 - **Meter**: tokens per chat (not cached, read from cache, written to cache, answers) under the model name. Folio has no price
   list: when the person enters the price per million tokens for a model (Settings → AI), the cost is shown too. The cost is
-  then an estimate from the person's own numbers.
+  then an estimate from the person's own numbers. Usage is kept per model, so a chat that switched models is priced model by model; if one of them has no price, no cost is shown rather than a partial one. Cache read and write prices are optional (without them cached tokens count at the input price).
 - **Retry, edit and send again, skip**: Retry and Edit cut the conversation back to before that message and ask again. If the cut
   turns changed notes, Folio refuses until the person uses *Undo this step*, so nothing is applied twice. When a model asks for
   several steps at once, each shows a *Skip* button until it starts; a step waiting for approval is skipped by *Don't allow*.
   A step already running is not interrupted (steps are short; Stop ends the turn).
-- **Undo this step**: before a turn first writes a note, Folio keeps that note's text (up to 1 MB a note and 8 MB a turn, in
+- **Undo this step**: before a turn first writes a note, Folio keeps that note's text (up to 1 million characters a note and 8 million a turn; non-ASCII text takes more bytes than that, in
   `.folio/chat/undo/<id>.json`, next to the conversation, not part of the workspace). When the turn ends it keeps a fingerprint
   of what the turn left. *Undo this step* puts back every note the turn changed, removes notes it created (to the Trash),
   recreates notes it deleted, and puts back the notes that links to a moved note were rewritten in. A note changed since the
   turn, locked, or too large to keep is left alone and named in the message; the version history still has its old text.
-  Deleted folders are restored from the Trash with the step's *Restore* button, not from here.
+  A folder that was moved or deleted is named as not restorable here; a deleted folder comes back from the Trash with the step's *Restore* button. The undo folder must be a real folder: a link there is refused.
 
 Stored conversation files keep working: `context` on a user message and `usage` on the conversation are optional fields.
 

@@ -25,6 +25,10 @@ export function fitContext(messages, budget = LIMITS.contextChars) {
     if (m.role !== 'tool') continue;
     for (const r of m.results) { if (total <= budget) break; const was = r.text.length; r.text = '[older result removed to save space; read it again if needed]'; total -= was - r.text.length; }
   }
+  for (let i = 0; i < out.length - 1 && total > budget; i++) { // notes attached to older messages: the newest message keeps its notes whole
+    const m = out[i]; if (m.role !== 'user' || (m.context?.length || 0) <= 600) continue;
+    const c = m.context.slice(0, 400) + '\n[…notes attached to this older message were removed to save space; read them again if needed]'; total -= m.context.length - c.length; out[i] = { ...m, context: c };
+  }
   for (let i = 0; i < out.length - 1 && total > budget; i++) { // last resort: long older messages from the person or the model keep their start and end
     const m = out[i]; if ((m.role !== 'user' && m.role !== 'assistant') || (m.text?.length || 0) <= 4000) continue;
     const t = m.text.slice(0, 2000) + '\n[…older text removed to save space…]\n' + m.text.slice(-1000);
@@ -70,6 +74,7 @@ export function createAgent(d) {
           if (signal?.aborted) break;
           const r = await d.provider({}).stream({ system, messages: fitContext(conv.messages), tools: d.tools, signal, onText: (delta) => d.emit({ type: 'text', delta }) });
           usage = addUsage(usage, r.usage); conv.usage = addUsage(conv.usage, r.usage);
+          const key = d.usageKey?.() || ''; conv.usageBy = { ...conv.usageBy, [key]: addUsage(conv.usageBy?.[key], r.usage) }; // kept per model: each has its own price
           conv.messages.push({ role: 'assistant', text: r.text, toolCalls: r.toolCalls });
           await d.save(conv);
           if (!r.toolCalls.length) { if (r.stop === 'length') d.emit({ type: 'notice', message: 'The answer was cut because it reached the length limit. Ask it to continue.' }); d.emit({ type: 'done', usage }); return; }
@@ -79,7 +84,7 @@ export function createAgent(d) {
             const res = (text, isError = false) => ({ id: c.id, name: c.name, text: clip(text), isError });
             const base = { type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args) };
             const tool = byName.get(c.name);
-            if (signal?.aborted) { results.push(res('Stopped by the person.', true)); continue; }
+            if (signal?.aborted) { d.emit({ ...base, status: 'denied', detail: 'Stopped' }); results.push(res('Stopped by the person.', true)); continue; } // a queued step must not keep a live Skip button
             if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
             if (!tool) { d.emit({ ...base, status: 'error', detail: 'Unknown tool' }); results.push(res(`Unknown tool ${c.name}.`, true)); continue; }
             if (c.args?._unparsed) { d.emit({ ...base, status: 'error', detail: 'Bad arguments' }); results.push(res('The arguments were not valid JSON. Call the tool again.', true)); continue; }

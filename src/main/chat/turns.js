@@ -2,7 +2,8 @@
 // Folio keeps a fingerprint of what the turn left. "Undo this turn" puts every note back, except one the person (or anything
 // else) changed after the turn: that note is left alone and reported, because undoing would throw their edit away.
 // Stored in <folder>/.folio/chat/undo/<conversation id>.json beside the conversation, written with atomic.js.
-// Notes only: a deleted folder is restored from the Trash (the step's Restore button), not from here.
+// Notes only: a folder that was moved or deleted is reported as not restorable here (a deleted one has the step's Restore button).
+// Sizes are counted in characters (UTF-16 units), not bytes.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -12,13 +13,19 @@ export const MAX = { file: 1_000_000, turn: 8_000_000 };
 const sha = (t) => crypto.createHash('sha256').update(t, 'utf8').digest('hex');
 const ID = /^[a-z0-9-]{8,40}$/;
 
-/** @param {{dir:()=>string|null, read:(rel:string)=>Promise<string|null>}} d dir: the .folio/chat folder of the open workspace */
-export function createTurnLog({ dir, read }) {
+/** @param {{dir:()=>string|null, read:(rel:string)=>Promise<string|null>, isDir?:(rel:string)=>Promise<boolean>}} d dir: the .folio/chat folder of the open workspace */
+export function createTurnLog({ dir, read, isDir = async () => false }) {
   const file = (id) => { if (!ID.test(id)) throw new Error('Bad conversation id.'); const d = dir(); if (!d) throw new Error('No folder is open.'); return path.join(d, 'undo', id + '.json'); };
-  const load = async (id) => { try { const j = JSON.parse(await fs.readFile(file(id), 'utf8')); return j && typeof j.turns === 'object' ? j : { turns: {} }; } catch { return { turns: {} }; } };
+  /** .folio/chat/undo must be a real folder inside the workspace: a link there would send note text elsewhere */
+  const plain = async (id) => { const l = await fs.lstat(path.dirname(file(id))).catch(() => null); if (l?.isSymbolicLink() || (l && !l.isDirectory())) throw new Error('The undo folder is a link, so Folio will not keep undo data there.'); };
+  const load = async (id) => {
+    await plain(id); let raw;
+    try { raw = await fs.readFile(file(id), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { turns: {} }; throw e; } // a read that failed is not "no undo data": saving would overwrite it
+    try { const j = JSON.parse(raw); return j && typeof j.turns === 'object' ? j : { turns: {} }; } catch { return { turns: {} }; } // a damaged file is replaced by the next save
+  };
   const save = async (id, j) => {
     if (!Object.keys(j.turns).length) return fs.rm(file(id), { force: true });
-    await fs.mkdir(path.dirname(file(id)), { recursive: true }); await writeAtomic(file(id), JSON.stringify(j), { mode: 0o600 });
+    await fs.mkdir(path.dirname(file(id)), { recursive: true }); await plain(id); await writeAtomic(file(id), JSON.stringify(j), { mode: 0o600 });
   };
   return {
     /** starts recording a turn; `index` is the position of the person's message in the conversation */
@@ -30,8 +37,8 @@ export function createTurnLog({ dir, read }) {
           for (const p of paths) {
             if (typeof p !== 'string' || !p || entries.some((e) => e.path === p)) continue;
             const text = await read(p);
-            if (text == null) { entries.push({ path: p, before: null }); continue; }
-            if (text.length > MAX.file || bytes + text.length > MAX.turn) { entries.push({ path: p, big: true }); continue; } // too large to keep: undo says so
+            if (text == null) { entries.push(await isDir(p) ? { path: p, folder: true } : { path: p, before: null }); continue; } // a folder moved or deleted cannot be put back from here
+            if (text.length > MAX.file || bytes + text.length > MAX.turn) { entries.push({ path: p, big: true, beforeHash: sha(text) }); continue; } // too large to keep: undo says so
             bytes += text.length; entries.push({ path: p, before: text });
           }
         },
@@ -39,8 +46,9 @@ export function createTurnLog({ dir, read }) {
         async commit() {
           const kept = [];
           for (const e of entries) {
+            if (e.folder) { if (await isDir(e.path)) continue; kept.push({ ...e, after: null }); continue; } // still there: nothing happened to it
             const now = await read(e.path); const after = now == null ? null : sha(now);
-            if (!e.big && (e.before == null ? null : sha(e.before)) === after) continue; // changed and changed back, or never changed
+            if ((e.big ? e.beforeHash : e.before == null ? null : sha(e.before)) === after) continue; // changed and changed back, or never changed
             kept.push({ ...e, after });
           }
           if (!kept.length) return [];
@@ -68,7 +76,7 @@ export function createTurnLog({ dir, read }) {
         const entries = j.turns[idx]; if (!entries) continue;
         let left = [];
         for (const e of [...entries].reverse()) {
-          if (e.big) { out.tooBig.push(e.path); left.unshift(e); continue; }
+          if (e.big || e.folder) { out.tooBig.push(e.path); left.unshift(e); continue; }
           const now = await read(e.path); const nowHash = now == null ? null : sha(now);
           if (nowHash !== e.after) { out.conflicts.push(e.path); left.unshift(e); continue; }
           try {

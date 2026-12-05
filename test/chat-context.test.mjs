@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { parseMentions, pickRelevant, keywords, contextBlock, memoryLine, MEMORY_HEADER, LIMITS } from '../src/main/chat/context.js';
-import { add, cost, cleanPrice } from '../src/main/chat/usage.js';
+import { add, cost, costBy, cleanPrice } from '../src/main/chat/usage.js';
 import { createChatStore } from '../src/main/chat/store.js';
 import { createTurnLog } from '../src/main/chat/turns.js';
 import { createAgent, fitContext } from '../src/main/chat/agent.js';
@@ -21,12 +21,12 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
 /* ---------- @mentions ---------- */
 {
   const files = ['Plan.md', 'notes/Roadmap.md', 'notes/Plan.md', 'My plan.md', 'Budget 2027.sheet.md'];
-  assert.deepEqual(parseMentions('see @Roadmap and @"My plan.md".', files), { paths: ['notes/Roadmap.md', 'My plan.md'], unresolved: [] });
+  assert.deepEqual(parseMentions('see @Roadmap and @"My plan.md".', files), { paths: ['notes/Roadmap.md', 'My plan.md'], unresolved: [], skipped: [] });
   assert.deepEqual(parseMentions('compare @[[Budget 2027]] with @notes/Plan.md', files).paths, ['Budget 2027.sheet.md', 'notes/Plan.md']);
-  const amb = parseMentions('open @Plan', files); assert.deepEqual(amb, { paths: [], unresolved: ['Plan'] }, 'two notes called Plan: nothing is guessed');
-  assert.deepEqual(parseMentions('mail me@example.com about @Nope', files), { paths: [], unresolved: ['Nope'] }, 'an address is not a mention');
+  const amb = parseMentions('open @Plan', files); assert.deepEqual(amb, { paths: [], unresolved: ['Plan'], skipped: [] }, 'two notes called Plan: nothing is guessed');
+  assert.deepEqual(parseMentions('mail me@example.com about @Nope', files), { paths: [], unresolved: ['Nope'], skipped: [] }, 'an address is not a mention');
   assert.deepEqual(parseMentions('@Roadmap @Roadmap.md @notes/roadmap.md', files).paths, ['notes/Roadmap.md'], 'the same note once, case-insensitive');
-  assert.equal(parseMentions(Array.from({ length: 9 }, (_, i) => `@n${i}.md`).join(' '), Array.from({ length: 9 }, (_, i) => `n${i}.md`)).paths.length, LIMITS.mentions);
+  { const many = parseMentions(Array.from({ length: 9 }, (_, i) => `@n${i}.md`).join(' '), Array.from({ length: 9 }, (_, i) => `n${i}.md`)); assert.equal(many.paths.length, LIMITS.mentions); assert.deepEqual(many.skipped, ['n5.md', 'n6.md', 'n7.md', 'n8.md'], 'names beyond the limit are reported'); }
   console.log('  ✓ @mentions: path, name, quoted and [[link]] forms; ambiguous names are reported, not guessed');
 }
 
@@ -53,6 +53,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.ok(MEMORY_HEADER.startsWith('# Folio memory'));
   const fit = fitContext([{ role: 'user', text: 'q', context: 'c'.repeat(5000) }, { role: 'assistant', text: 'a'.repeat(5000) }, { role: 'user', text: 'next' }], 3000);
   assert.ok(fit[1].text.length < 5000, 'attached notes count toward the context budget');
+  { const big = (n) => [{ role: 'user', text: 'q' + n, context: 'n'.repeat(5000) }, { role: 'assistant', text: 'a' }]; const f = fitContext([...big(1), ...big(2), { role: 'user', text: 'now', context: 'k'.repeat(5000) }], 9000); assert.ok(f[0].context.length < 600, 'older attachments shrink first'); assert.equal(f[4].context.length, 5000, 'the newest message keeps its notes'); assert.equal(f[1].text, 'a'); }
   console.log('  ✓ context block fenced as data and capped, one-line memory, prompt carries instructions and memory, remember is auto but not when read-only');
 }
 
@@ -61,6 +62,9 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.deepEqual(add({ input: 5, output: 2 }, { input: 1, cacheRead: 9, output: NaN }), { input: 6, output: 2, cacheRead: 9, cacheWrite: 0 });
   assert.equal(cost({ input: 1e6, output: 1e6 }, undefined), null, 'no price entered: no cost shown');
   assert.equal(cost({ input: 2e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }, { input: 3, output: 15, cacheRead: 0.3 }), 2 * 3 + 15 + 0.3 + 3, 'a missing cache price falls back to the input price');
+  const prices = { 'a/x': { input: 1, output: 1 }, 'b/y': { input: 10, output: 10 } };
+  assert.equal(costBy({ 'a/x': { input: 1e6 }, 'b/y': { output: 1e6 } }, prices), 11, 'each model at its own price');
+  assert.equal(costBy({ 'a/x': { input: 1e6 }, 'c/z': { input: 1 } }, prices), null, 'a model without a price: no partial total'); assert.equal(costBy({}, prices), null); assert.equal(costBy(undefined, prices), null);
   assert.deepEqual(cleanPrice({ input: '3', output: 15, cacheRead: '' }), { input: 3, output: 15 }); assert.equal(cleanPrice({ input: 3 }), null); assert.equal(cleanPrice(null), null);
   assert.throws(() => cleanPrice({ input: -1, output: 1 }), /number/); assert.throws(() => cleanPrice({ input: 'x', output: 1 }), /number/);
   console.log('  ✓ meter: totals add up, cost only with a price the person entered, bad prices refused');
@@ -75,7 +79,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
       const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of events) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
       if (req.url.startsWith('/v1/messages')) return send([{ type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 800, cache_creation_input_tokens: 50 } } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } }]);
       if (req.url.startsWith('/oa/')) return send([{ choices: [{ delta: { content: 'x' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 900 } } }]);
-      send([{ candidates: [{ content: { parts: [{ text: 'x' }] } }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 2, cachedContentTokenCount: 400 } }]);
+      send([{ candidates: [{ content: { parts: [{ text: 'x' }] } }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 2, thoughtsTokenCount: 5, cachedContentTokenCount: 400 } }]);
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`;
@@ -93,7 +97,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   const oa = await createProvider({ provider: 'openai', key: 'k', model: 'm', baseUrl: base + '/oa' }).stream({ system: 's', messages: msgs, tools });
   assert.deepEqual(oa.usage, { input: 100, output: 3, cacheRead: 900 }, 'OpenAI counts cached tokens inside prompt_tokens: they are split out');
   const g = await createProvider({ provider: 'google', key: 'k', model: 'm', baseUrl: base }).stream({ system: 's', messages: msgs, tools });
-  assert.deepEqual(g.usage, { input: 100, output: 2, cacheRead: 400 });
+  assert.deepEqual(g.usage, { input: 100, output: 7, cacheRead: 400 }, 'Gemini thinking tokens are billed as output');
   assert.equal(seen.find((s) => s.url.startsWith('/oa/')).body.messages[1].content, '<note path="n.md">body</note>\n\nq');
   server.close();
   console.log('  ✓ caching: three Anthropic breakpoints, cache tokens read from all three providers, attached notes sent before the question');
@@ -105,7 +109,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   const scripted = (turns) => { let i = 0; return () => ({ async stream() { const t = turns[i++]; return { text: t.text || '', toolCalls: t.calls || [], stop: t.calls?.length ? 'tools' : 'end', usage: { input: 10, output: 2, cacheRead: 100 } }; } }); };
   const build = (turns, hooks = {}) => {
     const events = [], ran = []; let agent;
-    agent = createAgent({ provider: scripted(turns), tools, runTool: async (n, a) => { ran.push(a.path); hooks.onRun?.(a, agent); return 'ok'; }, classify, ask: async () => 'once', emit: (e) => { events.push(e); hooks.onEvent?.(e, agent); }, save: async () => {}, allowWrite: () => true, exists: async () => true });
+    agent = createAgent({ usageKey: () => 'p/m', provider: scripted(turns), tools, runTool: async (n, a) => { ran.push(a.path); hooks.onRun?.(a, agent); return 'ok'; }, classify, ask: async () => 'once', emit: (e) => { events.push(e); hooks.onEvent?.(e, agent); }, save: async () => {}, allowWrite: () => true, exists: async () => true });
     return { agent, events, ran };
   };
   const calls = [{ id: '1', name: 'read_note', args: { path: 'a.md' } }, { id: '2', name: 'read_note', args: { path: 'b.md' } }, { id: '3', name: 'read_note', args: { path: 'c.md' } }];
@@ -119,6 +123,13 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.deepEqual(conv.messages[0], { role: 'user', text: 'hello', context: 'CTX' }, 'the notes are stored beside the words, not inside them');
   assert.deepEqual(conv.usage, { input: 20, output: 4, cacheRead: 200, cacheWrite: 0 }, 'usage adds up across the steps of a turn and is kept on the conversation');
   assert.deepEqual(t.events.at(-1).usage, { input: 20, output: 4, cacheRead: 200, cacheWrite: 0 });
+  assert.deepEqual(conv.usageBy, { 'p/m': conv.usage }, 'usage is also kept per model');
+  {
+    const ctrl = new AbortController(); const t3 = build([{ calls }, { text: 'never' }], { onRun: () => ctrl.abort() });
+    await t3.agent.run({ messages: [] }, 'go', { system: 's', signal: ctrl.signal });
+    assert.deepEqual(t3.ran, ['a.md']); const last = (id) => t3.events.filter((e) => e.id === id).at(-1);
+    assert.equal(last('2').status, 'denied'); assert.equal(last('2').detail, 'Stopped'); assert.equal(last('3').status, 'denied', 'Stop ends the queued steps: no live Skip button is left');
+  }
   // a single call is not announced as queued (nothing to skip ahead of), a skip from an earlier turn does not leak into the next
   const t2 = build([{ calls: [calls[0]] }, { text: 'k' }, { calls: [calls[0]] }, { text: 'k' }]);
   t2.agent.skip('1'); await t2.agent.run({ messages: [] }, 'one', { system: 's' }); assert.deepEqual(t2.ran, ['a.md'], 'skip state is cleared when a new turn begins');
@@ -162,12 +173,28 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.deepEqual(bad.failed, [{ path: 'c.md', error: 'locked' }]); assert.equal(await read('c.md'), 'C1', 'turn 2 went back, turn 1 could not and stays listed'); assert.deepEqual(await log.counts(id), { 0: 1 });
   assert.deepEqual((await log.undo(id, [0], io)).restored, ['c.md']); assert.equal(await read('c.md'), 'C0');
 
-  // forget (a conversation cut back), a file too big to keep, remove
+  // read errors are not "no data"; a linked undo folder is refused; a folder move is named, an untouched big note is not a change
+  {
+    const log2 = createTurnLog({ dir: () => path.join(root, '.folio', 'chat'), read, isDir: async (p) => (await fs.stat(abs(p)).catch(() => null))?.isDirectory() === true });
+    await fs.mkdir(abs('moveme')); await w('moveme/in.md', 'in'); await w('bigkeep.md', 'z'.repeat(1_000_001));
+    const t = log2.begin(id, 8); await t.capture(['moveme', 'bigkeep.md']); await fs.rename(abs('moveme'), abs('moved'));
+    assert.deepEqual(await t.commit(), ['moveme'], 'a moved folder is part of the turn; a big note nobody touched is not');
+    assert.deepEqual((await log2.undo(id, [8], io)).tooBig, ['moveme'], 'and undo says it cannot put a folder back'); await log2.forget(id, 8);
+    await fs.rm(path.join(root, '.folio/chat/undo'), { recursive: true, force: true });
+    await fs.mkdir(abs('elsewhere')); await fs.symlink(abs('elsewhere'), path.join(root, '.folio/chat/undo'));
+    const t5 = log2.begin(id, 9); await t5.capture(['c.md']); await w('c.md', 'C-link');
+    await assert.rejects(t5.commit(), /link/); assert.deepEqual(await fs.readdir(abs('elsewhere')), [], 'nothing was written through the link');
+    await fs.rm(path.join(root, '.folio/chat/undo')); await w('c.md', 'C0');
+    await fs.mkdir(path.join(root, '.folio/chat/undo'), { recursive: true }); await fs.mkdir(path.join(root, '.folio/chat/undo', id + '.json'));
+    await assert.rejects(log2.counts(id), /EISDIR/, 'a read that fails is an error, not an empty log that the next save would overwrite');
+    await fs.rm(path.join(root, '.folio/chat/undo', id + '.json'), { recursive: true });
+  }
+  // a conversation cut back, a file too big to keep, remove
   const t3 = log.begin(id, 4); await t3.capture(['c.md']); await w('c.md', 'C3'); await t3.commit(); await log.forget(id, 4); assert.deepEqual(await log.counts(id), {});
   await w('big.md', 'z'.repeat(1_000_001)); const t4 = log.begin(id, 6); await t4.capture(['big.md']); await w('big.md', 'small'); await t4.commit();
   assert.deepEqual((await log.undo(id, [6], io)).tooBig, ['big.md'], 'a note too large to keep is reported, never half-restored'); assert.equal(await read('big.md'), 'small');
   await log.remove(id); assert.deepEqual(await log.counts(id), {});
-  assert.deepEqual(await log.counts('../x'), {}, 'a bad id reads nothing');
+  await assert.rejects(log.counts('../x'), /Bad conversation id/, 'a bad id never reaches the disk');
   console.log('  ✓ turn undo: restores, removes created notes, brings back deleted ones, leaves notes edited since, keeps what failed, bounded size');
 }
 

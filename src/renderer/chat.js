@@ -102,11 +102,11 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'approval') approval(ev);
     else if (ev.type === 'trashed') { const el = stepEl(ev.id); if (el && !el.querySelector('[data-restore]')) el.insertAdjacentHTML('beforeend', `<button class="chat-link" type="button" data-restore="${esc(ev.token)}">${esc(tr('chat.restore'))}</button>`); }
     else if (ev.type === 'notice') line(ev.message);
-    else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') })); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); }
+    else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') })); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); if (ev.skipped?.length) line(tr('chat.skipped', { names: ev.skipped.join(', ') })); }
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { flush(); bubble = null; setBusy(false); turnActions(); refresh(); }
+    else if (ev.type === 'idle') { flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -164,7 +164,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       line(e.message, 'chat-sys chat-error');
       if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
       else { el.remove(); input.value = text; grow(); }
-      refresh().then(() => setBusy(!!st?.busy)).catch(() => setBusy(false)); // the turn may already be running: ask, don't assume
+      refresh().then(() => setBusy(!!st?.busy)).catch(() => setBusy(false)).then(turnActions); // the turn may already be running: ask, don't assume; Edit and Retry come back when it is not
     }
   }
   function editInline(index) {
@@ -302,9 +302,8 @@ export async function renderSettings(el, { folio, toast, confirm }) {
         <input class="input" id="cs-model" list="cs-models" value="${esc(c.models[p])}" autocomplete="off" spellcheck="false" style="width:14rem"><datalist id="cs-models">${prov.models.map((m) => `<option value="${esc(m)}">`).join('')}</datalist></div>
       ${prov.custom ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-base">${esc(tr('chat.endpoint'))}</label><span class="row-sub">${esc(tr('chat.endpoint-help'))}</span></div>
         <input class="input" id="cs-base" value="${esc(c.openaiBase)}" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" style="width:14rem"></div>` : ''}
-      <div class="row"><div class="row-main"><span class="row-title" id="cs-price-t">${esc(tr('chat.price'))}</span><span class="row-sub">${esc(tr('chat.price-help'))}</span></div>
-        <input class="input" id="cs-price-in" type="number" min="0" step="any" inputmode="decimal" value="${esc(st.price?.input ?? '')}" placeholder="${esc(tr('chat.price-in'))}" aria-labelledby="cs-price-t" aria-label="${esc(tr('chat.price-in'))}" style="width:6.5rem">
-        <input class="input" id="cs-price-out" type="number" min="0" step="any" inputmode="decimal" value="${esc(st.price?.output ?? '')}" placeholder="${esc(tr('chat.price-out'))}" aria-label="${esc(tr('chat.price-out'))}" style="width:6.5rem"></div>
+      <div class="row"><div class="row-main"><span class="row-title">${esc(tr('chat.price'))}</span><span class="row-sub">${esc(tr('chat.price-help'))}</span></div>
+        ${[['in', 'input', 'chat.price-in'], ['out', 'output', 'chat.price-out'], ['cr', 'cacheRead', 'chat.price-cache-read'], ['cw', 'cacheWrite', 'chat.price-cache-write']].map(([id, k, label]) => `<input class="input" id="cs-price-${id}" type="number" min="0" step="any" inputmode="decimal" value="${esc(st.price?.[k] ?? '')}" placeholder="${esc(tr(label))}" aria-label="${esc(tr('chat.price') + ': ' + tr(label))}" style="width:5.5rem">`).join('')}</div>
       <div class="row"><div class="row-main"><label class="row-title" for="cs-key">${esc(tr('chat.key'))}</label><span class="row-sub" id="cs-key-sub">${esc(key ? tr('chat.key-saved', { last4: key.last4 }) : st.keychain ? tr('chat.key-none') : tr('chat.no-keychain'))}</span></div>
         <input class="input" id="cs-key" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(key ? '••••••••' : 'sk-…')}" style="width:14rem" ${st.keychain ? '' : 'disabled'}></div>
       <div class="row"><div class="row-main"><span class="row-sub" id="cs-status" role="status" aria-live="polite"></span></div>
@@ -317,12 +316,12 @@ export async function renderSettings(el, { folio, toast, confirm }) {
     el.querySelector('#cs-provider').onchange = (e) => guard(async () => { await folio.chat.config({ provider: e.target.value }); await load(); });
     el.querySelector('#cs-model').onchange = (e) => guard(async () => { await folio.chat.config({ model: e.target.value }); say(tr('chat.saved')); });
     const savePrice = () => guard(async () => {
-      const i = el.querySelector('#cs-price-in').value, o = el.querySelector('#cs-price-out').value;
+      const v = (id) => el.querySelector('#cs-price-' + id).value; const i = v('in'), o = v('out');
       if (i === '' && o === '') { await folio.chat.config({ price: null }); return say(tr('chat.saved')); }
-      if (i === '' || o === '') return say(tr('chat.price-both'), true); // a price needs both numbers
-      await folio.chat.config({ price: { input: i, output: o } }); say(tr('chat.saved'));
+      if (i === '' || o === '') return say(tr('chat.price-both'), true); // a price needs input and output; the cache prices are optional
+      await folio.chat.config({ price: { input: i, output: o, cacheRead: v('cr'), cacheWrite: v('cw') } }); say(tr('chat.saved'));
     });
-    el.querySelector('#cs-price-in').onchange = savePrice; el.querySelector('#cs-price-out').onchange = savePrice;
+    for (const id of ['in', 'out', 'cr', 'cw']) el.querySelector('#cs-price-' + id).onchange = savePrice;
     el.querySelector('#cs-base')?.addEventListener('change', (e) => guard(async () => { await folio.chat.config({ openaiBase: e.target.value.trim() }); say(tr('chat.saved')); }));
     el.querySelector('#cs-save').onclick = () => guard(async () => { const k = el.querySelector('#cs-key').value; await folio.chat.keySet(p, k); await load(); el.querySelector('#cs-status').textContent = tr('chat.saved'); });
     el.querySelector('#cs-remove')?.addEventListener('click', () => guard(async () => { await folio.chat.keyRemove(p); await load(); }));
