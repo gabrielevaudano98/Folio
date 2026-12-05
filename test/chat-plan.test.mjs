@@ -1,6 +1,7 @@
 // Folio — chat mode with a ChatGPT plan (#105): the sign-in (PKCE, loopback callback, registration, refresh), the encrypted token
 // store and the Responses API adapter, against fakes. No network, no Electron. The real OpenAI service has not been tried.
 import http from 'node:http';
+import net from 'node:net';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -41,6 +42,8 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
       opened = u;
       assert.equal(await get(`${redirect}?code=stray&state=WRONG`), 200, 'a callback with the wrong state is ignored, the real one can still come');
       assert.equal(await get(redirect.replace('/auth/callback', '/elsewhere')), 404);
+      const raw = await new Promise((res) => { const c = net.connect(Number(new URL(redirect).port), '127.0.0.1', () => c.write(`GET http://[ HTTP/1.1\r\nHost: 127.0.0.1:${new URL(redirect).port}\r\nConnection: close\r\n\r\n`)); let d = ''; c.on('data', (x) => (d += x)); c.on('end', () => res(d)); c.on('error', () => res(d)); });
+      assert.match(raw, /^HTTP\/1\.1 400/, 'a malformed request line is answered 400 and the listener keeps running');
       await get(`${redirect}?code=CODE1&state=${state}&client_id=oaiapp_new`);
     }),
   });
@@ -90,6 +93,14 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
     const net = createPlanAuth({ store: st, fetchImpl: async () => { throw new Error('offline'); }, openExternal: () => {}, hostId: () => 'h', now: () => 1e12 });
     await assert.rejects(net.token(), /Could not reach/); assert.equal(await net.signedIn(), true, 'a network failure keeps the person signed in');
     await assert.rejects(net.token(), /Could not reach/, 'and the next request tries again (the slot was freed)');
+    { // clear() when the client-id-preserving save fails: the token file is removed anyway
+      const bad = { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'x', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() };
+      const f3 = path.join(tmp, 'keep', 'p3.json'); const st3 = createPlanStore({ file: () => f3, safeStorage: bad });
+      await st3.save({ access: 'A', refresh: 'R', expiresAt: 0, clientId: 'c' });
+      bad.encryptString = () => { throw new Error('keychain locked'); };
+      await st3.clear(); assert.equal(await fs.stat(f3).catch(() => null), null, 'the tokens are gone even though the id could not be kept');
+      assert.equal(await createPlanAuth({ store: st3, fetchImpl: fakeFetch(() => json({})), openExternal: () => {}, hostId: () => 'h' }).signedIn(), false);
+    }
     // another renewal that finished first is used, not repeated
     let n2 = 0; const st2 = createPlanStore({ file: () => path.join(tmp, 'keep', 'p2.json'), safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'x', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() } });
     await st2.save({ access: 'OLD', refresh: 'R', expiresAt: 0, clientId: 'c' });
