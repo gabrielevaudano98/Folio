@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- the page draws a deck that is handed to it and nothing else: no network, no inline scripts -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:">
+  <title>Folio — video export</title>
+  <style>html,body{margin:0;padding:0;overflow:hidden;background:#000}</style>
+</head>
+<body>
+  <div id="stage"></div>
+  <script src="./video-render.js"></script>
+</body>
+</html>
