@@ -2292,6 +2292,16 @@ img.remote-blocked { display: inline-block; min-width: 8em; min-height: 3em; out
 .chat-folder { font-size: var(--text-ui); font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-model { font-size: var(--text-xs); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-actions { display: flex; gap: var(--space-3xs); }
+/* project context: meter, turn actions, undo row, edit-in-place, @ suggestions (tokens only, grey) */
+.chat-meter { font-size: var(--text-xs); color: var(--color-faint); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-turn-actions { align-self: flex-end; display: flex; gap: var(--space-sm); margin-top: calc(-1 * var(--space-2xs)); }
+.chat-changed { display: flex; align-items: baseline; gap: var(--space-sm); font-size: var(--text-sm); color: var(--color-muted); }
+.chat-edit { box-sizing: border-box; width: min(32rem, 70vw); max-width: 100%; resize: vertical; padding: var(--space-xs) var(--space-sm); border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-paper); color: var(--color-ink); font: inherit; }
+.chat-edit-btns { display: flex; gap: var(--space-xs); justify-content: flex-end; margin-top: var(--space-xs); }
+.chat-mention { position: absolute; left: var(--space-md); right: var(--space-md); bottom: 100%; z-index: var(--z-raised); max-height: 14rem; overflow: auto; padding: var(--space-3xs); border-radius: var(--radius-md); background: var(--color-paper); box-shadow: var(--shadow-pop); }
+.chat-mention button { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.chat-mention button:hover, .chat-mention button[aria-selected="true"] { background: var(--color-hover); }
+.chat-step[data-status="queued"] .chat-step-dot { border-style: dotted; }
 .chat-notice { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-md); background: var(--color-accent-soft); font-size: var(--text-sm); border-bottom: 0.5px solid var(--color-rule); }
 .chat-notice span { flex: 1; }
 .chat-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-width: thin; }
@@ -2329,7 +2339,7 @@ img.remote-blocked { display: inline-block; min-width: 8em; min-height: 3em; out
 .chat-ideas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-xs); align-items: center; }
 .chat-idea { border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-pill); background: var(--color-paper); padding: var(--space-2xs) var(--space-sm); font-size: var(--text-sm); color: var(--color-ink-2); cursor: pointer; }
 .chat-idea:hover { background: var(--color-hover); color: var(--color-ink); }
-.chat-composer { display: flex; align-items: flex-end; gap: var(--space-xs); max-width: 46rem; width: 100%; margin: 0 auto; padding: var(--space-sm) var(--space-md) var(--space-md); box-sizing: border-box; }
+.chat-composer { position: relative; display: flex; align-items: flex-end; gap: var(--space-xs); max-width: 46rem; width: 100%; margin: 0 auto; padding: var(--space-sm) var(--space-md) var(--space-md); box-sizing: border-box; }
 .chat-composer textarea { box-sizing: border-box; min-height: 38px; overflow-y: hidden; flex: 1; min-width: 0; resize: none; max-height: 200px; padding: var(--space-xs) var(--space-sm); border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-paper); font: inherit; font-size: var(--text-body); line-height: 1.45; color: var(--color-ink); }
 .chat-composer textarea:disabled { opacity: 0.6; }
 .chat-menu { position: absolute; top: 48px; right: var(--space-sm); z-index: var(--z-raised); min-width: 15rem; max-width: 22rem; max-height: 60%; overflow: auto; padding: var(--space-3xs); border-radius: var(--radius-md); background: var(--color-paper); box-shadow: var(--shadow-pop); }

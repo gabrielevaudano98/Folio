@@ -68,22 +68,32 @@ function geminiSchema(s) {
 }
 /** an assistant turn with neither text nor tool calls would be rejected by the providers */
 const keepable = (m) => m.role !== 'assistant' || !!m.text || !!m.toolCalls?.length;
+/** what the model reads for a person's message: the notes attached to it (if any), then the words */
+const userText = (m) => (m.context ? `${m.context}\n\n${m.text}` : m.text);
 const parseArgs = (s) => { if (!s) return {}; try { return JSON.parse(s); } catch { return { _unparsed: s }; } };
 
 function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
   const host = baseUrl || PROVIDERS.anthropic.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
-    if (m.role === 'user') return { role: 'user', content: m.text };
+    if (m.role === 'user') return { role: 'user', content: userText(m) };
     if (m.role === 'assistant') return { role: 'assistant', content: [...(m.text ? [{ type: 'text', text: m.text }] : []), ...(m.toolCalls || []).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args || {} }))] };
     return { role: 'user', content: m.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.text, ...(r.isError ? { is_error: true } : {}) })) };
   });
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      const body = { model, max_tokens: maxTokens, stream: true, system, messages: toWire(messages), ...(tools?.length ? { tools: tools.map((t) => ({ name: t.name, description: t.description, input_schema: schemaOf(t) })) } : {}) };
+      // Prompt caching: the tools and the system prompt are the same on every step of a turn, and the conversation so far is the
+      // same prefix on the next step, so three breakpoints (end of tools, end of system, end of the last message) let each step
+      // read what the one before wrote at a fraction of the price. A prefix too short to cache is simply not cached.
+      const cache = { cache_control: { type: 'ephemeral' } };
+      const wireTools = tools?.length ? tools.map((t, i) => ({ name: t.name, description: t.description, input_schema: schemaOf(t), ...(i === tools.length - 1 ? cache : {}) })) : null;
+      const wireMessages = toWire(messages);
+      const last = wireMessages[wireMessages.length - 1];
+      if (last) last.content = typeof last.content === 'string' ? [{ type: 'text', text: last.content, ...cache }] : last.content.map((b, i, a) => (i === a.length - 1 ? { ...b, ...cache } : b));
+      const body = { model, max_tokens: maxTokens, stream: true, system: [{ type: 'text', text: system, ...cache }], messages: wireMessages, ...(wireTools ? { tools: wireTools } : {}) };
       const res = await post(fetchImpl, `${host}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body, signal, key);
       let text = ''; const blocks = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
-        if (ev.type === 'message_start') usage.input = ev.message?.usage?.input_tokens;
+        if (ev.type === 'message_start') { const u = ev.message?.usage || {}; usage.input = u.input_tokens; if (u.cache_read_input_tokens) usage.cacheRead = u.cache_read_input_tokens; if (u.cache_creation_input_tokens) usage.cacheWrite = u.cache_creation_input_tokens; }
         else if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') blocks.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name, json: '' });
         else if (ev.type === 'content_block_delta') {
           if (ev.delta?.type === 'text_delta') { text += ev.delta.text; onText?.(ev.delta.text); }
@@ -101,7 +111,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const toWire = (system, messages) => {
     const out = [{ role: 'system', content: system }];
     for (const m of messages.filter(keepable)) {
-      if (m.role === 'user') out.push({ role: 'user', content: m.text });
+      if (m.role === 'user') out.push({ role: 'user', content: userText(m) });
       else if (m.role === 'assistant') out.push({ role: 'assistant', content: m.text || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args || {}) } })) } : {}) });
       else for (const r of m.results) out.push({ role: 'tool', tool_call_id: r.id, content: r.isError ? `Error: ${r.text}` : r.text });
     }
@@ -117,7 +127,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
       let text = ''; const calls = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
         if (ev.error) throw new ProviderError(ev.error.message || 'The provider stopped the answer.');
-        if (ev.usage) usage = { input: ev.usage.prompt_tokens, output: ev.usage.completion_tokens };
+        if (ev.usage) { const c = ev.usage.prompt_tokens_details?.cached_tokens || 0; usage = { input: Math.max(0, (ev.usage.prompt_tokens || 0) - c), output: ev.usage.completion_tokens, ...(c ? { cacheRead: c } : {}) }; } // prompt_tokens counts the cached ones too: input is what was not
         const ch = ev.choices?.[0]; if (!ch) continue;
         if (ch.delta?.content) { text += ch.delta.content; onText?.(ch.delta.content); }
         for (const tc of ch.delta?.tool_calls || []) {
@@ -136,7 +146,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
 function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const host = baseUrl || PROVIDERS.google.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
-    if (m.role === 'user') return { role: 'user', parts: [{ text: m.text }] };
+    if (m.role === 'user') return { role: 'user', parts: [{ text: userText(m) }] };
     if (m.role === 'assistant') return { role: 'model', parts: [...(m.text ? [{ text: m.text }] : []), ...(m.toolCalls || []).map((c) => ({ functionCall: { name: c.name, args: c.args || {} } }))] };
     return { role: 'user', parts: m.results.map((r) => ({ functionResponse: { name: r.name, response: r.isError ? { error: r.text } : { result: r.text } } })) };
   });
@@ -147,7 +157,8 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
       let text = ''; const toolCalls = []; let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
         if (ev.error) throw new ProviderError(ev.error.message || 'The provider stopped the answer.');
-        if (ev.usageMetadata) usage = { input: ev.usageMetadata.promptTokenCount, output: ev.usageMetadata.candidatesTokenCount };
+        if (ev.usageMetadata) { // thinking tokens are billed as output
+           const c = ev.usageMetadata.cachedContentTokenCount || 0; usage = { input: Math.max(0, (ev.usageMetadata.promptTokenCount || 0) - c), output: (ev.usageMetadata.candidatesTokenCount || 0) + (ev.usageMetadata.thoughtsTokenCount || 0), ...(c ? { cacheRead: c } : {}) }; }
         const c = ev.candidates?.[0]; if (!c) continue;
         for (const p of c.content?.parts || []) {
           if (p.text) { text += p.text; onText?.(p.text); }
