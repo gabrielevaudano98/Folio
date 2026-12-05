@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { createPatch } from 'diff';
 import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLayout } from '../renderer/board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest } from '../renderer/board-doc.js';
-import { applyOps, summarize, makeId, BoardOpError, OP_NAMES } from '../renderer/board-ops.js';
+import { applyOps, summarize, makeId, BoardOpError, OP_NAMES, LIMITS } from '../renderer/board-ops.js';
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
 import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
@@ -485,18 +485,27 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     }
     case 'set_frames': return single(boardWrite)(notes, a, wrote, 'Framed', (model) => {
       const seen = new Map(), have = new Map(model.nodes.map((n) => [n.id, n])), ops = [];
-      for (const f of a.frames) for (const id of f.ids) { if (seen.has(id) && seen.get(id) !== f.id) throw new Error(`${id} is named in frames ${seen.get(id)} and ${f.id}`); seen.set(id, f.id); }
+      const named = new Set();
+      for (const f of a.frames) { if (named.has(f.id)) throw new Error(`frame ${f.id} is listed twice; give it one entry with all its ids`); named.add(f.id); }
+      for (const f of a.frames) for (const id of f.ids) {
+        if (seen.has(id) && seen.get(id) !== f.id) throw new Error(`${id} is named in frames ${seen.get(id)} and ${f.id}`); seen.set(id, f.id);
+        // a frame in a frame grows with its own shapes: nest frames in a call of their own, so every box is computed from the final one
+        if (named.has(id)) throw new Error(`frame ${id} is put into frame ${f.id} in the same call; nest frames in a separate set_frames call`);
+      }
       for (const f of a.frames) {
         const h = have.get(f.id);
         // a new frame is drawn around the placed shapes it gets (40 px for its title, 20 around), an old one grows to hold them
         const placed = f.ids.map((id) => have.get(id)).filter((n) => n && !n.auto && n.x != null && n.y != null);
         const box = placed.length ? [Math.min(...placed.map((n) => n.x)) - 20, Math.min(...placed.map((n) => n.y)) - 40, Math.max(...placed.map((n) => n.x + n.w)) + 20, Math.max(...placed.map((n) => n.y + n.h)) + 20] : null;
         if (h && h.shape !== 'frame') throw new Error(`${f.id} is a ${h.shape}, not a frame`);
-        if (!h) ops.push({ op: 'add', id: f.id, kind: 'frame', label: f.label ?? f.id, ...(box ? { x: box[0], y: box[1], w: box[2] - box[0], h: box[3] - box[1] } : {}) });
-        else if (box && h.shape === 'frame' && !h.auto && h.x != null && !h.locked && (box[0] < h.x || box[1] < h.y || box[2] > h.x + h.w || box[3] > h.y + h.h)) {
-          const x = Math.min(h.x, box[0]), y = Math.min(h.y, box[1]);
-          ops.push({ op: 'move', id: f.id, x, y }, { op: 'resize', id: f.id, w: Math.max(h.x + h.w, box[2]) - x, h: Math.max(h.y + h.h, box[3]) - y });
-        }
+        // the box the frame ends with: around its shapes when new or unplaced, grown to hold them when placed
+        const old = h && !h.auto && h.x != null ? [h.x, h.y, h.x + h.w, h.y + h.h] : null;
+        const fin = box && old ? [Math.min(old[0], box[0]), Math.min(old[1], box[1]), Math.max(old[2], box[2]), Math.max(old[3], box[3])] : box;
+        if (fin && (fin[2] - fin[0] > LIMITS.maxW || fin[3] - fin[1] > LIMITS.maxW)) throw new Error(`frame ${f.id} would be ${fin[2] - fin[0]}×${fin[3] - fin[1]} px, more than ${LIMITS.maxW}; its shapes are too far apart for one frame`);
+        const grows = fin && (!old || fin.some((v, i) => v !== old[i]));
+        if (grows && h?.locked) throw new Error(`frame ${f.id} is locked and cannot grow to hold its shapes`);
+        if (!h) ops.push({ op: 'add', id: f.id, kind: 'frame', label: f.label ?? f.id, ...(fin ? { x: fin[0], y: fin[1], w: fin[2] - fin[0], h: fin[3] - fin[1] } : {}) });
+        else if (grows) ops.push({ op: 'move', id: f.id, x: fin[0], y: fin[1] }, { op: 'resize', id: f.id, w: fin[2] - fin[0], h: fin[3] - fin[1] });
         if (h && f.label != null && f.label !== h.label) ops.push({ op: 'update', id: f.id, label: f.label });
         for (const id of f.ids) if (have.get(id)?.parent !== f.id) ops.push({ op: 'set_parent', id, parent: f.id });
       }

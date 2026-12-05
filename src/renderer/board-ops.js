@@ -242,8 +242,8 @@ export function applyOps(model, ops, opts = {}) {
           const to = op.to;
           if (!['left', 'center', 'right', 'top', 'middle', 'bottom'].includes(to)) fail('to is left, center, right, top, middle or bottom');
           for (const n of list) {
-            if (to === 'left') n.x = x0; if (to === 'right') n.x = x1 - n.w; if (to === 'center') n.x = gridSnap((x0 + x1) / 2 - n.w / 2);
-            if (to === 'top') n.y = y0; if (to === 'bottom') n.y = y1 - n.h; if (to === 'middle') n.y = gridSnap((y0 + y1) / 2 - n.h / 2);
+            if (to === 'left') n.x = x0; if (to === 'right') n.x = x1 - n.w; if (to === 'center') n.x = Math.round((x0 + x1) / 2 - n.w / 2); // one shared centre, not snapped one by one
+            if (to === 'top') n.y = y0; if (to === 'bottom') n.y = y1 - n.h; if (to === 'middle') n.y = Math.round((y0 + y1) / 2 - n.h / 2);
           }
         } else {
           const axis = op.axis ?? 'horizontal';
@@ -252,9 +252,10 @@ export function applyOps(model, ops, opts = {}) {
           const sorted = [...list].sort((a, b) => a[key] - b[key] || (a.id < b.id ? -1 : 1));
           // an even gap inside the span the shapes take, or the gap asked for, from the first shape on
           const span = (sorted.at(-1)[key] + sorted.at(-1)[sz]) - sorted[0][key];
+          if (op.gap != null && !(Number(op.gap) >= 0)) fail('gap is a number of pixels, 0 or more');
           const gap = op.gap != null ? coord(op.gap) : (span - sorted.reduce((s, n) => s + n[sz], 0)) / (sorted.length - 1);
           let pos = sorted[0][key];
-          for (const n of sorted) { n[key] = gridSnap(pos); pos += n[sz] + gap; }
+          for (const n of sorted) { n[key] = Math.round(pos); pos += n[sz] + gap; } // the gap kept exactly (tidy snaps to the grid)
         }
         for (const n of list) pin(n);
         break;
