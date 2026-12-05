@@ -181,10 +181,18 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     assert.deepEqual(await t.commit(), ['moveme'], 'a moved folder is part of the turn; a big note nobody touched is not');
     assert.deepEqual((await log2.undo(id, [8], io)).tooBig, ['moveme'], 'and undo says it cannot put a folder back'); await log2.forget(id, 8);
     await fs.rm(path.join(root, '.folio/chat/undo'), { recursive: true, force: true });
-    await fs.mkdir(abs('elsewhere')); await fs.symlink(abs('elsewhere'), path.join(root, '.folio/chat/undo'));
-    const t5 = log2.begin(id, 9); await t5.capture(['c.md']); await w('c.md', 'C-link');
-    await assert.rejects(t5.commit(), /link/); assert.deepEqual(await fs.readdir(abs('elsewhere')), [], 'nothing was written through the link');
-    await fs.rm(path.join(root, '.folio/chat/undo')); await w('c.md', 'C0');
+    await fs.mkdir(abs('elsewhere'));
+    let linked = true; try { await fs.symlink(abs('elsewhere'), path.join(root, '.folio/chat/undo')); } catch (e) { if (e.code !== 'EPERM') throw e; linked = false; } // Windows without the link privilege: the link cases are skipped
+    if (linked) {
+      const t5 = log2.begin(id, 9); await t5.capture(['c.md']); await w('c.md', 'C-link');
+      await assert.rejects(t5.commit(), /link/); assert.deepEqual(await fs.readdir(abs('elsewhere')), [], 'nothing was written through the link');
+      await fs.rm(path.join(root, '.folio/chat/undo'));
+      await fs.mkdir(path.join(root, '.folio/chat/undo')); await w('victim.txt', 'keep'); await fs.symlink(abs('victim.txt'), path.join(root, '.folio/chat/undo', id + '.json'));
+      const t6 = log2.begin(id, 9); await t6.capture(['c.md']); await w('c.md', 'C-link2');
+      await assert.rejects(t6.commit(), /link/); assert.equal(await read('victim.txt'), 'keep', 'a linked undo file is never written through');
+      await fs.rm(path.join(root, '.folio/chat/undo'), { recursive: true });
+    }
+    await w('c.md', 'C0');
     await fs.mkdir(path.join(root, '.folio/chat/undo'), { recursive: true }); await fs.mkdir(path.join(root, '.folio/chat/undo', id + '.json'));
     await assert.rejects(log2.counts(id), /EISDIR/, 'a read that fails is an error, not an empty log that the next save would overwrite');
     await fs.rm(path.join(root, '.folio/chat/undo', id + '.json'), { recursive: true });

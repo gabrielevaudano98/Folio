@@ -317,7 +317,7 @@ export async function renderSettings(el, { folio, toast, confirm }) {
     el.querySelector('#cs-model').onchange = (e) => guard(async () => { await folio.chat.config({ model: e.target.value }); say(tr('chat.saved')); });
     const savePrice = () => guard(async () => {
       const v = (id) => el.querySelector('#cs-price-' + id).value; const i = v('in'), o = v('out');
-      if (i === '' && o === '') { await folio.chat.config({ price: null }); return say(tr('chat.saved')); }
+      if (!['in', 'out', 'cr', 'cw'].some((k) => v(k) !== '')) { await folio.chat.config({ price: null }); return say(tr('chat.saved')); } // clear only when every field is empty
       if (i === '' || o === '') return say(tr('chat.price-both'), true); // a price needs input and output; the cache prices are optional
       await folio.chat.config({ price: { input: i, output: o, cacheRead: v('cr'), cacheWrite: v('cw') } }); say(tr('chat.saved'));
     });

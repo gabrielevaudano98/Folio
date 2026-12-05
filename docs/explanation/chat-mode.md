@@ -119,7 +119,7 @@ note in the folder, not a hidden setting.
   something that should hold in later chats; the person edits or deletes lines like any note. The first 6 000 characters go
   into the system prompt, framed as reminders, not commands (the assistant writes this note, so text from notes it read must not turn into standing orders). It is a normal write: version history, locks, "Let AI edit notes" and the highlight apply.
 - **`@` mentions**: `@Plan`, `@notes/Plan.md`, `@"My plan.md"` or `@[[My plan]]` (the composer suggests notes as you type).
-  A name that matches no note or several notes is reported in the chat and not guessed. Up to five notes, 20 000 characters each; names beyond five are reported too. When attached notes make the history too long, older messages lose their attached notes first.
+  A name that matches no note or several notes is reported in the chat and not guessed. Up to five notes, 20 000 characters each; names beyond five are reported too. When the history grows past the context budget, Folio first drops older tool results, then cuts the notes attached to older messages to their first 400 characters (the newest message keeps its notes whole).
 - **Relevant notes**: Folio also attaches up to three notes that look relevant (words of the question found in note names and
   text; note names weigh more), 4 000 characters each. The chat says which notes it read for context.
   Attached text is stored beside the person's message (`context`), sent to the model before the question and fenced as data

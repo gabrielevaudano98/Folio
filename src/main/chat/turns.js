@@ -16,8 +16,11 @@ const ID = /^[a-z0-9-]{8,40}$/;
 /** @param {{dir:()=>string|null, read:(rel:string)=>Promise<string|null>, isDir?:(rel:string)=>Promise<boolean>}} d dir: the .folio/chat folder of the open workspace */
 export function createTurnLog({ dir, read, isDir = async () => false }) {
   const file = (id) => { if (!ID.test(id)) throw new Error('Bad conversation id.'); const d = dir(); if (!d) throw new Error('No folder is open.'); return path.join(d, 'undo', id + '.json'); };
-  /** .folio/chat/undo must be a real folder inside the workspace: a link there would send note text elsewhere */
-  const plain = async (id) => { const l = await fs.lstat(path.dirname(file(id))).catch(() => null); if (l?.isSymbolicLink() || (l && !l.isDirectory())) throw new Error('The undo folder is a link, so Folio will not keep undo data there.'); };
+  /** .folio/chat/undo and the file in it must be real: a link would send note text elsewhere */
+  const plain = async (id) => { // the folder and the file itself
+    const l = await fs.lstat(path.dirname(file(id))).catch(() => null); if (l?.isSymbolicLink() || (l && !l.isDirectory())) throw new Error('The undo folder is a link, so Folio will not keep undo data there.');
+    const f = await fs.lstat(file(id)).catch(() => null); if (f?.isSymbolicLink()) throw new Error('The undo file is a link, so Folio will not keep undo data there.');
+  };
   const load = async (id) => {
     await plain(id); let raw;
     try { raw = await fs.readFile(file(id), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { turns: {} }; throw e; } // a read that failed is not "no undo data": saving would overwrite it
