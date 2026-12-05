@@ -822,7 +822,8 @@ createMatting({ installer: features.installer, h, utilityProcess, workerPath: pa
 chat = createChat({
   onConfig: () => notifyAssistant(),
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
-  keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'),
+  keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'), planFile: () => path.join(app.getPath('userData'), 'ai-plan.json'),
+  openExternal: (url) => { if (/^https:\/\/auth\.openai\.com\//.test(url)) shell.openExternal(url); }, // the sign-in page of OpenAI, nothing else
   mkdir: async (rel) => { guardAsset(rel); await fs.mkdir(notes.resolve(rel, { notRoot: true }), { recursive: true }); },
   trash: async (rel) => { // the chat deletes notes and folders, never other kinds of file
     const st = await fs.stat(notes.resolve(rel, { notRoot: true })).catch(() => null);
