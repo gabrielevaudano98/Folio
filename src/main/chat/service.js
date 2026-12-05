@@ -90,6 +90,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     }
     if (PROVIDERS[p].plan) { // the access token lasts an hour: read it again for every request, so a long turn (or one waiting for approval) never uses an expired one
       const model = settings.chat.models[p];
+      if (!model) throw new Error('Choose a model in Settings → AI.');
       return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl }).stream(a) };
     }
     return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl });

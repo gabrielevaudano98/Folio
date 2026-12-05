@@ -67,6 +67,7 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   await assert.rejects(run(() => json(okToken()), ({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_OTHER`), { clientId: 'oaiapp_saved' }), /different registration/);
   assert.equal((await run(() => json(okToken()), ({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_saved`), { clientId: 'oaiapp_saved' })).clientId, 'oaiapp_saved');
   // a person can cancel a sign-in that waits for the browser
+  { const pre = new AbortController(); pre.abort(); let opened = false; await assert.rejects(signIn({ fetchImpl: fakeFetch(() => json(okToken())), hostId: 'h', signal: pre.signal, openExternal: () => { opened = true; } }), /cancelled/); assert.equal(opened, false, 'a sign-in cancelled before it began never opens the browser'); }
   { const ac = new AbortController(); setTimeout(() => ac.abort(), 30); await assert.rejects(run(() => json(okToken()), () => {}, { signal: ac.signal }), /cancelled/); }
   console.log('  ✓ sign-in refusals: denied, plan not switched on, expired code (no token echoed), no client id, timeout, no browser');
 }
@@ -112,7 +113,7 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   const si2 = waiting.signIn(); const si2Ok = assert.rejects(si2, /cancelled/); await new Promise((r) => setTimeout(r, 30)); waiting.cancelSignIn(); await si2Ok;
   // a sign-in that completes after sign-out began is not saved
   let go; const fin = createPlanAuth({ store, fetchImpl: fakeFetch(() => new Promise((r) => { go = () => r(json(okToken())); })), openExternal: browser(({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_z`)), hostId: () => 'h' });
-  const si3 = fin.signIn(); const si3Ok = assert.rejects(si3); await new Promise((r) => setTimeout(r, 60)); await fin.signOut(); go?.(); await si3Ok; assert.equal(await store.load(), null, 'a sign-in finishing after sign-out saves nothing');
+  const si3 = fin.signIn(); const si3Ok = assert.rejects(si3, /signed out/); await new Promise((r) => setTimeout(r, 60)); await fin.signOut(); go(); await si3Ok; assert.equal(await store.load(), null, 'a sign-in finishing after sign-out saves nothing');
   console.log('  ✓ refresh keeps the replacement token, store is encrypted and owner-only, one renewal at a time, a lost grant signs out');
 }
 

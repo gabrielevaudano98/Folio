@@ -64,6 +64,7 @@ const toTokens = (j, clientId, prev, now, { signIn = false } = {}) => {
  * @param {{fetchImpl:typeof fetch, openExternal:(url:string)=>void, hostId:string, clientId?:string, nameHint?:string, now?:()=>number, waitMs?:number, signal?:AbortSignal}} o
  */
 export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', nameHint = 'Folio', now = Date.now, waitMs = PLAN.waitMs, signal }) {
+  if (signal?.aborted) throw new PlanError('The sign-in was cancelled.', 'cancelled'); // cancelled before it began: nothing is opened
   const { verifier, challenge } = newPkce(); const state = b64url(crypto.randomBytes(16)), nonce = b64url(crypto.randomBytes(16));
   let finish; const done = new Promise((res, rej) => { finish = { res, rej }; });
   const server = http.createServer((req, res) => {
@@ -81,7 +82,7 @@ export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', n
   await new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', res); });
   const timer = setTimeout(() => finish.rej(new PlanError('The sign-in took too long. Try again.', 'timeout')), waitMs);
   const onAbort = () => finish.rej(new PlanError('The sign-in was cancelled.', 'cancelled'));
-  if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
+  signal?.addEventListener('abort', onAbort, { once: true });
   try {
     const redirectUri = `http://127.0.0.1:${server.address().port}${PLAN.callbackPath}`;
     openExternal(authorizeUrl({ clientId: clientId || PLAN.registration, redirectUri, state, nonce, challenge, hostId, nameHint }));
