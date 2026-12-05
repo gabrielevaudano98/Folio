@@ -95,6 +95,7 @@ function surfaceCtx(type) {
     onChange: (text, tab) => (tab && tab !== activeTab() ? backgroundChange(tab, text) : onEditorChange(text, false, 'surface')),
     onStatus: (s) => { S.surfaceStatus = s; renderStatus(); },
     resolveImage: resolveImg,
+    matting: folio.matting,
     dataUrl: (src) => folio.dataUrl(src, S.active),
     readNote: readRelative,
     getPath: () => S.active,

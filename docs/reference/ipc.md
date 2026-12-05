@@ -97,6 +97,11 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `answer` | message | `ai:answer` | `src/main/main.js` |
 | `closeOk` | message | `app:close-ok` | `src/main/main.js` |
 | `closeCancel` | message | `app:close-cancel` | `src/main/main.js` |
+| `matting.state` | request | `matting:state` | **missing** |
+| `matting.install` | request | `matting:install` | **missing** |
+| `matting.cancel` | request | `matting:cancel` | **missing** |
+| `matting.run` | request | `matting:run` | **missing** |
+| `matting.remove` | request | `matting:remove` | **missing** |
 | `chat.state` | request | `chatlocal:state` | **missing** |
 | `chat.install` | request | `chatlocal:install` | **missing** |
 | `chat.cancel` | request | `chatlocal:cancel` | **missing** |

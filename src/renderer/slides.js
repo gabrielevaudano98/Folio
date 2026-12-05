@@ -14,6 +14,7 @@ import { SCHEMES, FONT_PAIRS, templateInfo, applyTemplate, templateFromDeck } fr
 import { LIBRARY, shapeSvg, defaultSize } from './board-core.js';
 import { startTextEdit } from './slides-text.js';
 import { mountRulers } from './slides-rulers.js';
+import { removeBackground } from './slides-matting.js';
 import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, listMarkers, keepMarkers, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -893,7 +894,7 @@ export function mountSlides(host, ctx) {
         ${fRow(tl('slides', 'Brightness'), range('adj-brightness', adj.brightness ?? 1, 0, 2, 0.05))}${fRow(tl('slides', 'Contrast'), range('adj-contrast', adj.contrast ?? 1, 0, 2, 0.05))}${fRow(tl('slides', 'Saturation'), range('adj-saturate', adj.saturate ?? 1, 0, 2, 0.05))}${fRow(tl('slides', 'Greyscale'), range('adj-grayscale', adj.grayscale ?? 0, 0, 1, 0.05))}${fRow(tl('slides', 'Blur'), range('adj-blur', adj.blur ?? 0, 0, 20, 0.5))}
         ${fRow(tl('slides', 'Fit'), sel('fit', a.fit || '', [['', tl('slides', 'Fill the frame')], ['contain', tl('slides', 'Show all')]]))}
         <label class="fp-row fp-wide"><span>${tr('slides.alt-text')}</span><input class="input" type="text" data-fk="alt" value="${esc(a.alt ?? o.alt ?? '')}" placeholder="${tr('slides.describe-the-picture-for-screen-reader')}"></label>
-        <div class="fp-btns"><button class="btn" type="button" data-fa="replace">${tr('slides.replace')}</button><button class="btn" type="button" data-fa="natural">${tr('slides.reset-size')}</button><button class="btn" type="button" data-fa="reset-adjust">${tr('slides.reset-adjustments')}</button></div></section>`;
+        <div class="fp-btns"><button class="btn" type="button" data-fa="replace">${tr('slides.replace')}</button><button class="btn" type="button" data-fa="natural">${tr('slides.reset-size')}</button>${ctx.matting ? `<button class="btn" type="button" data-fa="matting">${tr('slides.remove-background')}</button>` : ''}<button class="btn" type="button" data-fa="reset-adjust">${tr('slides.reset-adjustments')}</button></div></section>`;
     }
     if (only('path') && a.points) h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}</h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
     if (only('icon')) h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}</h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
@@ -978,6 +979,11 @@ export function mountSlides(host, ctx) {
     }
     const i = selected[0]; const o = objs[i];
     if (act === 'replace') { const src = await ctx.pickImage?.(); if (src) editChunk2((c) => replaceImageSrc(c, i, src)); }
+    if (act === 'matting') {
+      b.disabled = true;
+      try { const out = await removeBackground(ctx, o.src, String(o.src || 'picture').split('/').pop()); if (out) { editChunk2((c) => replaceImageSrc(c, i, out)); ctx.toast(tr('slides.matting-done')); } }
+      catch (e) { ctx.toast(e.message, { kind: 'error' }); } finally { b.disabled = false; }
+    }
     if (act === 'natural') {
       const url = await ctx.resolveImage(o.src);
       const dim = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res(null); im.src = url; });

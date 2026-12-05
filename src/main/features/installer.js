@@ -4,10 +4,10 @@ import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { COMPONENTS, keepLlamaFile } from './catalog.js';
+import { COMPONENTS, keepLlamaFile, keepOrtFile } from './catalog.js';
 import { parseTgz, parseZip, selectFiles } from './unpack.js';
 
-const KEEP = { llama: keepLlamaFile };
+const KEEP = { llama: keepLlamaFile, ort: keepOrtFile };
 const MARK = '.installed.json';
 
 export class CancelledError extends Error { constructor() { super('Download cancelled.'); this.cancelled = true; } }

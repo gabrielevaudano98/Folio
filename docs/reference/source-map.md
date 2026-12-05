@@ -36,6 +36,8 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `folio-check.js` | core | `folio check` for CI (run as `node bin/folio.mjs check`): board lint errors, links to missing documents or shapes, exported images older than their board; exit 1 on errors. |
 | `merge-driver.js` | core | The git merge driver for `.board.md` (`folio merge-driver`, `--install` registers it): per-element merge through `mergeBoards`, falling back to `git merge-file` on a real conflict. |
 | `sheets-engine.js` | main | Starts and stops Folio Sheets' data engine (utilityProcess), resolves its paths, allows its methods. |
+| `matting.js` | main | Slides background removal: consent-gated download of the model and runtime through the shared installer, and the engine process that runs it. |
+| `matting-worker.js` | main | The background removal engine (utilityProcess): ONNX Runtime Web (WASM) running U2-Netp; receives numbers, returns numbers. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `gif.js` | core | Animated GIF writer with no dependencies (a 256-colour palette per frame, LZW, per-frame delay); used by Export → Animated GIF for slides. |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
@@ -177,6 +179,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-pptx.js` | surface helper | PowerPoint export at 1:1 (measures the rendered slide, pptxgenjs). |
 | `slides-pptx-motion.js` | core | Transitions and animations as PowerPoint XML, both ways. |
 | `slides-import.js` | surface helper | `.pptx` and `.potx` import (pptxtojson plus the package's own XML). |
+| `slides-matting.js` | surface helper | Remove a picture's background: asks before the first download, runs the engine, saves a new PNG in `.asset/`. |
+| `matting-core.js` | core | Background removal maths: picture to model input, model output to alpha (pure, tested on a fixture). |
 | `slides-icons.js` | data | Lucide icons for slides, loaded on first use. |
 | `slides.css` | styles | Slide editor and show styles. |
 

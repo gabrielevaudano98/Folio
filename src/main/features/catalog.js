@@ -8,6 +8,7 @@ const PARAKEET = ['csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8', 'ed5d
 const QWEN = ['unsloth/Qwen3-1.7B-GGUF', 'd7f544eead698dbd1f15126ef60b45a1e1933222'];
 const WHISPER = ['csukuangfj/sherpa-onnx-whisper-turbo', '2ca6ff69fc878651b770880507669577ac41c2ff'];
 const LLAMA_TAG = 'b12550';
+const ORTWEB = (v) => `https://registry.npmjs.org/onnxruntime-web/-/onnxruntime-web-${v}.tgz`;
 const DUCK = (p, v = '2.0.1-r.1') => `https://registry.npmjs.org/@duckdb/${p}/-/${p}-${v}.tgz`;
 
 /** which files of a llama.cpp release the notes engine needs: the server and the libraries it loads */
@@ -16,6 +17,11 @@ export function keepLlamaFile(name) {
   if (/^llama-server(\.exe)?$/.test(base)) return true;
   if (/-impl\.(dll|so)/.test(base)) return /^(lib)?llama-server-impl\./.test(base);
   return /\.dll$/i.test(base) || /\.so(\.\d+)*$/.test(base);
+}
+
+/** which files of the onnxruntime-web package the picture engine loads (its WASM build for Node) */
+export function keepOrtFile(name) {
+  return ['package.json', 'dist/ort.node.min.js', 'dist/ort-wasm-simd-threaded.mjs', 'dist/ort-wasm-simd-threaded.wasm'].includes(name);
 }
 
 /**
@@ -85,6 +91,17 @@ export const COMPONENTS = {
     licenseUrl: 'https://huggingface.co/Qwen/Qwen3-1.7B/blob/main/LICENSE', attribution: 'Qwen3-1.7B by the Qwen team, Alibaba Cloud. GGUF conversion by Unsloth.',
     peakRamMB: 1700, contextTokens: 4096, threads: 4,
     files: [{ name: 'model.gguf', url: HF(...QWEN, 'Qwen3-1.7B-Q4_K_M.gguf'), sha256: 'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897', bytes: 1107409472 }],
+  },
+  /* Slides: remove a picture's background (#95). Both download only after the person confirms (src/main/matting.js). */
+  'onnx-runtime-web': {
+    kind: 'runtime', engine: 'onnx', name: 'Picture engine (ONNX Runtime Web)', version: '1.22.0', license: 'MIT',
+    attribution: 'ONNX Runtime, Copyright (c) Microsoft Corporation', licenseUrl: 'https://github.com/microsoft/onnxruntime/blob/main/LICENSE',
+    files: [{ name: 'onnxruntime-web.tgz', url: ORTWEB('1.22.0'), sha256: 'e293551f9d36d003e293d0f2937fee7b3dfdcef76d71d1449b55e2d4157c7aea', bytes: 20387966, unpack: 'tgz', into: 'ort', strip: 1, keep: 'ort' }],
+  },
+  'u2netp-matting': {
+    kind: 'matting', engine: 'onnx', name: 'Background removal: U2-Netp', version: '1', license: 'Apache-2.0',
+    licenseUrl: 'https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE', attribution: 'U2-Net (U-2-Net: Going Deeper with Nested U-Structure for Salient Object Detection), Xuebin Qin et al., Apache-2.0. ONNX export of the small u2netp weights from the rembg project.',
+    files: [{ name: 'u2netp.onnx', url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx', sha256: '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8', bytes: 4574861 }],
   },
   /* Folio Sheets: data connectors and Python, downloaded when the person first uses them (docs/sheets/README.md) */
   duckdb: {
@@ -178,7 +195,7 @@ export function validateCatalog(components = COMPONENTS, features = FEATURES) {
   const okName = (n) => typeof n === 'string' && /^[\w.-]+$/.test(n) && !n.startsWith('.');
   for (const [id, c] of Object.entries(components)) {
     if (!/^[a-z0-9][a-z0-9.-]*$/.test(id)) errors.push(`${id}: bad id`);
-    if (!['runtime', 'vad', 'asr', 'llm', 'data'].includes(c.kind)) errors.push(`${id}: bad kind`);
+    if (!['runtime', 'vad', 'asr', 'llm', 'data', 'matting'].includes(c.kind)) errors.push(`${id}: bad kind`);
     if (!c.license || !c.attribution) errors.push(`${id}: missing license or attribution`);
     const lists = c.files ? [c.files] : Object.values(c.platforms || {});
     if (!lists.length) errors.push(`${id}: no files`);
