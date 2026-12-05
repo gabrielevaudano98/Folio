@@ -47,7 +47,7 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
   attachments in `.asset/`, ribbon (compact and full).
 - **Slides** ([SLIDES-PLAN.md](SLIDES-PLAN.md)): free placement, arrange, text on the slide, themes and masters, templates,
   SmartArt and Design ideas, transitions (Marp names too), animations and Morph, incremental lists (Marp `*` and `1)` lists, built in the show and in PowerPoint), rulers and guides (view state, objects snap to them), Place a text block as a free box, per-word colour and size, WordArt effects and text columns (all exported to PowerPoint), links and Zoom, presenter view with audience window,
-  pen and laser, narration, audience Q&A, PowerPoint in and out with native motion, handouts and PDF.
+  pen and laser, narration, audience Q&A, PowerPoint in and out with native motion, handouts and PDF, PNG per slide and animated GIF.
 - **Boards**: draw.io-style canvas on board-md; general, flowchart, UML, ER and architecture shapes; UML connectors;
   auto-layout (dagre); PNG and SVG export. On `feat/board-mvp` (1.8): meaning in the block and layout in a `board-view` comment (old inline boards still work; *Separate layout* converts), a writer that changes only the lines an edit touches, exact undo, locks, find, notes, merges with changes on disk, Mermaid import and export, SVG and PNG that carry the board, and MCP batches (`apply_board_ops`, `create_flow`, `describe_board`, issues). See [ADR 0014](adr/0014-board-meaning-and-layout.md).
 - **Sheets (light)**: grid over Markdown tables, ~390 functions (hot-formula-parser), formats, fill, copy and paste with
@@ -158,7 +158,8 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
 - Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), background removal
   ([#95](https://github.com/gabrielevaudano98/folio/issues/95)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
-  video/GIF/image export ([#97](https://github.com/gabrielevaudano98/folio/issues/97)).
+  video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97); PNG per slide and animated GIF are done; MP4/WebM with
+  transitions waits for the consented video tools).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
 
 Sheet issues [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14](https://github.com/gabrielevaudano98/folio/issues/14),

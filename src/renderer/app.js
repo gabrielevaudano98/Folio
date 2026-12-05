@@ -102,6 +102,7 @@ function surfaceCtx(type) {
     copy: (t) => folio.copy(t),
     revealLine: (n) => { if (app.dataset.modeView === 'split') editor.scrollToLine(n); },
     exportPdf: (html, o = {}) => folio.exportPdf(S.active, html, { cssPage: true, ...o }),
+    exportSlides: (html, o) => folio.exportSlides(S.active, html, o),
     saveAsset: (name, bytes) => folio.saveImage(S.active, name, bytes),
     qa: folio.qa,
     saveBinary: (ext, bytes) => folio.exportBinary(S.active, ext, bytes),
@@ -2636,6 +2637,8 @@ const COMMANDS = [
   { id: 'export-html', title: 'Export as HTML…', run: () => exportAs('html') },
   { id: 'export-md', title: 'Export as portable Markdown…', run: () => exportAs('md') },
   { id: 'export-pptx', title: 'Export slides as PowerPoint…', run: () => (curType() === 'slides' ? exportAs('pptx') : toast('Open a slides document first.')) },
+  { id: 'export-png', title: 'Export slides as pictures (PNG)…', run: () => (curType() === 'slides' ? exportAs('png') : toast('Open a slides document first.')) },
+  { id: 'export-gif', title: 'Export slides as an animated GIF…', run: () => (curType() === 'slides' ? exportAs('gif') : toast('Open a slides document first.')) },
   { id: 'import-pptx', title: 'Import PowerPoint or template (.pptx, .potx)…', run: () => importPowerPointFile() },
   { id: 'export-handouts', title: 'Export slide handouts as PDF…', run: async () => {
     if (curType() !== 'slides') return toast('Open a slides document first.');
@@ -2932,7 +2935,7 @@ async function exportAs(kind, o = null) {
     catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
     return;
   }
-  if (s) { if (kind === 'pdf' && s.exportPdf) return s.exportPdf(); if (kind === 'pptx' && s.exportPptx) return s.exportPptx(); if (kind === 'html') return toast(tr('app.html-export-is-for-pages-use-pdf-for-t')); }
+  if (s) { if (kind === 'pdf' && s.exportPdf) return s.exportPdf(); if (kind === 'pptx' && s.exportPptx) return s.exportPptx(); if ((kind === 'png' || kind === 'gif') && s.exportImages) return s.exportImages(kind); if (kind === 'html') return toast(tr('app.html-export-is-for-pages-use-pdf-for-t')); }
   const prose = stylesCss.slice(stylesCss.indexOf('/* ---------- preview prose')).split('/* ---------- palette')[0];
   const css = tokensCss + '\nbody{margin:0;font-family:var(--font-sans);color:var(--color-ink);background:var(--color-paper);-webkit-print-color-adjust:exact}' + prose + '\n.copy-code{display:none}.prose{padding:48px 24px}@media print{.prose{padding:0}}';
   const page = o && curType() === 'md' ? pageCss(o) : '';
