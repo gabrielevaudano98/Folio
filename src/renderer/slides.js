@@ -1407,12 +1407,18 @@ export function mountSlides(host, ctx) {
       commit(joinDeck(fm, list)); ctx.toast(`Narration recorded for ${clips.filter((c) => c.blob.size >= 2000).length} slides.`);
     } };
   }
-  host.querySelector('[data-sl="export"]').addEventListener('click', (e) => ctx.showMenu(e.currentTarget, [
-    { label: tr('slides.powerpoint-pptx'), run: () => exportPptx() },
-    { label: tr('slides.pdf'), run: () => exportPdf() },
-    { label: tr('slides.export-png'), run: () => exportImages('png') },
-    { label: tr('slides.export-gif'), run: () => exportImages('gif') },
-  ]));
+  host.querySelector('[data-sl="export"]').addEventListener('click', async (e) => {
+    const anchor = e.currentTarget;
+    const mp4 = await import('./slides-video.js').then((m) => m.canMakeMp4(), () => false); // MP4 needs an H.264 encoder, which not every computer has
+    ctx.showMenu(anchor, [
+      { label: tr('slides.powerpoint-pptx'), run: () => exportPptx() },
+      { label: tr('slides.pdf'), run: () => exportPdf() },
+      { label: tr('slides.export-png'), run: () => exportImages('png') },
+      { label: tr('slides.export-gif'), run: () => exportImages('gif') },
+      { label: tr(mp4 ? 'slides.export-mp4' : 'slides.export-mp4-unavailable'), disabled: !mp4, run: () => exportVideo('mp4') },
+      { label: tr('slides.export-webm'), run: () => exportVideo('webm') },
+    ]);
+  });
 
   /* animations */
   const apane = host.querySelector('.sl-anim');
@@ -1472,6 +1478,32 @@ export function mountSlides(host, ctx) {
       if (out) ctx.toast(tr('slides.slides-exported-to-pdf'));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
+  /** every shown slide in one page at its own size, with pictures, charts and fonts inside it: what the picture and video exports draw */
+  async function slidesPage(d) {
+    const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''))).innerHTML;
+    return `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
+  }
+  /** the deck as an MP4 or WebM video: each slide with its transition and builds, narration as the sound (see slides-video-timeline.js) */
+  async function exportVideo(format) {
+    const d = deck, at = ctx.getPath?.(); // what is exported is fixed now, as for pictures
+    try {
+      const V = await import('./slides-video.js');
+      if (format === 'mp4' && !(await V.canMakeMp4())) return ctx.toast(tr('slides.export-mp4-unavailable'), { kind: 'error' });
+      const out = await V.videoSheet({
+        format, deck: d, tr,
+        cancel: () => ctx.exportVideoCancel(),
+        run: async ({ quality, onProgress, isCanceled }) => {
+          const off = ctx.onVideoProgress?.(onProgress);
+          try {
+            const html = await slidesPage(d); const slides = V.slideInfo(d); const narration = await V.narrationClips(d, ctx, at);
+            if (isCanceled()) return null;
+            return await ctx.exportVideo(html, { format, quality, width: d.width, height: d.height, count: d.shown.length, slides, narration }, at);
+          } finally { off?.(); }
+        },
+      });
+      if (out) ctx.toast(tr('slides.exported-video'));
+    } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
+  }
   /** every shown slide as a PNG in a new folder, or an animated GIF that waits each slide's `advance:` (3 s by default) */
   async function exportImages(format) {
     // what is exported is fixed now: another deck may open while the pictures are resolved
@@ -1479,8 +1511,7 @@ export function mountSlides(host, ctx) {
     const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
     const opts = { format, width: d.width, height: d.height, count: d.shown.length, delays: d.shown.map((s) => secs(s.advance ?? d.global.advance) ?? 3) };
     try {
-      const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''))).innerHTML;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
+      const html = await slidesPage(d);
       const out = await ctx.exportSlides(html, opts, at);
       if (out) ctx.toast(tr(format === 'gif' ? 'slides.exported-gif' : 'slides.exported-png', { n: opts.count }));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
@@ -1562,7 +1593,7 @@ export function mountSlides(host, ctx) {
     insertText(t) { flushNotes(); const { fm, list } = chunks(); list[cur] = addObject(list[cur], t); commit(joinDeck(fm, list)); },
     gotoSlide(i) { if (deck && i >= 0) select(i, { reveal: false }); },
     refresh() { if (deck) { render({ keepEditor: true }); checkSync(); } },
-    exportPdf, exportPptx, exportHandouts, exportImages,
+    exportPdf, exportPptx, exportHandouts, exportImages, exportVideo,
     focus() { thumbs.querySelector('[aria-current="true"]')?.focus(); },
   };
 }
