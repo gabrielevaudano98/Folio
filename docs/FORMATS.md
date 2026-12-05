@@ -55,7 +55,7 @@ A page is plain Markdown (CommonMark, GFM, Obsidian syntax) plus a few extension
 | Table of contents | `[TOC]` on its own line | Live list of the page's headings. |
 | Breadcrumb | `[BREADCRUMB]` on its own line | Where the page sits in the workspace. Folio only. |
 | Page break | `<div class="page-break"></div>` | A new page in print and PDF export. |
-| Image with width and caption | `![Alt|400](.asset/3fa9c1d2-photo.png "Caption")` | Width in pixels after `|` (Obsidian); the title is the caption. |
+| Image with width, alignment and caption | `![Alt|400](.asset/3fa9c1d2-photo.png "Caption")`, `![Alt|400|center](…)`, `![Alt|right](…)` | Width in pixels after `|` (Obsidian), then an optional `|left`, `|center` or `|right` for a picture (Folio; removed by Export → Markdown, kept in code); a `|400x300` height is kept in the file but the picture keeps its aspect; the title is the caption. |
 | Video, audio | `![Demo](.asset/9be41c07-clip.mp4)`, `![](.asset/1c0d5e22-talk.mp3)` | Image syntax with a media file: mp4, webm, mov, m4v; mp3, m4a, wav, ogg, aac, flac. |
 | PDF | `![Annual report](.asset/77ab0e91-report.pdf)` | A card that opens the file. |
 | Web embed | `![](https://www.youtube.com/watch?v=…)` | YouTube, Vimeo, Loom, Figma, Google Maps and Drive, Miro, X, CodePen, Gist, Spotify, SoundCloud, Excalidraw, Canva: a card that opens in the browser (Folio does not load other sites inside the page). |

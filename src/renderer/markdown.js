@@ -16,7 +16,7 @@ import DOMPurify from 'dompurify';
 import { icons } from './icons.js';
 import { owns, coverOf } from './page-appearance.js';
 import { parseCallout, CALLOUT_TYPES } from './callouts.js';
-import { mediaKind, webProvider, summaryNodes, summaryNeedsDrawing } from './page-syntax.js';
+import { mediaKind, webProvider, summaryNodes, summaryNeedsDrawing, imageAlt } from './page-syntax.js';
 import container from 'markdown-it-container';
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -93,19 +93,19 @@ md.core.ruler.after('block', 'callouts', (state) => {
   }
 });
 
-// Images and media (page-syntax.js): ![Alt|400](src "Caption"), video, audio, PDF, web embeds; a lone link is a card
+// Images and media (page-syntax.js): ![Alt|400|center](src "Caption"), video, audio, PDF, web embeds; a lone link is a card
 const fileName = (src) => decodeURI(src.split(/[?#]/)[0].split('/').pop() || 'file').replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, '');
 md.renderer.rules.image = (tk, i) => {
   const t = tk[i]; const src = t.attrGet('src') || ''; const title = t.attrGet('title') || '';
-  const m = /^([\s\S]*?)\|(\d+)(?:x(\d+))?$/.exec(t.content || '');
-  const alt = m ? m[1] : t.content || '';
+  const a = imageAlt(t.content, src); const w = parseInt(a.size, 10); const align = a.align || '';
+  const alt = a.alt;
   const kind = mediaKind(src);
   let out;
   if (kind === 'video' || kind === 'audio') out = `<${kind} class="md-media" controls preload="metadata" data-src="${escape(src)}"${kind === 'video' && alt ? ` aria-label="${escape(alt)}"` : ''}></${kind}>`;
   else if (kind === 'pdf' || kind === 'file') out = `<a class="md-card md-file" href="${escape(src)}"><span class="md-card-title">${escape(alt || fileName(src))}</span><span class="md-card-sub">${kind === 'pdf' ? 'PDF' : 'File'} · ${escape(fileName(src))}</span></a>`;
   else if (kind === 'web') { const w = webProvider(src); out = `<a class="md-card md-embed" href="${escape(src)}">${w.thumb ? `<img class="md-card-thumb" src="${escape(w.thumb)}" alt="">` : ''}<span class="md-card-title">${escape(alt || w.name)}</span><span class="md-card-sub">${escape(w.name)} · ${escape(w.host)}</span></a>`; }
-  else out = `<img src="${escape(src)}" alt="${escape(alt)}"${title ? ` title="${escape(title)}"` : ''}${m ? ` style="width:${+m[2]}px${m[3] ? `;height:${+m[3]}px` : ''}"` : ''}>`;
-  return t.meta?.figure && title ? `<figure class="md-figure">${out}<figcaption>${escape(title)}</figcaption></figure>` : out;
+  else out = `<img src="${escape(src)}" alt="${escape(alt)}"${title ? ` title="${escape(title)}"` : ''}${w ? ` style="width:${w}px"` : ''}${align ? ` data-align="${align}"` : ''}>`;
+  return t.meta?.figure && title ? `<figure class="md-figure"${align ? ` data-align="${align}"` : ''}>${out}<figcaption>${escape(title)}</figcaption></figure>` : out;
 };
 md.core.ruler.push('folio_cards', (state) => {
   const tk = state.tokens;

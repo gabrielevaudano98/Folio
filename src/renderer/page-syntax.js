@@ -207,10 +207,23 @@ export const Align = TextAlign.configure({ types: ['heading', 'paragraph'], alig
 
 /* Remove Folio-only syntax for a portable .md (colour, alignment). Used by "Export → Markdown". */
 export function portableMarkdown(md) {
+  // fenced code is kept as written: only the text between fences is cleaned
+  let out = '', run = '', fence = null;
+  for (const line of md.match(/[^\n]*\n|[^\n]+$/g) || []) {
+    const f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+    if (fence) { out += line; if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim()) fence = null; continue; }
+    if (f && !(f[1][0] === '`' && line.slice(f[0].length).includes('`'))) { out += portableText(run) + line; run = ''; fence = f[1]; continue; }
+    run += line;
+  }
+  return out + portableText(run);
+}
+function portableText(md) {
   return md
     .replace(new RegExp(`\\[((?:\\\\.|[^\\[\\]\\\\\\n])+)\\]\\{(?:\\s*(?:color|bg)=(?:${COLORS.join('|')}))+\\s*\\}`, 'g'), '$1')
     .replace(new RegExp(`\\r?\\n${ATTRS}[ \\t]*(?=\\r?\\n|$)`, 'g'), '')
-    .replace(new RegExp(`^(#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*(?=\\r?$)`, 'gm'), '$1'); // CRLF files keep their line ends
+    .replace(new RegExp(`^( {0,3}#{1,6} .*?)[ \\t]+${ATTRS}[ \\t]*(?=\\r?$)`, 'gm'), '$1') // CRLF files keep their line ends
+    // image alignment ![Alt|400|center](…): pictures only, not in `code`
+    .replace(/(`+)[^\n]*?\1|(!\[[^\[\]\n]*?)\|(?:left|center|right)\](?=\(<?([^\s)>]*))/g, (m, tick, img, src) => (img && mediaKind(src) === 'image' ? `${img}]` : m));
 }
 
 /* toggle (Notion) = <details>; a toggle heading puts the heading in the summary: <summary><h2>Title</h2></summary> */
@@ -472,15 +485,22 @@ export function webProvider(url = '') {
   for (const [name, re, thumb] of PROVIDERS) { const m = re.exec(url); if (m) return { name, thumb: thumb && m[1] ? thumb(m[1]) : null, host: url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') }; }
   return null;
 }
+/* the text in ![…]: alt, then an optional |width (Obsidian) and an optional |left, |center or |right (Folio) */
+export const IMG_ALT = /^([\s\S]*?)(?:\|(\d+(?:x\d+)?))?(?:\|(left|center|right))?$/;
+/** alt, size and align of ![…](src); only a picture is aligned, so a video, audio or file keeps a trailing |right in its alt */
+export function imageAlt(text = '', src = '') {
+  const m = (mediaKind(src || '') === 'image' ? IMG_ALT : /^([\s\S]*?)(?:\|(\d+(?:x\d+)?))?()$/).exec(text || '');
+  return { alt: m[1], size: m[2] || null, align: m[3] || null };
+}
 export const PageImage = Image.extend({
-  addAttributes() { return { ...this.parent?.(), size: { default: null, renderHTML: () => ({}), parseHTML: () => null } }; },
+  addAttributes() { return { ...this.parent?.(), size: { default: null, renderHTML: () => ({}), parseHTML: () => null }, align: { default: null, renderHTML: () => ({}), parseHTML: () => null } }; },
   parseMarkdown: (token, h) => {
-    const m = /^([\s\S]*?)\|(\d+(?:x\d+)?)$/.exec(token.text || '');
-    return h.createNode('image', { src: token.href, title: token.title || null, alt: m ? m[1] : token.text, size: m ? m[2] : null });
+    const m = imageAlt(token.text, token.href);
+    return h.createNode('image', { src: token.href, title: token.title || null, ...m });
   },
   renderMarkdown: (node) => {
     const a = node.attrs || {};
-    const alt = (a.alt || '') + (a.size ? `|${a.size}` : '');
+    const alt = (a.alt || '') + (a.size ? `|${a.size}` : '') + (a.align ? `|${a.align}` : '');
     return `![${alt}](${a.src || ''}${a.title ? ` "${String(a.title).replace(/\\(?=[!-\/:-@[-`{-~]|$)|"/g, '\\$&')}"` : ''})`;
   },
 });

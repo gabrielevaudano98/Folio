@@ -617,7 +617,7 @@ const FolioImage = PageImage.extend({
     return ({ node, editor, getPos }) => {
       const opts = this.options;
       const kind = mediaKind(node.attrs.src || '');
-      const dom = document.createElement('figure'); dom.className = `rich-figure rich-media-${kind}`; dom.contentEditable = 'false';
+      const dom = document.createElement('figure'); dom.className = `rich-figure rich-media-${kind}`; dom.contentEditable = 'false'; if (kind === 'image' && node.attrs.align) dom.dataset.align = node.attrs.align;
       // every address goes through the app's resolver (workspace boundary, web-image consent); a web image or media it holds back registers a retry
       let retry = null, gone = false; const isWeb = (src) => /^https?:\/\//i.test(src);
       const setSrc = (el, src, miss) => {
@@ -671,12 +671,13 @@ const FolioImage = PageImage.extend({
         input.addEventListener('blur', () => done(true));
       });
       paintCap();
-      /* the options of a picture or media file (Notion): Alt text, Replace, Open, Download. Shown while it is selected.
+      /* the options of a picture or media file (Notion): Alt text, Replace, Open, Download, and Align for a picture. Shown while it is selected.
          Alt text is the text in ![…]; Replace keeps alt, size and caption and points at a new file in .asset. */
       const tools = document.createElement('div'); tools.className = 'rich-media-bar'; tools.setAttribute('role', 'toolbar'); tools.setAttribute('aria-label', tl('rich', 'Media options'));
       const web = /^https?:/i.test(node.attrs.src || '');
-      tools.innerHTML = [['alt', tr('rich.media-alt')], ...(web ? [] : [['replace', tr('rich.media-replace')]]), ['open', tr('rich.media-open')], ...(web ? [] : [['download', tr('rich.media-download')]])]
-        .map(([a, l]) => `<button type="button" class="rich-media-tool" data-media="${a}">${escHtml(l)}</button>`).join('');
+      const aligns = kind === 'image' ? ['left', 'center', 'right'].map((x) => [`align-${x}`, tr(`rich.media-align-${x}`)]) : [];
+      tools.innerHTML = [['alt', tr('rich.media-alt')], ...(web ? [] : [['replace', tr('rich.media-replace')]]), ['open', tr('rich.media-open')], ...(web ? [] : [['download', tr('rich.media-download')]]), ...aligns]
+        .map(([a, l]) => `<button type="button" class="rich-media-tool" data-media="${a}"${a.startsWith('align-') ? ` aria-pressed="${node.attrs.align === a.slice(6)}"` : ''}>${escHtml(l)}</button>`).join('');
       const editAlt = () => {
         const input = document.createElement('input'); input.className = 'rich-src-input rich-alt-input'; input.value = node.attrs.alt || ''; input.placeholder = tr('rich.media-alt-placeholder'); input.setAttribute('aria-label', tr('rich.media-alt'));
         tools.replaceChildren(input); input.focus(); input.select();
@@ -692,6 +693,7 @@ const FolioImage = PageImage.extend({
         if (a === 'alt') return editAlt();
         if (a === 'open') return web ? opts.openUrl?.(node.attrs.src) : opts.openFile?.(node.attrs.src);
         if (a === 'download') return opts.download?.(node.attrs.src);
+        if (a.startsWith('align-') && !editor.storage.pageLock?.on) return commit({ align: node.attrs.align === a.slice(6) ? null : a.slice(6) }); // a second click clears it
         if (a === 'replace' && !editor.storage.pageLock?.on) { const src = await opts.replace?.(kind); if (src) commit({ src }); }
       });
       dom.append(tools, body, cap);
