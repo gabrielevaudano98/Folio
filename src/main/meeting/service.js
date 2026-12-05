@@ -13,6 +13,7 @@ import { t } from '../../renderer/i18n.js';
 import { writeAtomic, writeNew } from '../atomic.js';
 import { createMicWatch, createEpisodes } from './mic-watch.js';
 import { asrThreads } from './threads.js';
+import { speechConflict, captionAvailability, captionThreads, CAPTION_SEGMENT_SEC, CAPTION_MIN_SILENCE_SEC, CAPTION_MAX_QUEUE } from './captions-core.js';
 
 const FEATURE = 'meeting-recorder';
 const RATE = 16000;
@@ -107,6 +108,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   h('features:uninstall', async (id, which) => {
     check(id);
     if (session) throw new Error(t('mtg.err-stop-first'));
+    if (captions) throw new Error(t('captions.err-uninstall'));
     for (const c of part(which)) await installer.uninstall(c);
     syncWatch();
     return describe();
@@ -187,11 +189,14 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
 
   async function start({ title } = {}) {
     if (session) throw new Error(t('mtg.err-running'));
+    if (speechConflict('meeting', { captions: !!captions })) throw new Error(t('captions.err-running'));
     if (!state().enabled) throw new Error(t('mtg.err-enable'));
     notes.root(); // throws when no folder is open
     const d = await describe();
     if (!d[0].supported) throw new Error(t('mtg.err-unavailable'));
     if (!d[0].required.ready) throw new Error(t('mtg.err-download'));
+    if (session) throw new Error(t('mtg.err-running')); // describe() above yielded: another start may have come in
+    if (speechConflict('meeting', { captions: !!captions })) throw new Error(t('captions.err-running'));
     const id = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
     const started = new Date();
     const asrId = FEATURES[FEATURE].required.find((c) => COMPONENTS[c].kind === 'asr');
@@ -336,6 +341,98 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     return p;
   }
 
+
+  /* ---------- live captions while presenting: the same speech worker, one microphone track, nothing saved ---------- */
+  let captions = null; // { worker, pid, phase: 'starting' | 'on', port }
+  const fakeCaptions = env.FOLIO_CAPTIONS_FAKE_WORKER || ''; // tests: a stand-in worker, so CI needs no model
+  const captionsPublic = (extra = {}) => ({ phase: captions ? captions.phase : 'off', ...extra });
+  const captionsSend = (extra) => send('captions:state', captionsPublic(extra));
+  /** whether captions can start now, and if not, why: 'unsupported', 'not-installed' or 'meeting' */
+  async function captionsStatus() {
+    const f = FEATURES[FEATURE];
+    const supported = featureSupported(FEATURE, process.platform, platformKey, env);
+    const installed = supported && !fakeCaptions ? Object.values(await installer.statuses(f.required)).every((x) => x.state === 'ready') : false;
+    const why = captionAvailability({ supported, installed, fake: !!fakeCaptions }) || (speechConflict('captions', { meeting: !!session }) === 'meeting-running' ? 'meeting' : null);
+    return { available: !why, reason: why, on: captions?.phase === 'on', language: state().language || '' };
+  }
+  async function captionsStart() {
+    const why = speechConflict('captions', { meeting: !!session, captions: !!captions });
+    if (why === 'meeting-running') throw new Error(t('captions.err-meeting'));
+    if (why === 'captions-running') return captionsPublic();
+    const mine = captions = { worker: null, pid: 0, phase: 'starting', port: null }; // claimed before the first await: a second start finds it
+    try {
+      const status = await captionsStatus();
+      if (status.reason === 'unsupported') throw new Error(t('captions.unsupported'));
+      if (status.reason === 'not-installed') throw new Error(t('captions.not-installed'));
+      if (status.reason === 'meeting' || session) throw new Error(t('captions.err-meeting'));
+      captionsSend();
+      const asrId = FEATURES[FEATURE].required.find((c) => COMPONENTS[c].kind === 'asr');
+      const asr = COMPONENTS[asrId], dir = (c) => installer.pathOf(c);
+      const worker = utilityProcess.fork(fakeCaptions || workerPath, [], { serviceName: 'Folio live captions', stdio: 'pipe' });
+      mine.worker = worker;
+      let stderr = ''; worker.stderr?.on('data', (b) => { stderr = (stderr + b).slice(-2000); });
+      const ready = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(t('mtg.err-engine-late'))), 90000);
+        worker.on('message', (m) => {
+          if (captions !== mine) return;
+          if (m.type === 'ready') { clearTimeout(timer); resolve(); }
+          else if (m.type === 'segment') send('captions:text', { text: m.text, t1: m.t1 });
+          else if (m.type === 'error') { if (m.fatal) { clearTimeout(timer); reject(new Error(m.error)); } else captionsSend({ error: m.error }); }
+        });
+        worker.on('exit', (code) => {
+          clearTimeout(timer);
+          if (captions !== mine) return;
+          captions = null;
+          reject(new Error(t('mtg.err-engine-died', { code, detail: stderr.trim().split('\n').pop() || '' }).trim()));
+          captionsSend({ error: t('captions.err-died') });
+        });
+      });
+      worker.on('spawn', () => {
+        mine.pid = worker.pid;
+        const { port1, port2 } = new MessageChannelMain();
+        worker.postMessage({ type: 'init', mode: 'captions', sherpaDir: dir('sherpa-runtime'), vad: path.join(dir('silero-vad'), 'silero_vad.onnx'),
+          asr: { type: asr.modelType, encoder: path.join(dir(asrId), 'encoder.int8.onnx'), decoder: path.join(dir(asrId), 'decoder.int8.onnx'), joiner: path.join(dir(asrId), 'joiner.int8.onnx'), tokens: path.join(dir(asrId), 'tokens.txt'), maxTokensPerSecond: asr.maxTokensPerSecond },
+          language: state().language || '', threads: captionThreads(asr.threads), maxSegmentSec: CAPTION_SEGMENT_SEC, minSilence: CAPTION_MIN_SILENCE_SEC, maxQueue: CAPTION_MAX_QUEUE }, [port1]);
+        mine.port = port2;
+      });
+      await ready;
+      if (captions !== mine) throw new Error(t('captions.err-died'));
+      getWin()?.webContents.postMessage('captions:port', {}, [mine.port]);
+      mine.port = null; mine.phase = 'on';
+      captionsGuard(mine);
+      captionsSend();
+      return captionsPublic();
+    } catch (e) {
+      if (captions === mine) captions = null;
+      try { mine.worker?.kill(); } catch {}
+      try { mine.port?.close(); } catch {}
+      captionsSend();
+      throw e;
+    }
+  }
+  /** the models leave memory at once: the worker is ended, not asked to finish */
+  function captionsStop() {
+    if (!captions) return false;
+    const c = captions; captions = null;
+    try { c.worker?.kill(); } catch {}
+    try { c.port?.close(); } catch {}
+    captionsSend();
+    return true;
+  }
+  function captionsGuard(mine) { // the same memory budget as a recording
+    const budget = FEATURES[FEATURE].budget;
+    const guard = setInterval(() => {
+      if (captions !== mine) return clearInterval(guard);
+      const m = app.getAppMetrics().find((x) => x.pid === mine.pid);
+      const mb = m ? Math.round((m.memory.privateBytes ?? m.memory.workingSetSize) / 1024) : 0;
+      if (mb > budget.workerMB) { captionsStop(); captionsSend({ error: t('mtg.err-over-budget', { used: mb, limit: budget.workerMB }) }); clearInterval(guard); }
+    }, 5000);
+    guard.unref();
+  }
+  h('captions:status', () => captionsStatus());
+  h('captions:start', () => captionsStart());
+  h('captions:stop', () => captionsStop());
+
   h('meeting:start', (o) => start(o));
   h('meeting:stop', () => stop());
   h('meeting:status', () => (session ? publicSession() : null));
@@ -348,6 +445,8 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
 
   return {
     installer,
+    /** live captions: running or not, and the stop that main.js calls when the window goes */
+    captions: { active: () => !!captions, stop: captionsStop },
     /** the display-media handler asks this: system sound is only given to the app page while it is starting a recording */
     allowLoopback: (frame) => !!session && (session.phase === 'starting' || session.phase === 'recording') && frame === getWin()?.webContents.mainFrame,
     active: () => !!session && ['starting', 'recording', 'transcribing'].includes(session.phase),
