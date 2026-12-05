@@ -20,6 +20,7 @@ export const BUILD_TAIL = 0.8;      // seconds a slide stays after its last buil
 export const NARRATION_TAIL = 0.3;  // seconds of silence after a narration clip
 export const MAX_SECONDS = 30 * 60; // a longer deck is refused: the file would be too big to be useful
 export const MAX_SLIDES = 500;
+export const MAX_NARRATION_BYTES = 512 * 1024 * 1024; // all narration clips together
 const BITS_PER_PIXEL = 0.12;        // slides are flat colour and sharp text: a modest rate keeps the edges clean
 
 /** output size: the short side is 720 or 1080 pixels, the long side follows the deck's shape; both even, as H.264 needs */

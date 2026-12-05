@@ -7,7 +7,7 @@
 // encoder (WebCodecs, through mediabunny, which also writes the MP4 or WebM file). Narration clips are decoded, laid at
 // their slide's start, mixed and encoded as one audio track. When nothing moves, the last snapshot is reused.
 // The timetable is slides-video-timeline.js. The bridge (`folioVideo`) is video-preload.cjs.
-import { Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, VideoSampleSource, AudioBufferSource, VideoSample, canEncodeVideo, canEncodeAudio } from 'mediabunny';
+import { Output, Mp4OutputFormat, WebMOutputFormat, VideoSampleSource, AudioBufferSource, VideoSample, StreamTarget, canEncodeVideo, canEncodeAudio } from 'mediabunny';
 import { buildSteps, keyframes, transitionFrames, withFragments } from './slides-motion.js';
 import { fragmentsIn, targetsOf } from './slides-targets.js';
 import { buildTimeline, frameState, MAX_SECONDS } from './slides-video-timeline.js';
@@ -25,7 +25,7 @@ async function run(job) {
   const doc = new DOMParser().parseFromString(job.html, 'text/html'); // a parsed copy runs nothing
   const css = document.createElement('style'); css.textContent = [...doc.querySelectorAll('style')].map((s) => s.textContent).join('\n'); document.head.appendChild(css);
   stage.innerHTML = doc.body.innerHTML;
-  for (const a of stage.querySelectorAll('audio.sl-media-el')) a.closest('.sl-obj')?.remove(); // the narration's player has nothing to show in a video; its sound is added below
+  for (const m of stage.querySelectorAll('.sl-media-el')) (m.closest('.sl-obj') || m).remove(); // audio and video players have nothing to show here (an empty black box); only narration is heard, mixed below
   const sections = [...stage.querySelectorAll(':scope > section.slide')];
   if (sections.length !== job.slides.length) throw new Error('The slides could not be laid out for the video.');
   // each slide gets a layer of its own, so a transition can move the slide itself (the layer only stacks and hides)
@@ -91,8 +91,10 @@ async function run(job) {
     acodec = mp4 && (await canEncodeAudio('aac', opts)) ? 'aac' : (await canEncodeAudio('opus', opts)) ? 'opus' : null; // Opus is the one every Folio build can write; AAC only where the system offers it
     if (!acodec) throw new Error('This computer cannot encode the narration.');
   }
-  const target = new BufferTarget();
-  const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target });
+  // the file goes to the main process piece by piece (positioned writes into a temporary file), never whole into memory;
+  // an MP4 keeps its index at the end (fastStart false), which needs only those writes
+  const target = new StreamTarget(new WritableStream({ write: (chunk) => bridge.write(chunk.position, chunk.data) }), { chunked: true, chunkSize: 8 * 1024 * 1024 });
+  const output = new Output({ format: mp4 ? new Mp4OutputFormat({ fastStart: false }) : new WebMOutputFormat(), target });
   const video = new VideoSampleSource({ codec: vcodec, bitrate: job.bitrate, keyFrameInterval: 2 });
   output.addVideoTrack(video, { frameRate: job.fps });
   const audio = acodec ? new AudioBufferSource({ codec: acodec, bitrate: 96000 }) : null;
@@ -102,7 +104,9 @@ async function run(job) {
   // what is on screen at time t: slides stacked, builds and the transition set to their clock
   const show = (st) => {
     const shown = new Set([st.slide]); if (st.transition) shown.add(st.transition.from);
-    layers.forEach((l, j) => { const on = shown.has(j); l.style.visibility = on ? 'visible' : 'hidden'; l.style.zIndex = on ? String(j === st.slide ? 2 : 1) : ''; });
+    // the arriving slide is on top, except for uncover, where the leaving slide slides away over it
+    const outOnTop = !!st.transition && /^uncover/.test(tl.slides[st.slide].transition?.name || '');
+    layers.forEach((l, j) => { const on = shown.has(j); l.style.visibility = on ? 'visible' : 'hidden'; l.style.zIndex = on ? String((j === st.slide) !== outOnTop ? 2 : 1) : ''; });
     for (const j of shown) tl.slides[j].steps.forEach((step, k) => { for (const p of motion[j].players[k]) p.currentTime = (st.t - step.start) * 1000; });
     const m = moves[st.slide];
     if (m) { const e = st.transition ? Math.min(st.transition.elapsed * 1000, m.ms) : m.ms; m.inn.currentTime = e; m.out.currentTime = st.transition ? e : 0; }
@@ -141,13 +145,12 @@ async function run(job) {
     audio.close();
   }
   await output.finalize();
-  return new Uint8Array(target.buffer);
 }
 
 (async () => {
   try {
     const job = await bridge.job();
-    const bytes = await run(job);
-    await bridge.done(bytes);
+    await run(job);
+    await bridge.done();
   } catch (e) { await bridge.fail(String(e?.message || e)); }
 })();

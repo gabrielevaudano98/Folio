@@ -156,9 +156,7 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   Left for a person: trying it with NVDA, JAWS and VoiceOver.
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
-- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
-  video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97): PNG per slide, animated GIF and MP4/WebM are done; real playback of the
-  files in Windows and macOS players has not been checked by a person).
+- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
 
 Sheet issues [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14](https://github.com/gabrielevaudano98/folio/issues/14),
@@ -175,6 +173,7 @@ Things an agent cannot do from a cloud machine.
 | Record a real one-hour Teams call on Windows with headphones and read `worker_peak_mb`, `app_peak_mb`, `transcription_speed` from the note | Maintainer | The recorder's go/no-go gates and the Whisper vs Parakeet choice | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Turn on *Offer to record when a call starts* and join a call | Maintainer | Call detection is tested only with sample data | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Buy or set up signing (Apple Developer ID, a Windows route such as Azure Trusted Signing) and add the secrets | Maintainer | Unsigned builds warn on first open | [#3](https://github.com/gabrielevaudano98/folio/issues/3), [#4](https://github.com/gabrielevaudano98/folio/issues/4) |
+| Play an exported slides video (MP4 and WebM, with and without narration) in the Windows and macOS system players; try MP4 export on both (Opus-in-MP4 where there is no AAC) | Maintainer | Agents checked the files with ffmpeg on Linux only | [#97](https://github.com/gabrielevaudano98/folio/issues/97) |
 | Open an `.xlsm` with VBA through Folio Sheets and back in Excel | Maintainer | Last unchecked Excel round trip | [#84](https://github.com/gabrielevaudano98/folio/issues/84) |
 
 ## How to pick up work

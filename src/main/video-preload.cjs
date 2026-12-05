@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('folioVideo', {
   job: () => call('job'),               // the deck and the options, once
   capture: () => call('capture'),       // a snapshot of this window: { width, height, data } (BGRA)
   progress: (n, total) => ipcRenderer.send('video:progress', n, total),
-  done: (bytes) => call('done', bytes), // the finished file
+  write: (position, data) => call('write', position, data), // a piece of the file, at its place
+  done: () => call('done'),             // the file is complete
   fail: (message) => call('fail', message),
 });

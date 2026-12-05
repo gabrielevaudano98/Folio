@@ -2,19 +2,24 @@
 // sends to the hidden video window (its slides' timing, transitions and builds, and the narration clips).
 // Loaded only when a video is exported. The drawing and encoding are in video-render.js, in a window of their own.
 import { parseTransition } from './slides-motion.js';
-import { videoSize } from './slides-video-timeline.js';
+import { videoSize, videoBitrate, MAX_NARRATION_BYTES } from './slides-video-timeline.js';
 
 const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-let mp4Probe = null;
-/** whether this computer can encode H.264 for MP4 (a hardware or system encoder; not every build of the app has one) */
-export function canMakeMp4() {
-  mp4Probe ||= (async () => {
-    try { return typeof VideoEncoder === 'function' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, bitrate: 4e6, framerate: 30 })).supported === true; } catch { return false; }
-  })();
-  return mp4Probe;
+const probes = new Map();
+const supported = (w, h) => {
+  const key = `${w}x${h}`;
+  if (!probes.has(key)) probes.set(key, (async () => { try { return typeof VideoEncoder === 'function' && (await VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: w, height: h, bitrate: videoBitrate(w, h), framerate: 30 })).supported === true; } catch { return false; } })());
+  return probes.get(key);
+};
+/** which of the offered sizes this computer can encode as H.264 (a hardware or system encoder; not every build of the app has one): { 720: bool, 1080: bool } */
+export async function mp4Support(deck) {
+  const out = {};
+  for (const p of [720, 1080]) { const { width, height } = videoSize(deck.width, deck.height, p); out[p] = await supported(width, height); }
+  return out;
 }
+export const canMakeMp4 = async (deck) => Object.values(await mp4Support(deck)).some(Boolean);
 
 /** what the video window needs to know about each shown slide: its time, its transition, its builds */
 export function slideInfo(deck) {
@@ -26,28 +31,39 @@ export function slideInfo(deck) {
   }));
 }
 
-const bytesOf = (url) => { const bin = atob(url.slice(url.indexOf(',') + 1)); const out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
-/** the narration clip of each slide that has one (`::: media #narration … :::`, recorded while presenting); a clip that cannot be read is left out */
+/** the bytes of a data: URL, base64 or percent-encoded */
+const bytesOf = (url) => {
+  const i = url.indexOf(','); const head = url.slice(0, i), body = url.slice(i + 1);
+  const bin = /;base64$/i.test(head) ? atob(body) : decodeURIComponent(body);
+  const out = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k); return out;
+};
+/** the narration clip of each slide that has one (`::: media #narration … :::`, recorded while presenting). `skipped` counts clips that could not be read; the total is capped (an Error says so) */
 export async function narrationClips(deck, ctx, at) {
-  const out = [];
+  const clips = []; let skipped = 0, total = 0;
   for (const [slide, s] of deck.shown.entries()) {
     const o = (s.objects || []).find((x) => x.kind === 'media' && x.id === 'narration' && x.attrs?.src);
     if (!o) continue;
-    try { out.push({ slide, bytes: bytesOf(await ctx.dataUrl(o.attrs.src, at)) }); } catch { /* the slide keeps its own time and has no sound */ }
+    try {
+      const bytes = bytesOf(await ctx.dataUrl(o.attrs.src, at));
+      total += bytes.length;
+      if (total > MAX_NARRATION_BYTES) throw Object.assign(new Error(`The narration is over ${MAX_NARRATION_BYTES / 2 ** 20} MB in all, too much to put in a video.`), { fatal: true });
+      clips.push({ slide, bytes });
+    } catch (e) { if (e.fatal) throw e; skipped++; }
   }
-  return out;
+  return { clips, skipped };
 }
 
 /** The sheet. `run({ quality, onProgress, isCanceled })` does the export; this resolves with its result (the saved path, or null when it was canceled) and rejects with its error. */
-export function videoSheet({ format, deck, tr, run, cancel }) {
+export function videoSheet({ format, deck, tr, run, cancel, support = { 720: true, 1080: true } }) {
   const d = document.createElement('dialog');
   d.className = 'sheet sheet-small sl-video'; d.setAttribute('aria-labelledby', 'sl-video-title');
   const size = (p) => { const s = videoSize(deck.width, deck.height, p); return { w: s.width, h: s.height }; };
-  const opt = (p, on) => { const { w, h } = size(p); return `<label><input type="radio" name="sl-video-q" value="${p}"${on ? ' checked' : ''}> ${esc(tr(`slides.video-${p}`, { w, h }))}</label>`; };
+  const first = support[720] ? 720 : 1080;
+  const opt = (p) => { const { w, h } = size(p); const off = !support[p]; return `<label><input type="radio" name="sl-video-q" value="${p}"${p === first ? ' checked' : ''}${off ? ' disabled' : ''}> ${esc(tr(`slides.video-${p}`, { w, h }))}${off ? ` <span class="sl-video-why">${esc(tr('slides.video-size-unavailable'))}</span>` : ''}</label>`; };
   d.innerHTML = `<form method="dialog" class="prompt-form">
     <div class="sheet-head"><div><h2 id="sl-video-title">${esc(tr(format === 'mp4' ? 'slides.video-title-mp4' : 'slides.video-title-webm'))}</h2><p>${esc(tr('slides.video-intro'))}</p></div></div>
     <div class="sheet-body sl-video-body">
-      <fieldset class="field sl-video-opts"><legend>${esc(tr('slides.video-resolution'))}</legend>${opt(720, true)}${opt(1080, false)}</fieldset>
+      <fieldset class="field sl-video-opts"><legend>${esc(tr('slides.video-resolution'))}</legend>${opt(720)}${opt(1080)}</fieldset>
       <p class="sl-video-note">${esc(tr('slides.video-note'))}</p>
     </div>
     <div class="sheet-foot"><button class="btn" type="button" data-cancel>${esc(tr('app.cancel'))}</button><button class="btn btn-primary" type="submit" data-go>${esc(tr('slides.video-start'))}</button></div></form>`;

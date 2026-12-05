@@ -43,7 +43,7 @@ import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew } from './atomic.js';
 import { createVideoExport } from './video-export.js';
-import { videoSize, videoBitrate, FPS, MAX_SLIDES } from '../renderer/slides-video-timeline.js';
+import { videoSize, videoBitrate, FPS, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
 if (process.env.FOLIO_FAKE_AUDIO_FILE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.FOLIO_FAKE_AUDIO_FILE); // tests: the fake microphone speaks this wav
@@ -765,6 +765,7 @@ h('export:slides', async (rel, html, opts = {}) => {
 
 /* slides as video: MP4 or WebM, drawn frame by frame and encoded with WebCodecs in a hidden window of its own (video-export.js,
    renderer/video-render.js); nothing is downloaded. The file is written once, at the end, so a canceled export leaves nothing. */
+let videoJob = null;
 const videoExport = createVideoExport({ BrowserWindow, ipcMain, preloadPath: path.join(__dirname, 'video-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'video-render.html') });
 h('export:video', async (rel, html, opts = {}) => {
   const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
@@ -773,7 +774,7 @@ h('export:video', async (rel, html, opts = {}) => {
   if (count > MAX_SLIDES) throw new Error(`This deck shows ${count} slides; video exports at most ${MAX_SLIDES}. Hide some slides or export to PDF.`);
   const format = opts.format === 'mp4' ? 'mp4' : opts.format === 'webm' ? 'webm' : null;
   if (!format) throw new Error('Choose MP4 or WebM.');
-  if (videoExport.busy()) throw new Error('A video is already being made. Wait for it, or cancel it.');
+  if (videoJob || videoExport.busy()) throw new Error('A video is already being made. Wait for it, or cancel it.');
   const stem = path.basename(notes.resolve(String(rel ?? ''))).replace(/(\.slides)?\.\w+$/, '') || 'Slides'; // checked against the open folder, as for pictures
   const dev = !app.isPackaged && process.env.FOLIO_EXPORT_DIR;
   let target;
@@ -784,24 +785,36 @@ h('export:video', async (rel, html, opts = {}) => {
   }
   const size = videoSize(W, H, opts.quality === 1080 ? 1080 : 720);
   const bytes = (v) => (v instanceof Uint8Array && v.length && v.length <= 64 * 1024 * 1024 ? v : null);
+  const clips = (Array.isArray(opts.narration) ? opts.narration : []).flatMap((c) => (Number.isInteger(c?.slide) && c.slide >= 0 && c.slide < count && bytes(c.bytes) ? [{ slide: c.slide, bytes: c.bytes }] : []));
+  if (clips.reduce((n, c) => n + c.bytes.length, 0) > MAX_NARRATION_BYTES) throw new Error(`The narration is over ${MAX_NARRATION_BYTES / 2 ** 20} MB in all, too much to put in a video.`);
   const payload = {
     html: String(html), width: W, height: H, size, outWidth: size.width, outHeight: size.height, fps: FPS, format, bitrate: videoBitrate(size.width, size.height),
     slides: opts.slides.map((s) => ({ animations: Array.isArray(s?.animations) ? s.animations : [], objects: (Array.isArray(s?.objects) ? s.objects : []).map((o) => ({ id: String(o?.id ?? '') })), transition: { name: String(s?.transition?.name || 'none'), duration: num(s?.transition?.duration, 0, 10, 0.5) }, advance: s?.advance == null ? null : num(s.advance, 0, 3600, 3) })),
-    narration: (Array.isArray(opts.narration) ? opts.narration : []).flatMap((c) => (Number.isInteger(c?.slide) && c.slide >= 0 && c.slide < count && bytes(c.bytes) ? [{ slide: c.slide, bytes: c.bytes }] : [])),
+    narration: clips,
   };
-  let data;
-  try { data = await videoExport.run(payload, { onProgress: (n, total) => win?.webContents.send('export:video-progress', { n, total }) }); }
-  catch (e) { if (e.code === 'CANCELED') return null; throw e; }
-  if (dev) { // a test run never replaces a file: the next free name
-    for (let n = 1; ; n++) {
-      const file = n === 1 ? target : target.replace(/(\.\w+)$/, ` ${n}$1`);
-      try { await writeNew(file, data); target = file; break; } catch (e) { if (e.code !== 'EEXIST' || n > 999) throw e; }
-    }
-  } else await writeAtomic(target, data); // the save dialog already asked before replacing a file
+  const job = { canceled: false }; videoJob = job; // active until the file is in place, so Cancel works up to the last step
+  const host = win; const hostGone = () => { job.canceled = true; videoExport.cancel(); };
+  host?.once('closed', hostGone); // the window that asked is gone: nobody wants the video
+  let tmp;
+  try {
+    tmp = await videoExport.run(payload, {
+      target,
+      onProgress: (n, total) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) { try { win.webContents.send('export:video-progress', { n, total }); } catch { /* closing */ } } },
+    });
+    if (job.canceled) { await fs.rm(tmp, { force: true }).catch(() => {}); return null; }
+    if (dev) { // a test run never replaces a file: the next free name
+      for (let n = 1; ; n++) {
+        const file = n === 1 ? target : target.replace(/(\.\w+)$/, ` ${n}$1`);
+        try { await fs.link(tmp, file); target = file; break; } catch (e) { if (e.code !== 'EEXIST' || n > 999) throw e; }
+      }
+      await fs.rm(tmp, { force: true });
+    } else await fs.rename(tmp, target); // the save dialog already asked before replacing a file
+  } catch (e) { if (tmp) await fs.rm(tmp, { force: true }).catch(() => {}); if (e.code === 'CANCELED' || job.canceled) return null; throw e; }
+  finally { host?.removeListener('closed', hostGone); if (videoJob === job) videoJob = null; }
   if (!dev) shell.showItemInFolder(target);
   return target;
 });
-h('export:video-cancel', () => { videoExport.cancel(); return true; });
+h('export:video-cancel', () => { if (videoJob) videoJob.canceled = true; videoExport.cancel(); return true; });
 
 /* ---------------- renderer round-trips for app-only tools ---------------- */
 const pending = new Map();

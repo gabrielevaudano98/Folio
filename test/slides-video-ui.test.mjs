@@ -47,6 +47,11 @@ const steps = [
   { js: "Promise.all(['../x.slides.md', '..\\\\x.slides.md'].map((p) => window.folio.exportVideo(p, '<section class=slide></section>', { format: 'webm', count: 1, slides: [{}] }).then((r) => 'ok ' + r, () => 'refused')))", log: true, wait: 4000 },
   { js: "window.folio.exportVideo('Deck.slides.md', '<p></p>', { format: 'webm', count: 0, slides: [] }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 300 },
   { js: "window.folio.exportVideo('Deck.slides.md', '<p></p>', { format: 'avi', count: 1, slides: [{}] }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 300 },
+  { js: "document.querySelector('[data-sl=\"export\"]').click();1", wait: 700 },
+  { js: "[...document.querySelectorAll('#menu .menu-item')].map((b) => [b.textContent.trim(), b.disabled])", log: true, wait: 100 },
+  { js: "document.querySelector('#menu').hidePopover();window.__folioRun('export-mp4');1", wait: 800 },
+  { js: "[!!document.querySelector('.sl-video'), document.body.textContent.includes('needs an H.264 encoder')]", log: true, wait: 100 },
+  { js: "document.querySelector('.sl-video [data-cancel]')?.click();1", wait: 200 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -91,6 +96,7 @@ child.on('close', () => {
   const logs = log.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nslides export (video)');
   assert.deepEqual(logs.at(-1), [], log.slice(-3000));
+  assert.equal(fs.readdirSync(out).filter((f) => f.endsWith('.folio-part')).length, 0, 'no temporary file is left behind');
   assert.deepEqual(logs[0], [true, 'Export as a WebM video', [true, false]], 'the sheet opens with 720p chosen');
   assert.deepEqual(logs[1], [false, true], 'the sheet closes and a toast says the video is done');
   const mp4 = logs[2] === true; if (mp4) assert.deepEqual(logs[3], [false, true]);
@@ -99,6 +105,11 @@ child.on('close', () => {
   assert.equal(logs[4], false, 'canceling closes the sheet'); assert.deepEqual(logs[5], [false, true]);
   assert.equal(logs[6][0], 'refused', 'a path outside the open folder is refused'); assert(logs[6][1] === 'refused' || path.dirname(logs[6][1].slice(3)) === out);
   assert.match(logs[7], /no shown slides/); assert.match(logs[8], /Choose MP4 or WebM/);
+  const menu = logs.at(-3), palette = logs.at(-2);
+  const item = menu.find(([t]) => /Video \(MP4\)/.test(t)); assert(item, `the menu offers MP4: ${JSON.stringify(menu)}`);
+  assert.equal(menu.find(([t]) => /Video \(WebM\)/.test(t))?.[1], false, 'WebM is always offered');
+  if (mp4) { assert.equal(item[1], false, 'MP4 is enabled where H.264 encodes'); assert.deepEqual(palette, [true, false]); }
+  else { assert.equal(item[1], true, 'MP4 is disabled where H.264 does not encode'); assert.match(item[0], /not available on this computer/, 'and says why'); assert.deepEqual(palette, [false, true], 'the palette command gives the reason instead of starting'); }
   console.log('  ✓ the sheet opens on 720p, closes when done, and cancel closes it and writes nothing; the file name goes through the open-folder check');
 
   const webm = fs.readFileSync(path.join(out, 'Deck.webm')); const w = webmInfo(webm);
