@@ -177,7 +177,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to undo a turn.');
     const del = CHAT_TOOLS.find((t) => t.name === 'delete_path');
     return turns.undo(cur.id, indexes, {
-      put: (p, content, exists) => same() ?? backend.call(exists ? 'write_note' : 'create_note', { path: p, content }, { client: CLIENT }),
+      put: async (p, content, exists) => { same(); return backend.call(exists ? 'write_note' : 'create_note', { path: p, content }, { client: CLIENT }); },
       drop: async (p) => { same(); assertUnlocked(del, { path: p }, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace }); guardAsset(p); await trash(p); },
     }, pin);
   }
