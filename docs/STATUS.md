@@ -70,6 +70,12 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
 
 Work that exists in code but is not on `main`. Nothing here ships until it is merged.
 
+### Slides: background removal (#95)
+
+[PR #318](https://github.com/gabrielevaudano98/folio/pull/318): "Remove background" in the picture panel. U2-Netp (Apache-2.0, 4.6 MB) and
+onnxruntime-web 1.22.0 (MIT, 20 MB) download only after the person confirms (pinned URL, SHA-256, size shown), through the shared installer;
+inference runs in a utilityProcess. Tested with fakes only: the real model path has never been executed.
+
 ### Pages: the Notion gap
 
 The plan lives in the Folio project notes (`NOTION-GAP-PLAN.md`, `NOTION-EXECUTION-PLAN.md`). The stack is **merged**:
@@ -157,7 +163,7 @@ Each is an open issue with its milestone. The ones that matter most for a first 
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
 - Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), background removal
-  ([#95](https://github.com/gabrielevaudano98/folio/issues/95): built, U2-Netp + ONNX Runtime Web after consent; the real model path awaits a manual check), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
+  ([#95](https://github.com/gabrielevaudano98/folio/issues/95)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
   video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97); PNG per slide and animated GIF are done; MP4/WebM with
   transitions waits for the consented video tools).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
@@ -172,6 +178,7 @@ Things an agent cannot do from a cloud machine.
 
 | What | Who | Why it blocks | Issue |
 |---|---|---|---|
+| Run background removal on real pictures (download, transparent PNG in `.asset/`, original untouched, packaged Windows and macOS builds) | Maintainer | No agent has run the real U2-Netp and onnxruntime-web path; CI uses fakes | [#95](https://github.com/gabrielevaudano98/folio/issues/95) |
 | Record a real one-hour Teams call on Windows with headphones and read `worker_peak_mb`, `app_peak_mb`, `transcription_speed` from the note | Maintainer | The recorder's go/no-go gates and the Whisper vs Parakeet choice | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Turn on *Offer to record when a call starts* and join a call | Maintainer | Call detection is tested only with sample data | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Buy or set up signing (Apple Developer ID, a Windows route such as Azure Trusted Signing) and add the secrets | Maintainer | Unsigned builds warn on first open | [#3](https://github.com/gabrielevaudano98/folio/issues/3), [#4](https://github.com/gabrielevaudano98/folio/issues/4) |

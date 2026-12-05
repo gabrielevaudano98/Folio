@@ -5,7 +5,7 @@ import { t as tr } from './i18n.js';
 import { toInput, toMask, applyMask } from './matting-core.js';
 
 const MB = (n) => `${Math.max(1, Math.round(n / 2 ** 20))} MB`;
-const MAX_SIDE = 2048;
+const MAX_SIDE = 16384; // the saved picture keeps its own size; only the model's input is 320 x 320
 
 /** @returns {Promise<string|null>} the new picture's path relative to the note, or null when the person declined */
 export async function removeBackground(ctx, src, name = 'picture') {
@@ -21,7 +21,8 @@ export async function removeBackground(ctx, src, name = 'picture') {
   }
   const blob = await (await fetch(await ctx.dataUrl(src))).blob();
   const bmp = await createImageBitmap(blob);
-  const k = Math.min(1, MAX_SIDE / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), h = Math.max(1, Math.round(bmp.height * k));
+  if (Math.max(bmp.width, bmp.height) > MAX_SIDE) throw new Error(tr('slides.matting-failed'));
+  const w = bmp.width, h = bmp.height;
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, w, h); bmp.close?.();
   const img = g.getImageData(0, 0, w, h);

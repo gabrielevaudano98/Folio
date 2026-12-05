@@ -30,13 +30,13 @@ function tar(entries) {
     const f = COMPONENTS[id].files[0];
     assert.match(f.url, /^https:\/\//); assert.match(f.sha256, /^[0-9a-f]{64}$/); assert.ok(f.bytes > 0 && COMPONENTS[id].license);
   }
-  assert.ok(keepOrtFile('dist/ort.node.min.js') && !keepOrtFile('dist/ort.min.js.map') && !keepOrtFile('dist/ort-wasm-simd-threaded.jsep.wasm'));
+  assert.ok(keepOrtFile('dist/ort.wasm.min.js') && !keepOrtFile('dist/ort.min.js.map') && !keepOrtFile('dist/ort-wasm-simd-threaded.jsep.wasm'));
   console.log('  ✓ both components are pinned (https, SHA-256, size, licence); only the Node WASM files of the runtime are kept');
 }
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-matting-'));
 const model = crypto.randomBytes(5000);
-const rt = tar([{ name: 'package/package.json', data: '{}' }, { name: 'package/dist/ort.node.min.js', data: 'x' }, { name: 'package/dist/ort.min.js.map', data: 'no' }]);
+const rt = tar([{ name: 'package/package.json', data: '{}' }, { name: 'package/dist/ort.wasm.min.js', data: 'x' }, { name: 'package/dist/ort.min.js.map', data: 'no' }]);
 const comps = {
   'onnx-runtime-web': { ...COMPONENTS['onnx-runtime-web'], files: [{ ...COMPONENTS['onnx-runtime-web'].files[0], url: 'https://test.invalid/rt.tgz', sha256: sha(rt), bytes: rt.length }] },
   'u2netp-matting': { ...COMPONENTS['u2netp-matting'], files: [{ ...COMPONENTS['u2netp-matting'].files[0], url: 'https://test.invalid/m.onnx', sha256: sha(model), bytes: model.length }] },
@@ -63,7 +63,7 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
 {
   const after = await handlers['matting:install'](true);
   assert.equal(after.ready, true); assert.deepEqual(fetched, ['https://test.invalid/rt.tgz', 'https://test.invalid/m.onnx']);
-  assert.ok((await fs.stat(path.join(installer.pathOf('onnx-runtime-web'), 'ort', 'dist', 'ort.node.min.js'))).isFile());
+  assert.ok((await fs.stat(path.join(installer.pathOf('onnx-runtime-web'), 'ort', 'dist', 'ort.wasm.min.js'))).isFile());
   await assert.rejects(fs.stat(path.join(installer.pathOf('onnx-runtime-web'), 'ort', 'dist', 'ort.min.js.map')), 'unneeded files are not written');
   assert.equal((await fs.readFile(path.join(installer.pathOf('u2netp-matting'), 'u2netp.onnx'))).equals(model), true);
   console.log('  ✓ with consent both parts download, verify and unpack through the shared installer');
@@ -71,7 +71,7 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
 {
   const bad = createInstaller({ root: path.join(root, 'bad'), platformKey: 'linux-x64', fetch: async () => ({ status: 200, body: (async function* () { yield Buffer.alloc(model.length, 1); })() }), components: { ...comps, 'u2netp-matting': comps['u2netp-matting'], 'onnx-runtime-web': { ...comps['onnx-runtime-web'], files: [{ ...comps['onnx-runtime-web'].files[0], sha256: sha(rt), bytes: model.length }] } } });
   await assert.rejects(bad.install(['onnx-runtime-web']), /checksum/);
-  assert.equal((await bad.status('onnx-runtime-web')).state !== 'ready', true);
+  assert.equal((await bad.status('onnx-runtime-web')).state, 'not-installed', 'the bad file is gone, so there is nothing to resume');
   console.log('  ✓ a download that does not match its SHA-256 is deleted and refused');
 }
 {
@@ -98,6 +98,7 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
   assert.ok(inp[0] > 0 && inp[SIZE * SIZE] < 0, 'red channel is high on the left, green is low');
   assert.ok(inp[SIZE - 1] < inp[0], 'the right side has no red');
   const raw = new Float32Array(SIZE * SIZE); for (let y = 0; y < SIZE; y++) for (let x = 0; x < SIZE; x++) raw[y * SIZE + x] = x < SIZE / 2 ? -3 : 7;
+  assert.throws(() => toMask(new Float32Array(10)), /wrong size/); assert.throws(() => toMask(Float32Array.from({ length: SIZE * SIZE }, (_, i) => (i === 5 ? NaN : 0))), /unusable/);
   const mask = toMask(raw); assert.equal(mask[0], 0); assert.equal(mask[SIZE - 1], 255);
   assert.equal(toMask(new Float32Array(SIZE * SIZE))[0], 0, 'a flat answer does not divide by zero');
   const out = applyMask(px, w, h, mask);

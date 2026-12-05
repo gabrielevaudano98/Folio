@@ -981,7 +981,14 @@ export function mountSlides(host, ctx) {
     if (act === 'replace') { const src = await ctx.pickImage?.(); if (src) editChunk2((c) => replaceImageSrc(c, i, src)); }
     if (act === 'matting') {
       b.disabled = true;
-      try { const out = await removeBackground(ctx, o.src, String(o.src || 'picture').split('/').pop()); if (out) { editChunk2((c) => replaceImageSrc(c, i, out)); ctx.toast(tr('slides.matting-done')); } }
+      const at = { path: ctx.getPath?.(), cur, deck, src: o.src, i }; // the work takes a while: the result applies only if this very picture is still selected
+      try {
+        const out = await removeBackground(ctx, o.src, String(o.src || 'picture').split('/').pop());
+        if (out) {
+          const same = ctx.getPath?.() === at.path && cur === at.cur && objsNow()[at.i]?.src === at.src;
+          if (same) { editChunk2((c) => replaceImageSrc(c, at.i, out)); ctx.toast(tr('slides.matting-done')); } else ctx.toast(tr('slides.matting-moved'));
+        }
+      }
       catch (e) { ctx.toast(e.message, { kind: 'error' }); } finally { b.disabled = false; }
     }
     if (act === 'natural') {

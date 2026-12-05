@@ -12,6 +12,11 @@ export function createMatting({ installer, h, utilityProcess, workerPath, send =
   let child = null, seq = 0, idle = null;
   const pending = new Map();
   const stop = () => { clearTimeout(idle); child?.kill(); child = null; };
+  /** stops the engine and waits until it has exited, so its files are not in use when they are removed */
+  async function stopAndWait() {
+    const c = child; if (!c) return;
+    await new Promise((resolve) => { const t = setTimeout(resolve, 5000); c.once?.('exit', () => { clearTimeout(t); resolve(); }); stop(); });
+  }
   function start() {
     if (child) return child;
     const opts = { ortDir: path.join(installer.pathOf('onnx-runtime-web'), 'ort'), modelPath: path.join(installer.pathOf('u2netp-matting'), 'u2netp.onnx') };
@@ -57,7 +62,7 @@ export function createMatting({ installer, h, utilityProcess, workerPath, send =
     });
     return new Float32Array(out);
   }
-  async function remove() { stop(); for (const id of MATTING_IDS) await installer.uninstall(id); return state(); }
+  async function remove() { await stopAndWait(); for (const id of MATTING_IDS) await installer.uninstall(id); return state(); }
 
   h('matting:state', state);
   h('matting:install', (consent) => install(consent));

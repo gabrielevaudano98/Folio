@@ -3,15 +3,18 @@
 // It never reads a picture or any file but the two it is given: the window sends the model's input as numbers.
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const cfg = JSON.parse(process.env.FOLIO_MATTING || '{}');
-let session = null;
-async function load() {
-  if (session) return session;
-  const ort = createRequire(path.join(cfg.ortDir, 'dist', 'x.js'))(path.join(cfg.ortDir, 'dist', 'ort.node.min.js'));
-  ort.env.wasm.numThreads = 1;
-  session = { ort, s: await ort.InferenceSession.create(cfg.modelPath, { executionProviders: ['wasm'] }) };
-  return session;
+let loading = null; // one load at a time: calls that arrive while it runs share it
+function load() {
+  return (loading ||= (async () => {
+    const dist = path.join(cfg.ortDir, 'dist');
+    const ort = createRequire(path.join(dist, 'x.js'))(path.join(dist, 'ort.wasm.min.js')); // self-contained, no other package needed
+    ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = false;
+    ort.env.wasm.wasmPaths = pathToFileURL(dist + path.sep).href;
+    return { ort, s: await ort.InferenceSession.create(cfg.modelPath, { executionProviders: ['wasm'] }) };
+  })().catch((e) => { loading = null; throw e; }));
 }
 process.parentPort.on('message', async ({ data }) => {
   const { id, input } = data || {};

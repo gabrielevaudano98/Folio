@@ -4,15 +4,22 @@
 export const SIZE = 320;
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 
-/** RGBA pixels (any size) → Float32 CHW input [1,3,320,320], nearest-neighbour resize, ImageNet normalisation (as rembg does) */
+/** RGBA pixels (any size) → Float32 CHW input [1,3,320,320]: area-average resize (box filter), ImageNet normalisation (as rembg does) */
 export function toInput(rgba, w, h, size = SIZE) {
   const out = new Float32Array(3 * size * size);
   let max = 1; // rembg divides by the largest value of the picture
   for (let i = 0; i < rgba.length; i += 4) max = Math.max(max, rgba[i], rgba[i + 1], rgba[i + 2]);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const sx = Math.min(w - 1, Math.floor((x + 0.5) * w / size)), sy = Math.min(h - 1, Math.floor((y + 0.5) * h / size));
-    const p = (sy * w + sx) * 4;
-    for (let c = 0; c < 3; c++) out[c * size * size + y * size + x] = (rgba[p + c] / max - MEAN[c]) / STD[c];
+  for (let y = 0; y < size; y++) {
+    const y0 = Math.min(h - 1, Math.floor(y * h / size)), y1 = Math.max(y0 + 1, Math.min(h, Math.ceil((y + 1) * h / size)));
+    for (let x = 0; x < size; x++) {
+      const x0 = Math.min(w - 1, Math.floor(x * w / size)), x1 = Math.max(x0 + 1, Math.min(w, Math.ceil((x + 1) * w / size)));
+      const n = (y1 - y0) * (x1 - x0);
+      for (let c = 0; c < 3; c++) {
+        let sum = 0;
+        for (let sy = y0; sy < y1; sy++) for (let sx = x0; sx < x1; sx++) sum += rgba[(sy * w + sx) * 4 + c];
+        out[c * size * size + y * size + x] = (sum / n / max - MEAN[c]) / STD[c];
+      }
+    }
   }
   return out;
 }
@@ -20,7 +27,8 @@ export function toInput(rgba, w, h, size = SIZE) {
 /** the model's first output (size x size floats) → 0..255 bytes, stretched between its lowest and highest value */
 export function toMask(values, size = SIZE) {
   const n = size * size; let lo = Infinity, hi = -Infinity;
-  for (let i = 0; i < n; i++) { const v = values[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+  if (!values || values.length < n) throw new Error('The model gave an answer of the wrong size.');
+  for (let i = 0; i < n; i++) { const v = values[i]; if (!Number.isFinite(v)) throw new Error('The model gave an unusable answer.'); if (v < lo) lo = v; if (v > hi) hi = v; }
   const span = hi - lo || 1, out = new Uint8Array(n);
   for (let i = 0; i < n; i++) out[i] = Math.round(((values[i] - lo) / span) * 255);
   return out;

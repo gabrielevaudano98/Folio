@@ -1534,6 +1534,7 @@ export default {
   'slides.matting-downloading': 'Downloading the background removal model…',
   'slides.matting-not-ready': 'The model did not finish downloading. Try again.',
   'slides.matting-failed': 'The picture could not be saved.',
+  'slides.matting-moved': 'The picture changed while the background was being removed, so nothing was replaced. The new picture is in the note\'s .asset folder.',
   'slides.matting-done': 'Background removed. The original picture is unchanged.',
   'slides.reset-size': 'Reset size',
   'slides.resolve': 'Resolve',

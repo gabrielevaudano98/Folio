@@ -19,9 +19,9 @@ export function keepLlamaFile(name) {
   return /\.dll$/i.test(base) || /\.so(\.\d+)*$/.test(base);
 }
 
-/** which files of the onnxruntime-web package the picture engine loads (its WASM build for Node) */
+/** which files of the onnxruntime-web package the picture engine loads (`ort.wasm.min.js` is one self-contained file, checked by reading it: it requires nothing; the loader and the .wasm sit beside it) */
 export function keepOrtFile(name) {
-  return ['package.json', 'dist/ort.node.min.js', 'dist/ort-wasm-simd-threaded.mjs', 'dist/ort-wasm-simd-threaded.wasm'].includes(name);
+  return ['package.json', 'dist/ort.wasm.min.js', 'dist/ort-wasm-simd-threaded.mjs', 'dist/ort-wasm-simd-threaded.wasm'].includes(name);
 }
 
 /**
