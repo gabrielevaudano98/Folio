@@ -1518,6 +1518,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     // the header alone on its line: D2's `classDiagram: Foo` is not Mermaid
     const { detectDiagram } = await import('../src/renderer/board-formats.js');
     assert.notEqual(detectDiagram('classDiagram: Foo\n'), 'mermaid'); assert.equal(detectDiagram('classDiagram\n  A --> B\n'), 'mermaid');
+    assert.equal(detectDiagram('stateDiagram-v2\n  A --> B\n'), 'mermaid'); assert.notEqual(detectDiagram('erDiagram-v2\n'), 'mermaid', 'only class and state headers take -v2');
     const { isMermaidFlowchart } = await import('../src/renderer/board-mermaid.js');
     assert.equal(isMermaidFlowchart('erDiagram: notes'), false); assert.equal(isMermaidFlowchart('erDiagram\n  A ||--o{ B : x'), true);
   }
