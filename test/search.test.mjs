@@ -219,6 +219,9 @@ ok(`main: 1,502 notes searched by content (first pass ${cold} ms, then ${warm} m
   const e = previewSlice(emo, '', 1001); assert.equal(e.length, 1000); assert.ok(!/[\ud800-\udbff]$/.test(e));
   const dotted = 'İ'.repeat(3000) + ' needle ' + 'x'.repeat(3000);
   assert.ok(previewSlice(dotted, 'needle', 1000).includes('needle'));
+  // a term matchContent finds (İ lowercases to i + combining dot) is the one the preview centres on
+  const ist = 'İ'.repeat(2000) + '\n\n' + 'word '.repeat(1500) + 'İstanbul ' + 'word '.repeat(1500), term = 'İstanbul'.toLowerCase();
+  assert.ok(matchContent(ist, [term])); assert.ok(previewSlice(ist, term, 1000).includes('İstanbul'), 'same matcher as matchContent');
   // ``` with a backtick in its info string is not a fence, so it does not swallow the blank lines after it
   const notFence = '```not `a` fence\n\n' + Array.from({ length: 50 }, (_, i) => `para ${i} ` + 'w '.repeat(40)).join('\n\n');
   { const n = previewSlice(notFence, '', 1000); assert.ok(n.length < 1000 && !n.endsWith('```\n'), 'cut at a paragraph break, no fence added'); }

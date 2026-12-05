@@ -176,8 +176,11 @@ export function previewSlice(text, q, max = PREVIEW_MAX) {
   }
   const before = (pos) => { let b = 0; for (const x of breaks) { if (x > pos) break; b = x; } return b; };
   const fenceBefore = (pos) => { let open = null; for (const [o, f] of fences) { if (o >= pos) break; open = f; } return open; };
-  // searched on the text itself, not a lowercased copy: lowercasing can change lengths and shift every offset
-  const hit = q ? text.search(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')) : -1;
+  // the same matcher as matchContent (indexOf on the lowercased text), mapped back to an offset in the text itself:
+  // lowercasing can change lengths (İ becomes two code units) and shift every offset after it
+  const low = text.toLowerCase(), li = q ? low.indexOf(q.toLowerCase()) : -1;
+  let hit = li;
+  if (li > 0 && low.length !== text.length) { let n = 0; hit = 0; for (const ch of text) { if (n >= li) break; n += ch.toLowerCase().length; hit += ch.length; } }
   const need = hit < 0 ? 0 : hit + q.length; // the slice must reach past the match
   // the end: the last break in reach, or (none past the match: one long code block) a hard cut with its fence closed
   const sliceFrom = (at, head = '') => {
