@@ -49,7 +49,7 @@ assert(files.get('new.sheet.md').includes('## First'));
 await assert.rejects(run('add_sheet', { path: 's.sheet.md', name: 'costs' }), /already exists/);
 ok('add_sheet appends or creates; duplicate names and bad addresses are refused');
 await assert.rejects(run('set_cells', { path: 'x.md', cells: { A1: 1 } }), /\.sheet\.md/);
-const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions'];
+const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions', 'get_frames'];
 assert.deepEqual(BOARD_SHEET_TOOLS.filter((t) => !t.write).map((t) => t.name).sort(), [...readers].sort());
 assert(BOARD_SHEET_TOOLS.filter((t) => t.write).every((t) => t.annotations.readOnlyHint === false));
 ok('the tools refuse other file types and every write tool is marked as writing');
@@ -186,6 +186,42 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   assert.equal(fb.shapes.filter((s) => s.shape === 'swimlane').length, 3); const laneId = Object.fromEntries(fb.shapes.filter((s) => s.shape === 'swimlane').map((s) => [s.label, s.id]));
   for (const s of steps) assert.equal(fb.shapes.find((x) => x.id === s.id).in, laneId[s.lane], `${s.id} is in lane ${s.lane}`);
   ok('create_flow lays out 12 steps in 3 swimlanes with no overlaps and every step inside its lane');
+}
+{
+  // align, distribute, tidy, layout; frames
+  files.set('al.board.md', '# Al\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\nl: rect "Locked" {locked: true}\nz: rect "Unplaced"\n```\n\n<!-- board-view\na @40,40 120x60\nb @300,77 120x60\nc @700,123 120x60\nl @40,400 120x60 locked\n-->\n');
+  const shapes = async () => Object.fromEntries((await run('get_board', { path: 'al.board.md' })).shapes.map((s) => [s.id, s]));
+  await run('align_shapes', { path: 'al.board.md', ids: ['a', 'b', 'c'], to: 'top' });
+  let s = await shapes(); assert.deepEqual([s.a.y, s.b.y, s.c.y], [40, 40, 40]);
+  await run('distribute_shapes', { path: 'al.board.md', ids: ['c', 'a', 'b'] });
+  s = await shapes(); assert.deepEqual([s.a.x, s.b.x, s.c.x], [40, 370, 700], 'even gaps inside the span');
+  await run('distribute_shapes', { path: 'al.board.md', ids: ['a', 'b', 'c'], axis: 'horizontal', gap: 25 });
+  s = await shapes(); assert.deepEqual([s.a.x, s.b.x, s.c.x], [40, 185, 330], 'the gap kept exactly');
+  await assert.rejects(run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'distribute', ids: ['a', 'b'], gap: -5 }] }), /0 or more/);
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'resize', id: 'b', w: 130 }, { op: 'align', ids: ['a', 'b'], to: 'center' }] });
+  s = await shapes(); assert.equal(s.a.x + s.a.w / 2, s.b.x + s.b.w / 2, 'one shared centre');
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'resize', id: 'b', w: 120 }, { op: 'move', id: 'a', x: 40, y: 40 }, { op: 'move', id: 'b', x: 180, y: 40 }] });
+  await assert.rejects(run('align_shapes', { path: 'al.board.md', ids: ['a', 'l'], to: 'left' }), /locked/i);
+  await assert.rejects(run('align_shapes', { path: 'al.board.md', ids: ['a', 'z'], to: 'left' }), /no position yet/);
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'move', id: 'b', x: 183, y: 47 }, { op: 'move', id: 'c', x: 324, y: 35 }] });
+  await run('tidy_board', { path: 'al.board.md' });
+  s = await shapes(); assert.deepEqual([s.b.x, s.b.y, s.c.x, s.c.y], [180, 40, 320, 40], 'snapped to the grid, nearly-aligned rows lined up');
+  assert.equal(s.l.y, 400, 'a locked shape stays');
+  await run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', label: 'Step 1', ids: ['a', 'b'] }, { id: 'f2', ids: ['c'] }] });
+  const fr = (await run('get_frames', { path: 'al.board.md' })).frames;
+  assert.deepEqual(fr.map((f) => [f.id, f.label, f.ids]), [['f1', 'Step 1', ['a', 'b']], ['f2', 'f2', ['c']]]);
+  s = await shapes(); assert.deepEqual([s.a.x, s.a.y, s.b.x, s.b.y, s.c.x, s.c.y], [40, 40, 180, 40, 320, 40], 'shapes keep their places');
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', ids: ['a'] }, { id: 'f1', ids: ['b'] }] }), /listed twice/);
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', ids: ['f2'] }, { id: 'f2', ids: ['c'] }] }), /separate set_frames call/);
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'move', id: 'z', x: 6000, y: 40 }] });
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f3', ids: ['a', 'z'] }] }), /too far apart/);
+  await run('set_frames', { path: 'al.board.md', frames: [{ id: 'f2', ids: ['c', 'b'] }] });
+  const f2 = (await run('get_frames', { path: 'al.board.md' })).frames.find((f) => f.id === 'f2').box; assert.ok(f2[0] <= 160 && f2[0] + f2[2] >= 440, `an existing frame grows to hold a new member: ${f2}`);
+  const f1 = fr[0].box; assert.ok(f1[0] <= 40 && f1[1] <= 40 && f1[0] + f1[2] >= 300 && f1[1] + f1[3] >= 100, `the new frame holds its shapes: ${f1}`);
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', ids: ['a'] }, { id: 'f2', ids: ['a'] }] }), /named in frames f1 and f2/);
+  await run('layout_board', { path: 'al.board.md', engine: 'grid' });
+  s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'everything placed and pinned'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays');
+  ok('align_shapes, distribute_shapes, tidy_board and layout_board place shapes; set_frames and get_frames group them into frames');
 }
 // Mermaid in and out through MCP
 const imp = await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
