@@ -54,6 +54,10 @@ assert.deepEqual([d.W, d.H, d.loop, d.frames.length, yields], [W, H, 0, 2, 2]);
 assert.deepEqual(d.frames.map((f) => f.delay), [250, 2]);
 assert.deepEqual(d.frames[0].rgb, noisy); assert.deepEqual(d.frames[1].rgb, flat);
 console.log('  ✓ frames decode to the exact pixels (200 colours of noise, past the 4096-code dictionary reset), delays in 1/100 s, loops forever');
+async function* lazy() { yield { pixels: rgba(flat), delay: 1 }; yield { pixels: rgba(noisy), delay: 2 }; }
+const lz = decode(await encodeGif({ width: W, height: H, frames: lazy() }));
+assert.deepEqual([lz.frames.length, lz.frames[1].rgb], [2, noisy]);
+console.log('  ✓ frames can come one at a time from an async iterable (captured and encoded one by one)');
 const bg = decode(await encodeGif({ width: W, height: H, bgra: true, frames: [{ pixels: rgba(flat, true), delay: 1 }] }));
 assert.deepEqual(bg.frames[0].rgb, flat);
 const many = Array.from({ length: W * H }, (_, i) => [i % 256, (i >> 8) % 256, (i * 7) % 256]);

@@ -1630,6 +1630,7 @@ export default {
   'dlg.images': 'Images',
   'dlg.import-a-document': 'Import a document',
   'dlg.import-templates': 'Import templates',
+  'dlg.export-pictures': 'Export pictures',
   'dlg.insert-a-pdf': 'Insert a PDF',
   'dlg.insert-a-video': 'Insert a video',
   'dlg.insert-audio': 'Insert audio',

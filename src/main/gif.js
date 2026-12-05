@@ -61,14 +61,14 @@ function lzw(index, out) {
 }
 
 /**
- * frames: [{ pixels (RGBA, or BGRA with bgra), delay (seconds) }], all width × height.
+ * frames: [{ pixels (RGBA, or BGRA with bgra), delay (seconds, 0.02 to 655) }], all width × height, as an array or an async iterable.
  * Returns the GIF as a Buffer. onFrame (awaited after each frame) lets the caller keep the process responsive.
  */
 export async function encodeGif({ width, height, frames, bgra = false, onFrame = null }) {
   const out = new Bytes();
   out.text('GIF89a'); out.word(width); out.word(height); out.byte(0); out.byte(0); out.byte(0);
   out.byte(0x21); out.byte(0xff); out.byte(11); out.text('NETSCAPE2.0'); out.byte(3); out.byte(1); out.word(0); out.byte(0); // loop forever
-  for (const f of frames) {
+  for await (const f of frames) { // an array, or an async iterable that captures frames one at a time
     const { palette, index } = quantize(f.pixels, bgra);
     const cs = Math.max(2, Math.min(65535, Math.round((f.delay ?? 3) * 100)));
     out.byte(0x21); out.byte(0xf9); out.byte(4); out.byte(0x04); out.word(cs); out.byte(0); out.byte(0); // keep the frame, delay in 1/100 s

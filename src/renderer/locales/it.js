@@ -1626,6 +1626,7 @@ export default {
   'dlg.images': 'Immagini',
   'dlg.import-a-document': 'Importa un documento',
   'dlg.import-templates': 'Importa modelli',
+  'dlg.export-pictures': 'Esporta immagini',
   'dlg.insert-a-pdf': 'Inserisci un PDF',
   'dlg.insert-a-video': 'Inserisci un video',
   'dlg.insert-audio': 'Inserisci un audio',
