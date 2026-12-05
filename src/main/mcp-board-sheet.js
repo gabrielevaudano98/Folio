@@ -527,7 +527,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         for (let k = 0; p && k < 64; k++) {
           const ph = have.get(p); if (!ph || !CONTAINERS.includes(ph.shape)) break;
           const cur = finals.get(p) || (!ph.auto && ph.x != null ? [ph.x, ph.y, ph.x + ph.w, ph.y + ph.h] : null);
-          if (!cur) break; // an unplaced container is laid out around what it holds
+          if (!cur) { p = ph.parent; continue; } // an unplaced container is laid out around what it holds; the ones above it still grow
           const u = [Math.min(cur[0], child[0] - 20), Math.min(cur[1], child[1] - 40), Math.max(cur[2], child[2] + 20), Math.max(cur[3], child[3] + 20)];
           if (u.every((v, i) => v === cur[i])) break;
           if (ph.locked) throw new Error(`${p} is locked and cannot grow to hold frame ${id}`);

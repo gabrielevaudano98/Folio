@@ -10,6 +10,8 @@ import { findRefs, resolveTarget } from '../renderer/refs-syntax.js';
 import { parseBoardDoc, boardModel } from '../renderer/board-doc.js';
 
 const lineAt = (text, at) => text.slice(0, at).split('\n').length;
+// a real date ([[2026-11-23]]) is a daily note made when first opened; 2026-02-30 is no date, so an ordinary link
+const isDayRef = (t) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(t).trim()); if (!m) return false; const d = new Date(0); d.setUTCFullYear(+m[1], +m[2] - 1, +m[3]); return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3]; };
 const lineOf = (n) => n.src?.code?.[0] || 0;
 
 /**
@@ -94,7 +96,8 @@ const boardIds = (text) => { const m = boardModel(parseBoardDoc(text)); return n
  * readText(rel): its text. Outbound links (to a page, a heading of it, a sheet of a workbook, a shape of another board),
  * inbound links naming a shape this board does not have, and source paths.
  */
-export async function boardConsistency(root, boardRel, files, readText, clock = () => createClock(root)) {
+export async function boardConsistency(root, boardRelIn, files, readText, clock = () => createClock(root)) {
+  const boardRel = path.posix.normalize(String(boardRelIn).replace(/\\/g, '/')).replace(/^\.\//, ''); // ./Arch.board.md is Arch.board.md
   const text = await readText(boardRel), model = boardModel(parseBoardDoc(text)), issues = [];
   const cache = new Map(); const textOf = async (p) => { if (!cache.has(p)) cache.set(p, await readText(p).catch(() => '')); return cache.get(p); };
   // the file's prose, and what its shapes say (labels, member lines, data): the code block is skipped by findRefs
@@ -102,14 +105,14 @@ export async function boardConsistency(root, boardRel, files, readText, clock = 
   for (const n of model.nodes) for (const s of [n.label, ...(n.body || []), ...Object.values(n.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: lineOf(n) });
   for (const e of model.edges) for (const s of [e.label, ...Object.values(e.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: e.src?.code?.[0] || 0 });
   for (const r of refs) {
-    if (!r.target || /^\d{4}-\d{2}-\d{2}$/.test(String(r.target).trim())) continue;
+    if (!r.target || isDayRef(r.target)) continue;
     const at = { path: boardRel, line: r.line, severity: 'error' };
     const to = resolveTarget(r.target, files, boardRel);
     if (!to) { issues.push({ ...at, code: 'broken-link', message: `${r.raw} points at a document that is not there` }); continue; }
     if (!r.part || r.part.startsWith('^')) continue;
     const t = await textOf(to);
     if (/\.board\.md$/i.test(to)) { if (!boardIds(t).has(r.part)) issues.push({ ...at, code: 'missing-shape', message: `${r.raw}: ${to} has no shape or connector "${r.part}"` }); }
-    else if (/\.sheet\.md$/i.test(to)) { const name = r.part.split('!')[0]; if (!/^[A-Z]+\d+(:[A-Z]+\d+)?$/i.test(r.part) && !sheetNames(t).has(slug(name.replace(/^'|'$/g, '')))) issues.push({ ...at, code: 'missing-sheet', message: `${r.raw}: ${to} has no sheet "${name}"` }); }
+    else if (/\.sheet\.md$/i.test(to)) { const name = r.part.split('!')[0]; if (!/^\$?[A-Z]+\$?\d+(:\$?[A-Z]+\$?\d+)?$/i.test(r.part) && !sheetNames(t).has(slug(name.replace(/^'|'$/g, '')))) issues.push({ ...at, code: 'missing-sheet', message: `${r.raw}: ${to} has no sheet "${name}"` }); }
     else if (/\.md$/i.test(to) && !/\.slides\.md$/i.test(to) && !headings(t).has(slug(r.part))) issues.push({ ...at, code: 'missing-heading', message: `${r.raw}: ${to} has no heading "${r.part}"` });
   }
   // links into this board: the shape they name must be here
