@@ -211,6 +211,17 @@ ok(`main: 1,502 notes searched by content (first pass ${cold} ms, then ${warm} m
   const item = '- step\n  - sub\n\n    ```sh\n    one\n\n    two\n\n    three\n    ```\n';
   const listy = Array.from({ length: 80 }, () => item).join('\n');
   for (const max of [700, 1000, 1500]) assert.equal((previewSlice(listy, '', max).match(/```/g) || []).length % 2, 0, `list fence kept whole (max ${max})`);
+  // a late match after a long stretch of prose with no break: the earlier break is not returned, the match is shown
+  const late = 'start\n\n' + 'word '.repeat(2000) + 'needle ' + 'word '.repeat(300) + '\n\nend';
+  assert.ok(previewSlice(late, 'needle', 1000).includes('needle'));
+  // a hard cut never splits an emoji, and lowercasing that changes lengths (İ) does not shift the match
+  const emo = '😀'.repeat(800);
+  const e = previewSlice(emo, '', 1001); assert.equal(e.length, 1000); assert.ok(!/[\ud800-\udbff]$/.test(e));
+  const dotted = 'İ'.repeat(3000) + ' needle ' + 'x'.repeat(3000);
+  assert.ok(previewSlice(dotted, 'needle', 1000).includes('needle'));
+  // ``` with a backtick in its info string is not a fence, so it does not swallow the blank lines after it
+  const notFence = '```not `a` fence\n\n' + Array.from({ length: 50 }, (_, i) => `para ${i} ` + 'w '.repeat(40)).join('\n\n');
+  { const n = previewSlice(notFence, '', 1000); assert.ok(n.length < 1000 && !n.endsWith('```\n'), 'cut at a paragraph break, no fence added'); }
   assert.equal(previewSlice('short', 'x'), 'short');
   ok('preview slice: long pages (LF or CRLF) cut at blank lines outside fenced code; a too-long block is closed');
 }

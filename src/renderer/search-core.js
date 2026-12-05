@@ -166,26 +166,34 @@ export function previewSlice(text, q, max = PREVIEW_MAX) {
   for (const line of text.split('\n')) {
     // any indent, after a list marker too: a fence nested in a list item is still a fence
     const f = /^\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}|~{3,})/.exec(line);
-    if (f) { if (!fence) fence = f[1]; else if (f[1][0] === fence[0] && f[1].length >= fence.length && !line.slice(f[0].length).trim()) fence = null; }
+    // a backtick opener with a backtick in its info string is inline code, not a fence (CommonMark)
+    const rest = f ? line.slice(f[0].length) : '';
+    if (f && !fence) { if (!(f[1][0] === '`' && rest.includes('`'))) fence = f[1]; }
+    else if (f && f[1][0] === fence[0] && f[1].length >= fence.length && !rest.trim()) fence = null;
     const isBlank = !line.trim();
     if (isBlank && !fence && !blank) breaks.push(off);
     fences.push([off, fence]); blank = isBlank; off += line.length + 1;
   }
   const before = (pos) => { let b = 0; for (const x of breaks) { if (x > pos) break; b = x; } return b; };
   const fenceBefore = (pos) => { let open = null; for (const [o, f] of fences) { if (o >= pos) break; open = f; } return open; };
-  const hit = q ? text.toLowerCase().indexOf(q.toLowerCase()) : -1;
+  // searched on the text itself, not a lowercased copy: lowercasing can change lengths and shift every offset
+  const hit = q ? text.search(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i')) : -1;
   const need = hit < 0 ? 0 : hit + q.length; // the slice must reach past the match
   // the end: the last break in reach, or (none past the match: one long code block) a hard cut with its fence closed
   const sliceFrom = (at, head = '') => {
     const cut = before(at + max);
     if (cut > at && cut >= need) return head + text.slice(at, cut);
-    const open = fenceBefore(at + max);
-    return head + text.slice(at, at + max) + (open ? `\n${open}\n` : '');
+    let end = at + max; const c = text.charCodeAt(end - 1);
+    if (c >= 0xd800 && c <= 0xdbff) end--; // never half an emoji (a surrogate pair)
+    const open = fenceBefore(end);
+    return head + text.slice(at, end) + (open ? `\n${open}\n` : '');
   };
   const at = hit > max / 2 ? before(hit - max / 8) : 0; // a little context above the match
   if (need <= at + max) return sliceFrom(at);
   // the match lies past a stretch with no break (deep in a long code block): start on a line just above it, fenced
-  const from = text.lastIndexOf('\n', Math.max(0, hit - max / 8)) + 1;
+  const near = Math.max(0, Math.floor(hit - max / 8));
+  let from = text.lastIndexOf('\n', near) + 1;
+  if (hit - from > max / 2) { from = near; if (/[\udc00-\udfff]/.test(text[from] || '')) from--; } // one very long line: start mid-line
   const open = fenceBefore(from);
   return sliceFrom(from, open ? `${open}\n` : '');
 }
