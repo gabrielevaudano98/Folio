@@ -57,6 +57,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/chat-tools.js` | core | The two chat-only tools, `create_folder` and `delete_path`. |
 | `chat/prompt.js` | core | The chat's system prompt (folder tree, standing instructions, rules). |
 | `chat/keystore.js` | main | API keys encrypted with Electron `safeStorage`; refuses plain text. |
+| `chat/openai-plan.js` | main | Sign in with ChatGPT for open-source apps: PKCE sign-in on a loopback callback, token refresh and the encrypted token store, so the chat can use a Plus or Pro plan. |
 | `chat/context.js` | core | What the chat knows beyond the note list: `@` mentions, relevant-note selection, the instructions and memory note names, the fenced context block. |
 | `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits. |
 | `chat/usage.js` | core | The token and cost meter: adding usage, cost from a price the person entered. |

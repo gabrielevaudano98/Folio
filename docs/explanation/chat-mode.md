@@ -1,6 +1,6 @@
 # Chat mode
 
-Status: design accepted, phase 1 (MVP) and phase 2 (project context, [#104](https://github.com/gabrielevaudano98/folio/issues/104)) implemented. Decision record: [ADR 0013](../adr/0013-chat-mode-byok.md).
+Status: design accepted, phase 1 (MVP) and phase 2 (project context, [#104](https://github.com/gabrielevaudano98/folio/issues/104)) and the allowed part of phase 3 (ChatGPT plan, [#105](https://github.com/gabrielevaudano98/folio/issues/105)) implemented. Decision record: [ADR 0013](../adr/0013-chat-mode-byok.md).
 
 Folio has two ways of working in a folder.
 
@@ -8,7 +8,7 @@ Folio has two ways of working in a folder.
 |---|---|---|
 | Main view | Tabs, editors, tree | A chat bound to the open folder |
 | Who changes files | The person; an outside AI over MCP | The in-app AI, on request, with approvals |
-| AI access | MCP server (unchanged) | The person's own API key (BYOK) |
+| AI access | MCP server (unchanged) | The person's own API key (BYOK), or a ChatGPT Plus or Pro plan through OpenAI's sign-in for open-source apps |
 | Editing by hand | Always | Yes: minimise the chat to a side panel |
 
 Chat mode is a "Claude Project" for one folder: the conversation knows the folder's structure, can search and read every
@@ -73,24 +73,32 @@ endpoint the person chooses the address (`https`, or `http` on localhost for loc
 
 ## Provider matrix
 
-Using a **subscription** (as opposed to an API key) is only acceptable where the provider allows it. Folio does not
-reverse-engineer web sessions or reuse another product's OAuth client. State as of 28 November 2026. Anthropic's row is
-from its own page, <https://code.claude.com/docs/en/legal-and-compliance> (read 28 Nov); the others are from news reports and
-vendor pages and forum threads as noted per row; the Consumer Terms of Anthropic, OpenAI's developer docs, Antigravity's terms, Mistral's and xAI's terms were **not read** and a person should read them before phase 3.
+Using a **subscription** (as opposed to an API key) is only acceptable where the provider's own terms allow it. Folio does
+not reverse-engineer web sessions or reuse another product's OAuth client, and it implements a subscription route only
+where the primary terms say so. The primary pages were read on 5 December 2026 for [#105](https://github.com/gabrielevaudano98/folio/issues/105);
+the decision per provider and what it rests on:
 
-| Provider | API key (BYOK) | Subscription in a third-party app |
-|---|---|---|
-| Anthropic | Yes, phase 1 | **Not through Folio's own sign-in.** Anthropic's page: it "does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, or Max plan credentials on behalf of their users", and apps "may not collect, store, or intermediate Claude.ai credentials or session tokens". **Allowed route:** the person signs in to the *unmodified Claude Code binary* with their own subscription, and a product may run that binary ("The Claude Code binary must not be modified"). So phase 3 can add a "Claude Code (your subscription)" provider that runs the person's installed `claude` and never touches their credentials. Anthropic also says products that run it must agree to its Commercial Terms, so that must be checked before building it. The Consumer Terms page was not read. |
-| OpenAI | Yes, phase 1 (also any OpenAI-compatible endpoint) | **Possible, for approved partners and open-source tools only.** OpenAI's help page ([Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)): plan use works in "participating commercial apps and sites", "launched with a limited set of partners", commercial developers complete an interest form, and "supported open-source tools remain available to all ChatGPT users" (Go, Plus, Pro, Business; usage counts against the plan). The developer rules are in the Sign in with ChatGPT developer docs (developers.openai.com/siwc), **not yet read**. Folio is AGPL open source, so it may qualify: check there. |
-| Google | Yes, phase 1 | **Not allowed.** A Gemini CLI maintainer (GitHub discussion #20632, 27 Feb 2026): using "third-party software, tools, or services to harvest or piggyback on Gemini CLI's OAuth authentication ... is a direct violation", same for Antigravity quotas. Forum replies (unverified as staff) say consumer plans are for first-party surfaces only and accounts can be suspended. One later forum note says launching the unmodified `antigravity-acp` binary may be allowed: undocumented, do not rely on it. API key only. |
-| Mistral | Yes, phase 1 (Mistral's own API; also reachable as OpenAI-compatible) | **Nothing official.** Mistral's Vibe 2.0 post offers Vibe with Le Chat Pro/Team or "your own API key" and says nothing on third-party apps. Community notes describe undocumented sign-in endpoints. Treat as not allowed. Mistral's terms not read. |
-| OpenRouter, xAI (Grok) | Yes, phase 1 (OpenAI wire format, fixed address) | OpenRouter: n/a (pay-per-use). xAI: reported by a competitor's blog only (not xAI's pages) that SuperGrok sign-in works in Grok Build and OpenCode; unverified, with reports of HTTP 403. |
-| Other OpenAI-compatible services | Yes, phase 1 (address field) | n/a |
-| Local models | Yes, phase 1 (OpenAI-compatible server on `http://localhost`, such as Ollama or LM Studio); phase 2b adds one-click download, see below | n/a |
+| Provider | API key (BYOK) | Subscription in Folio | Decision and the terms it rests on |
+|---|---|---|---|
+| OpenAI | Yes (also any OpenAI-compatible endpoint) | **Yes, ChatGPT Plus and Pro, through OpenAI's sign-in for open-source apps** (preview) | **Implemented** (`chat/openai-plan.js`). OpenAI's help page ([Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)): "All users can connect their account with supported open source tools", plan use "is only available with Plus and Pro", requests "count toward the ChatGPT Work and Codex usage included in your plan". The developer docs ([Sign in with ChatGPT, open-source guide](https://developers.openai.com/siwc/token-sharing-open-source.md)) cover "open-source and locally hosted apps" with a documented, self-service flow: OAuth with PKCE, a public client that registers itself ("neither a client secret nor a partner API key"), a loopback callback on `127.0.0.1`, requests to the public Responses API at `https://api.openai.com/v1` and "do not point it at ChatGPT's `backend-api` endpoints". The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/): tokens must be stored "local and under the user's control", obtained only through the supported flow, and a plan must not be pooled or resold. Folio is AGPL-licensed open source, runs on the person's computer, keeps tokens in the OS keychain and has no server. **Residual doubt, stated plainly:** the help page lists "supported" open-source tools by name and Folio is not on that list, the feature is a preview, and nothing was tried against the real service (needs a person with a Plus or Pro plan). The commercial-partner route (interest form) is not used. |
+| Anthropic | Yes | **Not implemented** | The page ([Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), read in full): "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users", and developers "may not collect, store, or intermediate Claude.ai credentials or session tokens". The one allowed route is the person signing in to the **unmodified Claude Code binary**, but "running Claude Code in your products or services … requires agreeing to our Commercial Terms of Service" and developers building on it "should use API key authentication". Folio has no such agreement, so whether a Folio provider that launches the person's own `claude` is covered is unclear: **not built.** Reconsider if the maintainer signs the Commercial Terms or Anthropic says in writing that launching a user's own install is fine. |
+| Google | Yes | **Not allowed** | [Gemini CLI terms](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md): "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth) is a violation of applicable terms and policies", possible suspension. No documented route for a consumer Google AI plan in another app. API key only. |
+| Mistral | Yes (also OpenAI-compatible) | **Not allowed** | The consumer terms ([ROW](https://legal.mistral.ai/terms/row-consumer-terms)) exclude the APIs ("limited to business customers"), bar granting "any third party access to the Mistral AI Products without our prior written authorization" and sharing or reselling an account. No third-party sign-in is offered. API key only. |
+| xAI (Grok) | Yes (fixed address) | **Not implemented (unclear)** | The consumer terms ([previous version of 10 Apr 2026](https://x.ai/legal/terms-of-service/previous-2026-04-10); the current page could not be fetched) prohibit "using bots to access" the service and sharing account credentials, and send developers to the Enterprise terms for the API. No third-party sign-in is offered: ambiguous at best, so API key only. |
+| OpenRouter | Yes (fixed address) | n/a (pay per use) | |
+| Other OpenAI-compatible services | Yes (address field) | n/a | |
+| Local models | Yes (OpenAI-compatible server on `http://localhost`, such as Ollama or LM Studio); one-click download, see below | n/a | No account, no key, nothing leaves the computer. |
 
-So "connect my ChatGPT, Claude or Gemini subscription" is: not in phase 1. For Claude the sanctioned way is to drive the
-person's own Claude Code (phase 3); for Gemini probably no way; for ChatGPT to be checked. Folio ships what is allowed and
-adds a subscription route only where the provider's own terms say it is fine.
+**ChatGPT plan in Folio** (Settings → AI → "ChatGPT plan (Plus or Pro)"). *Sign in with ChatGPT* opens the person's browser at
+`auth.openai.com`; there they choose whether Folio may use their plan. Folio listens once on `127.0.0.1` (random port, closed
+after the sign-in, wrong or stray callbacks ignored), exchanges the code with PKCE, checks that the plan scope was granted (a
+valid ID token alone does not allow plan use) and keeps the access and refresh tokens encrypted by the operating system
+(`userData/ai-plan.json`, owner-only; with no keychain nothing is stored). Access tokens last an hour and are renewed shortly
+before they expire, one renewal at a time; if OpenAI answers a renewal with `invalid_grant` the person is signed out; any other failure keeps the tokens and shows an error. *Sign out* ends a renewal or sign-in that is already running, so the tokens cannot come back. Chat requests go to the
+Responses API stateless (`store: false`, streamed, the history in `input`, the system prompt as `instructions`), with the tools
+grouped in one namespace as OpenAI's plan route requires. A usage-limit answer from OpenAI is shown as "the share of your plan
+that Folio may use is used up". The meeting assistant never uses the plan (it is for the chat the person is in). The person can
+switch plan use off in ChatGPT settings, and *Sign out* removes Folio's tokens.
 
 ## Local models (phase 2b)
 
@@ -162,7 +170,7 @@ Stored conversation files keep working: `context` on a user message and `usage` 
    minimised layouts; Settings → AI; tests.
 2. **Project context** (implemented, see above). Per-folder instructions and memory notes, `@note` mentions, relevant-note
    auto-selection, prompt caching, token and cost meter, retry, edit and resend, skip a step. Turn-level undo.
-3. **Subscriptions** where allowed (OpenAI sign-in; Claude Code as a local backend), after reading each provider's terms.
+3. **Subscriptions** where allowed ([#105](https://github.com/gabrielevaudano98/folio/issues/105)): the ChatGPT plan through OpenAI's sign-in for open-source apps (implemented, see the matrix). Claude Code as a local backend is not built (Commercial Terms needed); Google and Mistral do not allow it, and xAI is unclear, so those stay API-key only. Open models that Folio installs itself are the no-key route (see Local models).
 4. **Project management.** Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
    and `.md` files the person can edit; the per-change accept/reject review ([#18](https://github.com/gabrielevaudano98/folio/issues/18))
    inside the chat; the "Ask AI" command on a selection ([#20](https://github.com/gabrielevaudano98/folio/issues/20))
