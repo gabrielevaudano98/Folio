@@ -3,6 +3,7 @@
 // only; positions and styles (the view) are dropped, and the caller says so.
 import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
+import { parseUml, umlKind } from './board-mermaid-uml.js';
 
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
 // opening bracket → [closing, kind, lossy note]
@@ -35,14 +36,16 @@ function statements(text) {
   return out;
 }
 
-/** does this text look like a Mermaid flowchart (for paste detection)? */
-export const isMermaidFlowchart = (text) => /^\s*(%%[^\n]*\n\s*)*(flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)/i.test(String(text));
+/** does this text look like a Mermaid diagram Folio imports (a flowchart, class, ER, state or sequence diagram)? */
+export const isMermaidFlowchart = (text) => /^\s*(%%[^\n]*\n\s*)*(flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)/i.test(String(text)) || !!umlKind(text);
 
 /**
  * Parse a Mermaid flowchart. Returns { direction, title, description, nodes: [{id, shape, label, parent}],
  * edges: [{from, to, op, label, end?}], report: [{line, text, reason}] }.
  */
 export function parseMermaid(text) {
+  // class, ER, state and sequence diagrams have parsers of their own, with the same result
+  const uml = parseUml(text); if (uml) return uml;
   const report = [], nodes = new Map(), edges = [], stack = [];
   let direction = 'TB', title = '', description = '', started = false;
   const add = (id, shape, label, line) => {
@@ -62,8 +65,8 @@ export function parseMermaid(text) {
     let m;
     if (!started) {
       if ((m = s.match(/^(flowchart|graph)(?:\s+(LR|RL|TB|TD|BT))?\s*$/i))) { started = true; direction = DIRS[(m[2] || 'TB').toUpperCase()]; continue; }
-      report.push({ line, text: s, reason: 'only flowcharts (flowchart or graph) can be imported' });
-      if (/^(sequenceDiagram|classDiagram|stateDiagram|erDiagram|gantt|pie|journey|mindmap|timeline|gitGraph)/.test(s)) return { direction, title, description, nodes: [], edges: [], report };
+      report.push({ line, text: s, reason: 'only flowcharts, class, ER, state and sequence diagrams can be imported' });
+      if (/^(gantt|pie|journey|mindmap|timeline|gitGraph)/.test(s)) return { direction, title, description, nodes: [], edges: [], report };
       continue;
     }
     if ((m = s.match(/^accTitle\s*:\s*(.*)$/))) { title = m[1].trim(); continue; }
@@ -154,7 +157,7 @@ export function parseMermaid(text) {
 
 /** a board model (code only, every shape auto) from a parsed Mermaid flowchart */
 export function mermaidToModel(parsed) {
-  const nodes = parsed.nodes.map((n) => ({ id: n.id, kind: n.shape, shape: n.shape, label: n.label, parent: n.parent, tags: [], data: {}, body: [], x: null, y: null, w: 0, h: 0, sized: false, auto: true, style: {}, locked: false, codeStyle: {}, src: { code: null, view: null } }));
+  const nodes = parsed.nodes.map((n) => ({ id: n.id, kind: n.shape, shape: n.shape, label: n.label, parent: n.parent, tags: [], data: {}, body: n.body || [], x: null, y: null, w: 0, h: 0, sized: false, auto: true, style: {}, locked: false, codeStyle: {}, src: { code: null, view: null } }));
   let k = 0;
   const edges = parsed.edges.map((e) => { const kind = ARROWS[e.op]; return { key: `#mm${++k}`, id: null, from: e.from, fromPort: null, to: e.to, toPort: null, op: e.op, label: e.label || '', tags: [], data: {}, line: kind.line, start: kind.start || null, end: e.end || kind.end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } }; });
   return { nodes, edges };
@@ -185,7 +188,8 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}), ...(n.data ? { data: n.data } : {}), ...(n.tags ? { tags: n.tags } : {}), ...(n.body ? { body: n.body } : {}) });
     // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
     else if (n.implicit) continue;
-    else if (h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}) });
+    // member lines too, when the import has them (a class or ER diagram, a board)
+    else { const body = n.body && JSON.stringify(n.body) !== JSON.stringify(h.body || []); if (body || h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}) }); }
   }
   const sig = (e) => `${e.from} ${e.to}`;
   const pool = new Map(); for (const e of model.edges) (pool.get(sig(e)) || pool.set(sig(e), []).get(sig(e))).push(e);

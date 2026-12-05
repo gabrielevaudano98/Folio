@@ -1482,6 +1482,48 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   assert.equal(loadBoard(fromM.text).model.edges.length, 1);
   assert.match(boardToMermaid(loadBoard(split).model).text, /^flowchart LR\n/);
   ok('board-md v1: Mermaid flowcharts import (shapes, labels, subgraphs as groups, a report of what is skipped) and export');
+  {
+    // class, ER, state and sequence diagrams: imported into board code, which reads back the same (round trip)
+    const back = (src) => { const r = boardFromMermaid(src, { title: 'U' }); const m = loadBoard(r.text).model; assert.equal(writeBoardDoc(parseBoardDoc(r.text), m), r.text); return { m, report: r.report, node: (id) => m.nodes.find((x) => x.id === id), edge: (a, b) => m.edges.find((e) => e.from === a && e.to === b) }; };
+    const c = back('classDiagram\n  class Animal {\n    <<interface>>\n    +String name\n    +eat() void\n    +int age\n  }\n  Duck --|> Animal\n  Animal <|-- Fish\n  Zoo "1" *-- "many" Animal : holds\n  Duck : +swim()\n  namespace Pond {\n    class Lily\n  }\n  note "x"\n');
+    assert.equal(c.node('Animal').shape, 'interface'); assert.deepEqual(c.node('Animal').body, ['+String name', '+int age', '--', '+eat() void'], 'attributes above methods');
+    assert.equal(c.edge('Duck', 'Animal').op, '-|>'); assert.equal(c.edge('Fish', 'Animal').op, '-|>', '<|-- points from the subclass');
+    assert.equal(c.edge('Zoo', 'Animal').op, '*--'); assert.equal(c.edge('Zoo', 'Animal').label, '1 · holds · many');
+    assert.equal(c.node('Lily').parent, 'Pond'); assert.ok(c.report.some((r) => /note/.test(r.reason)));
+    const e = back('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    int id PK\n    string ref UK "the ref"\n  }\n  ORDER }|..|{ LINE-ITEM : contains\n');
+    assert.equal(e.node('ORDER').shape, 'table'); assert.deepEqual(e.node('ORDER').body, ['id: int PK', 'ref: string UK']);
+    assert.equal(e.edge('CUSTOMER', 'ORDER').label, 'places (1 to 0..n)'); assert.equal(e.edge('ORDER', 'LINE-ITEM').op, '..', 'non-identifying is dashed');
+    const s = back('stateDiagram-v2\n  [*] --> Still\n  Still --> Moving : push\n  state "Moving fast" as Moving {\n    [*] --> Slow\n    Slow --> [*]\n  }\n  Moving --> [*]\n  state Pick <<choice>>\n  note right of Still\n    a note\n  end note\n');
+    assert.equal(s.node('_start').shape, 'initial'); assert.equal(s.node('_final').shape, 'final'); assert.equal(s.node('_start_Moving').parent, 'Moving');
+    assert.equal(s.node('Moving').label, 'Moving fast'); assert.equal(s.node('Moving').shape, 'group'); assert.equal(s.node('Pick').shape, 'diamond');
+    assert.equal(s.edge('Still', 'Moving').label, 'push'); assert.equal(s.report.filter((r) => /note/.test(r.reason)).length, 1, 'a note block is skipped whole');
+    const q = back('sequenceDiagram\n  participant A as Alice\n  actor B\n  A->>B: Hello\n  loop every minute\n    B-->>A: Hi\n  end\n  A-)C: async\n');
+    assert.deepEqual(q.m.nodes.map((n) => [n.id, n.shape, n.label]), [['A', 'lifeline', 'Alice'], ['B', 'lifeline', 'B'], ['C', 'lifeline', 'C']]);
+    assert.deepEqual(q.m.edges.map((x) => [x.from, x.to, x.op, x.label]), [['A', 'B', '->>', 'Hello'], ['B', 'A', '-->>', 'Hi'], ['A', 'C', '->>', 'async']], 'messages in code order');
+    assert.ok(q.report.some((r) => /loop/.test(r.reason)));
+    // merged into a board, a class only named in a relation changes nothing already there
+    const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+    const have = loadBoard(boardFromMermaid('classDiagram\n  class Fish {\n    +fins\n  }\n').text).model;
+    assert.ok(!mergeOpsFromMermaid(have, parseMermaid('classDiagram\n  Fish --|> Animal\n')).some((o) => o.op === 'update' && o.id === 'Fish'));
+    assert.match(parseMermaid('gantt\n  title x\n').report[0].reason, /class, ER, state and sequence/);
+    // ...but a re-imported class updates the member lines of the shape already there
+    assert.ok(mergeOpsFromMermaid(have, parseMermaid('classDiagram\n  class Fish {\n    +fins\n    +swim()\n  }\n')).some((o) => o.op === 'update' && o.id === 'Fish' && o.body?.includes('+swim()')));
+    // names that normalise alike stay two shapes; inline bodies; an attribute after a method still goes above it
+    const k = parseMermaid('classDiagram\n  a.b --> n_a_b\n  class C { +go(); +int x }\n');
+    assert.deepEqual(k.nodes.map((x) => x.id), ['n_a_b', 'n_a_b_2', 'C']); assert.deepEqual(k.edges.map((x) => [x.from, x.to]), [['n_a_b', 'n_a_b_2']]);
+    assert.deepEqual(k.nodes[2].body, ['+int x', '--', '+go()']);
+    // a state called link, style or title is a state, not a keyword
+    const kw = parseMermaid('stateDiagram-v2\n  link --> style : go\n  title --> link\n');
+    assert.deepEqual(kw.edges.map((x) => [x.from, x.to]), [['link', 'style'], ['title', 'link']]); assert.equal(kw.title, '');
+    // the header alone on its line: D2's `classDiagram: Foo` is not Mermaid
+    const { detectDiagram } = await import('../src/renderer/board-formats.js');
+    assert.notEqual(detectDiagram('classDiagram: Foo\n'), 'mermaid'); assert.equal(detectDiagram('classDiagram\n  A --> B\n'), 'mermaid');
+    assert.equal(detectDiagram('stateDiagram-v2\n  A --> B\n'), 'mermaid'); assert.notEqual(detectDiagram('erDiagram-v2\n'), 'mermaid', 'only class and state headers take -v2');
+    assert.equal(parseMermaid('CLASSDIAGRAM\n  A --> B\n').edges.length, 1, 'any case, as detection');
+    const { isMermaidFlowchart } = await import('../src/renderer/board-mermaid.js');
+    assert.equal(isMermaidFlowchart('erDiagram: notes'), false); assert.equal(isMermaidFlowchart('erDiagram\n  A ||--o{ B : x'), true);
+  }
+  ok('board-md v1: Mermaid class, ER, state and sequence diagrams import as board code (members, attributes, start and end states, lifelines and messages) and round-trip');
   // images carry their board
   const svg1 = renderBoardSvg(sm.model, { title: 'Flow', source: split }), svg2 = renderBoardSvg(loadBoard(split).model, { title: 'Flow', source: split });
   assert.equal(svg1, svg2); assert.match(svg1, /<title[^>]*>Flow<\/title>/); assert.match(svg1, /<desc[^>]*>3 shapes/); assert.equal(sourceFromSvg(svg1), split);
