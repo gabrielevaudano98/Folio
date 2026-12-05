@@ -11,8 +11,8 @@ const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
 /** which of these diagrams a Mermaid source is, from its first statement (null: none of them) */
 export function umlKind(text) {
   const first = lines(text)[0]?.s || '';
-  const m = /^(classDiagram(?:-v2)?|erDiagram|stateDiagram(?:-v2)?|sequenceDiagram)\s*;?$/.exec(first); // the header alone on its line (not D2's `classDiagram: x`)
-  return m ? m[1].replace(/-v2$/, '') : null;
+  const m = /^(classDiagram(?:-v2)?|erDiagram|stateDiagram(?:-v2)?|sequenceDiagram)\s*;?$/i.exec(first); // alone on its line (not D2's `classDiagram: x`), any case as detection accepts
+  return m ? { classdiagram: 'classDiagram', erdiagram: 'erDiagram', statediagram: 'stateDiagram', sequencediagram: 'sequenceDiagram' }[m[1].toLowerCase().replace(/-v2$/, '')] : null;
 }
 
 /** parse a class, ER, state or sequence diagram (null when the text is none of them) */
