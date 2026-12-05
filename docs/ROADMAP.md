@@ -45,7 +45,7 @@ a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14
 
 ## Later
 
-Linux build [#23](https://github.com/gabrielevaudano98/folio/issues/23), meeting recorder on macOS [#89](https://github.com/gabrielevaudano98/folio/issues/89), picture background removal [#95](https://github.com/gabrielevaudano98/folio/issues/95), live captions [#96](https://github.com/gabrielevaudano98/folio/issues/96),
+Linux build [#23](https://github.com/gabrielevaudano98/folio/issues/23), meeting recorder on macOS [#89](https://github.com/gabrielevaudano98/folio/issues/89), picture background removal, built and awaiting a manual check [#95](https://github.com/gabrielevaudano98/folio/issues/95), live captions [#96](https://github.com/gabrielevaudano98/folio/issues/96),
 branch clean-up [#91](https://github.com/gabrielevaudano98/folio/issues/91).
 
 ## Shipped

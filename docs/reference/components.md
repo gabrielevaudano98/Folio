@@ -34,6 +34,8 @@ SQL, Parquet and database files in queries (DuckDB) and Python in workbooks (Pyo
 | `parakeet-tdt-0.6b-v3-int8` | asr | Transcription: Parakeet TDT 0.6B v3 (int8) | v3-int8 | CC-BY-4.0 | 1000 MB | 670.6 MB |
 | `llama-server` | runtime | Notes engine (llama.cpp server) | b12550 | MIT | — | 24.8 MB |
 | `qwen3-1.7b-q4km` | llm | Notes: Qwen3 1.7B (Q4_K_M) | q4_k_m | Apache-2.0 | 1700 MB | 1.11 GB |
+| `onnx-runtime-web` | runtime | Picture engine (ONNX Runtime Web) | 1.22.0 | MIT | — | 20.4 MB |
+| `u2netp-matting` | matting | Background removal: U2-Netp | 1 | Apache-2.0 | — | 4.6 MB |
 | `duckdb` | data | Data connectors (DuckDB) | 2.0.1-r.1 | MIT | — | 20.9 MB |
 | `pyodide` | data | Python (Pyodide) | 314.0.8 | MPL-2.0 | — | 6.5 MB |
 
@@ -45,5 +47,7 @@ SQL, Parquet and database files in queries (DuckDB) and Python in workbooks (Pyo
 - **Transcription: Parakeet TDT 0.6B v3 (int8)** — Parakeet TDT 0.6B v3 by NVIDIA (nvidia/parakeet-tdt-0.6b-v3), CC-BY-4.0. Changed: exported to ONNX and quantised to int8 by the sherpa-onnx project. [License](https://creativecommons.org/licenses/by/4.0/)
 - **Notes engine (llama.cpp server)** — llama.cpp, Copyright (c) The ggml authors [License](https://github.com/ggml-org/llama.cpp/blob/master/LICENSE)
 - **Notes: Qwen3 1.7B (Q4_K_M)** — Qwen3-1.7B by the Qwen team, Alibaba Cloud. GGUF conversion by Unsloth. [License](https://huggingface.co/Qwen/Qwen3-1.7B/blob/main/LICENSE)
+- **Picture engine (ONNX Runtime Web)** — ONNX Runtime, Copyright (c) Microsoft Corporation [License](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)
+- **Background removal: U2-Netp** — U2-Net (U-2-Net: Going Deeper with Nested U-Structure for Salient Object Detection), Xuebin Qin et al., Apache-2.0. ONNX export of the small u2netp weights from the rembg project. [License](https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE)
 - **Data connectors (DuckDB)** — DuckDB, Copyright (c) 2018-2026 Stichting DuckDB Foundation [License](https://github.com/duckdb/duckdb/blob/main/LICENSE)
 - **Python (Pyodide)** — Pyodide, Copyright (c) Pyodide contributors; CPython, Copyright (c) Python Software Foundation [License](https://github.com/pyodide/pyodide/blob/main/LICENSE)
