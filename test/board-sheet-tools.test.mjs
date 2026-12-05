@@ -228,7 +228,7 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   files.set('nest2.board.md', '# N\n\n```board\ntop: frame "Top"\nmid: group "Mid" in top\ninner: frame "Inner" in mid\na: rect "A"\n```\n\n<!-- board-view\ntop @0,0 400x300\ninner @50,50 200x150\na @1000,100 120x60\n-->\n');
   await run('set_frames', { path: 'nest2.board.md', frames: [{ id: 'inner', ids: ['a'] }] });
   const top = (await run('get_board', { path: 'nest2.board.md' })).shapes.find((x) => x.id === 'top');
-  assert.ok(top.x + top.w >= 1160, `the top frame grew past the unplaced group: ${JSON.stringify(top)}`);
+  assert.ok(top.x + top.w >= 1180, `the top frame grew past the unplaced group: ${JSON.stringify(top)}`);
   // check_board_consistency: links from labels and prose to what is not there
   files.set('Spec.md', '# Spec\n\n## Retries\n'); files.set('links.board.md', '# L\n\n[[Spec#Retries]] [[Spec#Nope]]\n\n```board\na: rect "See [[Gone]]"\nb: rect "B"\na -> b "per [[Spec#Code]]"\n```\n'); files.set('Spec.md', '# Spec\n\n## Retries\n\n```\n# Code\n```\n');
   const cc = await run('check_board_consistency', { path: 'links.board.md' });

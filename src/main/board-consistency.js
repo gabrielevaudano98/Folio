@@ -23,7 +23,9 @@ export function createClock(root) {
   let ready = null, inRepo = false; const dirty = new Set();
   const init = () => (ready ||= (async () => {
     inRepo = (await git(['rev-parse', '--is-inside-work-tree']))?.trim() === 'true';
-    if (inRepo) for (const e of ((await git(['status', '--porcelain', '-z', '--untracked-files=all'])) || '').split('\0')) if (e.length > 3) dirty.add(e.slice(3));
+    // git status names paths from the top of the repository; the folder may be a subfolder of it
+    const prefix = inRepo ? ((await git(['rev-parse', '--show-prefix'])) || '').trim() : '';
+    if (inRepo) for (const e of ((await git(['status', '--porcelain', '-z', '--untracked-files=all'])) || '').split('\0')) if (e.length > 3 && e.slice(3).startsWith(prefix)) dirty.add(e.slice(3 + prefix.length));
   })());
   const touchedUnder = (rel) => [...dirty].some((d) => d === rel || d.startsWith(rel.replace(/\/$/, '') + '/'));
   const mtime = async (abs, depth = 0) => {
@@ -31,7 +33,7 @@ export function createClock(root) {
     if (!st.isDirectory() || depth > 6) return st.mtimeMs;
     let t = st.mtimeMs, n = 0;
     for (const e of await fs.readdir(abs, { withFileTypes: true })) {
-      if (e.name.startsWith('.') || e.name === 'node_modules' || ++n > 2000) continue;
+      if (e.name.startsWith('.') || e.name === 'node_modules' || e.isSymbolicLink() || ++n > 2000) continue; // a link inside may lead anywhere: not followed
       t = Math.max(t, await mtime(path.join(abs, e.name), depth + 1));
     }
     return t;
@@ -96,7 +98,7 @@ const boardIds = (text) => { const m = boardModel(parseBoardDoc(text)); return n
  * readText(rel): its text. Outbound links (to a page, a heading of it, a sheet of a workbook, a shape of another board),
  * inbound links naming a shape this board does not have, and source paths.
  */
-export async function boardConsistency(root, boardRelIn, files, readText, clock = () => createClock(root)) {
+export async function boardConsistency(root, boardRelIn, files, readText, clock = () => createClock(root), { capped = false } = {}) {
   const boardRel = path.posix.normalize(String(boardRelIn).replace(/\\/g, '/')).replace(/^\.\//, ''); // ./Arch.board.md is Arch.board.md
   const text = await readText(boardRel), model = boardModel(parseBoardDoc(text)), issues = [];
   const cache = new Map(); const textOf = async (p) => { if (!cache.has(p)) cache.set(p, await readText(p).catch(() => '')); return cache.get(p); };
@@ -108,6 +110,7 @@ export async function boardConsistency(root, boardRelIn, files, readText, clock 
     if (!r.target || isDayRef(r.target)) continue;
     const at = { path: boardRel, line: r.line, severity: 'error' };
     const to = resolveTarget(r.target, files, boardRel);
+    if (!to && capped) continue; // the listing stopped short: a target not in it may still be there
     if (!to) { issues.push({ ...at, code: 'broken-link', message: `${r.raw} points at a document that is not there` }); continue; }
     if (!r.part || r.part.startsWith('^')) continue;
     const t = await textOf(to);

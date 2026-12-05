@@ -486,7 +486,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       await readBoard(notes, a.path);
       // the notes of the folder, as many as the listing gives: a folder past its cap is checked in part, and says so
       const listed = notes.notePaths ? await notes.notePaths() : { paths: await notes.allFiles(), capped: false };
-      const { issues } = await boardConsistency(notes.root(), a.path, listed.paths, (p) => notes.read(p));
+      const { issues } = await boardConsistency(notes.root(), a.path, listed.paths, (p) => notes.read(p), undefined, { capped: !!listed.capped });
       return { count: issues.length, issues, ...(listed.capped ? { capped: true, note: `The folder has more notes than Folio lists (${listed.paths.length}); links in the rest were not checked.` } : {}), ...(issues.length ? {} : { message: 'The board matches the folder: every link lands, every src path is there and older than the board.' }) };
     }
     case 'get_frames': {
@@ -527,7 +527,8 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         for (let k = 0; p && k < 64; k++) {
           const ph = have.get(p); if (!ph || !CONTAINERS.includes(ph.shape)) break;
           const cur = finals.get(p) || (!ph.auto && ph.x != null ? [ph.x, ph.y, ph.x + ph.w, ph.y + ph.h] : null);
-          if (!cur) { p = ph.parent; continue; } // an unplaced container is laid out around what it holds; the ones above it still grow
+          // an unplaced container is laid out around what it holds (with its own padding); the ones above it still grow
+          if (!cur) { child = [child[0] - 20, child[1] - 40, child[2] + 20, child[3] + 20]; p = ph.parent; continue; }
           const u = [Math.min(cur[0], child[0] - 20), Math.min(cur[1], child[1] - 40), Math.max(cur[2], child[2] + 20), Math.max(cur[3], child[3] + 20)];
           if (u.every((v, i) => v === cur[i])) break;
           if (ph.locked) throw new Error(`${p} is locked and cannot grow to hold frame ${id}`);
