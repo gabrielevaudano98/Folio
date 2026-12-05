@@ -10,7 +10,7 @@ export function inputSize(w, h) {
   const long = Math.max(w, h);
   if (w * h <= 4e6 && long <= 2048) return [w, h];
   const k = Math.min(1, 2048 / long, Math.sqrt(4e6 / (w * h)));
-  return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+  return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))]; // floor, so rounding never pushes the area past 4 MP
 }
 
 /** RGBA pixels (any size) → Float32 CHW input [1,3,320,320]: area-average resize (box filter), ImageNet normalisation (as rembg does) */

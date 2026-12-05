@@ -108,7 +108,8 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
   const out = applyMask(px, w, h, mask);
   assert.equal(out[3], 0, 'left (background) turns transparent'); assert.equal(out[(w - 1) * 4 + 3], 255, 'right (subject) stays opaque');
   assert.deepEqual([...out.slice(0, 3)], [255, 0, 0], 'colours are untouched');
-  assert.deepEqual(inputSize(1000, 800), [1000, 800]); assert.deepEqual(inputSize(4000, 3000), [2048, 1536]); assert.deepEqual(inputSize(8000, 1), [2048, 1]); assert.deepEqual(inputSize(9000, 1000), [2048, 228]); assert.ok(MAX_PIXELS === 16e6);
+  assert.deepEqual(inputSize(1000, 800), [1000, 800]); assert.deepEqual(inputSize(4000, 3000), [2048, 1536]); assert.deepEqual(inputSize(8000, 1), [2048, 1]); assert.deepEqual(inputSize(9000, 1000), [2048, 227]); assert.ok(MAX_PIXELS === 16e6);
+  for (const [bw, bh] of [[2049, 2049], [2048, 2048], [4000, 3000], [3999, 1001], [16000, 1000], [2500, 2500]]) { const [mw, mh] = inputSize(bw, bh); assert.ok(mw * mh <= 4e6 && Math.max(mw, mh) <= 2048 || (bw <= 2048 && bh <= 2048 && bw * bh <= 4e6), `${bw}x${bh} -> ${mw}x${mh}`); }
   console.log('  ✓ input, mask and alpha maths on a tiny fixture; big pictures shrink before the model input');
 }
 {
