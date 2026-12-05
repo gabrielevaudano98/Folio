@@ -10,7 +10,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-slides-export-'));
 const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud'), out = path.join(tmp, 'out');
 for (const d of [ws, ud, out]) fs.mkdirSync(d);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47691 }));
-const deck = '---\nmarp: true\n---\n\n<!-- _backgroundColor: #ff0000 -->\n<!-- advance: 5s -->\n\n# Red\n\n---\n\n<!-- _backgroundColor: #0000ff -->\n\n# Blue\n\n---\n\n<!-- hidden -->\n\n# Hidden\n\n---\n\n<!-- _backgroundColor: #00ff00 -->\n\n# Green\n';
+const deck = '---\nmarp: true\n---\n\n<!-- _backgroundColor: #ff0000 -->\n<!-- advance: 5s -->\n\n# Red\n\n---\n\n<!-- _backgroundColor: #0000ff -->\n\n# Blue\n\n---\n\n<!-- hidden -->\n\n# Hidden\n\n---\n\n<!-- _backgroundColor: #00ff00 -->\n<!-- advance: 0s -->\n\n# Green\n';
 fs.writeFileSync(path.join(ws, 'Deck.slides.md'), deck); fs.writeFileSync(path.join(ws, 'Other.md'), '# Other\n');
 const steps = [
   { size: [1400, 900], wait: 1200 },
@@ -20,6 +20,7 @@ const steps = [
   { js: "window.__folioRun('export-gif');1", wait: 6000 },
   { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Other.md\"]').click(); 1", wait: 6000 },
   { js: "Promise.all(['../x.slides.md', '..\\\\x.slides.md'].map((p) => window.folio.exportSlides(p, '<section class=slide></section>', { format: 'png', count: 1 }).then((r) => 'ok ' + r, (e) => 'refused')))", log: true, wait: 3000 },
+  { js: "window.folio.exportSlides('Deck.slides.md', '<p></p>', { format: 'png', count: 0 }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 500 },
   { js: "window.folio.exportSlides('Deck.slides.md', '<p></p>', { format: 'png', count: 501 }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 500 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
@@ -38,7 +39,8 @@ child.on('close', () => {
   assert.deepEqual(fs.readdirSync(tmp).sort(), ['out', 'steps.json', 'ud', 'ws'], 'nothing written next to the chosen folder');
   for (const d of fs.readdirSync(out)) if (d.startsWith('..')) fs.rmSync(path.join(out, d), { recursive: true });
   console.log('  ✓ the file name goes through the open-folder check: ../x is refused and ..\\x stays inside the chosen folder');
-  assert.match(logs[1], /shows 501 slides; pictures and GIFs export at most 500/, 'a deck over the limit is refused, not cut short');
+  assert.match(logs[1], /no shown slides/, 'a deck with every slide hidden is refused');
+  assert.match(logs[2], /shows 501 slides; pictures and GIFs export at most 500/, 'a deck over the limit is refused, not cut short');
   assert.deepEqual(fs.readdirSync(out).sort(), ['Deck slides', 'Deck slides 2', 'Deck slides 3', 'Deck.gif'], log.slice(-3000));
   const pngs = fs.readdirSync(path.join(out, 'Deck slides')).sort(); assert.deepEqual(pngs, ['Deck 01.png', 'Deck 02.png', 'Deck 03.png']);
   const colour = pngs.map((f) => { const p = PNG.sync.read(fs.readFileSync(path.join(out, 'Deck slides', f))); const at = (4 * (p.width * 5 + 5)); return [p.width, p.height, p.data[at], p.data[at + 1], p.data[at + 2]]; });
@@ -54,6 +56,6 @@ child.on('close', () => {
     if (t === 0x21) { const label = g[p++]; if (label === 0xf9) delays.push(g.readUInt16LE(p + 2)); for (let n = g[p++]; n; n = g[p++]) p += n; continue; }
     assert.equal(t, 0x2c); p += 9 + 768 + 1; for (let n = g[p++]; n; n = g[p++]) p += n;
   }
-  assert.deepEqual(delays, [500, 300, 300]);
-  console.log('  ✓ the animated GIF is 960 wide, one frame per shown slide, waiting advance: 5s on the first and 3 s on the others');
+  assert.deepEqual(delays, [500, 300, 2]);
+  console.log('  ✓ the animated GIF is 960 wide, one frame per shown slide, waiting advance: 5s, 3 s by default, and the shortest frame for advance: 0s');
 });

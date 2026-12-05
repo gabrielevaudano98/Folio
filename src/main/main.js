@@ -705,7 +705,8 @@ h('export:pdf', async (rel, html, opts = {}) => {
    with scripts off, one slide shown at a time; nothing is downloaded (MP4 and WebM come with the consented video tools). */
 h('export:slides', async (rel, html, opts = {}) => {
   const MAX = 500, int = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
-  const W = int(opts.width, 64, 4096, 1280), H = int(opts.height, 64, 4096, 720), count = int(opts.count, 1, Infinity, 1);
+  const W = int(opts.width, 64, 4096, 1280), H = int(opts.height, 64, 4096, 720), count = int(opts.count, 0, Infinity, 0);
+  if (!count) throw new Error('This deck has no shown slides to export.');
   if (count > MAX) throw new Error(`This deck shows ${count} slides; pictures and GIFs export at most ${MAX}. Hide some slides or export to PDF.`);
   const gif = opts.format === 'gif';
   // the name comes from the deck's own file, checked against the open folder (a name like ..\x cannot leave the chosen folder)
@@ -727,10 +728,17 @@ h('export:slides', async (rel, html, opts = {}) => {
   const tmp = path.join(tmpDir, 'export.html');
   await fs.writeFile(tmp, html, 'utf8');
   const pw = new BrowserWindow({ show: false, width: W, height: H, useContentSize: true, webPreferences: { sandbox: true, javascript: false, offscreen: true } });
+  /* scripts are off, so document.fonts cannot be asked: wait until the page stops repainting (a font swap repaints), at most 1.5 s */
+  const settled = () => new Promise((res) => {
+    let quiet = null; const cap = setTimeout(done, 1500);
+    function done() { clearTimeout(cap); clearTimeout(quiet); pw.webContents.off('paint', onPaint); res(); }
+    function onPaint() { clearTimeout(quiet); quiet = setTimeout(done, 100); }
+    pw.webContents.on('paint', onPaint); pw.webContents.invalidate();
+  });
   /** slide i drawn alone; each picture is written or encoded at once, so only one full-size capture is held at a time */
   const shot = async (i) => {
     const key = await pw.webContents.insertCSS(`html,body{margin:0!important;overflow:hidden!important}body>section.slide{display:none!important}body>section.slide:nth-of-type(${i + 1}){display:block!important;margin:0!important}`);
-    pw.webContents.invalidate(); await new Promise((res) => setTimeout(res, 150));
+    await settled();
     try { return await pw.webContents.capturePage({ x: 0, y: 0, width: W, height: H }); } finally { await pw.webContents.removeInsertedCSS(key); }
   };
   try {
@@ -743,7 +751,7 @@ h('export:slides', async (rel, html, opts = {}) => {
       const scale = Math.min(1, 960 / W); const gw = Math.round(W * scale), gh = Math.round(H * scale); // GIFs stay small: at most 960 wide
       const delays = Array.isArray(opts.delays) ? opts.delays : [];
       async function* frames() {
-        for (let i = 0; i < count; i++) { const img = await shot(i); yield { pixels: (scale < 1 ? img.resize({ width: gw, height: gh, quality: 'good' }) : img).toBitmap(), delay: Math.min(655, Math.max(0.02, +delays[i] || 3)) }; }
+        for (let i = 0; i < count; i++) { const img = await shot(i); yield { pixels: (scale < 1 ? img.resize({ width: gw, height: gh, quality: 'good' }) : img).toBitmap(), delay: Math.min(655, Math.max(0.02, delays[i] != null && Number.isFinite(+delays[i]) ? +delays[i] : 3)) }; } // advance: 0s is the shortest frame, not 3 s
       }
       await writeAtomic(target, await encodeGif({ width: gw, height: gh, frames: frames(), bgra: true, onFrame: () => new Promise((res) => setImmediate(res)) }));
     }

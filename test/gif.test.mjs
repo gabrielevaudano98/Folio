@@ -42,7 +42,8 @@ function decode(buf) {
 
 console.log('\nanimated GIF');
 const W = 211, H = 97;
-const colours = Array.from({ length: 200 }, (_, i) => [(i * 37) % 32 * 8, (i * 11) % 32 * 8, (i * 5) % 32 * 8]);
+const colours = Array.from({ length: 200 }, (_, i) => [(i % 8) * 32, (Math.floor(i / 8) % 5) * 48, Math.floor(i / 40) * 40]);
+assert.equal(new Set(colours.map(String)).size, 200);
 let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
 const noisy = colours.length && Array.from({ length: W * H }, () => colours[Math.floor(rnd() * colours.length)]);
 const flat = Array.from({ length: W * H }, (_, i) => (i % W < W / 2 ? [16, 32, 200] : [248, 248, 248]));
