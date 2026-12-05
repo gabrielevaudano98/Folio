@@ -93,6 +93,7 @@ const RAW = [
   ['test/nest-ui.test.mjs', 'ui'],
   ['test/media-options-ui.test.mjs', 'ui'],
   ['test/slides-export-ui.test.mjs', 'ui'],
+  ['test/slides-video-ui.test.mjs', 'ui'],
   ['test/page-head-ui.test.mjs', 'ui'],
   ['test/bulk-ui.test.mjs', 'ui'],
   ['test/import-ui.test.mjs', 'ui'],

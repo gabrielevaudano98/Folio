@@ -77,7 +77,7 @@ Rules:
 | PPTX import | [pptxtojson](https://github.com/pipipi-pikachu/pptxtojson) | MIT |
 | Image background removal | @imgly/background-removal (runs locally) | AGPL-3.0: check before adopting |
 | 3D models | model-viewer / three.js (glTF) | MIT |
-| Video and GIF export | ffmpeg.wasm or the system ffmpeg | LGPL |
+| Video and GIF export | WebCodecs (`VideoEncoder`, `AudioEncoder`) in a hidden render window, muxed by [mediabunny](https://github.com/Vanilagy/mediabunny); our own GIF writer. No ffmpeg, no download | MPL-2.0 |
 | Speech (captions, coach) | Web Speech API / local Whisper, to be evaluated | — |
 | Spelling | Electron's built-in spellchecker | — |
 | Behaviour reference | [PPTist](https://github.com/pipipi-pikachu/PPTist) | AGPL-3.0 |
