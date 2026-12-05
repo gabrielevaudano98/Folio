@@ -117,7 +117,7 @@ export const BOARD_TOOLS = [
     description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors).',
     input: { path: bpath, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
   { name: 'render_board', title: 'Render board', write: false, annotations: ro,
-    description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels; or one named view of the board); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
+    description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
     input: { path: bpath, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'export_board', title: 'Export board', write: false, annotations: ro,
     description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
@@ -357,11 +357,17 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const text = await readBoard(notes, a.path);
       const doc = parseBoardDoc(text), revision = remember(text); let model = boardModel(doc);
       // a named view (front matter board → views): the shapes it shows, with their containers and connectors
+      let viewFilter = null;
       if (a.view != null && (name === 'render_board' || name === 'export_board')) {
         const views = doc.settings.views && typeof doc.settings.views === 'object' ? doc.settings.views : {};
-        if (!(a.view in views)) throw new Error(`No view “${a.view}” on this board${Object.keys(views).length ? `; its views: ${Object.keys(views).join(', ')}` : ' (views are named in the front matter: board → views → name: filter)'}`);
-        model = viewModel(model, views[a.view]);
+        if (!Object.hasOwn(views, a.view) || typeof views[a.view] !== 'string') throw new Error(`No view “${a.view}” on this board${Object.keys(views).length ? `; its views: ${Object.keys(views).join(', ')}` : ' (views are named in the front matter: board → views → name: filter)'}`);
+        viewFilter = views[a.view];
+        // laid out whole first: the view shows its shapes at the main view's places
+        const whole = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(whole);
+        model = viewModel(whole, viewFilter);
       }
+      // an image of a view carries no source: the full board would give the hidden shapes back
+      const embedded = viewFilter == null ? text : undefined;
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
       if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
@@ -369,10 +375,10 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         if (a.format === 'structurizr') { const r = boardToStructurizr(model, { title: doc.title, views: a.view != null ? {} : doc.settings.views || {} }); return { format: a.format, text: r.text, warnings: r.warnings }; }
         const writer = { mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, excalidraw: boardToExcalidraw }[a.format];
         if (writer) { const r = writer(model); return { format: a.format, text: r.text, warnings: r.warnings }; }
-        if (a.format === 'drawio_svg') { const r = boardToDrawio(model); return { format: a.format, svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: text, title: doc.title }), r.text), warnings: r.warnings }; }
-        return { format: 'svg', svg: renderBoardSvg(model, { theme: a.theme, source: text, title: doc.title }) };
+        if (a.format === 'drawio_svg') { const r = boardToDrawio(model); return { format: a.format, svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: embedded, title: doc.title }), r.text), warnings: r.warnings }; }
+        return { format: 'svg', svg: renderBoardSvg(model, { theme: a.theme, source: embedded, title: doc.title }) };
       }
-      const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(drawn);
+      const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; if (viewFilter == null) autoLayout(drawn); // a view was laid out whole
       if (name === 'render_board') {
         if (a.format === 'text') return { revision, shapes: drawn.nodes.filter((n) => !a.ids || a.ids.includes(n.id)).map((n) => ({ id: n.id, kind: n.shape, label: n.label, box: [n.x, n.y, n.w, n.h], auto: !!n.auto, in: n.parent || null })), connectors: model.edges.filter((e) => !a.ids || (a.ids.includes(e.from) && a.ids.includes(e.to))).map((e) => `${e.from} ${e.op} ${e.to}${e.label ? ` "${e.label}"` : ''}`) };
         return renderBoardSvg(drawn, { theme: a.theme, ids: a.ids, region: a.region, scale: a.scale, maxSize: a.maxSize || 2048, title: doc.title });

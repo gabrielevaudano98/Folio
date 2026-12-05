@@ -202,6 +202,10 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   await assert.rejects(run('render_board', { path: 'c4.board.md', view: 'nope' }), /its views: shop, people/);
   const dsl = (await run('export_board', { path: 'c4.board.md', format: 'structurizr' })).text;
   for (const part of ['user = person "Customer"', 'shop = softwareSystem "Shop"', 'db = container "Database" "" "Postgres"', 'tags "External"', 'web -> db "reads"', 'container shop "shop"']) assert.ok(dsl.includes(part), `${part} in\n${dsl}`);
+  const ex = await run('export_board', { path: 'c4.board.md', format: 'svg', view: 'shop' });
+  assert.ok(/Web app/.test(ex.svg) && !/Payments/.test(ex.svg) && !/Customer/.test(ex.svg), 'an exported view holds its shapes only');
+  assert.ok(!/folio-board|Payments/.test(ex.svg), 'and no source that would give the hidden shapes back');
+  await assert.rejects(run('render_board', { path: 'c4.board.md', view: 'toString' }), /No view/, 'an inherited name is not a view');
   ok('render_board and export_board take a named view; export_board writes Structurizr DSL (C4) with the board’s views');
 }
 // D2, DOT and JSON Canvas through MCP: detected when format is left out, merged by id, exported back

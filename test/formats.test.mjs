@@ -1526,9 +1526,10 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     // named views: front matter board → views → name: filter; the file round-trips; a status write keeps them
     const { viewModel, parseViewFilter, boardViews } = await import('../src/renderer/board-views.js');
-    const vt = '---\nboard:\n  version: 1\n  views:\n    backend: in:be\n    status: tag:hot, -kind:cylinder\n---\n\n# V\n\n```board\nbe: group "Backend"\napi: rect "API" in be\ndb: cylinder "DB" in be #hot\nui: rect "UI" #hot\nui -> api\napi -> db\n```\n';
+    const vt = '---\nboard:\n  version: 1\n  views:\n    backend: in:be\n\n    status: tag:hot, -kind:cylinder\n    __proto__: id:ui\n---\n\n# V\n\n```board\nbe: group "Backend"\napi: rect "API" in be\ndb: cylinder "DB" in be #hot\nui: rect "UI" #hot\nui -> api\napi -> db\n```\n';
     const vd = parseBoardDoc(vt), vm = boardModel(vd);
-    assert.deepEqual(vd.settings.views, { backend: 'in:be', status: 'tag:hot, -kind:cylinder' }); assert.equal(vd.warnings.length, 0);
+    assert.deepEqual({ ...vd.settings.views }, { backend: 'in:be', status: 'tag:hot, -kind:cylinder', ['__proto__']: 'id:ui' }, 'a blank line inside views, and a view called __proto__'); assert.equal(vd.warnings.length, 0);
+    assert.equal(viewModel(vm, 'tag:hot, what is this').nodes.length, 0, 'a term it cannot read shows nothing, not the whole board');
     assert.equal(writeBoardDoc(vd, vm), vt, 'round trip');
     assert.deepEqual(viewModel(vm, 'in:be').nodes.map((x) => x.id), ['be', 'api', 'db']); assert.deepEqual(viewModel(vm, 'in:be').edges.map((x) => x.to), ['db'], 'connectors between shown shapes only');
     assert.deepEqual(viewModel(vm, vd.settings.views.status).nodes.map((x) => x.id), ['ui'], 'a minus term excludes');
@@ -1536,6 +1537,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(parseViewFilter('tag:a, what is this, b').bad, ['what is this']); assert.equal(boardViews({ views: 'x' }).length, 0);
     const st = writeBoardDoc(vd, { ...vm, settings: { ...vm.settings, status: 'approved' } });
     assert.ok(st.includes('    status: tag:hot, -kind:cylinder\n') && st.includes('  status: approved\n'), 'a view named status is not the board status');
+    assert.deepEqual({ ...parseBoardDoc(st).settings.views }, { ...vd.settings.views }, 'the status line goes after the views, blank line and all'); assert.equal(parseBoardDoc(st).settings.status, 'approved');
+    // Structurizr: identifiers of word characters, distinct; only the hierarchy Structurizr allows
+    const { boardToStructurizr } = await import('../src/renderer/board-views.js');
+    const sz = boardToStructurizr(loadBoard('```board\na-b: rect "A"\na_b: rect "B"\nc: rect "C" #component\nu: actor "U"\napp: rect "App" in u\nsys: group "S"\nk: rect "K" in sys\nkk: rect "KK" in k\nkkk: rect "KKK" in kk\na-b -> a_b\nu -> app\n```\n').model);
+    for (const part of ['a_b = softwareSystem "A"', 'a_b_2 = softwareSystem "B"', 'a_b -> a_b_2', 'c = softwareSystem "C"', 'app = softwareSystem "App"', 'u -> app', 'k = container "K"', 'kk = component "KK"', 'kkk = softwareSystem "KKK"']) assert.ok(sz.text.includes(part), `${part} in\n${sz.text}`);
+    assert.ok(!/[\w]-[\w]* = /.test(sz.text)); assert.equal(sz.warnings.filter((w) => /top level|no container around|no software system/.test(w)).length, 3, sz.warnings.join('\n'));
   }
   ok('board-md v1: named views in the front matter (by tag, container, kind or id, with exclusions) round-trip and filter the board');
   ok('board-md v1: Mermaid class, ER, state and sequence diagrams import as board code (members, attributes, start and end states, lifelines and messages) and round-trip');

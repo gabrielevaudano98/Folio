@@ -314,6 +314,8 @@ export function mountBoard(host, ctx) {
     const shown = activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model;
     const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })) };
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
+    // shapes outside the view count as hidden: Select all, keyboard moves, find and the panel skip them
+    if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) hiddenIds.add(n.id); }
     vis = new Map(drawn.nodes.map((n) => [n.id, n]));
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
@@ -322,7 +324,7 @@ export function mountBoard(host, ctx) {
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
-    drawG.innerHTML = model.drawings.map(drawingMarkup).join('') + changesMarkup();
+    drawG.innerHTML = (shown === model ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
     applyView(); drawOverlay(); renderInspector(); renderBanner();
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
@@ -1031,7 +1033,7 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
   ]);
-  function showView(name) { activeView = name; render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }
+  function showView(name) { activeView = name; sel = new Set(); render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }
   function copyAs(writer, name) {
     const r = writer(model);
     ctx.copy ? ctx.copy(r.text) : navigator.clipboard.writeText(r.text);
@@ -1322,7 +1324,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const key = ctx.docKey?.();
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
-      if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; } // changes shown were another board's
+      if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
