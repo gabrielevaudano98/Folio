@@ -447,6 +447,21 @@ layer drafts hidden
 
   Kinds Excalidraw lacks become rectangles, with a warning. A board of pen strokes alone can be exported too.
 - All five merge by id like Mermaid (drawings — Excalidraw freehand, or the pen strokes and pictures of a Folio SVG — are added once, by id): shapes with the same id keep their position and style, and a shape the import only names in a connection (`a --> b`, `a -> b` in DOT or D2) keeps its kind, label and container too. `import_diagram` detects the format when `format` is left out (JSON with `elements` is Excalidraw and with `nodes` JSON Canvas, then `<mxfile`, `<mxGraphModel` or an SVG whose `content` holds one, then `graph {`, then a Mermaid header, then D2; when none matches, text Mermaid cannot read but D2 can, such as `a: Start` lines, is D2). Pasting on the canvas uses the strict detection only. A connector matched by its `=id` takes the import's ends, kind and label. In Mermaid, a node named inside a subgraph belongs to it even when it was first named outside any.
+- **Named views.** Several views over one board's code, set in the front matter:
+  ```yaml
+  board:
+    version: 1
+    views:
+      backend: in:backend
+      hot: tag:critical, -kind:cylinder
+  ```
+  Each view is `name: filter`. Filter terms are separated by commas: `tag:x`, `in:container` (that container and everything inside it), `kind:x`, `id:x` or a bare id. A shape is shown when it matches any term and no `-term`. The containers that hold a shown shape stay, and so do the connectors between shown shapes. A view uses the main view's places (one `board-view`). The arrange menu switches between views: other shapes are hidden, never removed. In MCP, `render_board` and `export_board` take `view`. The `board:` block must use its block form to hold views.
+- **Structurizr DSL (C4).** *Copy as Structurizr DSL* and `export_board` format `structurizr` read the board as a C4 model.
+  - A shape's type comes from a tag (`person`, `system`, `container`, `component`) or its kind (an actor is a person). Otherwise depth decides: a top-level shape is a software system, a shape inside one is a container, and a shape inside that is a component.
+  - Member lines become the description, data `technology` the technology, and the tag `external` the `External` tag.
+  - Connectors become relationships.
+  - Each board view becomes a Structurizr view: `in:` one system gives a container view, `in:` one container gives a component view, and any other filter gives a landscape of the people and systems it shows. An `All` landscape is always written.
+  - Positions and styles are not carried over, and the export warnings say so.
 - **Git and CI.**
   - `node bin/folio.mjs merge-driver --install`, run in a repository, registers a merge driver for `*.board.md` (in git config and `.gitattributes`). It merges per element, the way the sync engine does (`mergeBoards`), so concurrent edits to different shapes, connectors or notes merge with no conflict markers. When both sides change the same field, or both change the prose around the board, it falls back to git's line merge and git reports the conflict.
   - `node bin/folio.mjs check [folder] [--json]` exits 1 on board lint errors, on links to a missing document or to a shape or connector a board does not have, and on an exported SVG or PNG whose embedded board no longer matches the board it is named after. Warnings are printed but do not fail.

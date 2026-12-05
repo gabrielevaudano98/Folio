@@ -1523,6 +1523,21 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const { isMermaidFlowchart } = await import('../src/renderer/board-mermaid.js');
     assert.equal(isMermaidFlowchart('erDiagram: notes'), false); assert.equal(isMermaidFlowchart('erDiagram\n  A ||--o{ B : x'), true);
   }
+  {
+    // named views: front matter board → views → name: filter; the file round-trips; a status write keeps them
+    const { viewModel, parseViewFilter, boardViews } = await import('../src/renderer/board-views.js');
+    const vt = '---\nboard:\n  version: 1\n  views:\n    backend: in:be\n    status: tag:hot, -kind:cylinder\n---\n\n# V\n\n```board\nbe: group "Backend"\napi: rect "API" in be\ndb: cylinder "DB" in be #hot\nui: rect "UI" #hot\nui -> api\napi -> db\n```\n';
+    const vd = parseBoardDoc(vt), vm = boardModel(vd);
+    assert.deepEqual(vd.settings.views, { backend: 'in:be', status: 'tag:hot, -kind:cylinder' }); assert.equal(vd.warnings.length, 0);
+    assert.equal(writeBoardDoc(vd, vm), vt, 'round trip');
+    assert.deepEqual(viewModel(vm, 'in:be').nodes.map((x) => x.id), ['be', 'api', 'db']); assert.deepEqual(viewModel(vm, 'in:be').edges.map((x) => x.to), ['db'], 'connectors between shown shapes only');
+    assert.deepEqual(viewModel(vm, vd.settings.views.status).nodes.map((x) => x.id), ['ui'], 'a minus term excludes');
+    assert.deepEqual(viewModel(vm, 'id:api').nodes.map((x) => x.id), ['be', 'api'], 'the container that holds a shown shape stays');
+    assert.deepEqual(parseViewFilter('tag:a, what is this, b').bad, ['what is this']); assert.equal(boardViews({ views: 'x' }).length, 0);
+    const st = writeBoardDoc(vd, { ...vm, settings: { ...vm.settings, status: 'approved' } });
+    assert.ok(st.includes('    status: tag:hot, -kind:cylinder\n') && st.includes('  status: approved\n'), 'a view named status is not the board status');
+  }
+  ok('board-md v1: named views in the front matter (by tag, container, kind or id, with exclusions) round-trip and filter the board');
   ok('board-md v1: Mermaid class, ER, state and sequence diagrams import as board code (members, attributes, start and end states, lifelines and messages) and round-trip');
   // images carry their board
   const svg1 = renderBoardSvg(sm.model, { title: 'Flow', source: split }), svg2 = renderBoardSvg(loadBoard(split).model, { title: 'Flow', source: split });

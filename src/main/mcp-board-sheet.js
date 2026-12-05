@@ -10,6 +10,7 @@ import { applyOps, summarize, makeId, BoardOpError, OP_NAMES } from '../renderer
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
 import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
+import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from '../renderer/board-interop.js';
@@ -67,7 +68,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"resolve_note","note":1}  {"op":"remove_note","note":1}   status: {"op":"set_status","id":"pay","status":"In review"} (no id: the board; Draft, In review, Approved, Blocked; null clears)
 add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
-find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, Excalidraw, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, excalidraw, svg).
+find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, Excalidraw, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, excalidraw, structurizr, svg; or one named view).
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
 
 EXAMPLE 1, a flowchart in one call
@@ -116,11 +117,11 @@ export const BOARD_TOOLS = [
     description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors).',
     input: { path: bpath, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
   { name: 'render_board', title: 'Render board', write: false, annotations: ro,
-    description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
-    input: { path: bpath, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional() } },
+    description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels; or one named view of the board); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
+    input: { path: bpath, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'export_board', title: 'Export board', write: false, annotations: ro,
-    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).',
-    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'svg']), theme: z.enum(['light', 'dark']).optional() } },
+    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
+    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'structurizr', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
     input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
@@ -354,11 +355,18 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     }
     case 'get_board': case 'describe_board': case 'find_shapes': case 'get_board_issues': case 'render_board': case 'export_board': {
       const text = await readBoard(notes, a.path);
-      const doc = parseBoardDoc(text), model = boardModel(doc), revision = remember(text);
+      const doc = parseBoardDoc(text), revision = remember(text); let model = boardModel(doc);
+      // a named view (front matter board → views): the shapes it shows, with their containers and connectors
+      if (a.view != null && (name === 'render_board' || name === 'export_board')) {
+        const views = doc.settings.views && typeof doc.settings.views === 'object' ? doc.settings.views : {};
+        if (!(a.view in views)) throw new Error(`No view “${a.view}” on this board${Object.keys(views).length ? `; its views: ${Object.keys(views).join(', ')}` : ' (views are named in the front matter: board → views → name: filter)'}`);
+        model = viewModel(model, views[a.view]);
+      }
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
       if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
       if (name === 'export_board') {
+        if (a.format === 'structurizr') { const r = boardToStructurizr(model, { title: doc.title, views: a.view != null ? {} : doc.settings.views || {} }); return { format: a.format, text: r.text, warnings: r.warnings }; }
         const writer = { mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, excalidraw: boardToExcalidraw }[a.format];
         if (writer) { const r = writer(model); return { format: a.format, text: r.text, warnings: r.warnings }; }
         if (a.format === 'drawio_svg') { const r = boardToDrawio(model); return { format: a.format, svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: text, title: doc.title }), r.text), warnings: r.warnings }; }

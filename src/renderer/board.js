@@ -10,6 +10,7 @@ import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourc
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
+import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 const FORMAT_READERS = { d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
 
@@ -287,6 +288,7 @@ export function mountBoard(host, ctx) {
   }
   let seqOf = new Map();
   let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
+  let activeView = null; // the name of the view shown (front matter board → views), null for every shape
   const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
   function edgeMarkup(e) {
     const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
@@ -307,7 +309,10 @@ export function mountBoard(host, ctx) {
   function render() {
     // messages between lifelines are laid out at draw time (lifelines drawn longer, activation bars on top)
     // a collapsed container hides what is in it and is drawn small; its connectors end at it
-    const drawn = { nodes: [...model.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: model.edges.map((e) => ({ ...e })) };
+    // a named view shows only its shapes (with their containers) and the connectors between them
+    const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
+    const shown = activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model;
+    const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })) };
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
     vis = new Map(drawn.nodes.map((n) => [n.id, n]));
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
@@ -1008,6 +1013,8 @@ export function mountBoard(host, ctx) {
     inp.click();
   };
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
+    ...(boardViews(doc.settings).length ? [{ head: tr('board.views') }, { label: (activeView == null ? '✓ ' : '') + tr('board.view-all'), run: () => showView(null) },
+      ...boardViews(doc.settings).map((v) => ({ label: (activeView === v.name ? '✓ ' : '') + v.name, run: () => showView(v.name) })), '-'] : []),
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
     { label: tr('board.align-top'), run: () => align('top') }, { label: tr('board.align-middle'), run: () => align('middle') }, { label: tr('board.align-bottom'), run: () => align('bottom') }, '-',
     { label: tr('board.distribute-horizontally'), run: () => align('hdist') }, { label: tr('board.distribute-vertically'), run: () => align('vdist') }, '-',
@@ -1018,12 +1025,13 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="export"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     { label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }, '-',
     { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
-    { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') }, { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') }, '-',
+    { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') }, { label: tr('board.copy-as', { format: 'Structurizr DSL' }), run: () => copyAs((m) => boardToStructurizr(m, { title: doc.title, views: doc.settings.views }), 'Structurizr DSL') }, { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') }, '-',
     { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
     { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
   ]);
+  function showView(name) { activeView = name; render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }
   function copyAs(writer, name) {
     const r = writer(model);
     ctx.copy ? ctx.copy(r.text) : navigator.clipboard.writeText(r.text);
