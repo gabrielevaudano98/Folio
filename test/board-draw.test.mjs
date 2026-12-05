@@ -8,7 +8,7 @@ import { workspace, runApp, open, errors, log, step } from './harness.mjs';
 
 const w = workspace('board-draw', 47643);
 fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b "go" =e1\n```\n\n<!-- board-view\na @40,40\nb @400,40\nc @400,300\n-->\n\n## Notes\n\n- [e1] Check the arrow (question)\n');
-fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n  views:\n    onlya: id:a\n---\n# Views\n\n```board\na: rect "Aye"\nb: rect "Bee"\n```\n\n<!-- board-view\na @40,40\nb @300,40\npen p1 @500,40 "M0,0 l10,10"\n-->\n');
+fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n  views:\n    onlya: id:a\n---\n# Views\n\n```board\na: rect "Aye"\nb: rect "Bee"\n```\n\n<!-- board-view\na @40,40\nb @300,40\npen p1 @500,40 "M0,0 l10,10"\n-->\n\n## Notes\n\n- [b] Check Bee\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
 const B = '.surface-board';
 // pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
@@ -67,6 +67,8 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`[...document.querySelectorAll('.menu-item')].find((b)=>b.textContent.trim()==='onlya').click()`, 400),
   // Tab walks only what is drawn: the shape shown, then off the board (the hidden pen stroke is not reached)
   kc('Tab'), kc('Tab'), kc('Delete', '', 600),
+  // a note on a hidden shape selects nothing, so Delete has nothing to remove
+  step(`[...document.querySelectorAll('${B} .bd-note')].find((b)=>b.dataset.note==='b').click()`, 300), kc('Delete', '', 600),
   step(`const f=document.querySelector('${B} .bd-find input');f.value='Bee';f.dispatchEvent(new Event('input',{bubbles:true}))`, 300),
   log(`[${count('.b-node')}, document.querySelector('${B} .bd-find-n').textContent]`), // 9
   step(`__bd.fire('pointerdown',-200,-200);__bd.fire('pointermove',300,200);__bd.fire('pointermove',900,600);__bd.fire('pointerup',900,600)`, 400),

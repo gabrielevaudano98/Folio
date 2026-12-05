@@ -316,6 +316,9 @@ export function mountBoard(host, ctx) {
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
     // shapes outside the view count as hidden: Select all, keyboard moves, find and the panel skip them
     viewHidden = new Set(); if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) { hiddenIds.add(n.id); viewHidden.add(n.id); } }
+    // the one guard for every way a selection is made (click, marquee, find, a note, a line in the code, Select all):
+    // nothing a view hides stays selected, so no action reaches it
+    if (shown !== model) { const keepE = new Set(shown.edges.map((e) => 'e:' + e.key)); for (const s of [...sel]) if (viewHidden.has(s) || s.startsWith('d:') || (s.startsWith('e:') && !keepE.has(s))) sel.delete(s); }
     vis = new Map(drawn.nodes.map((n) => [n.id, n]));
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
