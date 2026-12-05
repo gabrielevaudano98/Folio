@@ -74,8 +74,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
   });
 
-  async function providerNow(key) {
-    const p = settings.chat.provider;
+  async function providerNow(key, p = settings.chat.provider) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
     if (PROVIDERS[p].local) { // a model on this computer: the server is started on first use
       const model = settings.chat.models.local;
       if (!local || !model) throw new Error('Choose a model on this computer in Settings → AI.');
@@ -84,8 +83,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     }
     return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl });
   }
-  async function needKey() {
-    const p = settings.chat.provider;
+  async function needKey(p = settings.chat.provider) {
     if (PROVIDERS[p].local) return '';
     const key = await keys.get(p);
     if (!key && !(p === 'openai' && settings.chat.openaiBase)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
@@ -113,7 +111,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
   h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); onConfig?.(); return state(); });
   h('chat:key-test', async () => {
-    const r = await (await providerNow(await needKey())).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
+    const pr = settings.chat.provider; const r = await (await providerNow(await needKey(pr), pr)).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
@@ -146,7 +144,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
-    let provider; try { provider = await providerNow(await needKey()); } catch (e) { run = null; throw e; }
+    let provider; try { const p = settings.chat.provider; provider = await providerNow(await needKey(p), p); } catch (e) { run = null; throw e; }
     let system, context = '', unresolved = [], skipped = [], items = [], index;
     try {
       await before?.();
@@ -222,7 +220,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   async function meetingProvider({ maxTokens } = {}) {
     const p = settings.chat.provider;
     if (!PROVIDERS[p] || (await meetingAi()).local) throw new Error('Choose a provider with your own API key in Settings → AI.');
-    return createProvider({ provider: p, key: await needKey(), model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
+    return createProvider({ provider: p, key: await needKey(p), model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
   }
 
   return { reset() { run?.ctrl.abort(); cur = null; }, state, meetingAi, meetingProvider };
