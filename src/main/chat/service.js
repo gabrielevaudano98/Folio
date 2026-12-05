@@ -30,7 +30,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map();
-  const unrecorded = new Map(); // conversation id -> first turn whose changes could not be recorded: Retry and Edit stay blocked from there on
+  const unrecorded = new Map(); // conversation id -> last turn whose changes could not be recorded: Retry and Edit stay blocked at or before it
   const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
   const modelKey = () => `${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`;
   const priceOf = () => settings.chat.prices[modelKey()];
@@ -162,7 +162,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     send(conv.id, { type: 'start', title: conv.title });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
-      .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.min(unrecorded.get(conv.id) ?? index, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
+      .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.max(unrecorded.get(conv.id) ?? -1, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
       .finally(() => { for (const r of approvals.values()) r('deny'); approvals.clear(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
     return { id: conv.id, index };
   }
