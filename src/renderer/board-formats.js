@@ -437,7 +437,7 @@ export function detectDiagram(text) {
     if (svg ? /\scontent="&lt;(mxfile|mxGraphModel)\b/.test(t) : /<(mxfile|mxGraphModel)\b/.test(t.slice(0, 4096))) return 'drawio';
     if (svg || /^<\?xml/.test(t)) return 'svg';
   }
-  if (/^\s*(%%[^\n]*\n\s*)*((flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)|(classDiagram|erDiagram|stateDiagram|sequenceDiagram)\b)/i.test(t)) return 'mermaid';
+  if (/^\s*(%%[^\n]*\n\s*)*((flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)|(classDiagram|erDiagram|stateDiagram|sequenceDiagram)(-v2)?\s*(;|\n|$))/i.test(t)) return 'mermaid';
   if (/^(strict\s+)?(di)?graph\b[^{\n]*\{/i.test(t.slice(skipDotComments(t)))) return 'dot';
   // D2: a connection between names, or a key with a block, on a line of its own
   if (/^\s*[^\s#{}:][^\n:{}]*\s(<->|->|<-|--)\s[^\n]+$/m.test(t) || /^\s*direction:\s*(right|down|left|up)\s*$/m.test(t)) return 'd2';

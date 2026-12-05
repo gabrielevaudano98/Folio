@@ -188,7 +188,8 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}), ...(n.data ? { data: n.data } : {}), ...(n.tags ? { tags: n.tags } : {}), ...(n.body ? { body: n.body } : {}) });
     // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
     else if (n.implicit) continue;
-    else if (h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}) });
+    // member lines too, when the import has them (a class or ER diagram, a board)
+    else { const body = n.body && JSON.stringify(n.body) !== JSON.stringify(h.body || []); if (body || h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}) }); }
   }
   const sig = (e) => `${e.from} ${e.to}`;
   const pool = new Map(); for (const e of model.edges) (pool.get(sig(e)) || pool.set(sig(e), []).get(sig(e))).push(e);

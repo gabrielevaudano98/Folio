@@ -1506,6 +1506,20 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const have = loadBoard(boardFromMermaid('classDiagram\n  class Fish {\n    +fins\n  }\n').text).model;
     assert.ok(!mergeOpsFromMermaid(have, parseMermaid('classDiagram\n  Fish --|> Animal\n')).some((o) => o.op === 'update' && o.id === 'Fish'));
     assert.match(parseMermaid('gantt\n  title x\n').report[0].reason, /class, ER, state and sequence/);
+    // ...but a re-imported class updates the member lines of the shape already there
+    assert.ok(mergeOpsFromMermaid(have, parseMermaid('classDiagram\n  class Fish {\n    +fins\n    +swim()\n  }\n')).some((o) => o.op === 'update' && o.id === 'Fish' && o.body?.includes('+swim()')));
+    // names that normalise alike stay two shapes; inline bodies; an attribute after a method still goes above it
+    const k = parseMermaid('classDiagram\n  a.b --> n_a_b\n  class C { +go(); +int x }\n');
+    assert.deepEqual(k.nodes.map((x) => x.id), ['n_a_b', 'n_a_b_2', 'C']); assert.deepEqual(k.edges.map((x) => [x.from, x.to]), [['n_a_b', 'n_a_b_2']]);
+    assert.deepEqual(k.nodes[2].body, ['+int x', '--', '+go()']);
+    // a state called link, style or title is a state, not a keyword
+    const kw = parseMermaid('stateDiagram-v2\n  link --> style : go\n  title --> link\n');
+    assert.deepEqual(kw.edges.map((x) => [x.from, x.to]), [['link', 'style'], ['title', 'link']]); assert.equal(kw.title, '');
+    // the header alone on its line: D2's `classDiagram: Foo` is not Mermaid
+    const { detectDiagram } = await import('../src/renderer/board-formats.js');
+    assert.notEqual(detectDiagram('classDiagram: Foo\n'), 'mermaid'); assert.equal(detectDiagram('classDiagram\n  A --> B\n'), 'mermaid');
+    const { isMermaidFlowchart } = await import('../src/renderer/board-mermaid.js');
+    assert.equal(isMermaidFlowchart('erDiagram: notes'), false); assert.equal(isMermaidFlowchart('erDiagram\n  A ||--o{ B : x'), true);
   }
   ok('board-md v1: Mermaid class, ER, state and sequence diagrams import as board code (members, attributes, start and end states, lifelines and messages) and round-trip');
   // images carry their board
