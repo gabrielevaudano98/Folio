@@ -33,6 +33,10 @@ export function createChatStore(getRoot) {
       for (const n of names.filter((x) => x.endsWith('.json'))) { try { const c = JSON.parse(await fs.readFile(path.join(dir(), n), 'utf8')); out.push({ id: c.id, title: c.title || '', updated: c.updated || 0, usage: c.usage || null }); } catch { /* damaged file: skipped */ } }
       return out.sort((a, b) => b.updated - a.updated);
     },
-    async remove(id) { plain(getRoot()); await fs.rm(file(id), { force: true }); await fs.rm(path.join(dir(), 'undo', id + '.json'), { force: true }); },
+    async remove(id) {
+      plain(getRoot()); const u = path.join(dir(), 'undo'); const ul = fss.lstatSync(u, { throwIfNoEntry: false });
+      if (ul && !ul.isDirectory()) throw new Error('The undo folder is a link, so Folio will not delete inside it.'); // checked before anything is removed
+      await fs.rm(file(id), { force: true }); await fs.rm(path.join(u, id + '.json'), { force: true });
+    },
   };
 }

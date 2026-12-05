@@ -59,9 +59,9 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `find_shapes` | no | Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth). |
 | `list_shape_kinds` | no | The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name. |
 | `get_board_issues` | no | Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors). |
-| `render_board` | no | Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image. |
-| `export_board` | no | Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). |
-| `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
+| `render_board` | no | Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image. |
+| `export_board` | no | Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views). |
+| `apply_board_ops` | yes | Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist. |
 | `create_flow` | yes | Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one). |
 | `import_diagram` | yes | Import a diagram into a board: Mermaid (a flowchart, or a class, ER, state or sequence diagram), D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), or an SVG exported by Folio (which carries its board); format is detected when left out. Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped. |
 | `add_shape` | yes | Add a shape to a board. shape: rect, rounded, ellipse, circle, diamond, triangle, hexagon, parallelogram, trapezoid, star, cloud, cylinder, document, note, callout, step, cube, cross, text, terminator, predefined, manual, delay, connector, offpage, class, interface, actor, usecase, package, component, lifeline, state, initial, final, activity, fork, frame, table, server, queue, browser, mobile, group, swimlane. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container. |
@@ -74,6 +74,12 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `resolve_note` | yes | Mark a note under the board done (note: its number, 1 for the first, as get_board lists them); resolved: false opens it again. |
 | `set_status` | yes | Set the review status of shapes (ids; written as their data status) or, without ids, of the whole board (front matter). status: Draft, In review, Approved, Blocked, or null to clear it. |
 | `diff_board_versions` | no | What changed on a board between two versions, as a list of changes (added, removed, moved, resized, relabelled, status, changed; connected, disconnected, connector; notes; board status) and a one-paragraph summary. from and to: "current" (default for to), a version id from list_versions, a revision you read, or git:<commit> (git:HEAD for the last commit). |
+| `align_shapes` | yes | Line up two or more placed shapes by an edge or their centres: to left, center, right, top, middle or bottom. Locked shapes and shapes with no position yet are refused (lay the board out first). |
+| `distribute_shapes` | yes | Space two or more placed shapes evenly along an axis (horizontal or vertical), inside the span they take; with gap, that many pixels apart from the first one on. |
+| `tidy_board` | yes | Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it. |
+| `layout_board` | yes | Lay the whole board out with an engine (dagre, tree, radial, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position. |
+| `get_frames` | no | List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each. |
+| `set_frames` | yes | Put shapes into frames in one reviewable change: for each frame, its id, an optional label and the ids that go in it. A missing frame is made; a shape named in two frames is refused. Shapes keep their places; frames that are new are laid out around them. |
 | `auto_layout_board` | yes | Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true. |
 | `set_cells` | yes | Set cells of a .sheet.md sheet by A1 address, e.g. {"A1": "Name", "B2": 12.5, "C2": "=B2*2"}. Text starting with = is a formula; null or "" clears a cell. The grid grows as needed. Other cells and other sheets are untouched. |
 | `add_sheet` | yes | Add a sheet (a table under a ## heading) to a .sheet.md note, creating the note when it does not exist. rows[0] is the header row. |
@@ -595,7 +601,7 @@ Lint a board: unreadable lines, unknown kinds, view lines for missing ids, dupli
 
 ## `render_board`
 
-Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels); format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.
+Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -606,20 +612,22 @@ Draw a board to check your work: format "svg" returns an SVG image as text (ligh
 | `scale` | number | no |  |
 | `maxSize` | integer | no |  |
 | `theme` | `light`, `dark` | no |  |
+| `view` | string | no |  |
 
 ## `export_board`
 
-Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back).
+Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
-| `format` | `mermaid`, `d2`, `dot`, `canvas`, `drawio`, `drawio_svg`, `excalidraw`, `svg` | yes |  |
+| `format` | `mermaid`, `d2`, `dot`, `canvas`, `drawio`, `drawio_svg`, `excalidraw`, `structurizr`, `svg` | yes |  |
 | `theme` | `light`, `dark` | no |  |
+| `view` | string | no |  |
 
 ## `apply_board_ops`
 
-Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.
+Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -809,6 +817,69 @@ What changed on a board between two versions, as a list of changes (added, remov
 | `path` | string | yes | Path of a .board.md note |
 | `from` | string | yes |  |
 | `to` | string | no |  |
+
+## `align_shapes`
+
+Line up two or more placed shapes by an edge or their centres: to left, center, right, top, middle or bottom. Locked shapes and shapes with no position yet are refused (lay the board out first).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `ids` | array | yes |  |
+| `to` | `left`, `center`, `right`, `top`, `middle`, `bottom` | yes |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `distribute_shapes`
+
+Space two or more placed shapes evenly along an axis (horizontal or vertical), inside the span they take; with gap, that many pixels apart from the first one on.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `ids` | array | yes |  |
+| `axis` | `horizontal`, `vertical` | no |  |
+| `gap` | number | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `tidy_board`
+
+Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `ids` | array | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `layout_board`
+
+Lay the whole board out with an engine (dagre, tree, radial, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `engine` | `dagre`, `tree`, `radial`, `circle`, `grid` | no |  |
+| `dir` | `LR`, `TB`, `RL`, `BT` | no |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+| `force` | boolean | no | Also move, resize or remove locked shapes |
+
+## `get_frames`
+
+List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+
+## `set_frames`
+
+Put shapes into frames in one reviewable change: for each frame, its id, an optional label and the ids that go in it. A missing frame is made; a shape named in two frames is refused. Shapes keep their places; frames that are new are laid out around them.
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
+| `frames` | array | yes |  |
+| `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
 ## `auto_layout_board`
 

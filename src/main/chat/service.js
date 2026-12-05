@@ -30,6 +30,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map();
+  const unrecorded = new Map(); // conversation id -> first turn whose changes could not be recorded: Retry and Edit stay blocked from there on
   const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
   const modelKey = () => `${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`;
   const priceOf = () => settings.chat.prices[modelKey()];
@@ -161,7 +162,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     send(conv.id, { type: 'start', title: conv.title });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
-      .then(async () => { if (root !== settings.workspace) return; const files = await turn.commit().catch(() => []); if (files.length) send(conv.id, { type: 'changed', index, files }); })
+      .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.min(unrecorded.get(conv.id) ?? index, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
       .finally(() => { for (const r of approvals.values()) r('deny'); approvals.clear(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
     return { id: conv.id, index };
   }
@@ -172,12 +173,13 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */
   async function undoTurns(indexes) {
+    const root = settings.workspace, pin = turns.pin(); const same = () => { if (settings.workspace !== root) throw new Error('The folder changed, so nothing more was put back.'); };
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to undo a turn.');
     const del = CHAT_TOOLS.find((t) => t.name === 'delete_path');
     return turns.undo(cur.id, indexes, {
-      put: (p, content, exists) => backend.call(exists ? 'write_note' : 'create_note', { path: p, content }, { client: CLIENT }),
-      drop: async (p) => { assertUnlocked(del, { path: p }, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace }); guardAsset(p); await trash(p); },
-    });
+      put: (p, content, exists) => same() ?? backend.call(exists ? 'write_note' : 'create_note', { path: p, content }, { client: CLIENT }),
+      drop: async (p) => { same(); assertUnlocked(del, { path: p }, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace }); guardAsset(p); await trash(p); },
+    }, pin);
   }
   h('chat:undo-turn', async (index) => {
     if (!cur) throw new Error('There is no conversation open.');
@@ -195,6 +197,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     const next = String(text ?? m.text).trim(); if (!next) throw new Error('Write a message first.');
     const conv = cur;
     return startTurn(next, { before: async () => {
+      if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
     } });

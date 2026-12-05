@@ -24,7 +24,7 @@
 import { SHAPES, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from './board-core.js';
 
 export const FORMAT_VERSION = 1;
-export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status'];
+export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status', 'views'];
 /** review status of a shape (its data `status`) or of the board (front matter `board: { status: … }`) */
 export const STATUSES = ['Draft', 'In review', 'Approved', 'Blocked'];
 export const NOTE_KINDS = ['note', 'open', 'question', 'task', 'decision', 'done'];
@@ -290,7 +290,22 @@ function parseFrontMatter(lines) {
       const body = inline.replace(/^\{|\}\s*$/g, '');
       for (const part of body.split(',')) { const [k, ...v] = part.split(':'); if (k.trim()) put(k.trim(), v.join(':'), i); }
     } else if (!inline) {
-      for (let j = i + 1; j < end && /^\s+\S/.test(lines[j].t); j++) { const mm = lines[j].t.match(/^\s+([\w-]+)\s*:\s*(.*)$/); if (mm) put(mm[1], mm[2], j); }
+      for (let j = i + 1; j < end && /^\s+\S/.test(lines[j].t); j++) {
+        const mm = lines[j].t.match(/^(\s+)([\w-]+)\s*:\s*(.*)$/); if (!mm) continue;
+        // views: one `name: filter` line each, indented under it (named views over the same code)
+        if (mm[2] === 'views' && !mm[3].trim()) {
+          const views = Object.create(null); settings.views = views; // a view may be called __proto__ or constructor
+          // blank lines inside the map are skipped; the first line indented no deeper ends it
+          const deeper = (k) => lines[k].t.match(/^(\s*)/)[1].length > mm[1].length;
+          for (;;) {
+            let k = j + 1; while (k < end && !lines[k].t.trim()) k++;
+            if (k >= end || !deeper(k)) break;
+            j = k; const v = lines[j].t.match(/^\s+([\w-]+)\s*:\s*(.*)$/); if (v) views[v[1]] = v[2].trim().replace(/^["']|["']$/g, '');
+          }
+          continue;
+        }
+        put(mm[2], mm[3], j);
+      }
     }
   }
   return { end, settings, warnings, found };
@@ -635,8 +650,11 @@ function writeNotesAndStatus(out, doc, model) {
         if (status != null) parts.push(`status: ${status}`);
         L[bi] = { ...L[bi], t: `board: { ${parts.join(', ')} }` };
       } else {
-        let j = bi + 1; const kids = []; while (j < fmEnd && /^\s+\S/.test(L[j].t)) kids.push(j++);
-        const si = kids.find((k) => /^\s+status\s*:/.test(L[k].t)), indent = kids.length ? L[kids[0]].t.match(/^\s+/)[0] : '  ';
+        // the block's lines, blank lines between them included (the views map may have some)
+        const nextFull = (k) => { while (k < fmEnd && !L[k].t.trim()) k++; return k; };
+        let j = bi + 1; const kids = []; while (j < fmEnd && /^\s+\S/.test(L[nextFull(j)]?.t || '') && nextFull(j) < fmEnd) { j = nextFull(j); kids.push(j++); }
+        // a key of the board block itself, not a view named status (views are indented deeper)
+        const indent = kids.length ? L[kids[0]].t.match(/^\s+/)[0] : '  ', si = kids.find((k) => L[k].t.startsWith(indent) && /^status\s*:/.test(L[k].t.slice(indent.length)));
         if (si != null) { if (status == null) L.splice(si, 1); else L[si] = { ...L[si], t: `${indent}status: ${status}` }; }
         else if (status != null) L.splice(j, 0, T(`${indent}status: ${status}`));
       }

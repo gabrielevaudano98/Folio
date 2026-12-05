@@ -15,25 +15,27 @@ const ID = /^[a-z0-9-]{8,40}$/;
 
 /** @param {{dir:()=>string|null, read:(rel:string)=>Promise<string|null>, isDir?:(rel:string)=>Promise<boolean>}} d dir: the .folio/chat folder of the open workspace */
 export function createTurnLog({ dir, read, isDir = async () => false }) {
-  const file = (id) => { if (!ID.test(id)) throw new Error('Bad conversation id.'); const d = dir(); if (!d) throw new Error('No folder is open.'); return path.join(d, 'undo', id + '.json'); };
+  const file = (id, pin) => { if (!ID.test(id)) throw new Error('Bad conversation id.'); const d = pin ?? dir(); if (!d) throw new Error('No folder is open.'); return path.join(d, 'undo', id + '.json'); };
   /** .folio/chat/undo and the file in it must be real: a link would send note text elsewhere */
-  const plain = async (id) => { // the folder and the file itself
-    const l = await fs.lstat(path.dirname(file(id))).catch(() => null); if (l?.isSymbolicLink() || (l && !l.isDirectory())) throw new Error('The undo folder is a link, so Folio will not keep undo data there.');
-    const f = await fs.lstat(file(id)).catch(() => null); if (f && !f.isFile()) throw new Error('The undo file is a link or not a plain file, so Folio will not keep undo data there.');
+  const plain = async (id, pin) => { // the folder and the file itself
+    const l = await fs.lstat(path.dirname(file(id, pin))).catch(() => null); if (l?.isSymbolicLink() || (l && !l.isDirectory())) throw new Error('The undo folder is a link, so Folio will not keep undo data there.');
+    const f = await fs.lstat(file(id, pin)).catch(() => null); if (f && !f.isFile()) throw new Error('The undo file is a link or not a plain file, so Folio will not keep undo data there.');
   };
-  const load = async (id) => {
-    await plain(id); let raw;
-    try { raw = await fs.readFile(file(id), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { turns: {} }; throw e; } // a read that failed is not "no undo data": saving would overwrite it
+  const load = async (id, pin) => {
+    await plain(id, pin); let raw;
+    try { raw = await fs.readFile(file(id, pin), 'utf8'); } catch (e) { if (e.code === 'ENOENT') return { turns: {} }; throw e; } // a read that failed is not "no undo data": saving would overwrite it
     try { const j = JSON.parse(raw); return j && typeof j.turns === 'object' ? j : { turns: {} }; } catch { return { turns: {} }; } // a damaged file is replaced by the next save
   };
-  const save = async (id, j) => {
-    if (!Object.keys(j.turns).length) return fs.rm(file(id), { force: true });
-    await fs.mkdir(path.dirname(file(id)), { recursive: true }); await plain(id); await writeAtomic(file(id), JSON.stringify(j), { mode: 0o600 });
+  const save = async (id, j, pin) => {
+    if (!Object.keys(j.turns).length) return fs.rm(file(id, pin), { force: true });
+    await fs.mkdir(path.dirname(file(id, pin)), { recursive: true }); await plain(id, pin); await writeAtomic(file(id, pin), JSON.stringify(j), { mode: 0o600 });
   };
   return {
     /** starts recording a turn; `index` is the position of the person's message in the conversation */
+    /** the folder undo data is kept in, fixed now: a turn or an undo that outlives a folder switch keeps writing to the folder it began in */
+    pin: () => dir(),
     begin(convId, index) {
-      const entries = []; let bytes = 0;
+      const entries = []; let bytes = 0; const pin = dir();
       return {
         /** call before a step writes: keeps the text of each path the first time the turn touches it */
         async capture(paths) {
@@ -55,7 +57,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
             kept.push({ ...e, after });
           }
           if (!kept.length) return [];
-          const j = await load(convId); j.turns[index] = kept; await save(convId, j);
+          const j = await load(convId, pin); j.turns[index] = kept; await save(convId, j, pin);
           return kept.map((e) => e.path);
         },
       };
@@ -72,9 +74,9 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
      * `io.drop(path)` moves one the turn created to the Trash. A note changed since the turn is not touched.
      * @returns {{restored:string[], removed:string[], conflicts:string[], tooBig:string[], failed:{path,error}[]}} a turn with a note left over stays listed
      */
-    async undo(convId, indexes, io) {
+    async undo(convId, indexes, io, pin = dir()) {
       const out = { restored: [], removed: [], conflicts: [], tooBig: [], failed: [] };
-      const j = await load(convId);
+      const j = await load(convId, pin);
       for (const idx of indexes) {
         const entries = j.turns[idx]; if (!entries) continue;
         let left = [];
@@ -89,7 +91,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
         }
         if (left.length) j.turns[idx] = left; else delete j.turns[idx];
       }
-      await save(convId, j);
+      await save(convId, j, pin);
       return out;
     },
   };

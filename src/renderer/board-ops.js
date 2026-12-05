@@ -5,7 +5,7 @@ import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'restore'];
 const MARKERS = ['arrow', 'open', 'triangle', 'diamond', 'diamondOpen', 'circle'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -231,6 +231,51 @@ export function applyOps(model, ops, opts = {}) {
         }
         break;
       }
+      case 'align': case 'distribute': {
+        // line shapes up by an edge or centre, or spread them evenly; locked shapes are refused, unplaced ones too
+        const list = [...new Set(ids(op.id ?? op.ids))].map((id) => nodeOf(id));
+        if (list.length < 2) fail(`${op.op} needs two or more shapes in ids`);
+        for (const n of list) { lockedGuard(n, 'move'); if (n.auto || n.x == null || n.y == null) fail(`${n.id} has no position yet; run layout first`); }
+        for (const n of list) touchN(n.id);
+        const x0 = Math.min(...list.map((n) => n.x)), x1 = Math.max(...list.map((n) => n.x + n.w)), y0 = Math.min(...list.map((n) => n.y)), y1 = Math.max(...list.map((n) => n.y + n.h));
+        if (op.op === 'align') {
+          const to = op.to;
+          if (!['left', 'center', 'right', 'top', 'middle', 'bottom'].includes(to)) fail('to is left, center, right, top, middle or bottom');
+          for (const n of list) {
+            if (to === 'left') n.x = x0; if (to === 'right') n.x = x1 - n.w; if (to === 'center') n.x = Math.round((x0 + x1) / 2 - n.w / 2); // one shared centre, not snapped one by one
+            if (to === 'top') n.y = y0; if (to === 'bottom') n.y = y1 - n.h; if (to === 'middle') n.y = Math.round((y0 + y1) / 2 - n.h / 2);
+          }
+        } else {
+          const axis = op.axis ?? 'horizontal';
+          if (!['horizontal', 'vertical'].includes(axis)) fail('axis is horizontal or vertical');
+          const key = axis === 'horizontal' ? 'x' : 'y', sz = axis === 'horizontal' ? 'w' : 'h';
+          const sorted = [...list].sort((a, b) => a[key] - b[key] || (a.id < b.id ? -1 : 1));
+          // an even gap inside the span the shapes take, or the gap asked for, from the first shape on
+          const span = (sorted.at(-1)[key] + sorted.at(-1)[sz]) - sorted[0][key];
+          if (op.gap != null && !(Number(op.gap) >= 0)) fail('gap is a number of pixels, 0 or more');
+          const gap = op.gap != null ? coord(op.gap) : (span - sorted.reduce((s, n) => s + n[sz], 0)) / (sorted.length - 1);
+          let pos = sorted[0][key];
+          for (const n of sorted) { n[key] = Math.round(pos); pos += n[sz] + gap; } // the gap kept exactly (tidy snaps to the grid)
+        }
+        for (const n of list) pin(n);
+        break;
+      }
+      case 'tidy': {
+        // snap placed shapes to the grid, and line up the ones that nearly line up (centres within 12 px)
+        const list = (op.id ?? op.ids ? ids(op.id ?? op.ids).map((id) => nodeOf(id)) : m.nodes).filter((n) => !n.locked && !n.auto && n.x != null && n.y != null && !CONTAINERS.includes(n.shape));
+        for (const n of list) touchN(n.id);
+        for (const [c, pos] of [[(n) => n.x + n.w / 2, (n, v) => { n.x = gridSnap(v - n.w / 2); }], [(n) => n.y + n.h / 2, (n, v) => { n.y = gridSnap(v - n.h / 2); }]]) {
+          const sorted = [...list].sort((a, b) => c(a) - c(b));
+          for (let i = 0; i < sorted.length;) {
+            let j = i + 1; while (j < sorted.length && c(sorted[j]) - c(sorted[j - 1]) <= 12) j++;
+            const group = sorted.slice(i, j), mid = group.reduce((s, n) => s + c(n), 0) / group.length;
+            for (const n of group) pos(n, group.length > 1 ? mid : c(n));
+            i = j;
+          }
+        }
+        for (const n of list) pin(n);
+        break;
+      }
       case 'resize': {
         const n = nodeOf(op.id); lockedGuard(n, 'resize'); touchN(n.id);
         if (op.w != null) n.w = size(op.w); if (op.h != null) n.h = size(op.h);
@@ -371,6 +416,7 @@ export function applyOps(model, ops, opts = {}) {
   return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined } };
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
+const gridSnap = (v) => Math.round(v / 10) * 10; // the canvas grid
 function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
 
 /** a short account of what a batch changed, for MCP answers and the review UI */

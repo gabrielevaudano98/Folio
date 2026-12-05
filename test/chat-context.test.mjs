@@ -197,6 +197,13 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     await assert.rejects(log2.counts(id), /not a plain file/, 'a read that fails is an error, not an empty log that the next save would overwrite');
     await fs.rm(path.join(root, '.folio/chat/undo', id + '.json'), { recursive: true });
   }
+  // the folder is pinned when a turn begins: a switch in between never moves its undo data
+  {
+    const other = path.join(tmp, 'ws2'); await fs.mkdir(other, { recursive: true }); let cur = path.join(root, '.folio', 'chat');
+    const log3 = createTurnLog({ dir: () => cur, read }); const t = log3.begin(id, 12); await t.capture(['c.md']); await w('c.md', 'C-pin'); cur = other;
+    assert.deepEqual(await t.commit(), ['c.md']); assert.ok(await fs.stat(path.join(root, '.folio/chat/undo', id + '.json')), 'written where the turn began'); assert.deepEqual(await fs.readdir(other), [], 'nothing in the folder opened since');
+    cur = path.join(root, '.folio', 'chat'); await log3.forget(id, 12); await w('c.md', 'C0');
+  }
   // a conversation cut back, a file too big to keep, remove
   const t3 = log.begin(id, 4); await t3.capture(['c.md']); await w('c.md', 'C3'); await t3.commit(); await log.forget(id, 4); assert.deepEqual(await log.counts(id), {});
   await w('big.md', 'z'.repeat(1_000_001)); const t4 = log.begin(id, 6); await t4.capture(['big.md']); await w('big.md', 'small'); await t4.commit();
@@ -221,6 +228,13 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.deepEqual(await t.commit(), []);
   await fs.mkdir(path.join(st.folder(), 'undo'), { recursive: true }); await fs.writeFile(path.join(st.folder(), 'undo', c.id + '.json'), '{"turns":{}}');
   assert.deepEqual((await st.list()).map((x) => [x.id, x.usage]), [[c.id, c.usage]], 'the undo folder is not a conversation');
+  { // a linked undo folder: remove refuses before it deletes anything
+    const real = path.join(tmp, 'rt-elsewhere'); await fs.mkdir(real); await fs.writeFile(path.join(real, c.id + '.json'), 'keep');
+    await fs.rm(path.join(st.folder(), 'undo'), { recursive: true, force: true });
+    let ok = true; try { await fs.symlink(real, path.join(st.folder(), 'undo')); } catch (e) { if (e.code !== 'EPERM') throw e; ok = false; }
+    if (ok) { await assert.rejects(st.remove(c.id), /link/); assert.equal(await fs.readFile(path.join(real, c.id + '.json'), 'utf8'), 'keep'); assert.ok(await st.load(c.id), 'the conversation itself was not deleted either'); await fs.rm(path.join(st.folder(), 'undo')); }
+    await fs.mkdir(path.join(st.folder(), 'undo'), { recursive: true }); await fs.writeFile(path.join(st.folder(), 'undo', c.id + '.json'), '{"turns":{}}');
+  }
   await st.remove(c.id); assert.equal(await fs.stat(path.join(st.folder(), 'undo', c.id + '.json')).catch(() => null), null, 'deleting a chat deletes its undo record');
   console.log('  ✓ conversations: attached notes and usage round-trip; deleting a chat removes its undo record');
 }

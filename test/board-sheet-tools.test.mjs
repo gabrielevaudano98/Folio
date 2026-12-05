@@ -49,7 +49,7 @@ assert(files.get('new.sheet.md').includes('## First'));
 await assert.rejects(run('add_sheet', { path: 's.sheet.md', name: 'costs' }), /already exists/);
 ok('add_sheet appends or creates; duplicate names and bad addresses are refused');
 await assert.rejects(run('set_cells', { path: 'x.md', cells: { A1: 1 } }), /\.sheet\.md/);
-const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions'];
+const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions', 'get_frames'];
 assert.deepEqual(BOARD_SHEET_TOOLS.filter((t) => !t.write).map((t) => t.name).sort(), [...readers].sort());
 assert(BOARD_SHEET_TOOLS.filter((t) => t.write).every((t) => t.annotations.readOnlyHint === false));
 ok('the tools refuse other file types and every write tool is marked as writing');
@@ -187,6 +187,42 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   for (const s of steps) assert.equal(fb.shapes.find((x) => x.id === s.id).in, laneId[s.lane], `${s.id} is in lane ${s.lane}`);
   ok('create_flow lays out 12 steps in 3 swimlanes with no overlaps and every step inside its lane');
 }
+{
+  // align, distribute, tidy, layout; frames
+  files.set('al.board.md', '# Al\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\nl: rect "Locked" {locked: true}\nz: rect "Unplaced"\n```\n\n<!-- board-view\na @40,40 120x60\nb @300,77 120x60\nc @700,123 120x60\nl @40,400 120x60 locked\n-->\n');
+  const shapes = async () => Object.fromEntries((await run('get_board', { path: 'al.board.md' })).shapes.map((s) => [s.id, s]));
+  await run('align_shapes', { path: 'al.board.md', ids: ['a', 'b', 'c'], to: 'top' });
+  let s = await shapes(); assert.deepEqual([s.a.y, s.b.y, s.c.y], [40, 40, 40]);
+  await run('distribute_shapes', { path: 'al.board.md', ids: ['c', 'a', 'b'] });
+  s = await shapes(); assert.deepEqual([s.a.x, s.b.x, s.c.x], [40, 370, 700], 'even gaps inside the span');
+  await run('distribute_shapes', { path: 'al.board.md', ids: ['a', 'b', 'c'], axis: 'horizontal', gap: 25 });
+  s = await shapes(); assert.deepEqual([s.a.x, s.b.x, s.c.x], [40, 185, 330], 'the gap kept exactly');
+  await assert.rejects(run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'distribute', ids: ['a', 'b'], gap: -5 }] }), /0 or more/);
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'resize', id: 'b', w: 130 }, { op: 'align', ids: ['a', 'b'], to: 'center' }] });
+  s = await shapes(); assert.equal(s.a.x + s.a.w / 2, s.b.x + s.b.w / 2, 'one shared centre');
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'resize', id: 'b', w: 120 }, { op: 'move', id: 'a', x: 40, y: 40 }, { op: 'move', id: 'b', x: 180, y: 40 }] });
+  await assert.rejects(run('align_shapes', { path: 'al.board.md', ids: ['a', 'l'], to: 'left' }), /locked/i);
+  await assert.rejects(run('align_shapes', { path: 'al.board.md', ids: ['a', 'z'], to: 'left' }), /no position yet/);
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'move', id: 'b', x: 183, y: 47 }, { op: 'move', id: 'c', x: 324, y: 35 }] });
+  await run('tidy_board', { path: 'al.board.md' });
+  s = await shapes(); assert.deepEqual([s.b.x, s.b.y, s.c.x, s.c.y], [180, 40, 320, 40], 'snapped to the grid, nearly-aligned rows lined up');
+  assert.equal(s.l.y, 400, 'a locked shape stays');
+  await run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', label: 'Step 1', ids: ['a', 'b'] }, { id: 'f2', ids: ['c'] }] });
+  const fr = (await run('get_frames', { path: 'al.board.md' })).frames;
+  assert.deepEqual(fr.map((f) => [f.id, f.label, f.ids]), [['f1', 'Step 1', ['a', 'b']], ['f2', 'f2', ['c']]]);
+  s = await shapes(); assert.deepEqual([s.a.x, s.a.y, s.b.x, s.b.y, s.c.x, s.c.y], [40, 40, 180, 40, 320, 40], 'shapes keep their places');
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', ids: ['a'] }, { id: 'f1', ids: ['b'] }] }), /listed twice/);
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', ids: ['f2'] }, { id: 'f2', ids: ['c'] }] }), /separate set_frames call/);
+  await run('apply_board_ops', { path: 'al.board.md', ops: [{ op: 'move', id: 'z', x: 6000, y: 40 }] });
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f3', ids: ['a', 'z'] }] }), /too far apart/);
+  await run('set_frames', { path: 'al.board.md', frames: [{ id: 'f2', ids: ['c', 'b'] }] });
+  const f2 = (await run('get_frames', { path: 'al.board.md' })).frames.find((f) => f.id === 'f2').box; assert.ok(f2[0] <= 160 && f2[0] + f2[2] >= 440, `an existing frame grows to hold a new member: ${f2}`);
+  const f1 = fr[0].box; assert.ok(f1[0] <= 40 && f1[1] <= 40 && f1[0] + f1[2] >= 300 && f1[1] + f1[3] >= 100, `the new frame holds its shapes: ${f1}`);
+  await assert.rejects(run('set_frames', { path: 'al.board.md', frames: [{ id: 'f1', ids: ['a'] }, { id: 'f2', ids: ['a'] }] }), /named in frames f1 and f2/);
+  await run('layout_board', { path: 'al.board.md', engine: 'grid' });
+  s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'everything placed and pinned'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays');
+  ok('align_shapes, distribute_shapes, tidy_board and layout_board place shapes; set_frames and get_frames group them into frames');
+}
 // Mermaid in and out through MCP
 const imp = await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
 assert.ok(imp.report.some((r) => /^click/.test(r.text) && /not imported/.test(r.reason)), JSON.stringify(imp.report));
@@ -194,6 +230,20 @@ assert.equal((await run('get_board', { path: 'm.board.md' })).shapes.length, 3);
 const mer = (await run('export_board', { path: 'm.board.md', format: 'mermaid' })).text;
 for (const part of ['  a["Ask"]\n', '  b{"Ok?"}\n', '  c["Ship"]\n', '  a --> b\n', '  b -->|"yes"| c\n']) assert.ok(mer.includes(part), `${part} in ${mer}`);
 ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Mermaid back');
+{
+  // named views: render and export one; Structurizr DSL
+  files.set('c4.board.md', '---\nboard:\n  version: 1\n  views:\n    shop: in:shop\n    people: tag:person, -id:web\n---\n\n# Shop\n\n```board\nuser: actor "Customer" #person\nshop: group "Shop"\nweb: rect "Web app" in shop\ndb: cylinder "Database" in shop {technology: Postgres}\npay: rect "Payments" #external\nuser -> web "browses"\nweb -> db "reads"\nweb -> pay "charges"\n```\n');
+  const svg = await run('render_board', { path: 'c4.board.md', view: 'shop' });
+  assert.ok(/Web app/.test(svg) && /Database/.test(svg) && !/Payments/.test(svg) && !/Customer/.test(svg), 'a view draws its shapes only');
+  await assert.rejects(run('render_board', { path: 'c4.board.md', view: 'nope' }), /its views: shop, people/);
+  const dsl = (await run('export_board', { path: 'c4.board.md', format: 'structurizr' })).text;
+  for (const part of ['user = person "Customer"', 'shop = softwareSystem "Shop"', 'db = container "Database" "" "Postgres"', 'tags "External"', 'web -> db "reads"', 'container shop "shop"']) assert.ok(dsl.includes(part), `${part} in\n${dsl}`);
+  const ex = await run('export_board', { path: 'c4.board.md', format: 'svg', view: 'shop' });
+  assert.ok(/Web app/.test(ex.svg) && !/Payments/.test(ex.svg) && !/Customer/.test(ex.svg), 'an exported view holds its shapes only');
+  assert.ok(!/folio-board|Payments/.test(ex.svg), 'and no source that would give the hidden shapes back');
+  await assert.rejects(run('render_board', { path: 'c4.board.md', view: 'toString' }), /No view/, 'an inherited name is not a view');
+  ok('render_board and export_board take a named view; export_board writes Structurizr DSL (C4) with the board’s views');
+}
 // D2, DOT and JSON Canvas through MCP: detected when format is left out, merged by id, exported back
 {
   const d2 = await run('import_diagram', { path: 'd.board.md', source: 'a: Ask\nb: Ok? {shape: diamond}\na -> b: go\nb.style.fill: red\n', mode: 'new' });
