@@ -77,6 +77,26 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   const t = await refresh({ fetchImpl: fakeFetch(() => json(okToken({ access_token: 'AT-2', refresh_token: 'RT-2' }))), tokens: { access: 'AT-1', refresh: 'RT-1', clientId: 'oaiapp_a' }, now: () => 5 });
   assert.deepEqual(calls.at(-1).form, { grant_type: 'refresh_token', refresh_token: 'RT-1', client_id: 'oaiapp_a', resource: 'https://api.openai.com/v1' }, 'the saved client id, no scope');
   assert.deepEqual(t, { access: 'AT-2', refresh: 'RT-2', expiresAt: 5 + 3600_000, clientId: 'oaiapp_a' }, 'the replacement refresh token is kept');
+  { // signing out keeps the issued client id and removes only the tokens; terminal refresh codes sign out; other failures do not
+    const f = path.join(tmp, 'keep', 'p.json'); const st = createPlanStore({ file: () => f, safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'x', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() } });
+    await st.save({ access: 'A', refresh: 'R', expiresAt: 0, clientId: 'oaiapp_keep' }); await st.clear();
+    assert.deepEqual(await st.load(), { clientId: 'oaiapp_keep' }); assert.ok(!(await fs.readFile(f, 'utf8')).includes('A'), 'no token left');
+    for (const code of ['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']) {
+      await st.save({ access: 'A', refresh: 'R', expiresAt: 0, clientId: 'oaiapp_keep' });
+      const au = createPlanAuth({ store: st, fetchImpl: fakeFetch(() => json({ error: code }, 400)), openExternal: () => {}, hostId: () => 'h', now: () => 1e12 });
+      await assert.rejects(au.token(), /expired/); assert.equal(await au.signedIn(), false, code); assert.equal((await st.load()).clientId, 'oaiapp_keep');
+    }
+    await st.save({ access: 'A', refresh: 'R', expiresAt: 0, clientId: 'c' });
+    const net = createPlanAuth({ store: st, fetchImpl: async () => { throw new Error('offline'); }, openExternal: () => {}, hostId: () => 'h', now: () => 1e12 });
+    await assert.rejects(net.token(), /Could not reach/); assert.equal(await net.signedIn(), true, 'a network failure keeps the person signed in');
+    await assert.rejects(net.token(), /Could not reach/, 'and the next request tries again (the slot was freed)');
+    // another renewal that finished first is used, not repeated
+    let n2 = 0; const st2 = createPlanStore({ file: () => path.join(tmp, 'keep', 'p2.json'), safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'x', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() } });
+    await st2.save({ access: 'OLD', refresh: 'R', expiresAt: 0, clientId: 'c' });
+    const a2 = createPlanAuth({ store: st2, fetchImpl: fakeFetch(() => { n2++; return json(okToken()); }), openExternal: () => {}, hostId: () => 'h', now: () => 5 });
+    const origLoad = st2.load.bind(st2); let first = true; st2.load = async () => { const t = await origLoad(); if (first) { first = false; await st2.save({ access: 'FRESH', refresh: 'R2', expiresAt: 1e12, clientId: 'c' }); } return t; }; // the token is renewed by someone else right after the first read
+    assert.equal(await a2.token(), 'FRESH'); assert.equal(n2, 0, 'the renewal re-reads the store and finds a fresh token');
+  }
   // a renewal need not repeat the scope, but one that names scopes without the plan scope is refused
   assert.equal((await refresh({ fetchImpl: fakeFetch(() => json(okToken({ scope: undefined }))), tokens: { refresh: 'R', clientId: 'c' } })).access, 'AT-1');
   await assert.rejects(refresh({ fetchImpl: fakeFetch(() => json(okToken({ scope: 'openid' }))), tokens: { refresh: 'R', clientId: 'c' } }), /not switched on/);
@@ -106,14 +126,14 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   await store.save({ access: 'OLD', refresh: 'R', expiresAt: 0, clientId: 'c' });
   let release; const slow = createPlanAuth({ store, fetchImpl: fakeFetch(() => new Promise((r) => { release = () => r(json(okToken({ access_token: 'LATE' }))); })), openExternal: () => {}, hostId: () => 'h', now: () => 1e12 });
   const pending = slow.token(); const pendingOk = assert.rejects(pending, /signed out/); await new Promise((r) => setTimeout(r, 20)); await slow.signOut(); release();
-  await pendingOk; assert.equal(await store.load(), null, 'the late renewal did not put the tokens back'); assert.equal(await slow.signedIn(), false);
+  await pendingOk; assert.equal((await store.load())?.access, undefined, 'the late renewal did not put the tokens back'); assert.equal(await slow.signedIn(), false);
   // ... and over a sign-in that is waiting for the browser
   const waiting = createPlanAuth({ store, fetchImpl: fakeFetch(() => json(okToken())), openExternal: () => {}, hostId: () => 'h', waitMs: 5000 });
-  const si = waiting.signIn(); const siOk = assert.rejects(si, /cancelled/); await new Promise((r) => setTimeout(r, 30)); await waiting.signOut(); await siOk; assert.equal(await store.load(), null);
+  const si = waiting.signIn(); const siOk = assert.rejects(si, /cancelled/); await new Promise((r) => setTimeout(r, 30)); await waiting.signOut(); await siOk; assert.equal((await store.load())?.access, undefined);
   const si2 = waiting.signIn(); const si2Ok = assert.rejects(si2, /cancelled/); await new Promise((r) => setTimeout(r, 30)); waiting.cancelSignIn(); await si2Ok;
   // a sign-in that completes after sign-out began is not saved
-  let go; const fin = createPlanAuth({ store, fetchImpl: fakeFetch(() => new Promise((r) => { go = () => r(json(okToken())); })), openExternal: browser(({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_z`)), hostId: () => 'h' });
-  const si3 = fin.signIn(); const si3Ok = assert.rejects(si3, /signed out/); await new Promise((r) => setTimeout(r, 60)); await fin.signOut(); go(); await si3Ok; assert.equal(await store.load(), null, 'a sign-in finishing after sign-out saves nothing');
+  let go; const fin = createPlanAuth({ store, fetchImpl: fakeFetch(() => new Promise((r) => { go = () => r(json(okToken())); })), openExternal: browser(({ redirect, state }) => get(`${redirect}?code=c&state=${state}`)), hostId: () => 'h' });
+  const si3 = fin.signIn(); const si3Ok = assert.rejects(si3, /cancelled/); await new Promise((r) => setTimeout(r, 60)); await fin.signOut(); go(); await si3Ok; assert.equal((await store.load())?.access, undefined, 'a sign-in finishing after sign-out saves nothing');
   console.log('  ✓ refresh keeps the replacement token, store is encrypted and owner-only, one renewal at a time, a lost grant signs out');
 }
 

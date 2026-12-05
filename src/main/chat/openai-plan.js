@@ -22,6 +22,8 @@ export const PLAN = {
   refreshAheadMs: 2 * 60 * 1000,
 };
 
+/** refresh answers that mean the grant is over (not a network failure): the person is signed out */
+const TERMINAL = new Set(['invalid_grant', 'invalid_refresh_token', 'token_expired', 'refresh_token_expired', 'refresh_token_invalidated', 'refresh_token_reused']);
 const b64url = (buf) => Buffer.from(buf).toString('base64url');
 export const newPkce = () => { const verifier = b64url(crypto.randomBytes(32)); return { verifier, challenge: b64url(crypto.createHash('sha256').update(verifier).digest()) }; };
 /** an opaque, stable id for this installation: not an email or a user id (OpenAI's rule) */
@@ -43,7 +45,7 @@ async function tokenCall(fetchImpl, form) {
   let j = null; try { j = await res.json(); } catch { /* not json */ }
   if (!res.ok || !j?.access_token) {
     const code = typeof j?.error === 'string' ? j.error : '';
-    throw new PlanError(code === 'invalid_grant' ? 'The sign-in expired. Sign in with ChatGPT again.' : `OpenAI refused the sign-in${code ? ` (${code.slice(0, 60)})` : ` (HTTP ${res.status})`}.`, code);
+    throw new PlanError(TERMINAL.has(code) ? 'The sign-in expired. Sign in with ChatGPT again.' : `OpenAI refused the sign-in${code ? ` (${code.slice(0, 60)})` : ` (HTTP ${res.status})`}.`, code);
   }
   return j;
 }
@@ -89,7 +91,9 @@ export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', n
     const { code, issued } = await done;
     const id = clientId || issued; // the first sign-in returns the client id to keep; later ones reuse it
     if (!id || id === PLAN.registration) throw new PlanError('OpenAI did not register Folio. Try again.');
+    if (signal?.aborted) throw new PlanError('The sign-in was cancelled.', 'cancelled');
     const j = await tokenCall(fetchImpl, { grant_type: 'authorization_code', client_id: id, code, code_verifier: verifier, redirect_uri: redirectUri, resource: PLAN.resource });
+    if (signal?.aborted) throw new PlanError('The sign-in was cancelled.', 'cancelled'); // cancelled while the code was being exchanged: nothing is kept
     return toTokens(j, id, null, now(), { signIn: true });
   } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); server.close(); server.closeAllConnections?.(); }
 }
@@ -114,7 +118,12 @@ export function createPlanStore({ file, safeStorage }) {
       await fs.mkdir(file().replace(/[\\/][^\\/]*$/, ''), { recursive: true });
       await writeAtomic(file(), JSON.stringify({ v: safeStorage.encryptString(JSON.stringify(tokens)).toString('base64') }), { mode: 0o600 });
     },
-    clear: () => fs.rm(file(), { force: true }),
+    /** signing out removes the tokens and keeps the issued client id (not a secret), so the next sign-in reuses the registration */
+    async clear() {
+      const t = await this.load().catch(() => null);
+      if (t?.clientId && usable()) return this.save({ clientId: t.clientId });
+      return fs.rm(file(), { force: true });
+    },
   };
 }
 
@@ -134,11 +143,16 @@ export function createPlanAuth({ store, fetchImpl, openExternal, hostId, now = D
       const g = gen; const t = await store.load();
       if (!t?.access) throw new PlanError('Sign in with ChatGPT in Settings → AI.', 'signed_out');
       if (t.expiresAt - now() > PLAN.refreshAheadMs) return t.access;
-      renewing ||= (async () => {
-        try { const n = await refresh({ fetchImpl, tokens: t, now }); await saveIn(g, n); return n; }
-        catch (e) { if (e.code === 'invalid_grant' && g === gen) await later(() => store.clear()); throw e; } // the grant is gone: signed out rather than failing for ever
-        finally { renewing = null; }
-      })();
+      if (!renewing) {
+        const p = (async () => {
+          const cur = await store.load(); // read again: another renewal or a sign-out may have happened since
+          if (!cur?.access) throw new PlanError('Sign in with ChatGPT in Settings → AI.', 'signed_out');
+          if (cur.expiresAt - now() > PLAN.refreshAheadMs) return cur;
+          try { const n = await refresh({ fetchImpl, tokens: cur, now }); await saveIn(g, n); return n; }
+          catch (e) { if (TERMINAL.has(e.code) && g === gen) await later(() => store.clear()); throw e; } // the grant is gone: signed out rather than failing for ever
+        })();
+        renewing = p; p.then(() => {}, () => {}).then(() => { if (renewing === p) renewing = null; }); // only the renewal that owns the slot frees it
+      }
       return (await renewing).access;
     },
     /** one sign-in at a time, only ever started by the person's click; reuses the client id saved by an earlier sign-in */
