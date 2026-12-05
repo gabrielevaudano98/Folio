@@ -168,6 +168,8 @@ export function parseSql(text) {
     let d = 1, i = re.lastIndex, q = null;
     for (; i < src.length && d; i++) { const ch = src[i]; if (q) { if (ch === q) q = null; } else if (ch === "'" || ch === '"' || ch === '`') q = ch; else if (ch === '(') d++; else if (ch === ')') d--; }
     const name = tableName(m[1]), line = lineAt(m.index), body = src.slice(re.lastIndex, i - 1);
+    // a board names a table by its name alone: tables of the same name in two schemas become one
+    if ((m[1].match(new RegExp(QN, 'g')) || []).length > 1) report.push({ line, text: m[1].trim(), reason: `schema dropped; the table is ${name}` });
     const t = { id: mid(name), name, cols: [], pk: new Set(), fks: new Set(), uq: new Set(), line };
     if (tables.has(t.id)) report.push({ line, text: name, reason: 'this table is created twice; the later one is used' });
     tables.set(t.id, t);

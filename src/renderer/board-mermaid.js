@@ -215,14 +215,15 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     // matched by =id, the import may also have moved its ends
     else if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}) });
   }
-  // a shape whose import names its one parent (a CSV parent column, empty for none): the plain arrows into it from
-  // anything else are the old parent's, and go
+  // a shape whose import names its one parent (a CSV parent column, empty for none): when the board has exactly one
+  // plain arrow into it and that arrow comes from another shape, it is the old parent's and goes. With several, which
+  // one was the parent is not known, so all stay
   for (const n of parsed.nodes) {
     if (!Object.hasOwn(n, 'treeParent')) continue;
-    for (const list of pool.values()) for (let i = list.length - 1; i >= 0; i--) {
-      const e = list[i];
-      if (e.to === n.id && e.op === '->' && !e.label && e.from !== n.treeParent) { ops.push({ op: 'disconnect', id: e.id || e.key }); list.splice(i, 1); }
-    }
+    const plain = model.edges.filter((e) => e.to === n.id && e.op === '->' && !e.label);
+    if (plain.length !== 1 || plain[0].from === n.treeParent) continue;
+    const list = pool.get(sig(plain[0])), i = list ? list.indexOf(plain[0]) : -1;
+    if (i >= 0) { ops.push({ op: 'disconnect', id: plain[0].id || plain[0].key }); list.splice(i, 1); }
   }
   // drawings (Excalidraw freehand, a board's pen strokes and pictures): added once, by id; an id a shape or connector
   // already uses is left to the board

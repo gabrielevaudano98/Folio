@@ -1584,6 +1584,9 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const reparent = mergeOpsFromMermaid(m1, parseCsv('id,parent\ndev2,ceo\ndev1,\n'));
     const m3 = applyOps(m1, reparent).model;
     assert.deepEqual(m3.edges.map((e) => [e.from, e.to]).sort(), [['ceo', 'cto'], ['ceo', 'dev2']]);
+    // with two plain arrows into a shape, which one was the parent is not known: none is removed
+    const m4 = applyOps(m1, [{ op: 'connect', from: 'ceo', to: 'dev1', arrow: '->' }]).model;
+    assert.deepEqual(mergeOpsFromMermaid(m4, parseCsv('id,parent\ndev1,\n')).filter((o) => o.op === 'disconnect'), []);
     // SQL DDL → ER and back
     const ddl = '-- shop\nCREATE TABLE customer (\n  id uuid PRIMARY KEY,\n  email text NOT NULL UNIQUE\n);\nCREATE TABLE "order" (\n  id serial,\n  customer_id uuid NOT NULL REFERENCES customer(id),\n  total numeric(10, 2),\n  PRIMARY KEY (id),\n  CHECK (total >= 0)\n);\nCREATE TABLE line (order_id int, sku text);\nALTER TABLE line ADD CONSTRAINT fk FOREIGN KEY (order_id) REFERENCES "order" (id);\n';
     assert.equal(detectDiagram(ddl), 'sql');
@@ -1608,6 +1611,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const qOut = boardToSql(loadBoard(boardFromImport(qd, { title: 'Q' }).text).model).text;
     assert.ok(qOut.includes('CREATE TABLE "my table" (\n  "first name" text,'), qOut);
     assert.deepEqual(parseSql(qOut).nodes.find((n) => n.label === 'my table').body, mt.body, 'quoted names out and back');
+    assert.ok(parseSql('CREATE TABLE app.users (id int);').report.some((r) => /schema dropped/.test(r.reason) && r.text === 'app.users'));
     const alt = parseSql('ALTER TABLE a ADD FOREIGN KEY (b_id) REFERENCES b (id);');
     assert.deepEqual([alt.nodes.map((n) => n.id).sort(), alt.edges.map((e) => [e.from, e.to])], [['a', 'b'], [['a', 'b']]]);
     assert.ok(boardToSql({ nodes: [{ id: 'g', shape: 'group' }, { id: 't', shape: 'table', body: ['id: int PK'] }], edges: [] }).warnings.some((w) => /containers/.test(w)));
