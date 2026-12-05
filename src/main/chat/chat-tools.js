@@ -1,4 +1,4 @@
-// Folio — the two tools only the chat has. Everything else comes from the MCP tool table (src/main/mcp-tools.js).
+// Folio — the tools only the chat has. Everything else comes from the MCP tool table (src/main/mcp-tools.js).
 import { z } from 'zod';
 
 const rw = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -12,6 +12,9 @@ export const CHAT_TOOLS = [
   { name: 'remember', title: 'Remember', write: true, annotations: rw,
     description: 'Keep one short line in the folder\'s memory note (FOLIO-memory.md) so that later chats know it: a lasting preference, decision or convention the person stated. Not for passing details or secrets.',
     input: { text: z.string().describe('One short line') } },
+  { name: 'propose_plan', title: 'Propose a plan', write: false, annotations: { readOnlyHint: true, openWorldHint: false },
+    description: 'Before a large reorganisation (many notes moved, merged, renamed or rewritten), list the steps and let the person approve all of them or pick some. Nothing changes until they answer; the result names the approved steps. Then do only those.',
+    input: { steps: z.array(z.object({ title: z.string().describe('One short action'), detail: z.string().optional() })).min(1).max(20) } },
 ];
 
 /** deps: { mkdir(rel), trash(rel) -> {token}, onTrashed?(rel, token), remember(text) } */

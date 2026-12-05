@@ -234,7 +234,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return files.filter((f) => f.toLowerCase().includes(q)).sort((a, b) => (base(b).startsWith(q) - base(a).startsWith(q)) || a.length - b.length).slice(0, 8);
   });
   h('chat:stop', async () => { run?.ctrl.abort(); for (const r of approvals.values()) r('deny'); approvals.clear(); return true; });
-  h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); r(['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
+  h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); r(Array.isArray(answer) ? answer.filter(Number.isInteger) : ['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
 
   /** the meeting assistant (src/main/meeting/assistant.js) uses the provider chosen here; it never starts a model on this computer */
   async function meetingAi() {

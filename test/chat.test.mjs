@@ -167,7 +167,7 @@ server.close();
   const mk = (turns, o = {}) => {
     const events = [], ran = [], asked = [];
     const agent = createAgent({
-      provider: script(turns), tools: [{ name: 'read_note', write: false }, { name: 'edit_note', write: true, annotations: {} }, { name: 'write_note', write: true, annotations: { destructiveHint: true } }, { name: 'delete_path', write: true, annotations: { destructiveHint: true } }],
+      provider: script(turns), tools: [{ name: 'read_note', write: false }, { name: 'propose_plan', write: false }, { name: 'edit_note', write: true, annotations: {} }, { name: 'write_note', write: true, annotations: { destructiveHint: true } }, { name: 'delete_path', write: true, annotations: { destructiveHint: true } }],
       runTool: async (n, a) => { ran.push([n, a]); if (a.path?.startsWith('..')) throw new Error(`Path escapes the workspace: ${a.path}`); return `ok ${n}`; },
       classify, ask: async (req) => { asked.push(req); return (o.answers || []).shift() || 'deny'; }, emit: (e) => events.push(e), save: async () => {},
       allowWrite: () => o.allowWrite !== false, exists: async (p) => p === 'old.md',
@@ -186,6 +186,17 @@ server.close();
   h = mk([{ calls: [{ id: '1', name: 'delete_path', args: { path: 'a.md' } }] }, { text: 'ok' }], { answers: ['once'] });
   await h.agent.run(conv(), 'go', { system: 's' }); assert.equal(h.ran.length, 1);
   console.log('  ✓ agent: a delete waits for approval; declining runs nothing and tells the model');
+
+  const plan = { id: 'p', name: 'propose_plan', args: { steps: [{ title: 'Merge a and b' }, { title: 'Delete c' }, { title: 'Rename d' }, { title: '' }] } };
+  h = mk([{ calls: [plan] }, { text: 'ok' }], { answers: [[0, 2, 2, 9, -1]] }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.asked[0].plan, true); assert.equal(h.asked[0].args.steps.length, 3, 'empty titles are dropped'); assert.equal(h.ran.length, 0, 'the plan itself changes nothing');
+  assert.match(c.messages[2].results[0].text, /approved 2 of 3 steps: 1\. Merge a and b; 3\. Rename d/); assert.match(c.messages[2].results[0].text, /leave alone: 2\. Delete c/); assert.equal(c.messages[2].results[0].isError, false);
+  h = mk([{ calls: [plan] }, { text: 'ok' }], { answers: ['deny'] }); c = conv(); await h.agent.run(c, 'go', { system: 's' });
+  assert.match(c.messages[2].results[0].text, /declined the plan/); assert.equal(c.messages[2].results[0].isError, true);
+  h = mk([{ calls: [{ id: 'q', name: 'propose_plan', args: { steps: [] } }] }, { text: 'ok' }]); c = conv(); await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.asked.length, 0); assert.match(c.messages[2].results[0].text, /no steps/);
+  console.log('  ✓ agent: propose_plan asks per step, tells the model which were approved, and a declined or empty plan does nothing');
 
   h = mk([{ calls: [{ id: '1', name: 'write_note', args: { path: 'old.md' } }] }, { calls: [{ id: '2', name: 'write_note', args: { path: 'old.md' } }] }, { text: 'ok' }], { answers: ['chat'] }); c = conv();
   await h.agent.run(c, 'go', { system: 's' }); assert.equal(h.asked.length, 1, 'allowed for the chat: asked once'); assert.equal(h.ran.length, 2); assert.equal(c.grants.overwrites, true);

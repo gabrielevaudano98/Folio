@@ -2087,6 +2087,8 @@ export default {
   'chat.step-error': 'Non riuscito',
   'chat.step-denied': 'Non eseguito',
   'chat.approval': 'Serve la tua approvazione',
+  'chat.plan': 'Piano',
+  'chat.plan-go': 'Esegui i passi selezionati',
   'chat.allow-once': 'Consenti una volta',
   'chat.allow-chat': 'Consenti le sovrascritture in questa chat',
   'chat.deny': 'Non consentire',

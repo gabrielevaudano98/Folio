@@ -88,6 +88,17 @@ export function createAgent(d) {
             if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
             if (!tool) { d.emit({ ...base, status: 'error', detail: 'Unknown tool' }); results.push(res(`Unknown tool ${c.name}.`, true)); continue; }
             if (c.args?._unparsed) { d.emit({ ...base, status: 'error', detail: 'Bad arguments' }); results.push(res('The arguments were not valid JSON. Call the tool again.', true)); continue; }
+            if (c.name === 'propose_plan') { // not a file change: the person ticks the steps they approve, and the model is told which
+              const steps = Array.isArray(c.args?.steps) ? c.args.steps.slice(0, 20).map((x) => ({ title: String(x?.title ?? '').slice(0, 200), detail: x?.detail ? String(x.detail).slice(0, 400) : undefined })).filter((x) => x.title) : [];
+              if (!steps.length) { d.emit({ ...base, status: 'error', detail: 'No steps' }); results.push(res('The plan had no steps. Call propose_plan again with a list of steps.', true)); continue; }
+              d.emit({ ...base, status: 'waiting', detail: 'Review the plan' });
+              const answer = await Promise.race([d.ask({ id: c.id, name: c.name, args: { steps }, reason: 'Review the plan', remember: false, plan: true }), aborted]);
+              if (answer === 'abort') { results.push(res('Stopped by the person.', true)); continue; }
+              const picked = Array.isArray(answer) ? [...new Set(answer.filter((i) => Number.isInteger(i) && i >= 0 && i < steps.length))].sort((a, b) => a - b) : [];
+              if (!picked.length) { d.emit({ ...base, status: 'denied', detail: 'You declined' }); results.push(res('The person declined the plan. Do nothing from it; ask what they want instead.', true)); continue; }
+              const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${picked.length < steps.length ? ` Not approved, so leave alone: ${steps.map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`)).filter(Boolean).join('; ')}.` : ''} Do only the approved steps.`;
+              d.emit({ ...base, status: 'done', detail: `${picked.length} of ${steps.length} steps approved` }); results.push(res(out)); continue;
+            }
             const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites });
             if (verdict.decision === 'deny') { d.emit({ ...base, status: 'denied', detail: verdict.reason }); results.push(res(`Not allowed: ${verdict.reason}`, true)); continue; }
             if (verdict.decision === 'ask') {

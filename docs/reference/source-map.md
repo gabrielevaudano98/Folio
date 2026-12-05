@@ -54,7 +54,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/providers.js` | core | Chat providers: Anthropic, OpenAI (and compatible) and Google over streaming `fetch`, one neutral message format. |
 | `chat/policy.js` | core | What the chat may do alone, what needs approval, what is denied. |
 | `chat/agent.js` | core | The chat's tool loop: step cap, context trimming, approvals, stop. |
-| `chat/chat-tools.js` | core | The two chat-only tools, `create_folder` and `delete_path`. |
+| `chat/chat-tools.js` | core | The chat-only tools: `create_folder`, `delete_path`, `remember` and `propose_plan`. |
 | `chat/prompt.js` | core | The chat's system prompt (folder tree, standing instructions, rules). |
 | `chat/keystore.js` | main | API keys encrypted with Electron `safeStorage`; refuses plain text. |
 | `chat/openai-plan.js` | main | Sign in with ChatGPT for open-source apps: PKCE sign-in on a loopback callback, token refresh and the encrypted token store, so the chat can use a Plus or Pro plan. |

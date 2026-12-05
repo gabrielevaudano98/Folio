@@ -82,8 +82,23 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const skip = ev.status === 'queued' ? `<button class="chat-link" type="button" data-skip="${esc(ev.id)}">${esc(tr('chat.skip'))}</button>` : '';
     el.innerHTML = `<span class="chat-step-dot" aria-hidden="true"></span><span class="chat-step-line"><span class="sr-only">${esc(tr(STEP[ev.status] || 'chat.step-error'))}: </span>${esc(stepLabel(ev.name, ev.args))}${detail}</span>${open}${skip}${keepTok}`;
   }
+  function planCard(ev, el) {
+    const steps = ev.args?.steps || [];
+    const card = document.createElement('div'); card.className = 'chat-approve chat-plan'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', tr('chat.plan'));
+    card.innerHTML = `<p class="chat-approve-title">${esc(tr('chat.plan'))}</p><ol class="chat-plan-steps">${steps.map((x, i) => `<li><label><input type="checkbox" data-step="${i}" checked> <span>${esc(x.title)}</span></label>${x.detail ? `<p class="chat-approve-why">${esc(x.detail)}</p>` : ''}</li>`).join('')}</ol>
+      <div class="chat-approve-btns"><button class="btn" type="button" data-plan="go">${esc(tr('chat.plan-go'))}</button><button class="btn btn-quiet" type="button" data-plan="no">${esc(tr('chat.deny'))}</button></div>`;
+    el.after(card); card.querySelector('[data-plan="no"]').focus({ preventScroll: false });
+    card.onclick = async (e) => {
+      const b = e.target.closest('[data-plan]'); if (!b) return;
+      const picked = b.dataset.plan === 'go' ? [...card.querySelectorAll('[data-step]')].filter((c) => c.checked).map((c) => Number(c.dataset.step)) : [];
+      card.remove(); input.focus();
+      try { await folio.chat.approve(ev.id, picked.length ? picked : 'deny'); } catch (er) { toast(er.message, { kind: 'error' }); }
+    };
+    scroll.scrollTop = scroll.scrollHeight;
+  }
   function approval(ev) {
     const el = stepEl(ev.id) || (step({ ...ev, status: 'waiting' }), stepEl(ev.id));
+    if (ev.plan) return planCard(ev, el);
     const card = document.createElement('div'); card.className = 'chat-approve'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', tr('chat.approval'));
     const target = [ev.args?.path, ev.args?.from && `${ev.args.from} → ${ev.args.to}`].filter(Boolean).join(', ');
     card.innerHTML = `<p class="chat-approve-title">${esc(ev.reason || '')}</p><p class="chat-approve-target">${esc(target)}</p>${ev.args?.reason ? `<p class="chat-approve-why">${esc(ev.args.reason)}</p>` : ''}

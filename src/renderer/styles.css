@@ -2328,6 +2328,8 @@ img.remote-blocked { display: inline-block; min-width: 8em; min-height: 3em; out
 .chat-approve p { margin: 0; font-size: var(--text-sm); }
 .chat-approve-title { font-weight: var(--weight-bold); }
 .chat-approve-target { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.chat-plan-steps { margin: var(--space-xs) 0; padding-left: var(--space-md); font-size: var(--text-sm); }
+.chat-plan-steps li { margin-bottom: var(--space-2xs); }
 .chat-approve-why { color: var(--color-ink-2); margin-top: var(--space-2xs); }
 .chat-approve-btns { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-top: var(--space-sm); }
 .chat-sys { font-size: var(--text-sm); color: var(--color-muted); }
