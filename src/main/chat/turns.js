@@ -19,7 +19,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
   /** .folio/chat/undo and the file in it must be real: a link would send note text elsewhere */
   const plain = async (id) => { // the folder and the file itself
     const l = await fs.lstat(path.dirname(file(id))).catch(() => null); if (l?.isSymbolicLink() || (l && !l.isDirectory())) throw new Error('The undo folder is a link, so Folio will not keep undo data there.');
-    const f = await fs.lstat(file(id)).catch(() => null); if (f?.isSymbolicLink()) throw new Error('The undo file is a link, so Folio will not keep undo data there.');
+    const f = await fs.lstat(file(id)).catch(() => null); if (f && !f.isFile()) throw new Error('The undo file is a link or not a plain file, so Folio will not keep undo data there.');
   };
   const load = async (id) => {
     await plain(id); let raw;
