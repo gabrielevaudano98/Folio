@@ -76,6 +76,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `exportFolder` | request | `export:folder` | `src/main/main.js` |
 | `exportHtml` | request | `export:html` | `src/main/main.js` |
 | `exportPdf` | request | `export:pdf` | `src/main/main.js` |
+| `exportSlides` | request | `export:slides` | `src/main/main.js` |
 | `exportBinary` | request | `export:binary` | `src/main/main.js` |
 | `dataUrl` | request | `fs:data-url` | `src/main/main.js` |
 | `mcpStatus` | request | `mcp:status` | `src/main/main.js` |

@@ -28,6 +28,7 @@ import { openThreads } from './critic-text.js';
 import { createBackground, quitsOnLastClose, startedHidden } from './background.js';
 import { opmlToMarkdown, enexNotes, notionPages } from './importers.js';
 import { exportFolder } from './folder-export.js';
+import { encodeGif } from './gif.js';
 import { pageIconOf } from '../renderer/page-icon-of.js';
 import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
@@ -698,6 +699,65 @@ h('export:pdf', async (rel, html, opts = {}) => {
     pdf = await pw.webContents.printToPDF(opts.print ? opts.print : opts.cssPage ? { printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } } : { printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } });
   } finally { pw.destroy(); if (!process.env.FOLIO_KEEP_HTML) fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {}); }
   await fs.writeFile(r.filePath, pdf); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
+});
+
+/* slides as pictures: one PNG per slide in a new folder, or an animated GIF. The deck is drawn off screen at its own size
+   with scripts off, one slide shown at a time; nothing is downloaded (MP4 and WebM come with the consented video tools). */
+h('export:slides', async (rel, html, opts = {}) => {
+  const MAX = 500, int = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
+  const W = int(opts.width, 64, 4096, 1280), H = int(opts.height, 64, 4096, 720), count = int(opts.count, 0, Infinity, 0);
+  if (!count) throw new Error('This deck has no shown slides to export.');
+  if (count > MAX) throw new Error(`This deck shows ${count} slides; pictures and GIFs export at most ${MAX}. Hide some slides or export to PDF.`);
+  const gif = opts.format === 'gif';
+  // the name comes from the deck's own file, checked against the open folder (a name like ..\x cannot leave the chosen folder)
+  const stem = path.basename(notes.resolve(String(rel ?? ''))).replace(/(\.slides)?\.\w+$/, '') || 'Slides';
+  const dev = !app.isPackaged && process.env.FOLIO_EXPORT_DIR;
+  let target;
+  if (gif) {
+    const r = dev ? { filePath: path.join(dev, `${stem}.gif`) } : await dialog.showSaveDialog(win, { defaultPath: `${stem}.gif`, filters: [{ name: 'GIF', extensions: ['gif'] }] });
+    if (r.canceled || !r.filePath) return null; target = r.filePath;
+  } else {
+    const r = dev ? { filePaths: [dev] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Export pictures'), properties: ['openDirectory', 'createDirectory'] });
+    if (r.canceled || !r.filePaths?.[0]) return null;
+    for (let n = 1; ; n++) { // a new folder, never into an existing one
+      const dir = path.join(r.filePaths[0], n === 1 ? `${stem} slides` : `${stem} slides ${n}`);
+      try { await fs.mkdir(dir); target = dir; break; } catch (e) { if (e.code !== 'EEXIST' || n > 999) throw e; }
+    }
+  }
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-export-'));
+  const tmp = path.join(tmpDir, 'export.html');
+  await fs.writeFile(tmp, html, 'utf8');
+  const pw = new BrowserWindow({ show: false, width: W, height: H, useContentSize: true, webPreferences: { sandbox: true, javascript: false, offscreen: true } });
+  /* scripts are off, so document.fonts cannot be asked: wait until the page stops repainting (a font swap repaints), at most 1.5 s */
+  const settled = () => new Promise((res) => {
+    let quiet = null; const cap = setTimeout(done, 1500);
+    function done() { clearTimeout(cap); clearTimeout(quiet); pw.webContents.off('paint', onPaint); res(); }
+    function onPaint() { clearTimeout(quiet); quiet = setTimeout(done, 100); }
+    pw.webContents.on('paint', onPaint); pw.webContents.invalidate();
+  });
+  /** slide i drawn alone; each picture is written or encoded at once, so only one full-size capture is held at a time */
+  const shot = async (i) => {
+    const key = await pw.webContents.insertCSS(`html,body{margin:0!important;overflow:hidden!important}body>section.slide{display:none!important}body>section.slide:nth-of-type(${i + 1}){display:block!important;margin:0!important}`);
+    await settled();
+    try { return await pw.webContents.capturePage({ x: 0, y: 0, width: W, height: H }); } finally { await pw.webContents.removeInsertedCSS(key); }
+  };
+  try {
+    await pw.loadFile(tmp);
+    pw.setContentSize(W, H);
+    if (!gif) {
+      const pad = Math.max(2, String(count).length);
+      for (let i = 0; i < count; i++) await fs.writeFile(path.join(target, `${stem} ${String(i + 1).padStart(pad, '0')}.png`), (await shot(i)).toPNG(), { flag: 'wx' });
+    } else {
+      const scale = Math.min(1, 960 / W); const gw = Math.round(W * scale), gh = Math.round(H * scale); // GIFs stay small: at most 960 wide
+      const delays = Array.isArray(opts.delays) ? opts.delays : [];
+      async function* frames() {
+        for (let i = 0; i < count; i++) { const img = await shot(i); yield { pixels: (scale < 1 ? img.resize({ width: gw, height: gh, quality: 'good' }) : img).toBitmap(), delay: Math.min(655, Math.max(0.02, delays[i] != null && Number.isFinite(+delays[i]) ? +delays[i] : 3)) }; } // advance: 0s is the shortest frame, not 3 s
+      }
+      await writeAtomic(target, await encodeGif({ width: gw, height: gh, frames: frames(), bgra: true, onFrame: () => new Promise((res) => setImmediate(res)) }));
+    }
+  } finally { pw.destroy(); fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {}); }
+  if (!dev) shell.showItemInFolder(target);
+  return target;
 });
 
 /* ---------------- renderer round-trips for app-only tools ---------------- */

@@ -78,6 +78,7 @@ contextBridge.exposeInMainWorld('folio', {
   exportFolder: (rel) => call('export:folder', rel),
   exportHtml: (p, html) => call('export:html', p, html),
   exportPdf: (p, html, o) => call('export:pdf', p, html, o),
+  exportSlides: (p, html, o) => call('export:slides', p, html, o),
   exportBinary: (p, ext, bytes) => call('export:binary', p, ext, bytes),
   dataUrl: (src, note) => call('fs:data-url', src, note),
   mcpStatus: () => call('mcp:status'),
