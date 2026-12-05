@@ -10,7 +10,8 @@ import { EventEmitter } from 'node:events';
 import { COMPONENTS, validateCatalog, keepOrtFile } from '../src/main/features/catalog.js';
 import { createInstaller } from '../src/main/features/installer.js';
 import { createMatting, MATTING_IDS } from '../src/main/matting.js';
-import { toInput, toMask, applyMask, SIZE } from '../src/renderer/matting-core.js';
+import { removeBackground } from '../src/renderer/slides-matting.js';
+import { toInput, toMask, applyMask, inputSize, MAX_PIXELS, SIZE } from '../src/renderer/matting-core.js';
 
 console.log('\nbackground removal');
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -107,5 +108,20 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
   const out = applyMask(px, w, h, mask);
   assert.equal(out[3], 0, 'left (background) turns transparent'); assert.equal(out[(w - 1) * 4 + 3], 255, 'right (subject) stays opaque');
   assert.deepEqual([...out.slice(0, 3)], [255, 0, 0], 'colours are untouched');
-  console.log('  ✓ input, mask and alpha maths on a tiny fixture');
+  assert.deepEqual(inputSize(1000, 800), [1000, 800]); assert.deepEqual(inputSize(4000, 3000), [2048, 1536]); assert.deepEqual(inputSize(8000, 1), [2048, 1]); assert.deepEqual(inputSize(9000, 1000), [2048, 227]); assert.ok(MAX_PIXELS === 16e6);
+  for (const [bw, bh] of [[2049, 2049], [2048, 2048], [4000, 3000], [3999, 1001], [16000, 1000], [2500, 2500]]) { const [mw, mh] = inputSize(bw, bh); assert.ok(mw * mh <= 4e6 && Math.max(mw, mh) <= 2048 || (bw <= 2048 && bh <= 2048 && bw * bh <= 4e6), `${bw}x${bh} -> ${mw}x${mh}`); }
+  console.log('  ✓ input, mask and alpha maths on a tiny fixture; big pictures shrink before the model input');
+}
+{
+  // a picture over the pixel budget or the side limit is refused before any canvas exists, and its bitmap is released
+  for (const [bw, bh] of [[5000, 4000], [20000, 10]]) {
+    let closed = 0, canvases = 0;
+    globalThis.fetch = async () => ({ blob: async () => ({}) });
+    globalThis.createImageBitmap = async () => ({ width: bw, height: bh, close: () => { closed++; } });
+    globalThis.document = { createElement: () => { canvases++; throw new Error('no canvas expected'); } };
+    const ctx = { getPath: () => 'n.md', dataUrl: async () => 'data:,', matting: { state: async () => ({ ready: true, parts: [], bytes: 0 }) }, confirm: async () => true, toast() {}, saveAsset: async () => { throw new Error('nothing to save'); } };
+    await assert.rejects(removeBackground(ctx, 'a.png'), /too large/);
+    assert.equal(closed, 1, 'the bitmap is closed'); assert.equal(canvases, 0, 'no canvas is created');
+  }
+  console.log('  ✓ oversized pictures are refused before a canvas is made, and the bitmap is closed');
 }

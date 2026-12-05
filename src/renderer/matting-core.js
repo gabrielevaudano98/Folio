@@ -4,6 +4,15 @@
 export const SIZE = 320;
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 
+export const MAX_PIXELS = 16e6, MAX_SIDE = 16384; // a picture above either is refused before any canvas is made
+/** the size the model's input is cut from: big pictures are shrunk first (on a canvas) so the averaging stays cheap */
+export function inputSize(w, h) {
+  const long = Math.max(w, h);
+  if (w * h <= 4e6 && long <= 2048) return [w, h];
+  const k = Math.min(1, 2048 / long, Math.sqrt(4e6 / (w * h)));
+  return [Math.max(1, Math.floor(w * k)), Math.max(1, Math.floor(h * k))]; // floor, so rounding never pushes the area past 4 MP
+}
+
 /** RGBA pixels (any size) → Float32 CHW input [1,3,320,320]: area-average resize (box filter), ImageNet normalisation (as rembg does) */
 export function toInput(rgba, w, h, size = SIZE) {
   const out = new Float32Array(3 * size * size);

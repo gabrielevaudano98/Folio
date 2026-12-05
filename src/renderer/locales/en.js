@@ -1535,6 +1535,7 @@ export default {
   'slides.matting-not-ready': 'The model did not finish downloading. Try again.',
   'slides.matting-failed': 'The picture could not be saved.',
   'slides.matting-moved': 'The picture changed while the background was being removed, so nothing was replaced. The new picture is in the note\'s .asset folder.',
+  'slides.matting-too-big': 'This picture is too large to process (over 16 megapixels). Crop or shrink it first.',
   'slides.matting-done': 'Background removed. The original picture is unchanged.',
   'slides.reset-size': 'Reset size',
   'slides.resolve': 'Resolve',
