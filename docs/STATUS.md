@@ -21,7 +21,7 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 |---|---|---|---|
 | App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
 | Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part F (`feat/notion-wave3-f`): image alignment | #86 |
-| Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0) | — | Leftovers: video export (MP4/WebM), live captions |
+| Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0); picture background removal after a consented model download ([#95](https://github.com/gabrielevaudano98/folio/issues/95), [PR #318](https://github.com/gabrielevaudano98/folio/pull/318); tested with fakes only, the real model has never been run) | — (real-model check: see Waiting on a person) | Leftovers: video export (MP4/WebM), live captions |
 | Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | **Board upgrade MVP** ([#108](https://github.com/gabrielevaudano98/folio/issues/108), branch `feat/board-mvp`, milestone 1.8): board-view layout section, line-preserving writer, `apply_board_ops`, Mermaid (flowchart, class, ER, state and sequence import), images that carry their board, D2/DOT/JSON Canvas/draw.io/Excalidraw, `folio check` and the merge driver, named views and Structurizr DSL (C4) | Waypoint editing on the canvas, sequence messages, images and pen, ELK (licence allows 0.12+, ADR 0014) |
 | Sheets (`.sheet.md`) | **Folio Sheets on Univer** (merged for 1.8) | — | Live sync and presence; area 28 (AI) |
 | AI / MCP | 56 tools (board and sheet tools included), HTTP and stdio, one-click connect, per-change review, Ask AI ([#20](https://github.com/gabrielevaudano98/folio/issues/20)) | 11 more board tools (67 in all) on `feat/board-mvp` (#108); **Chat mode** (BYOK, [#102](https://github.com/gabrielevaudano98/folio/issues/102), PR #114) and local models in the chat ([#115](https://github.com/gabrielevaudano98/folio/issues/115), PR #125) | `set_cells` to reconcile with Univer |
@@ -156,8 +156,7 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   Left for a person: trying it with NVDA, JAWS and VoiceOver.
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
-- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), background removal
-  ([#95](https://github.com/gabrielevaudano98/folio/issues/95)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
+- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)),
   video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97); PNG per slide and animated GIF are done; MP4/WebM with
   transitions waits for the consented video tools).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
@@ -172,6 +171,7 @@ Things an agent cannot do from a cloud machine.
 
 | What | Who | Why it blocks | Issue |
 |---|---|---|---|
+| Run background removal on real pictures (download, transparent PNG in `.asset/`, original untouched, packaged Windows and macOS builds) | Maintainer | No agent has run the real U2-Netp and onnxruntime-web path; CI uses fakes | [#95](https://github.com/gabrielevaudano98/folio/issues/95) |
 | Record a real one-hour Teams call on Windows with headphones and read `worker_peak_mb`, `app_peak_mb`, `transcription_speed` from the note | Maintainer | The recorder's go/no-go gates and the Whisper vs Parakeet choice | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Turn on *Offer to record when a call starts* and join a call | Maintainer | Call detection is tested only with sample data | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Buy or set up signing (Apple Developer ID, a Windows route such as Azure Trusted Signing) and add the secrets | Maintainer | Unsigned builds warn on first open | [#3](https://github.com/gabrielevaudano98/folio/issues/3), [#4](https://github.com/gabrielevaudano98/folio/issues/4) |

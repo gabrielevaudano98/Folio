@@ -16,6 +16,7 @@ import { createNotes, NOTE_EXT } from './notes.js';
 import { createHistory } from './history.js';
 import { createGitLog } from './git-log.js';
 import { createAssets, isAssetPath } from './assets.js';
+import { createMatting } from './matting.js';
 import { duplicate } from './duplicate.js';
 import { assertUnlocked, isLockedPage } from './locks.js';
 import { createReminders } from './reminders.js';
@@ -815,6 +816,8 @@ const appBackend = {
 
 // local models for the chat: download with consent and a llama.cpp server on this computer (shares the notes feature's installer)
 const chatLocal = createLocal({ installer: features.installer, h, settings, saveSettings, dir: () => app.getPath('userData') });
+// slides: remove a picture's background; the model downloads only after the person confirms (src/main/matting.js)
+createMatting({ installer: features.installer, h, utilityProcess, workerPath: path.join(__dirname, 'matting-worker.cjs') });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
   onConfig: () => notifyAssistant(),

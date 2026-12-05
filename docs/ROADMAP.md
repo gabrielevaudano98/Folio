@@ -45,13 +45,14 @@ a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14
 
 ## Later
 
-Linux build [#23](https://github.com/gabrielevaudano98/folio/issues/23), meeting recorder on macOS [#89](https://github.com/gabrielevaudano98/folio/issues/89), picture background removal [#95](https://github.com/gabrielevaudano98/folio/issues/95), live captions [#96](https://github.com/gabrielevaudano98/folio/issues/96),
+Linux build [#23](https://github.com/gabrielevaudano98/folio/issues/23), meeting recorder on macOS [#89](https://github.com/gabrielevaudano98/folio/issues/89), live captions [#96](https://github.com/gabrielevaudano98/folio/issues/96),
 branch clean-up [#91](https://github.com/gabrielevaudano98/folio/issues/91).
 
 ## Shipped
 
 Releases are on [GitHub Releases](https://github.com/gabrielevaudano98/folio/releases); all are pre-alpha and unsigned.
 
+- **On `main`, not yet released**: picture background removal in slides, after a consented model download ([#95](https://github.com/gabrielevaudano98/folio/issues/95), PR #318); tested with fakes only, the real-model check is pending.
 - **1.8.0** (next, milestone 1.8, branch `feat/slides-leftovers`): **slides leftovers**: incremental lists (Marp `*` and `1)` items, built in the show and in PowerPoint) and Marp transition names ([#9](https://github.com/gabrielevaudano98/folio/issues/9)); rulers, guides and Place as free box ([#92](https://github.com/gabrielevaudano98/folio/issues/92)); per-word colour and size, WordArt effects and text columns, all exported to PowerPoint ([#93](https://github.com/gabrielevaudano98/folio/issues/93)); accept, reject or **edit** each AI change in the Review sheet ([#18](https://github.com/gabrielevaudano98/folio/issues/18)).
 - **1.7.0** (28 Nov): no data lost on a fast tab switch for slides, boards and sheets ([#82](https://github.com/gabrielevaudano98/folio/issues/82)); Notion follow-ups: MCP lock, toggle titles, search filters, reminders, appearance ([#86](https://github.com/gabrielevaudano98/folio/issues/86)).
 - **1.6.0** (28 Nov 2026): **Notion-parity pass on pages** (reminders, search window, page appearance, locks, page dates and icon, duplicate and move, `+name` links, reopen closed tab, light/dark command, favourites and recent, turn blocks into a page, drop files on a page, page info); **AI**: review each change with Accept/Reject, 9 board and sheet MCP tools, "Ask AI about this note"; **Linux AppImage**; opt-in automatic update checks from GitHub Releases ([#2](https://github.com/gabrielevaudano98/folio/issues/2)); security pass (CodeQL findings, safer Open on attached files, template fetch redirects, Dependabot).

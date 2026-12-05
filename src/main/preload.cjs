@@ -101,6 +101,13 @@ contextBridge.exposeInMainWorld('folio', {
   answer: (id, value) => ipcRenderer.send('ai:answer', { id, value }),
   closeOk: () => ipcRenderer.send('app:close-ok'),
   closeCancel: () => ipcRenderer.send('app:close-cancel'),
+  matting: {
+    state: () => call('matting:state'),
+    install: (consent) => call('matting:install', consent),
+    cancel: () => call('matting:cancel'),
+    run: (input) => call('matting:run', input),
+    remove: () => call('matting:remove'),
+  },
   chat: {
     local: {
       state: () => call('chatlocal:state'),

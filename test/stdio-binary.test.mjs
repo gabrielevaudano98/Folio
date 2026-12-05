@@ -16,7 +16,10 @@ let failed = 0;
 const ok = (m) => console.log('  ✓ ' + m);
 const bad = (m) => { failed++; console.log('  ✗ ' + m); };
 
-const sandbox = !process.env.FOLIO_BINARY && process.platform === 'linux' ? ['--no-sandbox'] : [];
+// On Linux the unpacked build (and a development electron) has a chrome-sandbox that is not setuid root, so Chromium
+// aborts before the bridge starts ("The SUID sandbox helper binary was found, but is not configured correctly").
+// The bridge talks stdio and opens no window; the sandbox of the real app is not what this test checks.
+const sandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
 async function probe(label, args, extraEnv = {}) {
   const c = new Client({ name: 'stdio-binary-test', version: '1' });
   try {
