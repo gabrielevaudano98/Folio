@@ -10,9 +10,11 @@ const w = workspace('chat', 47611);
 const server = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
     const msgs = JSON.parse(body).messages; const last = msgs[msgs.length - 1];
-    const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of events) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
+    const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of [...events, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 600 } } }]) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
     const call = (name, args) => send([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c' + msgs.length, function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }] }]);
     if (last.role === 'tool') return send([{ choices: [{ delta: { content: 'All **done**.' }, finish_reason: 'stop' }] }]);
+    const made = /make (\S+\.md)/.exec(last.content); if (made) return call('create_note', { path: made[1], content: '# Idea\n' });
+    if (/summarise/.test(last.content)) return send([{ choices: [{ delta: { content: last.content.includes('<note path="Plan.md"') ? 'ctx:yes' : 'ctx:no' }, finish_reason: 'stop' }] }]);
     if (/create/.test(last.content)) return call('create_note', { path: 'Plan.md', content: '# Plan\n\nStart here.\n' });
     if (/delete/.test(last.content)) return call('delete_path', { path: 'Plan.md', reason: 'You asked' });
     send([{ choices: [{ delta: { content: 'Hello' }, finish_reason: 'stop' }] }]);
@@ -48,7 +50,27 @@ const r = await runApp(w, [
   log("folio.chat.state().then(s=>({convs:s.conversations.length}))"),
   log('window.__ai'),
   errors,
-], {}, 120000);
+  // project context: meter with a price, undo this step, @ suggestions and attached notes, retry, edit and send again
+  { js: "folio.chat.config({price:{input:1,output:2}}).then(()=>1)", wait: 200 },
+  ask('make Idea.md'),
+  log("({row:[...document.querySelectorAll('.chat-changed')].pop()?.textContent,meter:document.querySelector('#chat-meter').textContent,title:document.querySelector('#chat-meter').title,hidden:document.querySelector('#chat-meter').hidden})"),
+  log("folio.read('Idea.md').then(()=>'there',()=>'gone')"),
+  { js: "[...document.querySelectorAll('[data-undo-turn]')].pop().click();1", wait: 1500 },
+  log("folio.read('Idea.md').then(()=>'there',()=>'gone')"),
+  log("({rows:document.querySelectorAll('.chat-changed').length})"),
+  { js: "(()=>{const i=document.querySelector('#chat-input');i.focus();i.value='read @Pla';i.setSelectionRange(9,9);i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 700 },
+  log("({open:!document.querySelector('#chat-mention').hidden,opts:[...document.querySelectorAll('#chat-mention [role=option]')].map(o=>o.textContent)})"),
+  { js: "document.querySelector('#chat-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));1", wait: 200 },
+  log("({value:document.querySelector('#chat-input').value,open:!document.querySelector('#chat-mention').hidden})"),
+  ask('summarise @Plan.md please'),
+  log("({ai:[...document.querySelectorAll('.chat-ai')].pop().textContent.trim(),ctx:[...document.querySelectorAll('.chat-sys')].map(e=>e.textContent).pop(),users:document.querySelectorAll('.chat-user').length})"),
+  { js: "document.querySelector('[data-retry]').click();1", wait: 2500 },
+  log("({ai:[...document.querySelectorAll('.chat-ai')].pop().textContent.trim(),users:document.querySelectorAll('.chat-user').length,retry:document.querySelectorAll('[data-retry]').length})"),
+  { js: "[...document.querySelectorAll('[data-edit]')].pop().click();1", wait: 300 },
+  { js: "(()=>{document.querySelector('.chat-edit').value='hello again';document.querySelector('[data-edit-send]').click();return 1})()", wait: 2500 },
+  log("({users:[...document.querySelectorAll('.chat-user')].map(u=>u.dataset.text).slice(-2),ai:[...document.querySelectorAll('.chat-ai')].pop().textContent.trim()})"),
+  errors,
+], {}, 180000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
 const j = r.js; const at = (i) => j[i];
 assert.deepEqual(at(0), { mode: 'chat', layout: 'full', visible: true, w: at(0).w, checked: 'true', empty: true, input: true }); assert.ok(at(0).w > 900, 'full layout fills the window');
@@ -58,5 +80,16 @@ assert.equal(at(3).card, true); assert.equal(at(3).title, 'Move to the Trash'); 
 assert.equal(at(4).card, false); assert.ok(at(4).steps.includes('denied')); assert.equal(at(4).busy, 'false'); assert.equal(at(5), 'still there');
 assert.equal(at(6).layout, 'dock'); assert.ok(at(6).w >= 370 && at(6).w <= 390, 'minimised: a side panel'); assert.ok(Math.abs(at(6).right - at(6).w) <= 2, 'the editor area ends where the chat begins');
 assert.equal(at(7).convs, 1); assert.deepEqual(at(8), [['Plan.md', 'Folio chat']], 'the live AI-edit event arrived'); assert.deepEqual(at(9), [], 'no errors in the window');
+{
+  const n = j.length - 1;
+  assert.match(at(10).row, /Changed|1 note/); assert.match(at(10).meter, /in · .* out/); assert.match(at(10).meter, /cost 0\.\d+/, 'a price was entered, so the cost shows'); assert.match(at(10).title, /Read from cache: [1-9]/); assert.equal(at(10).hidden, false);
+  assert.equal(at(11), 'there'); assert.equal(at(12), 'gone', 'Undo this step removed the note the turn created'); assert.equal(at(13).rows, 1, 'only the first turn (Plan.md) still has its Undo row');
+  assert.equal(at(14).open, true); assert.deepEqual(at(14).opts, ['Plan.md']); assert.deepEqual(at(15), { value: 'read @Plan.md ', open: false });
+  assert.equal(at(16).ai, 'ctx:yes', 'the note named with @ reached the model'); assert.match(at(16).ctx, /Plan\.md/);
+  assert.equal(at(17).ai, 'ctx:yes'); assert.equal(at(17).users, at(16).users, 'Retry replaces the answer, it does not add a message'); assert.equal(at(17).retry, 1);
+  assert.deepEqual(at(18).users.at(-1), 'hello again'); assert.equal(at(18).ai, 'Hello', 'Edit and send again cut the conversation back and asked anew');
+  assert.deepEqual(at(n), [], 'no errors in the window after the second part');
+  console.log('  ✓ meter with a price, Undo this step, @ suggestions and attached notes, Retry, Edit and send again');
+}
 console.log('  ✓ switch to Chat, create a note from the chat, delete asks and declining keeps it, minimise to a side panel');
 console.log('chat mode (in the app): all passed');

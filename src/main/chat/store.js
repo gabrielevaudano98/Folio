@@ -15,6 +15,8 @@ export function createChatStore(getRoot) {
   // a conversation belongs to the folder it was made or opened in: a late save after a folder switch never lands in the new folder
   const own = (c) => { Object.defineProperty(c, '_root', { value: getRoot(), enumerable: false, writable: true }); return c; };
   return {
+    /** the chat folder, after checking that .folio is a real folder (turn undo files live beside the conversations) */
+    folder() { const r = getRoot(); if (!r) return null; plain(r); return dirOf(r); },
     create() { return own({ id: crypto.randomUUID(), title: '', created: Date.now(), updated: Date.now(), grants: {}, messages: [] }); },
     async save(conv) {
       if (!conv.messages.length) return;
@@ -28,9 +30,9 @@ export function createChatStore(getRoot) {
     async list() {
       let names; try { plain(getRoot()); names = await fs.readdir(dir()); } catch { return []; }
       const out = [];
-      for (const n of names.filter((x) => x.endsWith('.json'))) { try { const c = JSON.parse(await fs.readFile(path.join(dir(), n), 'utf8')); out.push({ id: c.id, title: c.title || '', updated: c.updated || 0 }); } catch { /* damaged file: skipped */ } }
+      for (const n of names.filter((x) => x.endsWith('.json'))) { try { const c = JSON.parse(await fs.readFile(path.join(dir(), n), 'utf8')); out.push({ id: c.id, title: c.title || '', updated: c.updated || 0, usage: c.usage || null }); } catch { /* damaged file: skipped */ } }
       return out.sort((a, b) => b.updated - a.updated);
     },
-    async remove(id) { plain(getRoot()); await fs.rm(file(id), { force: true }); },
+    async remove(id) { plain(getRoot()); await fs.rm(file(id), { force: true }); await fs.rm(path.join(dir(), 'undo', id + '.json'), { force: true }); },
   };
 }

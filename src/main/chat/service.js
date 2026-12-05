@@ -10,6 +10,9 @@ import { createAgent } from './agent.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
 import { buildSystem } from './prompt.js';
+import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine } from './context.js';
+import { createTurnLog } from './turns.js';
+import { cost as costOf, cleanPrice } from './usage.js';
 import { assertUnlocked } from '../locks.js';
 
 export const CLIENT = 'Folio chat';
@@ -17,6 +20,7 @@ export const CLIENT = 'Folio chat';
 export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null }) {
   settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
+  settings.chat.prices = { ...(settings.chat.prices || {}) }; // price per million tokens, entered by the person, keyed "provider/model"
   const keys = createKeyStore({ file: keyFile, safeStorage });
   const store = createChatStore(() => settings.workspace);
   const send = (convId, ev) => { try { getWin()?.webContents.send('chat:event', { convId, ...ev }); } catch { /* window gone */ } };
@@ -26,25 +30,46 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map();
+  const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
+  const turns = createTurnLog({ dir: () => store.folder(), read: readOrNull });
+  const priceOf = () => settings.chat.prices[`${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`];
+  const meter = (c) => ({ total: c?.usage || null, cost: c?.usage ? costOf(c.usage, priceOf()) : null }); // total: tokens used by the whole chat; cost: only with a price the person entered
   const isDir = async (p) => { try { return (await fs.stat(notes.resolve(p))).isDirectory(); } catch { return false; } };
   const exists = async (p) => { try { notes.resolve(p); return !!(await notes.read(p).then(() => true, () => false)); } catch { return false; } };
+
+  /** every note a write step may change: its own paths, the notes that link to a note being moved, the memory note */
+  async function touched(name, args) {
+    const out = [args?.path, args?.from, args?.to].filter((p) => typeof p === 'string' && p);
+    if (name === 'remember') out.push(MEMORY_NOTE);
+    if (name === 'move_note' && args?.from) out.push(...(await notes.backlinks(args.from).catch(() => [])).map((b) => b.path));
+    return [...new Set(out)];
+  }
+  /** one line into FOLIO-memory.md through the same backend as any other write (history, lock, highlight) */
+  async function remember(text) {
+    const line = memoryLine(text);
+    const have = await readOrNull(MEMORY_NOTE);
+    if (have == null) return backend.call('create_note', { path: MEMORY_NOTE, content: MEMORY_HEADER + line + '\n' }, { client: CLIENT });
+    return backend.call('append_to_note', { path: MEMORY_NOTE, content: (have.endsWith('\n') ? '' : '\n') + line + '\n' }, { client: CLIENT });
+  }
 
   async function runTool(name, args, callId, opts = {}) {
     if (run?.root !== settings.workspace) throw new Error('The folder changed while the chat was working, so this step was not run.');
     if (opts.create && name === 'write_note') name = 'create_note'; // judged as a new note: never replaces one that appeared meanwhile
     const chatTool = CHAT_TOOLS.find((t) => t.name === name);
+    const def = chatTool || TOOLS.find((t) => t.name === name);
+    if (def?.write && run.turn) await run.turn.capture(await touched(name, args)); // the text a note had before this turn changed it, for Undo this turn
     if (!chatTool) return backend.call(name, args, { client: CLIENT });
     if (!settings.workspace) throw new Error('No folder is open in Folio.');
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     assertUnlocked(chatTool, args, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace });
-    guardAsset(args.path);
-    return runChatTool(name, args, { mkdir, trash, onTrashed: (rel, token) => send(cur?.id, { type: 'trashed', id: callId, path: rel, token }) });
+    if (name !== 'remember') guardAsset(args.path);
+    return runChatTool(name, args, { mkdir, trash, remember, onTrashed: (rel, token) => send(cur?.id, { type: 'trashed', id: callId, path: rel, token }) });
   }
 
   const agent = createAgent({
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
-    emit: (ev) => send(cur?.id, ev), save: (c) => store.save(c),
+    emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
     allowWrite: () => !!settings.allowWrite, exists, isDir,
   });
 
@@ -68,7 +93,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   const state = async () => ({
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local }])),
-    config: settings.chat, keys: await keys.status(), keychain: keys.available(), allowWrite: !!settings.allowWrite,
+    config: settings.chat, price: priceOf() || null, keys: await keys.status(), keychain: keys.available(), allowWrite: !!settings.allowWrite,
     busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null, conversations: settings.workspace ? await store.list() : [],
   });
   h('chat:state', state);
@@ -76,10 +101,12 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     const c = settings.chat;
     // check everything first, then change: a refused address must not leave a half-applied setting
     if (patch.provider !== undefined && !Object.hasOwn(PROVIDERS, patch.provider)) throw new Error('Unknown provider.');
+    if (patch.price !== undefined) cleanPrice(patch.price);
     const base = patch.openaiBase !== undefined ? (patch.openaiBase ? checkEndpoint(patch.openaiBase) : '') : undefined;
     if (patch.provider !== undefined) c.provider = patch.provider;
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) c.openaiBase = base;
+    if (patch.price !== undefined) { const key = `${c.provider}/${c.models[c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });
   h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
@@ -89,7 +116,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
-  const view = (c) => ({ id: c.id, title: c.title, messages: c.messages, grants: c.grants });
+  const view = async (c) => ({ id: c.id, title: c.title, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
   h('chat:new', async () => { if (run) throw new Error('Wait for the answer to finish, or stop it.'); cur = null; return state(); });
   h('chat:open', async (id) => {
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
@@ -99,25 +126,88 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:current', async () => (cur ? view(cur) : null));
   h('chat:delete', async (id) => { if (run && cur?.id === id) throw new Error('Stop the answer first.'); await store.remove(id); if (cur?.id === id) cur = null; return state(); });
 
-  h('chat:send', async (text) => {
-    text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
+  /** the notes attached to a message: the ones named with @, then the ones Folio judges relevant. Reading never throws. */
+  async function attachments(text, list) {
+    const files = list.map((f) => f.path);
+    const { paths, unresolved } = parseMentions(text, files);
+    let auto = [];
+    if (keywords(text).length) {
+      const hits = files.length <= 1500 ? await notes.search(keywords(text).join('|'), { regex: true, limit: 40 }).catch(() => []) : [];
+      auto = pickRelevant(text, files, hits, paths);
+    }
+    const items = [];
+    for (const [how, ps] of [['mention', paths], ['auto', auto]]) for (const p of ps) { const t = await readOrNull(p); if (t != null) items.push({ path: p, text: t, how }); }
+    return { items, unresolved };
+  }
+
+  /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
+  async function startTurn(text, { before } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
-    const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null }; // reserved before any await, so two sends cannot both start
+    const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
     let provider; try { provider = await providerNow(await needKey()); } catch (e) { run = null; throw e; }
-    cur = cur || store.create();
-    let system;
+    let system, context = '', unresolved = [], items = [], index;
     try {
-    const [list, open] = await Promise.all([notes.list({ limit: 301 }).catch(() => []), askOpenNote().catch(() => null)]);
-    system = buildSystem({
-      instructions: String(settings.chatInstructions?.[settings.workspace] || '').slice(0, 4000), folderName: settings.workspace.split(/[\\/]/).pop(),
-      files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
-    });
+      await before?.();
+      cur = cur || store.create(); index = cur.messages.length;
+      const list = await notes.list({ limit: 301 }).catch(() => []);
+      const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(text, list)]);
+      items = att.items; unresolved = att.unresolved; context = contextBlock(items);
+      system = buildSystem({
+        instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
+        files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
+      });
     } catch (e) { run = null; throw e; }
-    const conv = cur; run.provider = provider;
+    const conv = cur; run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title });
-    agent.run(conv, text, { system, signal: ctrl.signal }).catch((e) => send(conv.id, { type: 'error', message: e.message })).finally(() => { for (const r of approvals.values()) r('deny'); approvals.clear(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
-    return { id: conv.id };
+    if (items.length || unresolved.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved });
+    agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
+      .then(async () => { if (root !== settings.workspace) return; const files = await turn.commit().catch(() => []); if (files.length) send(conv.id, { type: 'changed', index, files }); })
+      .finally(() => { for (const r of approvals.values()) r('deny'); approvals.clear(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
+    return { id: conv.id, index };
+  }
+  h('chat:send', async (text) => {
+    text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
+    return startTurn(text);
+  });
+
+  /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */
+  async function undoTurns(indexes) {
+    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to undo a turn.');
+    const del = CHAT_TOOLS.find((t) => t.name === 'delete_path');
+    return turns.undo(cur.id, indexes, {
+      put: (p, content, exists) => backend.call(exists ? 'write_note' : 'create_note', { path: p, content }, { client: CLIENT }),
+      drop: async (p) => { assertUnlocked(del, { path: p }, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace }); guardAsset(p); await trash(p); },
+    });
+  }
+  h('chat:undo-turn', async (index) => {
+    if (!cur) throw new Error('There is no conversation open.');
+    if (!Number.isInteger(index)) throw new Error('Bad turn.');
+    if (run) throw new Error('Wait for the answer to finish, or stop it.');
+    run = { ctrl: new AbortController(), root: settings.workspace, provider: null, turn: null }; // no answer starts while notes are being put back
+    try { const r = await undoTurns([index]); return { ...r, changes: await turns.counts(cur.id) }; } finally { run = null; }
+  });
+  /** Retry (no text) or edit and resend (new text) from the person's message at `index`: the conversation is cut back to before it.
+   *  Refused while a cut turn's changes are still in the notes: the person undoes them first, so nothing is applied twice. */
+  h('chat:resend', async (index, text) => {
+    if (!cur) throw new Error('There is no conversation open.');
+    const m = Number.isInteger(index) ? cur.messages[index] : null;
+    if (!m || m.role !== 'user') throw new Error('That message cannot be sent again.');
+    const next = String(text ?? m.text).trim(); if (!next) throw new Error('Write a message first.');
+    const conv = cur;
+    return startTurn(next, { before: async () => {
+      if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
+      conv.messages.length = index;
+    } });
+  });
+  h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); r('deny'); } return true; });
+  /** notes that match what the person has typed after @, for the composer's suggestions */
+  h('chat:mentions', async (prefix) => {
+    if (!settings.workspace) return [];
+    const q = String(prefix || '').toLowerCase().slice(0, 100);
+    const files = (await notes.list({ limit: 2000 }).catch(() => [])).map((f) => f.path);
+    const base = (f) => f.split('/').pop().toLowerCase();
+    return files.filter((f) => f.toLowerCase().includes(q)).sort((a, b) => (base(b).startsWith(q) - base(a).startsWith(q)) || a.length - b.length).slice(0, 8);
   });
   h('chat:stop', async () => { run?.ctrl.abort(); for (const r of approvals.values()) r('deny'); approvals.clear(); return true; });
   h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); r(['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });

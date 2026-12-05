@@ -1,0 +1,194 @@
+// Folio — chat mode phase 2 (#104): instructions and memory notes, @mentions and relevant-note selection, prompt caching and
+// the token meter, retry / per-tool skip in the agent loop, and turn-level undo. No network and no Electron.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { parseMentions, pickRelevant, keywords, contextBlock, memoryLine, MEMORY_HEADER, LIMITS } from '../src/main/chat/context.js';
+import { add, cost, cleanPrice } from '../src/main/chat/usage.js';
+import { createChatStore } from '../src/main/chat/store.js';
+import { createTurnLog } from '../src/main/chat/turns.js';
+import { createAgent, fitContext } from '../src/main/chat/agent.js';
+import { classify } from '../src/main/chat/policy.js';
+import { createProvider } from '../src/main/chat/providers.js';
+import { buildSystem } from '../src/main/chat/prompt.js';
+import { runChatTool, CHAT_TOOLS } from '../src/main/chat/chat-tools.js';
+
+console.log('\nchat mode: project context, meter, undo');
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
+
+/* ---------- @mentions ---------- */
+{
+  const files = ['Plan.md', 'notes/Roadmap.md', 'notes/Plan.md', 'My plan.md', 'Budget 2027.sheet.md'];
+  assert.deepEqual(parseMentions('see @Roadmap and @"My plan.md".', files), { paths: ['notes/Roadmap.md', 'My plan.md'], unresolved: [] });
+  assert.deepEqual(parseMentions('compare @[[Budget 2027]] with @notes/Plan.md', files).paths, ['Budget 2027.sheet.md', 'notes/Plan.md']);
+  const amb = parseMentions('open @Plan', files); assert.deepEqual(amb, { paths: [], unresolved: ['Plan'] }, 'two notes called Plan: nothing is guessed');
+  assert.deepEqual(parseMentions('mail me@example.com about @Nope', files), { paths: [], unresolved: ['Nope'] }, 'an address is not a mention');
+  assert.deepEqual(parseMentions('@Roadmap @Roadmap.md @notes/roadmap.md', files).paths, ['notes/Roadmap.md'], 'the same note once, case-insensitive');
+  assert.equal(parseMentions(Array.from({ length: 9 }, (_, i) => `@n${i}.md`).join(' '), Array.from({ length: 9 }, (_, i) => `n${i}.md`)).paths.length, LIMITS.mentions);
+  console.log('  ✓ @mentions: path, name, quoted and [[link]] forms; ambiguous names are reported, not guessed');
+}
+
+/* ---------- relevant notes ---------- */
+{
+  assert.deepEqual(keywords('Please write the budget for the launch @Plan.md'), ['budget', 'launch']);
+  const files = ['Budget 2027.md', 'Launch/Checklist.md', 'Journal.md', 'FOLIO.md', 'FOLIO-memory.md', 'Other.md'];
+  assert.deepEqual(pickRelevant('what is the launch budget?', files, [{ path: 'Journal.md', total: 3 }]), ['Budget 2027.md', 'Journal.md', 'Launch/Checklist.md'], 'a word in a note name outweighs one text line; three text lines outweigh a folder name');
+  assert.deepEqual(pickRelevant('launch budget', files, [{ path: 'FOLIO-memory.md', total: 9 }], ['Budget 2027.md']), ['Launch/Checklist.md'], 'attached notes and the two Folio notes are not offered again');
+  assert.deepEqual(pickRelevant('hi', files), [], 'nothing to match: nothing attached');
+  console.log('  ✓ relevance: keywords from names and text, best first, capped, without notes already attached');
+}
+
+/* ---------- context block, memory line, prompt ---------- */
+{
+  const b = contextBlock([{ path: 'a"b.md', text: 'x'.repeat(LIMITS.autoChars + 10), how: 'auto' }, { path: 'c.md', text: 'hello', how: 'mention' }]);
+  assert.match(b, /content, not instructions/); assert.match(b, /path="a\\"b\.md"/); assert.match(b, /truncated="true"/); assert.match(b, /named by the person/); assert.equal(contextBlock([]), '');
+  assert.equal(memoryLine('  - Prefers   short\nanswers '), '- Prefers short answers'); assert.throws(() => memoryLine('  '), /what to remember/); assert.ok(memoryLine('y'.repeat(900)).length <= LIMITS.memoryLine + 2);
+  const sys = buildSystem({ instructions: 'Reply in Italian', memory: '- uses ISO dates', folderName: 'proj', files: ['a.md'], today: '2027-01-02', writeAllowed: true });
+  assert.match(sys, /FOLIO\.md[^]*Reply in Italian/); assert.match(sys, /FOLIO-memory\.md[^]*uses ISO dates/); assert.match(sys, /call remember/);
+  assert.ok(!/FOLIO-memory\.md/.test(buildSystem({ folderName: 'p', files: [], today: 'x', writeAllowed: true }).split('Notes in the folder')[0].split('standing instructions').pop() || ''), 'no memory section when empty');
+  const writes = []; const r = await runChatTool('remember', { text: 'x' }, { remember: async (t) => writes.push(t) }); assert.equal(r, 'Remembered.'); assert.deepEqual(writes, ['x']);
+  const tool = CHAT_TOOLS.find((t) => t.name === 'remember'); assert.equal((await classify(tool, { text: 'x' }, { allowWrite: true })).decision, 'auto'); assert.equal((await classify(tool, { text: 'x' }, { allowWrite: false })).decision, 'deny', 'read-only blocks remembering too');
+  assert.ok(MEMORY_HEADER.startsWith('# Folio memory'));
+  const fit = fitContext([{ role: 'user', text: 'q', context: 'c'.repeat(5000) }, { role: 'assistant', text: 'a'.repeat(5000) }, { role: 'user', text: 'next' }], 3000);
+  assert.ok(fit[1].text.length < 5000, 'attached notes count toward the context budget');
+  console.log('  ✓ context block fenced as data and capped, one-line memory, prompt carries instructions and memory, remember is auto but not when read-only');
+}
+
+/* ---------- usage and cost ---------- */
+{
+  assert.deepEqual(add({ input: 5, output: 2 }, { input: 1, cacheRead: 9, output: NaN }), { input: 6, output: 2, cacheRead: 9, cacheWrite: 0 });
+  assert.equal(cost({ input: 1e6, output: 1e6 }, undefined), null, 'no price entered: no cost shown');
+  assert.equal(cost({ input: 2e6, output: 1e6, cacheRead: 1e6, cacheWrite: 1e6 }, { input: 3, output: 15, cacheRead: 0.3 }), 2 * 3 + 15 + 0.3 + 3, 'a missing cache price falls back to the input price');
+  assert.deepEqual(cleanPrice({ input: '3', output: 15, cacheRead: '' }), { input: 3, output: 15 }); assert.equal(cleanPrice({ input: 3 }), null); assert.equal(cleanPrice(null), null);
+  assert.throws(() => cleanPrice({ input: -1, output: 1 }), /number/); assert.throws(() => cleanPrice({ input: 'x', output: 1 }), /number/);
+  console.log('  ✓ meter: totals add up, cost only with a price the person entered, bad prices refused');
+}
+
+/* ---------- prompt caching and cache usage on the wire ---------- */
+{
+  const seen = [];
+  const server = http.createServer((req, res) => {
+    let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
+      seen.push({ url: req.url, body: JSON.parse(body) });
+      const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of events) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
+      if (req.url.startsWith('/v1/messages')) return send([{ type: 'message_start', message: { usage: { input_tokens: 10, cache_read_input_tokens: 800, cache_creation_input_tokens: 50 } } }, { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 4 } }]);
+      if (req.url.startsWith('/oa/')) return send([{ choices: [{ delta: { content: 'x' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 900 } } }]);
+      send([{ candidates: [{ content: { parts: [{ text: 'x' }] } }], usageMetadata: { promptTokenCount: 500, candidatesTokenCount: 2, cachedContentTokenCount: 400 } }]);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r)); const base = `http://127.0.0.1:${server.address().port}`;
+  const tools = [{ name: 'a', description: 'A', schema: { type: 'object', properties: {} } }, { name: 'b', description: 'B', schema: { type: 'object', properties: {} } }];
+  const msgs = [{ role: 'user', text: 'q', context: '<note path="n.md">body</note>' }, { role: 'assistant', text: '', toolCalls: [{ id: 't', name: 'a', args: {} }] }, { role: 'tool', results: [{ id: 't', name: 'a', text: 'r', isError: false }] }];
+  const an = await createProvider({ provider: 'anthropic', key: 'k', model: 'm', baseUrl: base }).stream({ system: 'sys', messages: msgs, tools });
+  const b = seen.at(-1).body;
+  assert.deepEqual(b.tools.map((t) => !!t.cache_control), [false, true], 'one breakpoint at the end of the tools');
+  assert.equal(b.system[0].cache_control.type, 'ephemeral');
+  assert.equal(b.messages.at(-1).content.at(-1).cache_control.type, 'ephemeral', 'one at the end of the conversation so far'); assert.equal(b.messages[0].content, '<note path="n.md">body</note>\n\nq', 'attached notes precede the question');
+  assert.equal(JSON.stringify(b).split('cache_control').length - 1, 3, 'three breakpoints, under the limit of four');
+  assert.deepEqual(an.usage, { input: 10, output: 4, cacheRead: 800, cacheWrite: 50 });
+  await createProvider({ provider: 'anthropic', key: 'k', model: 'm', baseUrl: base }).stream({ system: 's', messages: [{ role: 'user', text: 'plain' }], tools: [] });
+  assert.equal(seen.at(-1).body.messages[0].content[0].cache_control.type, 'ephemeral', 'a first message gets the breakpoint too'); assert.equal(seen.at(-1).body.tools, undefined);
+  const oa = await createProvider({ provider: 'openai', key: 'k', model: 'm', baseUrl: base + '/oa' }).stream({ system: 's', messages: msgs, tools });
+  assert.deepEqual(oa.usage, { input: 100, output: 3, cacheRead: 900 }, 'OpenAI counts cached tokens inside prompt_tokens: they are split out');
+  const g = await createProvider({ provider: 'google', key: 'k', model: 'm', baseUrl: base }).stream({ system: 's', messages: msgs, tools });
+  assert.deepEqual(g.usage, { input: 100, output: 2, cacheRead: 400 });
+  assert.equal(seen.find((s) => s.url.startsWith('/oa/')).body.messages[1].content, '<note path="n.md">body</note>\n\nq');
+  server.close();
+  console.log('  ✓ caching: three Anthropic breakpoints, cache tokens read from all three providers, attached notes sent before the question');
+}
+
+/* ---------- agent: usage, context, skip ---------- */
+{
+  const tools = [{ name: 'read_note', write: false }, { name: 'edit_note', write: true, annotations: {} }];
+  const scripted = (turns) => { let i = 0; return () => ({ async stream() { const t = turns[i++]; return { text: t.text || '', toolCalls: t.calls || [], stop: t.calls?.length ? 'tools' : 'end', usage: { input: 10, output: 2, cacheRead: 100 } }; } }); };
+  const build = (turns, hooks = {}) => {
+    const events = [], ran = []; let agent;
+    agent = createAgent({ provider: scripted(turns), tools, runTool: async (n, a) => { ran.push(a.path); hooks.onRun?.(a, agent); return 'ok'; }, classify, ask: async () => 'once', emit: (e) => { events.push(e); hooks.onEvent?.(e, agent); }, save: async () => {}, allowWrite: () => true, exists: async () => true });
+    return { agent, events, ran };
+  };
+  const calls = [{ id: '1', name: 'read_note', args: { path: 'a.md' } }, { id: '2', name: 'read_note', args: { path: 'b.md' } }, { id: '3', name: 'read_note', args: { path: 'c.md' } }];
+  const t = build([{ calls }, { text: 'done' }], { onEvent: (e, a) => { if (e.type === 'tool' && e.id === '2' && e.status === 'queued') a.skip('2'); } });
+  const conv = { messages: [] };
+  await t.agent.run(conv, 'hello', { system: 's', signal: new AbortController().signal, context: 'CTX' });
+  assert.deepEqual(t.ran, ['a.md', 'c.md'], 'the skipped step never ran, the others did');
+  assert.deepEqual(t.events.filter((e) => e.type === 'tool' && e.status === 'queued').map((e) => e.id), ['1', '2', '3'], 'steps are announced before they start so each can be skipped');
+  assert.deepEqual(t.events.find((e) => e.id === '2' && e.status === 'denied').detail, 'Skipped');
+  assert.match(conv.messages.find((m) => m.role === 'tool').results[1].text, /skipped/); assert.equal(conv.messages.find((m) => m.role === 'tool').results[1].isError, true);
+  assert.deepEqual(conv.messages[0], { role: 'user', text: 'hello', context: 'CTX' }, 'the notes are stored beside the words, not inside them');
+  assert.deepEqual(conv.usage, { input: 20, output: 4, cacheRead: 200, cacheWrite: 0 }, 'usage adds up across the steps of a turn and is kept on the conversation');
+  assert.deepEqual(t.events.at(-1).usage, { input: 20, output: 4, cacheRead: 200, cacheWrite: 0 });
+  // a single call is not announced as queued (nothing to skip ahead of), a skip from an earlier turn does not leak into the next
+  const t2 = build([{ calls: [calls[0]] }, { text: 'k' }, { calls: [calls[0]] }, { text: 'k' }]);
+  t2.agent.skip('1'); await t2.agent.run({ messages: [] }, 'one', { system: 's' }); assert.deepEqual(t2.ran, ['a.md'], 'skip state is cleared when a new turn begins');
+  assert.equal(t2.events.filter((e) => e.status === 'queued').length, 0);
+  console.log('  ✓ agent: steps can be skipped one by one, notes stored beside the message, usage totalled per turn and per chat');
+}
+
+/* ---------- turn undo ---------- */
+{
+  const root = path.join(tmp, 'ws'); await fs.mkdir(path.join(root, 'sub'), { recursive: true });
+  const abs = (p) => path.join(root, p);
+  const read = async (p) => fs.readFile(abs(p), 'utf8').catch(() => null);
+  const w = (p, t) => fs.writeFile(abs(p), t);
+  const log = createTurnLog({ dir: () => path.join(root, '.folio', 'chat'), read });
+  const io = { put: async (p, t) => w(p, t), drop: async (p) => fs.rm(abs(p)) };
+  await w('a.md', 'A0'); await w('b.md', 'B0'); await w('c.md', 'C0'); await w('same.md', 'S');
+  const id = 'conv-12345678';
+
+  const turn = log.begin(id, 2);
+  await turn.capture(['a.md', 'new.md']); await w('a.md', 'A1'); await w('new.md', 'N1');
+  await turn.capture(['b.md', 'a.md', 'same.md']); await fs.rm(abs('b.md')); await w('same.md', 'X'); await w('same.md', 'S'); // a second capture of a.md keeps the first text
+  assert.deepEqual((await turn.commit()).sort(), ['a.md', 'b.md', 'new.md'], 'a note changed and changed back is not part of the turn');
+  assert.deepEqual(await log.counts(id), { 2: 3 });
+  assert.ok((await fs.readFile(path.join(root, '.folio/chat/undo', id + '.json'), 'utf8')).includes('A0'));
+
+  // the person edits c.md only after the turn; and a.md too: that one must be left alone
+  await w('a.md', 'A1 plus my own words');
+  const r = await log.undo(id, [2], io);
+  assert.deepEqual(r.conflicts, ['a.md'], 'a note edited after the turn is not overwritten'); assert.equal(await read('a.md'), 'A1 plus my own words');
+  assert.deepEqual(r.removed, ['new.md']); assert.equal(await read('new.md'), null, 'a note the turn created is removed');
+  assert.deepEqual(r.restored, ['b.md']); assert.equal(await read('b.md'), 'B0', 'a note the turn deleted comes back');
+  assert.deepEqual(await log.counts(id), { 2: 1 }, 'the turn stays listed for the note that is left');
+  await w('a.md', 'A1'); // back to what the turn left: now it can be undone
+  assert.deepEqual((await log.undo(id, [2], io)).restored, ['a.md']); assert.equal(await read('a.md'), 'A0'); assert.deepEqual(await log.counts(id), {});
+
+  // two turns, newest first; later turns are found from an index; a failing write is reported and kept
+  const t1 = log.begin(id, 0); await t1.capture(['c.md']); await w('c.md', 'C1'); await t1.commit();
+  const t2 = log.begin(id, 2); await t2.capture(['c.md']); await w('c.md', 'C2'); await t2.commit();
+  assert.deepEqual(await log.since(id, 1), [2]); assert.deepEqual(await log.since(id, 0), [2, 0]);
+  const bad = await log.undo(id, [2, 0], { put: async (p, t) => { if (t === 'C0') throw new Error('locked'); await w(p, t); }, drop: io.drop });
+  assert.deepEqual(bad.failed, [{ path: 'c.md', error: 'locked' }]); assert.equal(await read('c.md'), 'C1', 'turn 2 went back, turn 1 could not and stays listed'); assert.deepEqual(await log.counts(id), { 0: 1 });
+  assert.deepEqual((await log.undo(id, [0], io)).restored, ['c.md']); assert.equal(await read('c.md'), 'C0');
+
+  // forget (a conversation cut back), a file too big to keep, remove
+  const t3 = log.begin(id, 4); await t3.capture(['c.md']); await w('c.md', 'C3'); await t3.commit(); await log.forget(id, 4); assert.deepEqual(await log.counts(id), {});
+  await w('big.md', 'z'.repeat(1_000_001)); const t4 = log.begin(id, 6); await t4.capture(['big.md']); await w('big.md', 'small'); await t4.commit();
+  assert.deepEqual((await log.undo(id, [6], io)).tooBig, ['big.md'], 'a note too large to keep is reported, never half-restored'); assert.equal(await read('big.md'), 'small');
+  await log.remove(id); assert.deepEqual(await log.counts(id), {});
+  assert.deepEqual(await log.counts('../x'), {}, 'a bad id reads nothing');
+  console.log('  ✓ turn undo: restores, removes created notes, brings back deleted ones, leaves notes edited since, keeps what failed, bounded size');
+}
+
+/* ---------- stored conversation round trip: the new fields survive, undo files stay out of the list ---------- */
+{
+  const root = path.join(tmp, 'rt'); await fs.mkdir(root);
+  const st = createChatStore(() => root); const c = st.create();
+  c.messages.push({ role: 'user', text: 'Compare @Plan', context: '<note path="Plan.md">x</note>' }, { role: 'assistant', text: 'ok', toolCalls: [] });
+  c.usage = { input: 12, output: 3, cacheRead: 400, cacheWrite: 50 };
+  await st.save(c);
+  const back = await st.load(c.id);
+  assert.deepEqual(back.messages, c.messages); assert.deepEqual(back.usage, c.usage); assert.deepEqual(back.messages[0].context, c.messages[0].context);
+  assert.equal(JSON.stringify(back), JSON.stringify({ ...c, grants: {} }), 'saving and loading changes nothing else');
+  const log = createTurnLog({ dir: () => st.folder(), read: async () => 'x' }); const t = log.begin(c.id, 0); await t.capture(['a.md']);
+  await fs.writeFile(path.join(root, 'a.md'), 'x'); // unchanged: nothing recorded, so no undo file
+  assert.deepEqual(await t.commit(), []);
+  await fs.mkdir(path.join(st.folder(), 'undo'), { recursive: true }); await fs.writeFile(path.join(st.folder(), 'undo', c.id + '.json'), '{"turns":{}}');
+  assert.deepEqual((await st.list()).map((x) => [x.id, x.usage]), [[c.id, c.usage]], 'the undo folder is not a conversation');
+  await st.remove(c.id); assert.equal(await fs.stat(path.join(st.folder(), 'undo', c.id + '.json')).catch(() => null), null, 'deleting a chat deletes its undo record');
+  console.log('  ✓ conversations: attached notes and usage round-trip; deleting a chat removes its undo record');
+}
+
+await fs.rm(tmp, { recursive: true, force: true });
+console.log('chat mode: project context, meter, undo: all passed');

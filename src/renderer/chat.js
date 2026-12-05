@@ -4,16 +4,21 @@ import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const STEP = { waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
+const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
 const NOTE = /\.(md|markdown|mdx|txt)$/i;
 /** a short line for a tool step: "edit note Plan.md", "move note a.md → b.md" */
 export const stepLabel = (name, a = {}) => `${name.replace(/_/g, ' ')}${a.path || a.from || a.query ? ' ' + (a.path || a.from || a.query) : ''}${a.to ? ' → ' + a.to : ''}`;
+
+/** 12400 -> "12.4k": tokens in the meter */
+export const tokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(n || 0));
+/** the text after an @ that the person is typing at the caret, or null */
+export const mentionAt = (value, caret) => { const m = /(?:^|\s)@([^\s@"]{0,100})$/.exec(value.slice(0, caret)); return m ? { prefix: m[1], from: caret - m[1].length - 1 } : null; };
 
 export function createChat({ folio, host, toast, openSettings, openNote, setLayout, getLayout }) {
   const root = host;
   root.innerHTML = `
     <header class="chat-head">
-      <div class="chat-id"><span class="chat-folder" id="chat-folder"></span><span class="chat-model" id="chat-model"></span></div>
+      <div class="chat-id"><span class="chat-folder" id="chat-folder"></span><span class="chat-model" id="chat-model"></span><span class="chat-meter" id="chat-meter" hidden></span></div>
       <div class="chat-actions">
         <button class="icon-btn" type="button" id="chat-history" aria-haspopup="menu" aria-label="${esc(tr('chat.conversations'))}" data-tip="${esc(tr('chat.conversations'))}">${icons.more}</button>
         <button class="icon-btn" type="button" id="chat-new" aria-label="${esc(tr('chat.new'))}" data-tip="${esc(tr('chat.new'))}">${icons.plus}</button>
@@ -26,17 +31,36 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
       <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
       <button class="btn" type="button" id="chat-stop" hidden>${esc(tr('chat.stop'))}</button>
+      <div class="chat-mention" id="chat-mention" role="listbox" aria-label="${esc(tr('chat.mention-label'))}" hidden></div>
     </form>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
-  let st = null, convId = null, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
+  let st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
   const stick = () => { const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; return () => { if (near) scroll.scrollTop = scroll.scrollHeight; }; };
   const add = (html, cls) => { const keep = stick(); const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.appendChild(d); keep(); return d; };
 
   /* ---------- messages ---------- */
-  const userBubble = (text) => add(esc(text).replace(/\n/g, '<br>'), 'chat-msg chat-user');
+  const userBubble = (text, index) => { const el = add(esc(text).replace(/\n/g, '<br>'), 'chat-msg chat-user'); if (index != null) el.dataset.index = String(index); el.dataset.text = text; return el; };
+  /** Edit (every message of the person) and Retry (the last one), shown only while no answer is running */
+  function turnActions() {
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove());
+    if (busy) return;
+    const users = [...log.querySelectorAll('.chat-user[data-index]')]; const last = users[users.length - 1];
+    for (const u of users) {
+      const row = document.createElement('div'); row.className = 'chat-turn-actions';
+      row.innerHTML = `<button class="chat-link" type="button" data-edit="${u.dataset.index}">${esc(tr('chat.edit'))}</button>${u === last ? `<button class="chat-link" type="button" data-retry="${u.dataset.index}">${esc(tr('chat.retry'))}</button>` : ''}`;
+      u.after(row);
+    }
+  }
+  const changedRow = (index, n) => { log.querySelector(`.chat-changed[data-turn="${index}"]`)?.remove(); if (!n) return; const d = document.createElement('div'); d.className = 'chat-changed'; d.dataset.turn = String(index); d.innerHTML = `<span>${esc(tr('chat.changed', { n }))}</span><button class="chat-link" type="button" data-undo-turn="${index}">${esc(tr('chat.undo-turn'))}</button>`; log.appendChild(d); };
+  function paintMeter(total, cost) {
+    const m = $('#chat-meter'); if (!total || !(total.input + total.output + total.cacheRead + total.cacheWrite)) { m.hidden = true; return; }
+    const prompt = total.input + total.cacheRead + total.cacheWrite;
+    m.hidden = false; m.textContent = tr('chat.meter', { input: tokens(prompt), output: tokens(total.output) }) + (cost != null ? ' · ' + tr('chat.meter-cost', { cost: cost < 1 ? cost.toFixed(3) : cost.toFixed(2) }) : '');
+    m.title = tr('chat.meter-title', { fresh: total.input, read: total.cacheRead, write: total.cacheWrite, output: total.output });
+  }
   function assistantBubble() { bubble = add('', 'chat-msg chat-ai prose'); bubbleText = ''; return bubble; }
   async function paintBubble(el, text) { const r = await md(); el.innerHTML = r(text); el.querySelectorAll('a').forEach((a) => { a.setAttribute('rel', 'noopener'); if (!a.dataset.wikilink) a.setAttribute('tabindex', '0'); }); }
   async function flush() { cancelAnimationFrame(raf); raf = 0; const el = bubble, text = bubbleText; if (el) { const keep = stick(); await paintBubble(el, text); keep(); } }
@@ -55,7 +79,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const open = p && NOTE.test(p) && ev.status === 'done' && ev.name !== 'delete_path' ? `<button class="chat-link" type="button" data-open="${esc(ev.args.to || p)}">${esc(tr('chat.open'))}</button>` : '';
     const detail = ev.status === 'error' || ev.status === 'denied' ? ` <span class="chat-step-detail">${esc(ev.detail || '')}</span>` : '';
     const keepTok = el.querySelector('[data-restore]')?.outerHTML || '';
-    el.innerHTML = `<span class="chat-step-dot" aria-hidden="true"></span><span class="chat-step-line"><span class="sr-only">${esc(tr(STEP[ev.status] || 'chat.step-error'))}: </span>${esc(stepLabel(ev.name, ev.args))}${detail}</span>${open}${keepTok}`;
+    const skip = ev.status === 'queued' ? `<button class="chat-link" type="button" data-skip="${esc(ev.id)}">${esc(tr('chat.skip'))}</button>` : '';
+    el.innerHTML = `<span class="chat-step-dot" aria-hidden="true"></span><span class="chat-step-line"><span class="sr-only">${esc(tr(STEP[ev.status] || 'chat.step-error'))}: </span>${esc(stepLabel(ev.name, ev.args))}${detail}</span>${open}${skip}${keepTok}`;
   }
   function approval(ev) {
     const el = stepEl(ev.id) || (step({ ...ev, status: 'waiting' }), stepEl(ev.id));
@@ -77,25 +102,29 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'approval') approval(ev);
     else if (ev.type === 'trashed') { const el = stepEl(ev.id); if (el && !el.querySelector('[data-restore]')) el.insertAdjacentHTML('beforeend', `<button class="chat-link" type="button" data-restore="${esc(ev.token)}">${esc(tr('chat.restore'))}</button>`); }
     else if (ev.type === 'notice') line(ev.message);
+    else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') })); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); }
+    else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
-    else if (ev.type === 'done') { flush(); bubble = null; }
-    else if (ev.type === 'idle') { flush(); bubble = null; setBusy(false); refresh(); }
+    else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
+    else if (ev.type === 'idle') { flush(); bubble = null; setBusy(false); turnActions(); refresh(); }
   }
   folio.chat.onEvent(onEvent);
 
   /* ---------- history of a stored conversation ---------- */
   async function showConversation(c) {
-    log.innerHTML = ''; bubble = null; convId = c?.id || null;
+    log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
     if (!c) return empty();
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
-    for (const m of c.messages) {
-      if (m.role === 'user') userBubble(m.text);
+    let turn = -1;
+    for (const [i, m] of c.messages.entries()) {
+      if (m.role === 'user') { if (turn >= 0) changedRow(turn, changes[turn]); turn = i; userBubble(m.text, i); }
       else if (m.role === 'assistant') {
         if (m.text) { await paintBubble(assistantBubble(), m.text); bubble = null; }
-        for (const call of m.toolCalls || []) { const r = results.get(call.id); step({ id: call.id, name: call.name, args: call.args, status: !r ? 'error' : r.isError ? (/^(Not allowed|The person declined)/.test(r.text) ? 'denied' : 'error') : 'done', detail: r?.isError ? r.text.slice(0, 160) : '' }); }
+        for (const call of m.toolCalls || []) { const r = results.get(call.id); step({ id: call.id, name: call.name, args: call.args, status: !r ? 'error' : r.isError ? (/^(Not allowed|The person declined|The person skipped)/.test(r.text) ? 'denied' : 'error') : 'done', detail: r?.isError ? r.text.slice(0, 160) : '' }); }
       }
     }
-    bubble = null; scroll.scrollTop = scroll.scrollHeight;
+    if (turn >= 0) changedRow(turn, changes[turn]);
+    bubble = null; turnActions(); scroll.scrollTop = scroll.scrollHeight;
   }
   function empty() {
     const ok = ready();
@@ -121,19 +150,62 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
-  function setBusy(b) { busy = b; $('#chat-send').hidden = b; $('#chat-stop').hidden = !b; root.dataset.busy = String(b); }
+  function setBusy(b) { busy = b; $('#chat-send').hidden = b; $('#chat-stop').hidden = !b; root.dataset.busy = String(b); if (b) turnActions(); }
 
-  async function send(text) {
+  /** `again`: { index, text? } resends from the person's message at that position (Retry, or Edit with new text) */
+  async function send(text, again) {
     text = text.trim(); if (!text || busy) return;
     if (!ready()) { openSettings(); return; }
     log.querySelector('.chat-empty')?.remove();
-    userBubble(text); input.value = ''; grow(); bubble = null;
-    try { const r = await folio.chat.send(text); convId = r.id; }
-    catch (e) { line(e.message, 'chat-sys chat-error'); refresh().then(() => setBusy(!!st?.busy)).catch(() => setBusy(false)); } // the turn may already be running: ask, don't assume
+    if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); } bubble = null; closeMention();
+    try { const r = again ? await folio.chat.resend(again.index, again.text) : await folio.chat.send(text); convId = r.id; el.dataset.index = String(r.index); }
+    catch (e) {
+      line(e.message, 'chat-sys chat-error');
+      if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
+      else { el.remove(); input.value = text; grow(); }
+      refresh().then(() => setBusy(!!st?.busy)).catch(() => setBusy(false)); // the turn may already be running: ask, don't assume
+    }
   }
+  function editInline(index) {
+    const u = log.querySelector(`.chat-user[data-index="${index}"]`); if (!u || busy) return;
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove());
+    u.innerHTML = `<textarea class="chat-edit" rows="3" aria-label="${esc(tr('chat.message'))}">${esc(u.dataset.text)}</textarea><div class="chat-edit-btns"><button class="btn btn-primary" type="button" data-edit-send>${esc(tr('chat.edit-send'))}</button><button class="btn btn-quiet" type="button" data-edit-cancel>${esc(tr('chat.cancel'))}</button></div>`;
+    const ta = u.querySelector('textarea'); ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+    u.querySelector('[data-edit-cancel]').onclick = () => { u.innerHTML = esc(u.dataset.text).replace(/\n/g, '<br>'); turnActions(); };
+    u.querySelector('[data-edit-send]').onclick = () => send(ta.value, { index: Number(index), text: ta.value.trim() });
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') u.querySelector('[data-edit-cancel]').click(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); u.querySelector('[data-edit-send]').click(); } });
+  }
+
+  /* ---------- @ suggestions in the composer ---------- */
+  const pop = $('#chat-mention'); let popItems = [], popAt = 0, popSeq = 0, popFrom = 0;
+  function closeMention() { pop.hidden = true; popItems = []; input.removeAttribute('aria-activedescendant'); input.setAttribute('aria-expanded', 'false'); }
+  function paintMention() { pop.innerHTML = popItems.map((p, i) => `<button type="button" role="option" id="chat-mention-${i}" data-mention="${i}" aria-selected="${i === popAt}">${esc(p)}</button>`).join(''); input.setAttribute('aria-activedescendant', `chat-mention-${popAt}`); }
+  async function suggest() {
+    const at = mentionAt(input.value, input.selectionStart ?? input.value.length); const seq = ++popSeq;
+    if (!at) return closeMention();
+    let list = []; try { list = await folio.chat.mentions(at.prefix); } catch { /* no suggestions */ }
+    if (seq !== popSeq || !list.length) return seq === popSeq ? closeMention() : undefined;
+    popItems = list; popAt = 0; popFrom = at.from; pop.hidden = false; input.setAttribute('aria-expanded', 'true'); paintMention();
+  }
+  function pickMention(i) {
+    const p = popItems[i]; if (p == null) return; const caret = input.selectionStart ?? input.value.length;
+    const ins = /\s/.test(p) ? `@"${p}" ` : `@${p} `; input.value = input.value.slice(0, popFrom) + ins + input.value.slice(caret); const pos = popFrom + ins.length; input.setSelectionRange(pos, pos);
+    closeMention(); grow(); input.focus();
+  }
+  pop.addEventListener('pointerdown', (e) => e.preventDefault()); // keep the caret in the composer
+  pop.addEventListener('click', (e) => { const b = e.target.closest('[data-mention]'); if (b) pickMention(Number(b.dataset.mention)); });
+  input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-controls', 'chat-mention');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 200) + 'px'; input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden'; };
-  input.addEventListener('input', grow);
-  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
+  input.addEventListener('input', () => { grow(); suggest(); });
+  input.addEventListener('blur', () => setTimeout(closeMention, 120));
+  input.addEventListener('keydown', (e) => {
+    if (!pop.hidden && popItems.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); popAt = (popAt + (e.key === 'ArrowDown' ? 1 : popItems.length - 1)) % popItems.length; paintMention(); return; }
+      if ((e.key === 'Enter' || e.key === 'Tab') && !e.isComposing) { e.preventDefault(); pickMention(popAt); return; }
+      if (e.key === 'Escape') { e.preventDefault(); closeMention(); return; }
+    }
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(input.value); } });
   $('#chat-form').addEventListener('submit', (e) => { e.preventDefault(); send(input.value); });
   $('#chat-stop').onclick = () => folio.chat.stop().catch(() => {});
   $('#chat-layout').onclick = () => setLayout(getLayout() === 'full' ? 'dock' : 'full');
@@ -157,6 +229,18 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (t.closest('[data-settings]')) openSettings('chat');
     else if (t.closest('[data-allow]')) { try { await folio.setSettings({ allowWrite: true }); await refresh(); host.dispatchEvent(new CustomEvent('folio:allow-write')); } catch (er) { toast(er.message, { kind: 'error' }); } }
     else if (t.closest('[data-idea]')) { input.value = t.closest('[data-idea]').dataset.idea; grow(); input.focus(); }
+    else if (t.closest('[data-skip]')) { const b = t.closest('[data-skip]'); b.disabled = true; folio.chat.skip(b.dataset.skip).catch(() => {}); }
+    else if (t.closest('[data-edit]')) editInline(t.closest('[data-edit]').dataset.edit);
+    else if (t.closest('[data-retry]')) { const i = Number(t.closest('[data-retry]').dataset.retry); send(log.querySelector(`.chat-user[data-index="${i}"]`)?.dataset.text || '', { index: i }); }
+    else if (t.closest('[data-undo-turn]')) {
+      const b = t.closest('[data-undo-turn]'); const i = Number(b.dataset.undoTurn); b.disabled = true;
+      try {
+        const r = await folio.chat.undoTurn(i); changes = r.changes || {}; changedRow(i, changes[i] || 0);
+        const left = r.conflicts.length + r.tooBig.length + r.failed.length;
+        toast(left ? tr('chat.undone-partly', { done: r.restored.length + r.removed.length, left, paths: [...r.conflicts, ...r.tooBig, ...r.failed.map((f) => f.path)].slice(0, 3).join(', ') }) : tr('chat.undone', { n: r.restored.length + r.removed.length }), left ? { kind: 'error' } : undefined);
+        host.dispatchEvent(new CustomEvent('folio:tree-dirty'));
+      } catch (er) { b.disabled = false; toast(er.message, { kind: 'error' }); }
+    }
     else if (t.closest('[data-open]')) openNote(t.closest('[data-open]').dataset.open);
     else if (t.closest('[data-restore]')) { const b = t.closest('[data-restore]'); b.disabled = true; try { const rel = await folio.untrash(b.dataset.restore); b.outerHTML = `<span class="chat-step-detail">${esc(tr('chat.restored', { path: rel }))}</span>`; host.dispatchEvent(new CustomEvent('folio:tree-dirty')); } catch (er) { b.disabled = false; toast(er.message, { kind: 'error' }); } }
   });
@@ -218,6 +302,9 @@ export async function renderSettings(el, { folio, toast, confirm }) {
         <input class="input" id="cs-model" list="cs-models" value="${esc(c.models[p])}" autocomplete="off" spellcheck="false" style="width:14rem"><datalist id="cs-models">${prov.models.map((m) => `<option value="${esc(m)}">`).join('')}</datalist></div>
       ${prov.custom ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-base">${esc(tr('chat.endpoint'))}</label><span class="row-sub">${esc(tr('chat.endpoint-help'))}</span></div>
         <input class="input" id="cs-base" value="${esc(c.openaiBase)}" placeholder="https://api.openai.com/v1" autocomplete="off" spellcheck="false" style="width:14rem"></div>` : ''}
+      <div class="row"><div class="row-main"><span class="row-title" id="cs-price-t">${esc(tr('chat.price'))}</span><span class="row-sub">${esc(tr('chat.price-help'))}</span></div>
+        <input class="input" id="cs-price-in" type="number" min="0" step="any" inputmode="decimal" value="${esc(st.price?.input ?? '')}" placeholder="${esc(tr('chat.price-in'))}" aria-labelledby="cs-price-t" aria-label="${esc(tr('chat.price-in'))}" style="width:6.5rem">
+        <input class="input" id="cs-price-out" type="number" min="0" step="any" inputmode="decimal" value="${esc(st.price?.output ?? '')}" placeholder="${esc(tr('chat.price-out'))}" aria-label="${esc(tr('chat.price-out'))}" style="width:6.5rem"></div>
       <div class="row"><div class="row-main"><label class="row-title" for="cs-key">${esc(tr('chat.key'))}</label><span class="row-sub" id="cs-key-sub">${esc(key ? tr('chat.key-saved', { last4: key.last4 }) : st.keychain ? tr('chat.key-none') : tr('chat.no-keychain'))}</span></div>
         <input class="input" id="cs-key" type="password" autocomplete="off" spellcheck="false" placeholder="${esc(key ? '••••••••' : 'sk-…')}" style="width:14rem" ${st.keychain ? '' : 'disabled'}></div>
       <div class="row"><div class="row-main"><span class="row-sub" id="cs-status" role="status" aria-live="polite"></span></div>
@@ -229,6 +316,13 @@ export async function renderSettings(el, { folio, toast, confirm }) {
     const guard = async (fn) => { try { await fn(); } catch (e) { say(e.message, true); } };
     el.querySelector('#cs-provider').onchange = (e) => guard(async () => { await folio.chat.config({ provider: e.target.value }); await load(); });
     el.querySelector('#cs-model').onchange = (e) => guard(async () => { await folio.chat.config({ model: e.target.value }); say(tr('chat.saved')); });
+    const savePrice = () => guard(async () => {
+      const i = el.querySelector('#cs-price-in').value, o = el.querySelector('#cs-price-out').value;
+      if (i === '' && o === '') { await folio.chat.config({ price: null }); return say(tr('chat.saved')); }
+      if (i === '' || o === '') return say(tr('chat.price-both'), true); // a price needs both numbers
+      await folio.chat.config({ price: { input: i, output: o } }); say(tr('chat.saved'));
+    });
+    el.querySelector('#cs-price-in').onchange = savePrice; el.querySelector('#cs-price-out').onchange = savePrice;
     el.querySelector('#cs-base')?.addEventListener('change', (e) => guard(async () => { await folio.chat.config({ openaiBase: e.target.value.trim() }); say(tr('chat.saved')); }));
     el.querySelector('#cs-save').onclick = () => guard(async () => { const k = el.querySelector('#cs-key').value; await folio.chat.keySet(p, k); await load(); el.querySelector('#cs-status').textContent = tr('chat.saved'); });
     el.querySelector('#cs-remove')?.addEventListener('click', () => guard(async () => { await folio.chat.keyRemove(p); await load(); }));

@@ -46,7 +46,7 @@ const history = [{ role: 'user', text: 'q' }, { role: 'assistant', text: 'a', to
   const r = await p.stream({ system: 'sys', messages: history, tools, onText: (d) => deltas.push(d) });
   assert.equal(r.text, 'Hello'); assert.deepEqual(deltas, ['Hel', 'lo']); assert.equal(r.stop, 'tools');
   assert.deepEqual(r.toolCalls, [{ id: 'tu1', name: 'read_note', args: { path: 'a.md' } }]); assert.deepEqual(r.usage, { input: 7, output: 5 });
-  const s = seen.at(-1); assert.equal(s.headers['x-api-key'], 'sk-ant-SECRET'); assert.equal(s.body.system, 'sys');
+  const s = seen.at(-1); assert.equal(s.headers['x-api-key'], 'sk-ant-SECRET'); assert.equal(s.body.system[0].text, 'sys'); assert.equal(s.body.system[0].cache_control.type, 'ephemeral', 'the system prompt is a cache breakpoint');
   assert.equal(s.body.messages[2].content[0].type, 'tool_result'); assert.equal(s.body.messages[1].content[1].type, 'tool_use'); assert.deepEqual(s.body.tools[0].input_schema, tools[0].schema);
   console.log('  ✓ Anthropic: streamed text, tool call assembled from partial JSON, wire format of tool turns');
 }

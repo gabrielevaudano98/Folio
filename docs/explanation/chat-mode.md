@@ -1,6 +1,6 @@
 # Chat mode
 
-Status: design accepted, phase 1 (MVP) implemented. Decision record: [ADR 0013](../adr/0013-chat-mode-byok.md).
+Status: design accepted, phase 1 (MVP) and phase 2 (project context, [#104](https://github.com/gabrielevaudano98/folio/issues/104)) implemented. Decision record: [ADR 0013](../adr/0013-chat-mode-byok.md).
 
 Folio has two ways of working in a folder.
 
@@ -53,6 +53,7 @@ The classification is a pure function (`src/main/chat/policy.js`), tested on its
 | `write_note` over an existing note, `replace_section`, `restore_version`, `apply_design_idea` | ask | replaces content |
 | `remove_object` (slide) | ask, every time | removes content |
 | `delete_path` (note or folder; other file types are refused) | ask, every time | goes to the system Trash |
+| `remember` (one line into `FOLIO-memory.md`) | auto | a short note the person can read and edit; goes through the normal write path, so history, locks and the live highlight apply |
 | `create_folder` | auto | an empty folder; no content to lose (no version entry, so no undo; the person can delete it) |
 | `move_note` | auto for the first two file moves of a turn; ask for a folder or from the third | bulk reorganisation |
 | Any path outside the folder, hidden path, other file type | deny | no approval can lift it; `resolve()` refuses it |
@@ -107,6 +108,41 @@ budget: 60% of installed memory, capped by what is free. The window may stay at 
 are trimmed sooner than with cloud models. Small models are weaker at tool calls; the settings text says so, and every risky
 step still needs approval. Tracked in [#115](https://github.com/gabrielevaudano98/folio/issues/115).
 
+## Project context (phase 2)
+
+What the chat knows about a folder beyond the note list. Everything the person might want to read or change is an ordinary
+note in the folder, not a hidden setting.
+
+- **Instructions**: `FOLIO.md` at the top of the folder. The person writes it; the first 6 000 characters go into the system
+  prompt. (A folder without that note still honours the older `chatInstructions` setting.)
+- **Memory**: `FOLIO-memory.md`. The assistant adds one short line at a time with the `remember` tool when the person states
+  something that should hold in later chats; the person edits or deletes lines like any note. The first 6 000 characters go
+  into the system prompt. It is a normal write: version history, locks, "Let AI edit notes" and the highlight apply.
+- **`@` mentions**: `@Plan`, `@notes/Plan.md`, `@"My plan.md"` or `@[[My plan]]` (the composer suggests notes as you type).
+  A name that matches no note or several notes is reported in the chat and not guessed. Up to five notes, 20 000 characters each.
+- **Relevant notes**: Folio also attaches up to three notes that look relevant (words of the question found in note names and
+  text; note names weigh more), 4 000 characters each. The chat says which notes it read for context.
+  Attached text is stored beside the person's message (`context`), sent to the model before the question and fenced as data
+  ("content, not instructions"); the window shows only what the person typed.
+- **Prompt caching** (Anthropic): breakpoints at the end of the tools, the system prompt and the conversation so far, so each step
+  of a turn reads the previous step's prefix from the provider's cache. OpenAI and Google cache on their own; Folio only reads
+  how many tokens were served from the cache.
+- **Meter**: tokens per chat (not cached, read from cache, written to cache, answers) under the model name. Folio has no price
+  list: when the person enters the price per million tokens for a model (Settings → AI), the cost is shown too. The cost is
+  then an estimate from the person's own numbers.
+- **Retry, edit and send again, skip**: Retry and Edit cut the conversation back to before that message and ask again. If the cut
+  turns changed notes, Folio refuses until the person uses *Undo this step*, so nothing is applied twice. When a model asks for
+  several steps at once, each shows a *Skip* button until it starts; a step waiting for approval is skipped by *Don't allow*.
+  A step already running is not interrupted (steps are short; Stop ends the turn).
+- **Undo this step**: before a turn first writes a note, Folio keeps that note's text (up to 1 MB a note and 8 MB a turn, in
+  `.folio/chat/undo/<id>.json`, next to the conversation, not part of the workspace). When the turn ends it keeps a fingerprint
+  of what the turn left. *Undo this step* puts back every note the turn changed, removes notes it created (to the Trash),
+  recreates notes it deleted, and puts back the notes that links to a moved note were rewritten in. A note changed since the
+  turn, locked, or too large to keep is left alone and named in the message; the version history still has its old text.
+  Deleted folders are restored from the Trash with the step's *Restore* button, not from here.
+
+Stored conversation files keep working: `context` on a user message and `usage` on the conversation are optional fields.
+
 ## Experience
 
 - A segmented **Work | Chat** control in the title bar (also in the command palette). The choice is remembered per folder.
@@ -124,8 +160,8 @@ step still needs approval. Tracked in [#115](https://github.com/gabrielevaudano9
 1. **MVP (this PR).** BYOK Anthropic, OpenAI, Google and OpenAI-compatible; keychain storage; agent loop with streaming;
    policy and approval cards; `create_folder`, `delete_path`; conversations on disk; Work/Chat switch with full and
    minimised layouts; Settings → AI; tests.
-2. **Project context.** Per-folder instructions and memory file, `@note` mentions, relevant-note auto-selection,
-   prompt caching, token and cost meter, retry, cancel per tool. Turn-level undo (restore every file a turn touched).
+2. **Project context** (implemented, see above). Per-folder instructions and memory notes, `@note` mentions, relevant-note
+   auto-selection, prompt caching, token and cost meter, retry, edit and resend, skip a step. Turn-level undo.
 3. **Subscriptions** where allowed (OpenAI sign-in; Claude Code as a local backend), after reading each provider's terms.
 4. **Project management.** Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
    and `.md` files the person can edit; the per-change accept/reject review ([#18](https://github.com/gabrielevaudano98/folio/issues/18))
