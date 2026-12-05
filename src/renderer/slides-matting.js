@@ -2,7 +2,7 @@
 // SHA-256 of both parts), then sends the picture to the engine process as model input, draws the mask into a copy and saves it
 // as a new picture in the note's .asset/ folder. The original file is never changed.
 import { t as tr } from './i18n.js';
-import { toInput, toMask, applyMask, inputSize, MAX_PIXELS } from './matting-core.js';
+import { toInput, toMask, applyMask, inputSize, MAX_PIXELS, MAX_SIDE } from './matting-core.js';
 
 const MB = (n) => `${Math.max(1, Math.round(n / 2 ** 20))} MB`;
 // the saved picture keeps its own size; only the model's input is reduced
@@ -23,7 +23,7 @@ export async function removeBackground(ctx, src, name = 'picture') {
   if (stale()) return null;
   const blob = await (await fetch(await ctx.dataUrl(src))).blob();
   const bmp = await createImageBitmap(blob);
-  if (bmp.width * bmp.height > MAX_PIXELS) { bmp.close?.(); throw new Error(tr('slides.matting-too-big')); } // before any canvas is made
+  if (bmp.width * bmp.height > MAX_PIXELS || Math.max(bmp.width, bmp.height) > MAX_SIDE) { bmp.close?.(); throw new Error(tr('slides.matting-too-big')); } // before any canvas is made
   const w = bmp.width, h = bmp.height;
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
   const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, w, h); bmp.close?.();
