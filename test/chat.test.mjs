@@ -196,6 +196,9 @@ server.close();
   assert.match(c.messages[2].results[0].text, /declined the plan/); assert.equal(c.messages[2].results[0].isError, true);
   h = mk([{ calls: [{ id: 'q', name: 'propose_plan', args: { steps: [] } }] }, { text: 'ok' }]); c = conv(); await h.agent.run(c, 'go', { system: 's' });
   assert.equal(h.asked.length, 0); assert.match(c.messages[2].results[0].text, /no steps/);
+  h = mk([{ calls: [{ id: 'w', name: 'write_note', args: { path: 'new.md' } }, plan, { id: 'w2', name: 'write_note', args: { path: 'new2.md' } }] }, { text: 'ok' }], { answers: [[0]] }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.ran.length, 0, 'nothing in the batch runs before the plan is answered'); assert.equal(c.messages[2].results.filter((x) => /Not run: a plan/.test(x.text)).length, 2); assert.match(c.messages[2].results[1].text, /approved 1 of 3/);
   console.log('  ✓ agent: propose_plan asks per step, tells the model which were approved, and a declined or empty plan does nothing');
 
   h = mk([{ calls: [{ id: '1', name: 'write_note', args: { path: 'old.md' } }] }, { calls: [{ id: '2', name: 'write_note', args: { path: 'old.md' } }] }, { text: 'ok' }], { answers: ['chat'] }); c = conv();

@@ -1,188 +1,236 @@
-# Chat mode
+// Folio — chat mode: provider wire formats against a fake server, the permission policy, the key store, conversations on
+// disk and the agent loop. No network and no Electron.
+import http from 'node:http';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { createProvider, checkEndpoint, ProviderError } from '../src/main/chat/providers.js';
+import { classify } from '../src/main/chat/policy.js';
+import { createKeyStore } from '../src/main/chat/keystore.js';
+import { createChatStore } from '../src/main/chat/store.js';
+import { createAgent, fitContext, repair } from '../src/main/chat/agent.js';
+import { runChatTool } from '../src/main/chat/chat-tools.js';
 
-Status: design accepted, phase 1 (MVP) and phase 2 (project context, [#104](https://github.com/gabrielevaudano98/folio/issues/104)) and the allowed part of phase 3 (ChatGPT plan, [#105](https://github.com/gabrielevaudano98/folio/issues/105)) implemented. Decision record: [ADR 0013](../adr/0013-chat-mode-byok.md).
+console.log('\nchat mode');
+const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chat-'));
 
-Folio has two ways of working in a folder.
+/* ---------- providers against a fake server ---------- */
+const seen = [];
+const server = http.createServer((req, res) => {
+  let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
+    const b = body ? JSON.parse(body) : {}; seen.push({ url: req.url, headers: req.headers, body: b });
+    const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of events) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
+    if (req.url.startsWith('/bad')) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: `invalid key ${req.headers['x-api-key'] || req.headers.authorization}` } })); } // echoes the key back
+    if (req.url.startsWith('/v1/messages')) return send([
+      { type: 'message_start', message: { usage: { input_tokens: 7 } } },
+      { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hel' } }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'lo' } },
+      { type: 'content_block_start', index: 1, content_block: { type: 'tool_use', id: 'tu1', name: 'read_note' } },
+      { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '{"path":' } }, { type: 'content_block_delta', index: 1, delta: { type: 'input_json_delta', partial_json: '"a.md"}' } },
+      { type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 5 } }]);
+    if (req.url.startsWith('/oa/chat/completions')) return send([
+      { choices: [{ delta: { content: 'Hi' } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'read_note', arguments: '{"pa' } }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"a.md"}' } }] }, finish_reason: 'tool_calls' }] }, { choices: [], usage: { prompt_tokens: 3, completion_tokens: 2 } }]);
+    if (req.url.startsWith('/v1beta/models/')) return send([{ candidates: [{ content: { parts: [{ text: 'Yo' }] } }] }, { candidates: [{ content: { parts: [{ functionCall: { name: 'read_note', args: { path: 'a.md' } } }] } }], usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 1 } }]);
+    res.writeHead(404); res.end();
+  });
+});
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+const tools = [{ name: 'read_note', description: 'Read', schema: { type: 'object', $schema: 'x', additionalProperties: false, properties: { path: { type: 'string', description: 'p' }, n: { type: 'integer', exclusiveMinimum: 0 } }, required: ['path'] } }];
+const history = [{ role: 'user', text: 'q' }, { role: 'assistant', text: 'a', toolCalls: [{ id: 't', name: 'read_note', args: { path: 'x.md' } }] }, { role: 'tool', results: [{ id: 't', name: 'read_note', text: 'body', isError: false }] }];
+{
+  const deltas = []; const p = createProvider({ provider: 'anthropic', key: 'sk-ant-SECRET', model: 'm', baseUrl: base });
+  const r = await p.stream({ system: 'sys', messages: history, tools, onText: (d) => deltas.push(d) });
+  assert.equal(r.text, 'Hello'); assert.deepEqual(deltas, ['Hel', 'lo']); assert.equal(r.stop, 'tools');
+  assert.deepEqual(r.toolCalls, [{ id: 'tu1', name: 'read_note', args: { path: 'a.md' } }]); assert.deepEqual(r.usage, { input: 7, output: 5 });
+  const s = seen.at(-1); assert.equal(s.headers['x-api-key'], 'sk-ant-SECRET'); assert.equal(s.body.system[0].text, 'sys'); assert.equal(s.body.system[0].cache_control.type, 'ephemeral', 'the system prompt is a cache breakpoint');
+  assert.equal(s.body.messages[2].content[0].type, 'tool_result'); assert.equal(s.body.messages[1].content[1].type, 'tool_use'); assert.deepEqual(s.body.tools[0].input_schema, tools[0].schema);
+  console.log('  ✓ Anthropic: streamed text, tool call assembled from partial JSON, wire format of tool turns');
+}
+{
+  const p = createProvider({ provider: 'openai', key: 'sk-O', model: 'm', baseUrl: base + '/oa' });
+  const r = await p.stream({ system: 'sys', messages: history, tools });
+  assert.equal(r.text, 'Hi'); assert.equal(r.stop, 'tools'); assert.deepEqual(r.toolCalls, [{ id: 'c1', name: 'read_note', args: { path: 'a.md' } }]); assert.deepEqual(r.usage, { input: 3, output: 2 });
+  const s = seen.at(-1); assert.equal(s.headers.authorization, 'Bearer sk-O'); assert.equal(s.body.messages[0].role, 'system'); assert.equal(s.body.messages[3].role, 'tool'); assert.equal(s.body.messages[2].tool_calls[0].function.arguments, '{"path":"x.md"}');
+  console.log('  ✓ OpenAI-compatible: streamed tool-call fragments, tool messages');
+}
+{
+  const p = createProvider({ provider: 'google', key: 'g-key', model: 'gem', baseUrl: base });
+  const r = await p.stream({ system: 'sys', messages: history, tools });
+  assert.equal(r.text, 'Yo'); assert.deepEqual(r.toolCalls.map((c) => [c.name, c.args]), [['read_note', { path: 'a.md' }]]); assert.match(r.toolCalls[0].id, /^g.+_0$/); { const r2 = await p.stream({ system: 'sys', messages: history, tools }); assert.notEqual(r2.toolCalls[0].id, r.toolCalls[0].id, 'ids are unique across answers'); } assert.equal(r.stop, 'tools');
+  const s = seen.at(-1); assert.equal(s.headers['x-goog-api-key'], 'g-key'); assert.ok(!s.url.includes('g-key'), 'the key is a header, never in the address');
+  const decl = s.body.tools[0].functionDeclarations[0].parameters; assert.equal(decl.$schema, undefined); assert.equal(decl.additionalProperties, undefined); assert.equal(decl.properties.n.exclusiveMinimum, undefined);
+  assert.equal(s.body.contents[2].parts[0].functionResponse.name, 'read_note');
+  console.log('  ✓ Google: functionCall parts, schema reduced to the supported subset, key in a header');
+}
+{
+  const p = createProvider({ provider: 'anthropic', key: 'sk-ant-SECRET', model: 'm', baseUrl: base + '/bad/x' });
+  const e = await p.stream({ system: '', messages: history, tools }).catch((x) => x);
+  const q = createProvider({ provider: 'openai', key: 'sk-SECRET2', model: 'm', baseUrl: base + '/bad/x' });
+  assert.ok(e instanceof ProviderError); const e2 = await q.stream({ system: '', messages: [], tools: [] }).catch((x) => x);
+  for (const x of [e, e2]) assert.ok(!/SECRET/.test(x.message), 'an error never contains the key');
+  assert.match(e.message, /key was refused/); assert.match(e2.message, /key was refused/); assert.match(e.message, /\[key\]/, 'an echoed key is replaced');
+  assert.throws(() => createProvider({ provider: 'anthropic', key: '', model: 'm' }), /API key/);
+  assert.throws(() => createProvider({ provider: 'anthropic', key: 'k', model: '' }), /model/);
+  assert.equal(typeof createProvider({ provider: 'openai', key: '', model: 'llama', baseUrl: 'http://localhost:11434/v1' }).stream, 'function', 'a local model needs no key');
+  assert.equal(checkEndpoint('http://localhost:11434/v1/'), 'http://localhost:11434/v1'); assert.equal(checkEndpoint('https://openrouter.ai/api/v1'), 'https://openrouter.ai/api/v1');
+  for (const bad of ['http://example.com/v1', 'ftp://x', 'nope', 'https://u:p@x.com']) assert.throws(() => checkEndpoint(bad), ProviderError, bad);
+  console.log('  ✓ errors are friendly and never contain the key; endpoints must be https or local');
+}
+{
+  const p = createProvider({ provider: 'openrouter', key: 'or-key', model: 'vendor/model', baseUrl: base + '/oa' });
+  const r = await p.stream({ system: 's', messages: history, tools });
+  assert.equal(r.text, 'Hi'); assert.equal(seen.at(-1).headers.authorization, 'Bearer or-key');
+  assert.throws(() => createProvider({ provider: 'xai', key: '', model: 'm' }), /API key/);
+  { const xp = createProvider({ provider: 'xai', key: 'x-key', model: 'grok', baseUrl: base + '/oa' }); const xr = await xp.stream({ system: 's', messages: history, tools }); assert.equal(xr.text, 'Hi'); assert.equal(seen.at(-1).headers.authorization, 'Bearer x-key'); }
+  assert.throws(() => checkEndpoint('https://h.example/v1?x=1'), /\?/);
+  console.log('  ✓ OpenRouter and xAI use the OpenAI wire format with their own key');
+}
+server.close();
 
-| | Work mode (today) | Chat mode (new) |
-|---|---|---|
-| Main view | Tabs, editors, tree | A chat bound to the open folder |
-| Who changes files | The person; an outside AI over MCP | The in-app AI, on request, with approvals |
-| AI access | MCP server (unchanged) | The person's own API key (BYOK), or a ChatGPT Plus or Pro plan through OpenAI's sign-in for open-source apps |
-| Editing by hand | Always | Yes: minimise the chat to a side panel |
+/* ---------- policy ---------- */
+{
+  const ctx = (o = {}) => ({ allowWrite: true, exists: async (p) => p === 'old.md', moves: 0, allowOverwrites: false, ...o });
+  const T = (name, o = {}) => ({ name, write: true, annotations: {}, ...o });
+  assert.equal((await classify({ name: 'read_note', write: false }, {}, ctx({ allowWrite: false }))).decision, 'auto');
+  assert.equal((await classify(T('edit_note'), { path: 'a.md' }, ctx({ allowWrite: false }))).decision, 'deny');
+  assert.equal((await classify(T('create_note'), {}, ctx())).decision, 'auto');
+  { const v = await classify(T('write_note'), { path: 'new.md' }, ctx()); assert.equal(v.decision, 'auto'); assert.equal(v.create, true, 'a new note is created exclusively'); }
+  assert.equal((await classify(T('remove_object'), { slide: 1, id: 'a' }, ctx())).decision, 'ask', 'removing a slide object asks'); assert.equal((await classify(T('apply_design_idea'), {}, ctx())).decision, 'ask');
+  assert.equal((await classify(T('move_note'), { from: 'dir' }, ctx({ isDir: async () => true }))).decision, 'ask', 'moving a folder asks');
+  assert.equal((await classify(T('write_note'), { path: 'old.md' }, ctx())).decision, 'ask');
+  assert.equal((await classify(T('write_note'), { path: 'old.md' }, ctx({ allowOverwrites: true }))).decision, 'auto');
+  assert.equal((await classify(T('replace_section'), { path: 'old.md' }, ctx())).decision, 'ask');
+  const del = await classify(T('delete_path'), { path: 'x' }, ctx({ allowOverwrites: true })); assert.equal(del.decision, 'ask'); assert.equal(del.remember, false, 'a delete is asked every time');
+  assert.equal((await classify(T('move_note'), {}, ctx({ moves: 1 }))).decision, 'auto'); assert.equal((await classify(T('move_note'), {}, ctx({ moves: 2 }))).decision, 'ask');
+  console.log('  ✓ policy: reads and small edits go through, overwrites and deletes ask, read-only denies');
+}
 
-Chat mode is a "Claude Project" for one folder: the conversation knows the folder's structure, can search and read every
-note, and creates, edits, moves and removes files and folders. Risky steps wait for the person.
+/* ---------- key store ---------- */
+{
+  const fake = (ok = true, backend = 'gnome_libsecret') => ({ isEncryptionAvailable: () => ok, getSelectedStorageBackend: () => backend, encryptString: (s) => Buffer.from('enc:' + s.split('').reverse().join('')), decryptString: (b) => b.toString().slice(4).split('').reverse().join('') });
+  const file = path.join(tmp, 'keys', 'ai-keys.json');
+  const ks = createKeyStore({ file: () => file, safeStorage: fake() });
+  await ks.set('anthropic', '  sk-ant-abcdef1234 ');
+  const raw = await fs.readFile(file, 'utf8'); assert.ok(!raw.includes('abcdef1234'), 'only the last four characters are readable'); assert.ok(!raw.includes('sk-ant'), 'the key is not in the file as text');
+  assert.equal(await ks.get('anthropic'), 'sk-ant-abcdef1234'); assert.deepEqual(await ks.status(), { anthropic: { has: true, last4: '1234' } });
+  if (process.platform !== 'win32') assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  await fs.writeFile(file, '{ not json'); await assert.rejects(ks.set('openai', 'sk-xyz1234'), /damaged/); assert.equal(await fs.readFile(file, 'utf8'), '{ not json', 'a damaged file is not overwritten'); assert.deepEqual(await ks.status(), {});
+  await fs.rm(file); await ks.set('anthropic', 'sk-ant-abcdef1234'); await ks.remove('anthropic'); assert.equal(await ks.get('anthropic'), null);
+  await assert.rejects(createKeyStore({ file: () => file, safeStorage: fake(false) }).set('openai', 'k'), /secure place/);
+  await assert.rejects(createKeyStore({ file: () => file, safeStorage: fake(true, 'basic_text') }).set('openai', 'k'), /secure place/);
+  await assert.rejects(ks.set('openai', 'two words'), /does not look/);
+  console.log('  ✓ keys: encrypted, owner-only, last four shown, refused without a keychain (no plain text)');
+}
 
-## Architecture
+/* ---------- conversations ---------- */
+{
+  const root = path.join(tmp, 'ws'); await fs.mkdir(root);
+  const st = createChatStore(() => root);
+  const c = st.create(); assert.equal(await st.list().then((l) => l.length), 0);
+  c.messages.push({ role: 'user', text: 'Plan the launch of the new site' }, { role: 'assistant', text: 'ok', toolCalls: [] });
+  await st.save(c);
+  const back = await st.load(c.id); assert.deepEqual(back.messages, c.messages); assert.equal(back.title, 'Plan the launch of the new site');
+  assert.equal((await st.list())[0].id, c.id);
+  assert.ok((await fs.readdir(path.join(root, '.folio', 'chat'))).every((n) => !n.startsWith('.') || n.endsWith('.json')), 'no temp file is left');
+  await assert.rejects(st.load('../../etc/passwd').then((x) => { if (x === null) throw new Error('none'); }), /none|Bad/);
+  { // a save that lands after the folder was switched still goes to the folder the chat belongs to
+    let cur = root; const st2 = createChatStore(() => cur); const c2 = st2.create(); c2.messages.push({ role: 'user', text: 'x' });
+    const other = path.join(tmp, 'other'); await fs.mkdir(other); cur = other; await st2.save(c2);
+    assert.deepEqual(await fs.readdir(other), [], 'nothing written into the new folder'); assert.ok((await fs.readdir(path.join(root, '.folio', 'chat'))).includes(c2.id + '.json'));
+    await st2.remove(c2.id); // removes from the current folder only: harmless
+  }
+  { const b = await st.load(c.id); b.grants = { overwrites: true }; await st.save(b); assert.deepEqual((await st.load(c.id)).grants, {}, 'a stored grant is not trusted'); }
+  { const r2 = path.join(tmp, 'ws2'); await fs.mkdir(r2); try { await fs.symlink(tmp, path.join(r2, '.folio'), process.platform === 'win32' ? 'junction' : 'dir'); const st3 = createChatStore(() => r2); const c3 = st3.create(); c3.messages.push({ role: 'user', text: 'x' }); await assert.rejects(st3.save(c3), /link/); await assert.rejects(st3.remove(c3.id), /link/); } catch (e) { if (e.code !== 'EPERM') throw e; } }
+  await st.remove(c.id); assert.equal(await st.load(c.id), null);
+  console.log('  ✓ conversations round-trip through .folio/chat, bad ids refused');
+}
 
-```
-renderer  chat.js (view)  ──IPC chat:*──►  main  chat/agent.js (loop)
-                                                    │  provider.stream()  ──► Anthropic | OpenAI(-compatible) | Google
-                                                    │  policy.classify()  ──► auto | ask | deny
-                                                    ▼
-                                           the same tool table as MCP (mcp-tools.js, runTool)
-                                           + chat-only tools: create_folder, delete_path, remember, propose_plan
-                                                    ▼
-                                           notes.js (workspace boundary), history, ai:edit highlight and undo
-```
+/* ---------- context and repair ---------- */
+{
+  const big = (n) => ({ role: 'tool', results: [{ id: String(n), name: 'x', text: 'z'.repeat(1000), isError: false }] });
+  const msgs = [{ role: 'user', text: 'hi' }, big(1), big(2), big(3)];
+  const fit = fitContext(msgs, 1500);
+  assert.match(fit[1].results[0].text, /removed/); assert.equal(fit[3].results[0].text.length, 1000, 'the newest result stays'); assert.equal(msgs[1].results[0].text.length, 1000, 'the stored conversation is not changed');
+  { const big = { role: 'assistant', text: '', toolCalls: [{ id: 'w', name: 'write_note', args: { path: 'a.md', content: 'y'.repeat(3000) } }] }; const f2 = fitContext([{ role: 'user', text: 'hi' }, big, { role: 'tool', results: [{ id: 'w', name: 'write_note', text: 'ok', isError: false }] }, { role: 'user', text: 'next' }], 1000); assert.ok(JSON.stringify(f2[1]).length < 1000, 'old note bodies are trimmed'); assert.equal(f2[1].toolCalls[0].args.path, 'a.md'); assert.equal(big.toolCalls[0].args.content.length, 3000); }
+  { const f3 = fitContext([{ role: 'user', text: 'a'.repeat(9000) }, { role: 'assistant', text: 'ok' }, { role: 'user', text: 'next' }], 3000); assert.ok(f3[0].text.length < 4000, 'a long older message is shortened'); assert.equal(f3[2].text, 'next'); }
+  const c = { messages: [{ role: 'assistant', text: '', toolCalls: [{ id: 'a', name: 'x' }] }] }; repair(c); assert.equal(c.messages.at(-1).role, 'tool');
+  console.log('  ✓ old tool results are dropped from the context only, an unanswered tool call is closed');
+}
 
-- **One tool layer.** The agent calls the same `TOOLS` and `runTool` as an outside assistant, through the same
-  `appBackend.call`. So every rule that already guards MCP applies unchanged: the workspace boundary (`notes.resolve`),
-  hidden files refused, only `.md .markdown .mdx .txt`, locked pages, "Let AI edit notes", version history before and after
-  each write, and the live `ai:edit` highlight with one-click undo. Chat mode adds no second way to touch the disk.
-- **Network only in the main process.** The window's CSP stays `connect-src 'self'`. Provider calls are `fetch` from the
-  main process; the renderer never sees a key.
-- **Providers are small adapters** (`src/main/chat/providers.js`) with one interface: `stream({system, messages, tools,
-  signal, onText}) → {text, toolCalls, stop, usage}`. Messages are stored in one neutral shape and converted per provider.
-- **The agent loop** (`src/main/chat/agent.js`) is pure and takes its provider, tool runner and approval function as
-  arguments, so it is tested without a network or Electron. Limits: 24 model calls per turn, 30 000 characters per tool
-  result, old tool results dropped from the context when it grows past about 400 000 characters, stop button aborts the
-  request and the tool queue.
-- **Conversations** are files in `<folder>/.folio/chat/<id>.json`, written with `atomic.js`, beside version history.
-  Dot folders are not part of the workspace for the tree, search or any tool, so they never show up as notes.
+/* ---------- agent loop ---------- */
+{
+  const script = (turns) => { let i = 0; return () => ({ async stream({ onText, signal }) { const t = turns[i++]; if (typeof t === 'function') return t({ signal }); if (t.text) onText(t.text); return { text: t.text || '', toolCalls: t.calls || [], stop: t.calls?.length ? 'tools' : 'end', usage: { input: 1, output: 1 } }; } }); };
+  const mk = (turns, o = {}) => {
+    const events = [], ran = [], asked = [];
+    const agent = createAgent({
+      provider: script(turns), tools: [{ name: 'read_note', write: false }, { name: 'propose_plan', write: false }, { name: 'edit_note', write: true, annotations: {} }, { name: 'write_note', write: true, annotations: { destructiveHint: true } }, { name: 'delete_path', write: true, annotations: { destructiveHint: true } }],
+      runTool: async (n, a) => { ran.push([n, a]); if (a.path?.startsWith('..')) throw new Error(`Path escapes the workspace: ${a.path}`); return `ok ${n}`; },
+      classify, ask: async (req) => { asked.push(req); return (o.answers || []).shift() || 'deny'; }, emit: (e) => events.push(e), save: async () => {},
+      allowWrite: () => o.allowWrite !== false, exists: async (p) => p === 'old.md',
+    });
+    return { agent, events, ran, asked };
+  };
+  const conv = () => ({ id: 'x', messages: [], grants: {} });
+  let h = mk([{ calls: [{ id: '1', name: 'read_note', args: { path: 'a.md' } }] }, { text: 'Done' }]); let c = conv();
+  await h.agent.run(c, 'go', { system: 's' });
+  assert.deepEqual(h.ran, [['read_note', { path: 'a.md' }]]); assert.equal(h.events.at(-1).type, 'done'); assert.deepEqual(c.messages.map((m) => m.role), ['user', 'assistant', 'tool', 'assistant']);
+  assert.equal(h.asked.length, 0); console.log('  ✓ agent: a read runs, the result goes back to the model, the turn ends with the answer');
 
-## Permission model
+  h = mk([{ calls: [{ id: '1', name: 'delete_path', args: { path: 'a.md' } }] }, { text: 'ok' }], { answers: ['deny'] }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.ran.length, 0, 'declined: nothing ran'); assert.equal(h.asked[0].remember, false); assert.match(c.messages[2].results[0].text, /declined/); assert.equal(c.messages[2].results[0].isError, true);
+  h = mk([{ calls: [{ id: '1', name: 'delete_path', args: { path: 'a.md' } }] }, { text: 'ok' }], { answers: ['once'] });
+  await h.agent.run(conv(), 'go', { system: 's' }); assert.equal(h.ran.length, 1);
+  console.log('  ✓ agent: a delete waits for approval; declining runs nothing and tells the model');
 
-The classification is a pure function (`src/main/chat/policy.js`), tested on its own.
+  const plan = { id: 'p', name: 'propose_plan', args: { steps: [{ title: 'Merge a and b' }, { title: 'Delete c' }, { title: 'Rename d' }, { title: '' }] } };
+  h = mk([{ calls: [plan] }, { text: 'ok' }], { answers: [[0, 2, 2, 9, -1]] }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.asked[0].plan, true); assert.equal(h.asked[0].args.steps.length, 3, 'empty titles are dropped'); assert.equal(h.ran.length, 0, 'the plan itself changes nothing');
+  assert.match(c.messages[2].results[0].text, /approved 2 of 3 steps: 1\. Merge a and b; 3\. Rename d/); assert.match(c.messages[2].results[0].text, /leave alone: 2\. Delete c/); assert.equal(c.messages[2].results[0].isError, false);
+  h = mk([{ calls: [plan] }, { text: 'ok' }], { answers: ['deny'] }); c = conv(); await h.agent.run(c, 'go', { system: 's' });
+  assert.match(c.messages[2].results[0].text, /declined the plan/); assert.equal(c.messages[2].results[0].isError, true);
+  h = mk([{ calls: [{ id: 'q', name: 'propose_plan', args: { steps: [] } }] }, { text: 'ok' }]); c = conv(); await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.asked.length, 0); assert.match(c.messages[2].results[0].text, /no steps/);
+  h = mk([{ calls: [{ id: 'w', name: 'write_note', args: { path: 'new.md' } }, plan, { id: 'w2', name: 'write_note', args: { path: 'new2.md' } }] }, { text: 'ok' }], { answers: [[0]] }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' });
+  assert.equal(h.ran.length, 0, 'nothing in the batch runs before the plan is answered'); assert.equal(c.messages[2].results.filter((x) => /Not run: a plan/.test(x.text)).length, 2); assert.match(c.messages[2].results[1].text, /approved 1 of 3/);
+  console.log('  ✓ agent: propose_plan asks per step, tells the model which were approved, and a declined or empty plan does nothing');
 
-| Step | Decision | Why |
-|---|---|---|
-| Read, list, search, outline, links, versions | auto | no change |
-| Create a note, append, insert, edit text, comment, suggest, slide/board/sheet edits | auto | small, shown live, undo, kept in history |
-| `write_note` over an existing note, `replace_section`, `restore_version`, `apply_design_idea` | ask | replaces content |
-| `remove_object` (slide) | ask, every time | removes content |
-| `delete_path` (note or folder; other file types are refused) | ask, every time | goes to the system Trash |
-| `remember` (one line into `FOLIO-memory.md`) | auto | a short note the person can read and edit; goes through the normal write path, so history, locks and the live highlight apply |
-| `create_folder` | auto | an empty folder; no content to lose (no version entry, so no undo; the person can delete it) |
-| `propose_plan` (a list of steps) | the person ticks the steps to approve (all, some or none) | changes nothing itself; the model is told which steps were approved and does only those |
-| `move_note` | auto for the first two file moves of a turn; ask for a folder or from the third | bulk reorganisation |
-| Any path outside the folder, hidden path, other file type | deny | no approval can lift it; `resolve()` refuses it |
-| Any write when "Let AI edit notes" is off | deny (reads still work) | invariant 3; the chat offers a button to turn it on |
+  h = mk([{ calls: [{ id: '1', name: 'write_note', args: { path: 'old.md' } }] }, { calls: [{ id: '2', name: 'write_note', args: { path: 'old.md' } }] }, { text: 'ok' }], { answers: ['chat'] }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' }); assert.equal(h.asked.length, 1, 'allowed for the chat: asked once'); assert.equal(h.ran.length, 2); assert.equal(c.grants.overwrites, true);
+  h = mk([{ calls: [{ id: '1', name: 'delete_path', args: { path: 'a' } }] }, { calls: [{ id: '2', name: 'delete_path', args: { path: 'b' } }] }, { text: 'ok' }], { answers: ['chat', 'once'] });
+  await h.agent.run(conv(), 'go', { system: 's' }); assert.equal(h.asked.length, 2, 'deletes are asked every time, even after "allow for this chat"');
+  console.log('  ✓ agent: "allow overwrites in this chat" holds for overwrites only, never for deletes');
 
-An approval card says what will happen and shows the target. The choices are *Allow once*, *Allow overwrites in this chat*
-(only for the "ask" class, never for deletes) and *Don't allow*; the model is told when a step was declined and carries on.
-Approval waits as long as it takes and does not time out into "yes".
+  h = mk([{ calls: [{ id: '1', name: 'edit_note', args: { path: 'a.md' } }] }, { text: 'ok' }], { allowWrite: false }); c = conv();
+  await h.agent.run(c, 'go', { system: 's' }); assert.equal(h.ran.length, 0); assert.match(c.messages[2].results[0].text, /read-only/);
+  h = mk([{ calls: [{ id: '1', name: 'edit_note', args: { path: '../secret.md' } }] }, { text: 'ok' }]); c = conv();
+  await h.agent.run(c, 'go', { system: 's' }); assert.match(c.messages[2].results[0].text, /escapes the workspace/); assert.equal(h.asked.length, 0);
+  h = mk([{ calls: [{ id: '1', name: 'nope', args: {} }, { id: '2', name: 'read_note', args: { _unparsed: '{' } }] }, { text: 'ok' }]); c = conv();
+  await h.agent.run(c, 'go', { system: 's' }); assert.equal(c.messages[2].results.length, 2); assert.equal(h.ran.length, 0);
+  console.log('  ✓ agent: read-only mode denies writes; a path outside the folder fails inside the tool; bad calls are answered');
 
-## Keys
+  const forever = Array.from({ length: 30 }, (_, i) => ({ calls: [{ id: String(i), name: 'read_note', args: { path: 'a' } }] }));
+  h = mk(forever); await h.agent.run(conv(), 'go', { system: 's' }); assert.equal(h.ran.length, 24); assert.ok(h.events.some((e) => e.type === 'notice' && /24 steps/.test(e.message)));
+  const ac = new AbortController();
+  h = mk([({ signal }) => new Promise((_, rej) => signal.addEventListener('abort', () => rej(Object.assign(new Error('aborted'), { name: 'AbortError' }))))]); c = conv();
+  const run = h.agent.run(c, 'go', { system: 's', signal: ac.signal }); setTimeout(() => ac.abort(), 20); await run;
+  assert.ok(h.events.some((e) => e.type === 'done' && e.stopped)); assert.ok(!h.events.some((e) => e.type === 'error'));
+  const ac2 = new AbortController();
+  const hh = (() => { const events = []; const agent = createAgent({ provider: script([{ calls: [{ id: '1', name: 'delete_path', args: { path: 'a' } }] }]), tools: [{ name: 'delete_path', write: true, annotations: {} }], runTool: async () => 'x', classify, ask: () => new Promise(() => {}), emit: (e) => events.push(e), save: async () => {}, allowWrite: () => true, exists: async () => true }); return { agent, events }; })();
+  const cc = conv(); const r2 = hh.agent.run(cc, 'go', { system: 's', signal: ac2.signal }); setTimeout(() => ac2.abort(), 20); await r2;
+  assert.equal(cc.messages.at(-1).role, 'tool'); assert.ok(hh.events.some((e) => e.type === 'done'));
+  console.log('  ✓ agent: step cap, stop button, stop while an approval is open');
 
-Keys are stored with Electron `safeStorage` (Keychain on macOS, DPAPI on Windows, libsecret on Linux) in
-`userData/ai-keys.json` (mode 0600, atomic write). If the OS offers no encryption backend, Folio refuses to store a key
-and says so: it does not fall back to plain text. The window can set, replace, test and remove a key and learns only
-whether one exists and its last four characters. The key is sent only to its provider's host; for an OpenAI-compatible
-endpoint the person chooses the address (`https`, or `http` on localhost for local models such as Ollama or LM Studio).
-
-## Provider matrix
-
-Using a **subscription** (as opposed to an API key) is only acceptable where the provider's own terms allow it. Folio does
-not reverse-engineer web sessions or reuse another product's OAuth client, and it implements a subscription route only
-where the primary terms say so. The primary pages were read on 5 December 2026 for [#105](https://github.com/gabrielevaudano98/folio/issues/105);
-the decision per provider and what it rests on:
-
-| Provider | API key (BYOK) | Subscription in Folio | Decision and the terms it rests on |
-|---|---|---|---|
-| OpenAI | Yes (also any OpenAI-compatible endpoint) | **Yes, ChatGPT Plus and Pro, through OpenAI's sign-in for open-source apps** (preview) | **Implemented** (`chat/openai-plan.js`). OpenAI's help page ([Using your ChatGPT plan in other apps and sites](https://help.openai.com/en/articles/20001542-using-your-chatgpt-plan-in-other-apps-and-sites)): "All users can connect their account with supported open source tools", plan use "is only available with Plus and Pro", requests "count toward the ChatGPT Work and Codex usage included in your plan". The developer docs ([Sign in with ChatGPT, open-source guide](https://developers.openai.com/siwc/token-sharing-open-source.md)) cover "open-source and locally hosted apps" with a documented, self-service flow: OAuth with PKCE, a public client that registers itself ("neither a client secret nor a partner API key"), a loopback callback on `127.0.0.1`, requests to the public Responses API at `https://api.openai.com/v1` and "do not point it at ChatGPT's `backend-api` endpoints". The [Sign in with ChatGPT terms](https://openai.com/policies/sign-in-with-chatgpt-terms/): tokens must be stored "local and under the user's control", obtained only through the supported flow, and a plan must not be pooled or resold. Folio is AGPL-licensed open source, runs on the person's computer, keeps tokens in the OS keychain and has no server. **Residual doubt, stated plainly:** the help page lists "supported" open-source tools by name and Folio is not on that list, the feature is a preview, and nothing was tried against the real service (needs a person with a Plus or Pro plan). The commercial-partner route (interest form) is not used. |
-| Anthropic | Yes | **Not implemented** | The page ([Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), read in full): "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users", and developers "may not collect, store, or intermediate Claude.ai credentials or session tokens". The one allowed route is the person signing in to the **unmodified Claude Code binary**, but "running Claude Code in your products or services … requires agreeing to our Commercial Terms of Service" and developers building on it "should use API key authentication". Folio has no such agreement, so whether a Folio provider that launches the person's own `claude` is covered is unclear: **not built.** Reconsider if the maintainer signs the Commercial Terms or Anthropic says in writing that launching a user's own install is fine. |
-| Google | Yes | **Not allowed** | [Gemini CLI terms](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md): "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth) is a violation of applicable terms and policies", possible suspension. No documented route for a consumer Google AI plan in another app. API key only. |
-| Mistral | Yes (also OpenAI-compatible) | **Not allowed** | The consumer terms ([ROW](https://legal.mistral.ai/terms/row-consumer-terms)) exclude the APIs ("limited to business customers"), bar granting "any third party access to the Mistral AI Products without our prior written authorization" and sharing or reselling an account. No third-party sign-in is offered. API key only. |
-| xAI (Grok) | Yes (fixed address) | **Not implemented (unclear)** | The consumer terms ([previous version of 10 Apr 2026](https://x.ai/legal/terms-of-service/previous-2026-04-10); the current page could not be fetched) prohibit "using bots to access" the service and sharing account credentials, and send developers to the Enterprise terms for the API. No third-party sign-in is offered: ambiguous at best, so API key only. |
-| OpenRouter | Yes (fixed address) | n/a (pay per use) | |
-| Other OpenAI-compatible services | Yes (address field) | n/a | |
-| Local models | Yes (OpenAI-compatible server on `http://localhost`, such as Ollama or LM Studio); one-click download, see below | n/a | No account, no key, nothing leaves the computer. |
-
-**ChatGPT plan in Folio** (Settings → AI → "ChatGPT plan (Plus or Pro)"). *Sign in with ChatGPT* opens the person's browser at
-`auth.openai.com`; there they choose whether Folio may use their plan. Folio listens once on `127.0.0.1` (random port, closed
-after the sign-in, wrong or stray callbacks ignored), exchanges the code with PKCE, checks that the plan scope was granted (a
-valid ID token alone does not allow plan use) and keeps the access and refresh tokens encrypted by the operating system
-(`userData/ai-plan.json`, owner-only; with no keychain nothing is stored). Access tokens last an hour and are renewed shortly
-before they expire, one renewal at a time; if OpenAI answers a renewal with `invalid_grant` the person is signed out; any other failure keeps the tokens and shows an error. *Sign out* ends a renewal or sign-in that is already running, so the tokens cannot come back. Chat requests go to the
-Responses API stateless (`store: false`, streamed, the history in `input`, the system prompt as `instructions`), with the tools
-grouped in one namespace as OpenAI's plan route requires. A usage-limit answer from OpenAI is shown as "the share of your plan
-that Folio may use is used up". The meeting assistant never uses the plan (it is for the chat the person is in). The person can
-switch plan use off in ChatGPT settings, and *Sign out* removes Folio's tokens.
-
-## Local models (phase 2b)
-
-Settings → AI → "On this computer" downloads a model and runs it inside Folio, reusing the pinned-download and `llama-server`
-machinery of the meeting notes ([ADR 0005](../adr/0005-optional-components-are-downloaded.md), [ADR 0007](../adr/0007-llama-server-for-notes.md)).
-Folio reads the computer's cores, RAM and free disk (no special permission, nothing sent anywhere), marks the models that fit,
-recommends one, and downloads only after the person confirms. The catalogue (`src/main/chat/local/catalog.js`) holds 15
-open models in Q4_K_M GGUF form, from 0.6B to 14B parameters; nine need 4 GB of memory or less, so they run on a dual-core PC
-with 8 GB. Each is pinned by an immutable Hugging Face revision, SHA-256 and size, with its licence shown; an entry that is not
-fully pinned is never offered. The pins were read from Hugging Face's own file records by a one-off script (in the history of PR #125, commit 'Pin chat models'); adding a model means pinning it the same way and reviewing the hash.
-
-The server is the chat's OpenAI-compatible provider `local`: it starts on the first question, listens on 127.0.0.1 only
-behind a random key, is reused, stops after ten idle minutes, when the model is removed and when Folio quits. Memory
-budget: 60% of installed memory, capped by what is free. The window may stay at 8k tokens of context, so long conversations
-are trimmed sooner than with cloud models. Small models are weaker at tool calls; the settings text says so, and every risky
-step still needs approval. Tracked in [#115](https://github.com/gabrielevaudano98/folio/issues/115).
-
-## Project context (phase 2)
-
-What the chat knows about a folder beyond the note list. Everything the person might want to read or change is an ordinary
-note in the folder, not a hidden setting.
-
-- **Instructions**: `FOLIO.md` at the top of the folder. The person writes it; the first 6 000 characters go into the system
-  prompt. (A folder without that note still honours the older `chatInstructions` setting.)
-- **Memory**: `FOLIO-memory.md`. The assistant adds one short line at a time with the `remember` tool when the person states
-  something that should hold in later chats; the person edits or deletes lines like any note. The first 6 000 characters go
-  into the system prompt, framed as reminders, not commands (the assistant writes this note, so text from notes it read must not turn into standing orders). It is a normal write: version history, locks, "Let AI edit notes" and the highlight apply.
-- **`@` mentions**: `@Plan`, `@notes/Plan.md`, `@"My plan.md"` or `@[[My plan]]` (the composer suggests notes as you type).
-  A name that matches no note or several notes is reported in the chat and not guessed. Up to five notes, 20 000 characters each; names beyond five are reported too. When the history grows past the context budget, Folio first drops older tool results, then cuts the notes attached to older messages to their first 400 characters (the newest message keeps its notes whole).
-- **Relevant notes**: Folio also attaches up to three notes that look relevant (words of the question found in note names and
-  text; note names weigh more), 4 000 characters each. The chat says which notes it read for context.
-  Attached text is stored beside the person's message (`context`), sent to the model before the question and fenced as data
-  ("content, not instructions"); the window shows only what the person typed.
-- **Prompt caching** (Anthropic): breakpoints at the end of the tools, the system prompt and the conversation so far, so each step
-  of a turn reads the previous step's prefix from the provider's cache. OpenAI and Google cache on their own; Folio only reads
-  how many tokens were served from the cache.
-- **Meter**: tokens per chat (not cached, read from cache, written to cache, answers) under the model name. Folio has no price
-  list: when the person enters the price per million tokens for a model (Settings → AI), the cost is shown too. The cost is
-  then an estimate from the person's own numbers. Usage is kept per model, so a chat that switched models is priced model by model; if one of them has no price, no cost is shown rather than a partial one. Cache read and write prices are optional (without them cached tokens count at the input price).
-- **Retry, edit and send again, skip**: Retry and Edit cut the conversation back to before that message and ask again. If the cut
-  turns changed notes, Folio refuses until the person uses *Undo this step*, so nothing is applied twice. When a model asks for
-  several steps at once, each shows a *Skip* button until it starts; a step waiting for approval is skipped by *Don't allow*.
-  A step already running is not interrupted (steps are short; Stop ends the turn).
-- **Undo this step**: before a turn first writes a note, Folio keeps that note's text (up to 1 million characters a note and 8 million a turn; non-ASCII text takes more bytes than that, in
-  `.folio/chat/undo/<id>.json`, next to the conversation, not part of the workspace). When the turn ends it keeps a fingerprint
-  of what the turn left. *Undo this step* puts back every note the turn changed, removes notes it created (to the Trash),
-  recreates notes it deleted, and puts back the notes that links to a moved note were rewritten in. A note changed since the
-  turn, locked, or too large to keep is left alone and named in the message; the version history still has its old text.
-  A folder that was moved or deleted is named as not restorable here; a deleted folder comes back from the Trash with the step's *Restore* button. The undo folder must be a real folder: a link there is refused.
-
-Stored conversation files keep working: `context` on a user message and `usage` on the conversation are optional fields.
-
-## Experience
-
-- A segmented **Work | Chat** control in the title bar (also in the command palette). The choice is remembered per folder.
-- **Chat, full:** the chat fills the window. A header names the folder, model and a conversation menu (new, switch,
-  delete). The composer sends on Enter, Shift+Enter for a new line, a stop button replaces send while it runs.
-- **Chat, minimised:** the chat becomes a side panel on the right, up to 380 px wide and narrower in small windows, and the normal editor shows beside it. The same
-  conversation continues; edits it makes light up in the margin exactly as they do for an outside assistant.
-- Tool steps show as quiet one-line rows ("Read Roadmap.md", "Edited Plan.md", "Created Ideas/") that link to the note.
-  Approvals are cards in the stream. After a delete, the row has a *Restore* button.
-- Empty state: a missing key leads straight to *Add an API key* (Settings → AI).
-- Grey palette, tokens only, visible focus, reduced motion respected (invariant 5).
-
-## Phases
-
-1. **MVP (this PR).** BYOK Anthropic, OpenAI, Google and OpenAI-compatible; keychain storage; agent loop with streaming;
-   policy and approval cards; `create_folder`, `delete_path`; conversations on disk; Work/Chat switch with full and
-   minimised layouts; Settings → AI; tests.
-2. **Project context** (implemented, see above). Per-folder instructions and memory notes, `@note` mentions, relevant-note
-   auto-selection, prompt caching, token and cost meter, retry, edit and resend, skip a step. Turn-level undo.
-3. **Subscriptions** where allowed ([#105](https://github.com/gabrielevaudano98/folio/issues/105)): the ChatGPT plan through OpenAI's sign-in for open-source apps (implemented, see the matrix). Claude Code as a local backend is not built (Commercial Terms needed); Google and Mistral do not allow it, and xAI is unclear, so those stay API-key only. Open models that Folio installs itself are the no-key route (see Local models).
-4. **Project management** (plan-then-approve and board/markdown tasks implemented; the rest below is not built). Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
-   and `.md` files the person can edit; the per-change accept/reject review ([#18](https://github.com/gabrielevaudano98/folio/issues/18))
-   inside the chat; the "Ask AI" command on a selection ([#20](https://github.com/gabrielevaudano98/folio/issues/20))
-   on the same agent. Work mode keeps MCP and gets the in-app helper later, as asked.
-
-   What exists: `propose_plan` (an approval card with one checkbox per step; the agent is told which steps were approved)
-   and prompt guidance that tasks, milestones and status live in `.board.md` or `.md` notes. What does not: a review UI
-   inside the chat (the Review sheet on the work surface and "Undo this step" in the chat cover it), "Ask AI" on the chat
-   agent (it still queues for an outside assistant) and the Work-mode helper. They need a design decision, not more code.
-
-## Out of scope
-
-Accounts, Folio-hosted models, sharing a chat, sending note text anywhere except the provider the person chose, and any
-write outside the open folder.
+  // chat-only tools
+  const log = []; assert.equal(await runChatTool('create_folder', { path: 'a/b' }, { mkdir: async (p) => log.push(['mkdir', p]) }), 'Created folder a/b');
+  await runChatTool('delete_path', { path: 'a' }, { trash: async (p) => { log.push(['trash', p]); return { token: 't1' }; }, onTrashed: (p, t) => log.push(['tok', t]) }); assert.deepEqual(log, [['mkdir', 'a/b'], ['trash', 'a'], ['tok', 't1']]);
+  console.log('  ✓ chat-only tools call the injected folder and trash functions');
+}
+await fs.rm(tmp, { recursive: true, force: true });
+console.log('chat mode: all passed');

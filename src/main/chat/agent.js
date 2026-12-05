@@ -80,12 +80,14 @@ export function createAgent(d) {
           if (!r.toolCalls.length) { if (r.stop === 'length') d.emit({ type: 'notice', message: 'The answer was cut because it reached the length limit. Ask it to continue.' }); d.emit({ type: 'done', usage }); return; }
           const results = [];
           if (r.toolCalls.length > 1) for (const c of r.toolCalls) d.emit({ type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args), status: 'queued' }); // so each can be skipped before it starts
+          const planCall = r.toolCalls.find((x) => x.name === 'propose_plan'); // a plan goes first and alone: the rest of its batch is not run
           for (const c of r.toolCalls) {
             const res = (text, isError = false) => ({ id: c.id, name: c.name, text: clip(text), isError });
             const base = { type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args) };
             const tool = byName.get(c.name);
             if (signal?.aborted) { d.emit({ ...base, status: 'denied', detail: 'Stopped' }); results.push(res('Stopped by the person.', true)); continue; } // a queued step must not keep a live Skip button
             if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
+            if (planCall && c !== planCall) { d.emit({ ...base, status: 'denied', detail: 'Waiting for the plan' }); results.push(res('Not run: a plan was proposed in the same turn. Wait for the answer, then call the tools for the approved steps in your next turn.', true)); continue; }
             if (!tool) { d.emit({ ...base, status: 'error', detail: 'Unknown tool' }); results.push(res(`Unknown tool ${c.name}.`, true)); continue; }
             if (c.args?._unparsed) { d.emit({ ...base, status: 'error', detail: 'Bad arguments' }); results.push(res('The arguments were not valid JSON. Call the tool again.', true)); continue; }
             if (c.name === 'propose_plan') { // not a file change: the person ticks the steps they approve, and the model is told which

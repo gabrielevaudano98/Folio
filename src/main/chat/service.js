@@ -35,7 +35,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))) }));
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
-  let cur = null, run = null; const approvals = new Map();
+  let cur = null, run = null; const approvals = new Map(), plans = new Set(); // plans: the ids whose answer is a list of steps
   const unrecorded = new Map(); // conversation id -> last turn whose changes could not be recorded: Retry and Edit stay blocked at or before it
   const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
   const modelKey = () => `${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`;
@@ -76,7 +76,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   const agent = createAgent({
     provider: () => run.provider, tools: wire, runTool, classify,
-    ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
+    ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
     allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
   });
@@ -234,7 +234,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return files.filter((f) => f.toLowerCase().includes(q)).sort((a, b) => (base(b).startsWith(q) - base(a).startsWith(q)) || a.length - b.length).slice(0, 8);
   });
   h('chat:stop', async () => { run?.ctrl.abort(); for (const r of approvals.values()) r('deny'); approvals.clear(); return true; });
-  h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); r(Array.isArray(answer) ? answer.filter(Number.isInteger) : ['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
+  h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); const plan = plans.delete(id); r(plan && Array.isArray(answer) ? answer.filter(Number.isInteger) : !plan && ['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
 
   /** the meeting assistant (src/main/meeting/assistant.js) uses the provider chosen here; it never starts a model on this computer */
   async function meetingAi() {

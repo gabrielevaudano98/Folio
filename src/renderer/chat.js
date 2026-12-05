@@ -121,7 +121,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
