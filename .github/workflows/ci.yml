@@ -142,7 +142,13 @@ jobs:
           grep -E "OnlyLoadAppFromAsar is Enabled" fuses.txt
           LEGACY=$(find release -path '*app.asar.unpacked/dist/mcp-stdio.mjs' | head -n 1)
           test -f "$LEGACY" || { echo "unpacked bridge not found"; exit 1; }
-          FOLIO_DEBUG_STDIO=1 FOLIO_BINARY="$BIN" FOLIO_LEGACY_SCRIPT="$LEGACY" node test/stdio-binary.test.mjs
+          # Linux: Electron needs a display even for the bridge (it starts Chromium), so the runner gets a virtual one.
+          RUN=""
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
+            RUN="xvfb-run -a"
+          fi
+          FOLIO_DEBUG_STDIO=1 FOLIO_BINARY="$BIN" FOLIO_LEGACY_SCRIPT="$LEGACY" $RUN node test/stdio-binary.test.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: folio-${{ runner.os }}-${{ github.sha }}
