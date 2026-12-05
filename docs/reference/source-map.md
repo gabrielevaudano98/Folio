@@ -66,11 +66,12 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/local/system.js` | main | Reads cores, memory and free disk; decides which local models fit and which to recommend. |
 | `chat/service.js` | main | Chat mode in the main process: settings, keys, runs, IPC. See [chat mode](../explanation/chat-mode.md). |
 | `meeting/service.js` | main | Optional-features service: installs, the meeting session, the memory guard; IPC for Settings. |
-| `meeting/asr-worker.js` | utilityProcess | Voice detection (Silero) and transcription (Whisper via sherpa-onnx) for one recording; bundled as `dist/meeting-asr.cjs`. |
+| `meeting/asr-worker.js` | utilityProcess | Voice detection (Silero) and transcription (Whisper via sherpa-onnx) for one recording, or for live captions (`mode: 'captions'`: microphone only, short segments, bounded queue); bundled as `dist/meeting-asr.cjs`. |
 | `meeting/transcript.js` | core | Segments in, Markdown transcript out; de-duplication of echoed lines. |
 | `meeting/notes-core.js` | core | Builds the prompt and checks the model's notes against the transcript (quote must be on the cited line). |
 | `meeting/notes-engine.js` | main | Starts `llama-server` as a child process for one meeting, asks it for notes, stops it. |
 | `meeting/mic-watch.js` | main (Windows) | Notices when another app holds the microphone (a call) by reading the consent store with `reg query`. |
+| `meeting/captions-core.js` | core | Live captions: the one-speech-job-at-a-time rule, the engine settings (3.5 s segments, two threads, short queue) and why captions cannot start. |
 | `meeting/threads.js` | core | How many CPU threads the speech model may use (2 to 5). |
 | `meeting/widget.js` | main | The floating meeting controller: a small always-on-top window shown while recording with Folio in the background; created per recording, `widget:*` IPC from its own page only. |
 | `meeting/widget-core.js` | core | Where the controller goes on screen (saved place kept inside a display), how its panel opens, when it shows. |
@@ -118,6 +119,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, composer and the Settings → AI group. Loaded on demand. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
+| `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |
 | `meeting-core.js` | core | Recording clock without paused time, the one-line state, and the pause/mute gate on audio blocks; shared by the bar and the controller. |
 | `meeting-widget.js` | surface (own window) | The floating meeting controller's page: clock, mute, pause, stop, open Folio. Bundled alone (about 20 KB); strings come translated from the main process. |
 | `meeting-widget.html` | page | The controller's page, strict CSP, copied into `dist/renderer/`. |
@@ -178,6 +180,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-anim-pane.js` | surface | The Animations pane. |
 | `slides-merge.js` | surface helper | Merge shapes (union, intersect, subtract) with polygon-clipping. |
 | `slides-present.js` | surface | The slide show: build steps, transitions, Morph. |
+| `captions-core.js` | core | Live captions: wraps text into lines and keeps the last two, each fading out after five seconds of silence. |
+| `slides-captions.js` | surface helper | Live captions while presenting: opens the shared microphone, feeds the captions worker, draws the caption bar in the show, the audience window and the presenter view. |
 | `slides-presenter.js` | surface | Presenter view and audience window; pen, laser, Q&A, timer. |
 | `slides-handouts.js` | surface helper | Handouts and notes pages as one HTML document for PDF. |
 | `slides-pptx.js` | surface helper | PowerPoint export at 1:1 (measures the rendered slide, pptxgenjs). |
