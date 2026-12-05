@@ -9,7 +9,8 @@ const MAX_SIDE = 16384; // the saved picture keeps its own size; only the model'
 
 /** @returns {Promise<string|null>} the new picture's path relative to the note, or null when the person declined */
 export async function removeBackground(ctx, src, name = 'picture') {
-  const m = ctx.matting;
+  const m = ctx.matting, notePath = ctx.getPath?.();
+  const stale = () => ctx.getPath?.() !== notePath; // dataUrl and saveAsset work on the open note: stop if another one was opened meanwhile
   let st = await m.state();
   if (!st.ready) {
     const lines = st.parts.map((p) => `${p.name}: ${MB(p.bytes)}, ${p.license}\n${p.url}\nSHA-256 ${p.sha256}`).join('\n\n');
@@ -19,6 +20,7 @@ export async function removeBackground(ctx, src, name = 'picture') {
     st = await m.install(true);
     if (!st.ready) throw new Error(tr('slides.matting-not-ready'));
   }
+  if (stale()) return null;
   const blob = await (await fetch(await ctx.dataUrl(src))).blob();
   const bmp = await createImageBitmap(blob);
   if (Math.max(bmp.width, bmp.height) > MAX_SIDE) throw new Error(tr('slides.matting-failed'));
@@ -27,9 +29,12 @@ export async function removeBackground(ctx, src, name = 'picture') {
   const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(bmp, 0, 0, w, h); bmp.close?.();
   const img = g.getImageData(0, 0, w, h);
   const out = await m.run(toInput(img.data, w, h));
+  if (stale()) return null;
   applyMask(img.data, w, h, toMask(out));
   g.putImageData(img, 0, 0);
   const png = await new Promise((res) => cv.toBlob(res, 'image/png'));
   if (!png) throw new Error(tr('slides.matting-failed'));
-  return ctx.saveAsset(`${name.replace(/\.\w+$/, '')}-nobg.png`, new Uint8Array(await png.arrayBuffer()));
+  const bytes = new Uint8Array(await png.arrayBuffer());
+  if (stale()) return null;
+  return ctx.saveAsset(`${name.replace(/\.\w+$/, '')}-nobg.png`, bytes);
 }

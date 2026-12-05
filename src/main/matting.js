@@ -27,7 +27,7 @@ export function createMatting({ installer, h, utilityProcess, workerPath, send =
       if (m.ok) p.resolve(m.value); else p.reject(new Error(m.error || 'Background removal failed.'));
       arm();
     });
-    c.on('exit', () => { if (child === c) child = null; for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('The background removal engine stopped. Try again.')); } pending.clear(); });
+    c.on('exit', () => { if (child === c) child = null; for (const [id, p] of pending) if (p.child === c) { clearTimeout(p.timer); pending.delete(id); p.reject(new Error('The background removal engine stopped. Try again.')); } }); // only this engine's calls: a newer engine keeps its own
     child = c; return c;
   }
   const arm = () => { clearTimeout(idle); if (!pending.size) { idle = setTimeout(stop, idleMs); idle.unref?.(); } };
@@ -57,7 +57,7 @@ export function createMatting({ installer, h, utilityProcess, workerPath, send =
     const id = ++seq;
     const out = await new Promise((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error('Background removal took too long and was stopped.')); stop(); }, callMs);
-      pending.set(id, { resolve, reject, timer });
+      pending.set(id, { resolve, reject, timer, child: c });
       c.postMessage({ id, input: new Float32Array(buf) });
     });
     return new Float32Array(out);
