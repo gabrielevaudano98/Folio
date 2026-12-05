@@ -102,7 +102,7 @@ function surfaceCtx(type) {
     copy: (t) => folio.copy(t),
     revealLine: (n) => { if (app.dataset.modeView === 'split') editor.scrollToLine(n); },
     exportPdf: (html, o = {}) => folio.exportPdf(S.active, html, { cssPage: true, ...o }),
-    exportSlides: (html, o) => folio.exportSlides(S.active, html, o),
+    exportSlides: (html, o, p = S.active) => folio.exportSlides(p, html, o),
     saveAsset: (name, bytes) => folio.saveImage(S.active, name, bytes),
     qa: folio.qa,
     saveBinary: (ext, bytes) => folio.exportBinary(S.active, ext, bytes),
@@ -2929,6 +2929,7 @@ async function exportAs(kind, o = null) {
   if (SURFACES[curType()]) { try { await loadSurface(curType()); } catch (e) { return toast(e.message, { kind: 'error' }); } } // its editor may still be loading
   if (kind === 'docx') { if (curType() !== 'md') return toast(tr('app.word-export-is-for-pages')); try { return await exportWord(t, o); } catch (e) { return toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); } }
   const s = curSurface();
+  if ((kind === 'png' || kind === 'gif') && !s?.exportImages) return toast(tr('app.picture-export-is-for-slides')); // never the page exporter
   if (kind === 'md') {
     if (curType() !== 'md') return toast(tr('app.portable-markdown-export-is-for-pages'));
     try { const out = await folio.exportBinary(t.path, 'md', new TextEncoder().encode(portableMarkdown(t.text))); if (out) toast(tr('app.exported-to-out-folio-colour-and-align', { out: base(out) })); }

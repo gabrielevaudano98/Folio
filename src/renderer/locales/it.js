@@ -477,6 +477,7 @@ export default {
   'app.wide': 'Larghe',
   'app.word': 'Word',
   'app.word-export-is-for-pages': 'L’esportazione Word è per le pagine.',
+  'app.picture-export-is-for-slides': 'L\'esportazione in immagini e GIF è per le slide.',
   'app.word-or-html': 'Word o HTML',
   'app.words-of': '{n} di {total} parole',
   'app.words_one': '{n} parola',

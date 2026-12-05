@@ -11,13 +11,14 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud'), out = path.join(tmp,
 for (const d of [ws, ud, out]) fs.mkdirSync(d);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47691 }));
 const deck = '---\nmarp: true\n---\n\n<!-- _backgroundColor: #ff0000 -->\n<!-- advance: 5s -->\n\n# Red\n\n---\n\n<!-- _backgroundColor: #0000ff -->\n\n# Blue\n\n---\n\n<!-- hidden -->\n\n# Hidden\n\n---\n\n<!-- _backgroundColor: #00ff00 -->\n\n# Green\n';
-fs.writeFileSync(path.join(ws, 'Deck.slides.md'), deck);
+fs.writeFileSync(path.join(ws, 'Deck.slides.md'), deck); fs.writeFileSync(path.join(ws, 'Other.md'), '# Other\n');
 const steps = [
   { size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-file=\"Deck.slides.md\"]').click();1", wait: 2200 },
   { js: "window.__folioRun('export-png');1", wait: 5000 },
   { js: "window.__folioRun('export-png');1", wait: 5000 },
   { js: "window.__folioRun('export-gif');1", wait: 6000 },
+  { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Other.md\"]').click(); 1", wait: 6000 },
   { js: "window.folio.exportSlides('Deck.slides.md', '<p></p>', { format: 'png', count: 501 }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 500 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
@@ -32,12 +33,13 @@ child.on('close', () => {
   console.log('\nslides export (pictures, GIF)');
   assert.deepEqual(logs.at(-1), [], log.slice(-3000));
   assert.match(logs[0], /shows 501 slides; pictures and GIFs export at most 500/, 'a deck over the limit is refused, not cut short');
-  assert.deepEqual(fs.readdirSync(out).sort(), ['Deck slides', 'Deck slides 2', 'Deck.gif'], log.slice(-3000));
+  assert.deepEqual(fs.readdirSync(out).sort(), ['Deck slides', 'Deck slides 2', 'Deck slides 3', 'Deck.gif'], log.slice(-3000));
   const pngs = fs.readdirSync(path.join(out, 'Deck slides')).sort(); assert.deepEqual(pngs, ['Deck 01.png', 'Deck 02.png', 'Deck 03.png']);
   const colour = pngs.map((f) => { const p = PNG.sync.read(fs.readFileSync(path.join(out, 'Deck slides', f))); const at = (4 * (p.width * 5 + 5)); return [p.width, p.height, p.data[at], p.data[at + 1], p.data[at + 2]]; });
   assert.deepEqual(colour, [[1280, 720, 255, 0, 0], [1280, 720, 0, 0, 255], [1280, 720, 0, 255, 0]]);
   assert.equal(fs.readdirSync(path.join(out, 'Deck slides 2')).length, 3);
-  console.log('  ✓ one PNG per shown slide (hidden skipped) at the deck size, each its own slide; a second export makes a new folder');
+  assert.deepEqual(fs.readdirSync(path.join(out, 'Deck slides 3')).sort(), pngs, 'opening another note during an export still exports the deck it started on');
+  console.log('  ✓ one PNG per shown slide (hidden skipped) at the deck size, each its own slide; a second export makes a new folder; switching notes mid-export keeps the deck');
   const g = fs.readFileSync(path.join(out, 'Deck.gif'));
   assert.equal(g.subarray(0, 6).toString('latin1'), 'GIF89a'); assert.deepEqual([g.readUInt16LE(6), g.readUInt16LE(8)], [960, 540]);
   let p = 13; const delays = [];

@@ -1461,13 +1461,15 @@ export function mountSlides(host, ctx) {
   }
   /** every shown slide as a PNG in a new folder, or an animated GIF that waits each slide's `advance:` (3 s by default) */
   async function exportImages(format) {
+    // what is exported is fixed now: another deck may open while the pictures are resolved
+    const d = deck, at = ctx.getPath?.();
+    const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
+    const opts = { format, width: d.width, height: d.height, count: d.shown.length, delays: d.shown.map((s) => secs(s.advance ?? d.global.advance) ?? 3) };
     try {
-      const body = await resolvedHtml();
+      const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''))).innerHTML;
       const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
-      const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
-      const delays = deck.shown.map((s) => secs(s.advance ?? deck.global.advance) ?? 3);
-      const out = await ctx.exportSlides(html, { format, width: deck.width, height: deck.height, count: deck.shown.length, delays });
-      if (out) ctx.toast(tr(format === 'gif' ? 'slides.exported-gif' : 'slides.exported-png', { n: deck.shown.length }));
+      const out = await ctx.exportSlides(html, opts, at);
+      if (out) ctx.toast(tr(format === 'gif' ? 'slides.exported-gif' : 'slides.exported-png', { n: opts.count }));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
   /** handouts (1–9 slides per A4 page) or notes pages (a slide with its speaker notes), as PDF */

@@ -481,6 +481,7 @@ export default {
   'app.wide': 'Wide',
   'app.word': 'Word',
   'app.word-export-is-for-pages': 'Word export is for pages.',
+  'app.picture-export-is-for-slides': 'Picture and GIF export is for slides.',
   'app.word-or-html': 'Word or HTML',
   'app.words-of': '{n} of {total} words',
   'app.words_one': '{n} word',
