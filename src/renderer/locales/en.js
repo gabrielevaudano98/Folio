@@ -2091,6 +2091,8 @@ export default {
   'chat.step-error': 'Failed',
   'chat.step-denied': 'Not done',
   'chat.approval': 'Approval needed',
+  'chat.plan': 'Plan',
+  'chat.plan-go': 'Do the ticked steps',
   'chat.allow-once': 'Allow once',
   'chat.allow-chat': 'Allow overwrites in this chat',
   'chat.deny': 'Don’t allow',

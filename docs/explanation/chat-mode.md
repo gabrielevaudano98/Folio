@@ -22,7 +22,7 @@ renderer  chat.js (view)  ──IPC chat:*──►  main  chat/agent.js (loop)
                                                     │  policy.classify()  ──► auto | ask | deny
                                                     ▼
                                            the same tool table as MCP (mcp-tools.js, runTool)
-                                           + two chat-only tools: create_folder, delete_path
+                                           + chat-only tools: create_folder, delete_path, remember, propose_plan
                                                     ▼
                                            notes.js (workspace boundary), history, ai:edit highlight and undo
 ```
@@ -55,6 +55,7 @@ The classification is a pure function (`src/main/chat/policy.js`), tested on its
 | `delete_path` (note or folder; other file types are refused) | ask, every time | goes to the system Trash |
 | `remember` (one line into `FOLIO-memory.md`) | auto | a short note the person can read and edit; goes through the normal write path, so history, locks and the live highlight apply |
 | `create_folder` | auto | an empty folder; no content to lose (no version entry, so no undo; the person can delete it) |
+| `propose_plan` (a list of steps) | the person ticks the steps to approve (all, some or none) | changes nothing itself; it runs first and alone (the other calls of its batch are answered "not run"); the model is told which steps were approved and does only those |
 | `move_note` | auto for the first two file moves of a turn; ask for a folder or from the third | bulk reorganisation |
 | Any path outside the folder, hidden path, other file type | deny | no approval can lift it; `resolve()` refuses it |
 | Any write when "Let AI edit notes" is off | deny (reads still work) | invariant 3; the chat offers a button to turn it on |
@@ -171,10 +172,15 @@ Stored conversation files keep working: `context` on a user message and `usage` 
 2. **Project context** (implemented, see above). Per-folder instructions and memory notes, `@note` mentions, relevant-note
    auto-selection, prompt caching, token and cost meter, retry, edit and resend, skip a step. Turn-level undo.
 3. **Subscriptions** where allowed ([#105](https://github.com/gabrielevaudano98/folio/issues/105)): the ChatGPT plan through OpenAI's sign-in for open-source apps (implemented, see the matrix). Claude Code as a local backend is not built (Commercial Terms needed); Google and Mistral do not allow it, and xAI is unclear, so those stay API-key only. Open models that Folio installs itself are the no-key route (see Local models).
-4. **Project management.** Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
+4. **Project management** (plan-then-approve and board/markdown tasks implemented; the rest below is not built). Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
    and `.md` files the person can edit; the per-change accept/reject review ([#18](https://github.com/gabrielevaudano98/folio/issues/18))
    inside the chat; the "Ask AI" command on a selection ([#20](https://github.com/gabrielevaudano98/folio/issues/20))
    on the same agent. Work mode keeps MCP and gets the in-app helper later, as asked.
+
+   What exists: `propose_plan` (an approval card with one checkbox per step; the agent is told which steps were approved)
+   and prompt guidance that tasks, milestones and status live in `.board.md` or `.md` notes. What does not: a review UI
+   inside the chat (the Review sheet on the work surface and "Undo this step" in the chat cover it), "Ask AI" on the chat
+   agent (it still queues for an outside assistant) and the Work-mode helper. They need a design decision, not more code.
 
 ## Out of scope
 
