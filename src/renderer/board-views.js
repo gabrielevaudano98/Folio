@@ -39,7 +39,6 @@ export function viewModel(model, filter) {
 export const boardViews = (settings) => Object.entries(settings?.views && typeof settings.views === 'object' ? settings.views : {}).filter(([, f]) => typeof f === 'string').map(([name, filter]) => ({ name, filter: String(filter), bad: parseViewFilter(filter).bad }));
 
 /* ---------- Structurizr DSL (C4) ---------- */
-const LEVELS = ['softwareSystem', 'container', 'component'];
 const TAG_LEVEL = { person: 'person', system: 'softwareSystem', softwaresystem: 'softwareSystem', container: 'container', component: 'component' };
 const q = (s) => `"${String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\s*\n\s*/g, ' ')}"`;
 
