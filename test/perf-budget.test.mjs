@@ -32,7 +32,7 @@ const r = await runApp(w, steps, {}, 180000);
 const by = Object.fromEntries(r.js.filter((x) => x?.action).map((x) => [x.action, x]));
 console.log('performance budgets on a 400-section page');
 console.log('  ' + JSON.stringify(by));
-const ok = (m) => console.log(`  ✓ ${m}`);
+let passed = 0; const ok = (m) => { passed++; console.log(`  ✓ ${m}`); };
 assert.equal(r.js.find((x) => x && 'large' in x)?.large, true, 'a page this long lays out only what is on screen (rich-large)');
 ok('a 400-section page turns on content-visibility before its first layout');
 const hl = r.js.find((x) => x && 'hl' in x).hl;
@@ -49,4 +49,4 @@ for (const [k, max] of [['scroll', 200], ['palette', 160], ['quick open', 200]])
 ok(`scroll ${by.scroll.longest} ms, palette ${by.palette.longest} ms, quick open ${by['quick open'].longest} ms: under 200, 160 and 200`);
 assert.ok(by.open.longest <= 300, `open: longest task ${by.open.longest} ms (budget 300)`);
 ok(`opening the page: longest task ${by.open.longest} ms (budget 300; it was 330–415)`);
-console.log('\n7 performance checks passed');
+console.log(`\n${passed} performance checks passed`);

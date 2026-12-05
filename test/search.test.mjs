@@ -200,6 +200,17 @@ ok(`main: 1,502 notes searched by content (first pass ${cold} ms, then ${warm} m
   // one code block longer than the slice: cut inside it, and closed
   const big = '```\n' + 'line();\n'.repeat(500) + '```\n';
   const s = previewSlice(big, '', 1000); assert.equal(fences(s), 2); assert.ok(s.trimEnd().endsWith('```'));
+  // a match deep in a block longer than the slice: the slice holds it, and the fence is opened and closed
+  for (const nl of ['\n', '\r\n']) {
+    const deep = ('intro\n\n```\n' + 'line();\n'.repeat(500) + 'needle();\n' + 'line();\n'.repeat(500) + '```\n\nafter\n').replace(/\n/g, nl);
+    const d = previewSlice(deep, 'needle', 1000);
+    assert.ok(d.includes('needle'), 'the match is in the slice'); assert.ok(d.length <= 1010);
+    assert.equal(fences(d), 2); assert.ok(d.startsWith('```'));
+  }
+  // a fence nested in a list item (indented) is a fence too: no cut at its inner blank lines
+  const item = '- step\n  - sub\n\n    ```sh\n    one\n\n    two\n\n    three\n    ```\n';
+  const listy = Array.from({ length: 80 }, () => item).join('\n');
+  for (const max of [700, 1000, 1500]) assert.equal((previewSlice(listy, '', max).match(/```/g) || []).length % 2, 0, `list fence kept whole (max ${max})`);
   assert.equal(previewSlice('short', 'x'), 'short');
   ok('preview slice: long pages (LF or CRLF) cut at blank lines outside fenced code; a too-long block is closed');
 }
