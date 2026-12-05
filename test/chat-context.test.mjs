@@ -194,7 +194,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     }
     await w('c.md', 'C0');
     await fs.mkdir(path.join(root, '.folio/chat/undo'), { recursive: true }); await fs.mkdir(path.join(root, '.folio/chat/undo', id + '.json'));
-    await assert.rejects(log2.counts(id), /EISDIR/, 'a read that fails is an error, not an empty log that the next save would overwrite');
+    await assert.rejects(log2.counts(id), /not a plain file/, 'a read that fails is an error, not an empty log that the next save would overwrite');
     await fs.rm(path.join(root, '.folio/chat/undo', id + '.json'), { recursive: true });
   }
   // a conversation cut back, a file too big to keep, remove
