@@ -1531,6 +1531,7 @@ export default {
   'slides.matting-not-ready': 'Il modello non ha finito di scaricarsi. Riprova.',
   'slides.matting-failed': 'Non è stato possibile salvare l\'immagine.',
   'slides.matting-moved': 'L\'immagine è cambiata durante la rimozione dello sfondo, quindi non è stato sostituito nulla. La nuova immagine è nella cartella .asset della nota.',
+  'slides.matting-too-big': 'Questa immagine è troppo grande da elaborare (oltre 16 megapixel). Ritagliala o riducila prima.',
   'slides.matting-done': 'Sfondo rimosso. L\'immagine originale non è cambiata.',
   'slides.reset-size': 'Ripristina dimensione',
   'slides.resolve': 'Risolvi',

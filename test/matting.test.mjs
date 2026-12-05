@@ -10,7 +10,7 @@ import { EventEmitter } from 'node:events';
 import { COMPONENTS, validateCatalog, keepOrtFile } from '../src/main/features/catalog.js';
 import { createInstaller } from '../src/main/features/installer.js';
 import { createMatting, MATTING_IDS } from '../src/main/matting.js';
-import { toInput, toMask, applyMask, SIZE } from '../src/renderer/matting-core.js';
+import { toInput, toMask, applyMask, inputSize, MAX_PIXELS, SIZE } from '../src/renderer/matting-core.js';
 
 console.log('\nbackground removal');
 const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
@@ -107,5 +107,6 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
   const out = applyMask(px, w, h, mask);
   assert.equal(out[3], 0, 'left (background) turns transparent'); assert.equal(out[(w - 1) * 4 + 3], 255, 'right (subject) stays opaque');
   assert.deepEqual([...out.slice(0, 3)], [255, 0, 0], 'colours are untouched');
-  console.log('  ✓ input, mask and alpha maths on a tiny fixture');
+  assert.deepEqual(inputSize(1000, 800), [1000, 800]); assert.deepEqual(inputSize(4000, 3000), [2048, 1536]); assert.deepEqual(inputSize(8000, 1), [2048, 1]); assert.ok(MAX_PIXELS === 16e6);
+  console.log('  ✓ input, mask and alpha maths on a tiny fixture; big pictures shrink before the model input');
 }
