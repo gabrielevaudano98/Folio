@@ -1,12 +1,14 @@
 // Folio — `folio check`: a folder of notes checked the way CI needs (no Electron, no window). Exits 1 on errors:
 // board lint errors, links to a missing document or to a shape a board does not have, and exported images (SVG or PNG
-// carrying their board) that no longer match the board they came from. Warnings are printed and do not fail.
+// carrying their board) that no longer match the board they came from. Warnings are printed and do not fail; among
+// them, source paths shapes name ({src: …}) that are gone or changed after the board was last edited.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { findRefs, resolveTarget } from '../renderer/refs-syntax.js';
 import { parseBoardDoc, boardModel } from '../renderer/board-doc.js';
 import { boardIssues } from '../renderer/board-lint.js';
 import { sourceFromSvg, pngText, PNG_KEY } from '../renderer/board-render.js';
+import { checkSources, createClock } from './board-consistency.js';
 
 const SKIP_DIR = (name) => name.startsWith('.') || name === 'node_modules';
 /** every file under root, as /-separated paths relative to it (hidden folders and node_modules left out) */
@@ -37,7 +39,7 @@ export async function checkFolder(root) {
   const md = files.filter((f) => /\.md$/i.test(f));
   const texts = new Map();
   for (const f of md) texts.set(f, (await read(f)).toString('utf8'));
-  const boards = new Map();
+  const boards = new Map(); let clock = null;
   const boardOf = (f) => { if (!boards.has(f)) { const doc = parseBoardDoc(texts.get(f)); boards.set(f, { doc, model: boardModel(doc) }); } return boards.get(f); };
   for (const f of md) {
     // board lint: errors fail, warnings are shown
@@ -47,6 +49,8 @@ export async function checkFolder(root) {
         if (i.severity === 'error') errors.push({ path: f, line: i.line || 0, code: i.code, message: i.message });
         else if (i.severity === 'warning') warnings.push({ path: f, line: i.line || 0, code: i.code, message: i.message });
       }
+      // shapes that name source paths: gone, or changed after the board was last edited
+      for (const w of await checkSources(root, f, model, (clock ||= createClock(root)))) warnings.push({ path: w.path, line: w.line, code: w.code, message: w.message });
     }
     // links and references: the document must exist; on a board, the part must be one of its shapes or connectors
     const text = texts.get(f);

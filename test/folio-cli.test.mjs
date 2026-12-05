@@ -71,4 +71,34 @@ let n = 0;
   fs.rmSync(dir, { recursive: true, force: true });
   ok('the git merge driver merges concurrent edits to different elements of a board with no conflict markers; the same field still conflicts'); n++;
 }
+// shapes that name source paths: gone, or changed after the board (git times); and the board against its folder
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-src-'));
+  const w = (p, t) => { fs.mkdirSync(path.dirname(path.join(dir, p)), { recursive: true }); fs.writeFileSync(path.join(dir, p), t); };
+  const g = (...a) => git(a, dir);
+  const at = (d) => ({ ...process.env, GIT_AUTHOR_DATE: d, GIT_COMMITTER_DATE: d });
+  const commit = (msg, d) => { g('add', '-A'); spawnSync('git', ['commit', '-qm', msg], { cwd: dir, env: at(d) }); };
+  g('init', '-q', '-b', 'main'); g('config', 'user.email', 't@example.com'); g('config', 'user.name', 'T'); g('config', 'commit.gpgsign', 'false');
+  w('services/orders/index.js', 'v1'); w('services/pay.js', 'v1'); w('docs/Spec.md', '# Spec\n\n## Retries\n'); w('Budget.sheet.md', '# Budget\n\n## Costs\n\n| a |\n|---|\n| 1 |\n');
+  commit('code', '2026-01-01T10:00:00Z');
+  w('Arch.board.md', '# Arch\n\nSee [[Spec#Retries]].\n\n```board\norders: component "Orders" {src: services/orders}\npay: component "Pay [[Spec#Nope]]" {src: services/pay.js}\ngone: rect "Gone" {src: services/gone}\nout: rect "Out" {src: ../../etc}\ncost: rect "Cost" {sheet: "[[Budget.sheet#Costs]]", other: "[[Budget.sheet#Nope]]"}\n```\n');
+  w('Notes.md', '# Notes\n\n[[Arch.board#orders]] and [[Arch.board#missing]]\n');
+  commit('board', '2026-02-01T10:00:00Z');
+  w('services/pay.js', 'v2'); commit('pay changed', '2026-03-01T10:00:00Z');
+  const r = folio(['check', dir, '--json'], os.tmpdir()); const out = JSON.parse(r.stdout);
+  const codes = out.warnings.filter((x) => /src/.test(x.code)).map((x) => [x.code, x.message.split(':')[0]]);
+  assert.deepEqual(codes, [['stale-src', 'pay'], ['missing-src', 'gone'], ['src-outside', 'out']], JSON.stringify(out.warnings));
+  assert.match(out.warnings.find((x) => x.code === 'stale-src').message, /2026-03-01.*2026-02-01/);
+  // a fresh clone gives every file the same modification time: git times still tell
+  const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-clone-')); spawnSync('git', ['clone', '-q', dir, clone]);
+  const rc = JSON.parse(folio(['check', clone, '--json'], os.tmpdir()).stdout);
+  assert.deepEqual(rc.warnings.filter((x) => x.code === 'stale-src').map((x) => x.line), [7], 'stale in a fresh clone too');
+  // the MCP check: links out of the board (prose, labels, data), links into it, and the same src warnings
+  const { boardConsistency } = await import('../src/main/board-consistency.js');
+  const files = ['Arch.board.md', 'Notes.md', 'docs/Spec.md', 'Budget.sheet.md', 'services/orders/index.js', 'services/pay.js'];
+  const { issues } = await boardConsistency(dir, 'Arch.board.md', files, async (p) => fs.readFileSync(path.join(dir, p), 'utf8'));
+  assert.deepEqual(issues.map((x) => [x.path, x.code, x.severity]), [['Arch.board.md', 'missing-heading', 'error'], ['Arch.board.md', 'missing-sheet', 'error'], ['Notes.md', 'missing-shape', 'error'], ['Arch.board.md', 'stale-src', 'warning'], ['Arch.board.md', 'missing-src', 'warning'], ['Arch.board.md', 'src-outside', 'warning']], JSON.stringify(issues, null, 1));
+  fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(clone, { recursive: true, force: true });
+  ok('folio check and check_board_consistency warn about src paths that are gone or changed after the board (git times, also in a fresh clone); links in and out of a board are checked'); n++;
+}
 console.log(`\n${n} command line checks passed`);

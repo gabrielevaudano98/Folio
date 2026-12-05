@@ -80,6 +80,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `layout_board` | yes | Lay the whole board out with an engine (dagre, tree, radial, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position. |
 | `get_frames` | no | List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each. |
 | `set_frames` | yes | Put shapes into frames in one reviewable change: for each frame, its id, an optional label and the ids that go in it. A missing frame is made; a shape named in two frames is refused. Shapes keep their places; frames that are new are laid out around them. |
+| `check_board_consistency` | no | Check a board against the folder around it: links from the board (in its text, labels, member lines and data) to a page, heading, sheet or another board's shape that is not there; links in other notes that name a shape this board does not have; and shapes that name source paths ({src: services/orders}) that are gone or changed after the board was last edited (git times in a repository). |
 | `auto_layout_board` | yes | Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true. |
 | `set_cells` | yes | Set cells of a .sheet.md sheet by A1 address, e.g. {"A1": "Name", "B2": 12.5, "C2": "=B2*2"}. Text starting with = is a formula; null or "" clears a cell. The grid grows as needed. Other cells and other sheets are untouched. |
 | `add_sheet` | yes | Add a sheet (a table under a ## heading) to a .sheet.md note, creating the note when it does not exist. rows[0] is the header row. |
@@ -880,6 +881,14 @@ Put shapes into frames in one reviewable change: for each frame, its id, an opti
 | `path` | string | yes | Path of a .board.md note |
 | `frames` | array | yes |  |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
+
+## `check_board_consistency`
+
+Check a board against the folder around it: links from the board (in its text, labels, member lines and data) to a page, heading, sheet or another board's shape that is not there; links in other notes that name a shape this board does not have; and shapes that name source paths ({src: services/orders}) that are gone or changed after the board was last edited (git times in a repository).
+
+| Argument | Type | Required | Description |
+|---|---|---|---|
+| `path` | string | yes | Path of a .board.md note |
 
 ## `auto_layout_board`
 

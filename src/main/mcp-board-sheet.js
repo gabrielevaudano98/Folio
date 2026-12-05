@@ -11,6 +11,7 @@ import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.j
 import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
+import { boardConsistency } from './board-consistency.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from '../renderer/board-interop.js';
@@ -69,7 +70,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   notes (## Notes under the board, numbered from 1): {"op":"add_note","on":["pay"],"text":"Retry?","kind":"question"} (kind: note question task decision open; "owner":"ada" adds @ada)
   {"op":"resolve_note","note":1}  {"op":"remove_note","note":1}   status: {"op":"set_status","id":"pay","status":"In review"} (no id: the board; Draft, In review, Approved, Blocked; null clears)
 add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
-align_shapes, distribute_shapes, tidy_board, layout_board: the same as the ops.  get_frames: frames and what is in them.  set_frames {frames:[{id,label?,ids}]}: puts shapes into frames, making the frames that are missing.
+align_shapes, distribute_shapes, tidy_board, layout_board: the same as the ops.  check_board_consistency: links in and out, and shapes' src paths, against the folder.  get_frames: frames and what is in them.  set_frames {frames:[{id,label?,ids}]}: puts shapes into frames, making the frames that are missing.
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
 find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, Excalidraw, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, excalidraw, structurizr, svg; or one named view).
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
@@ -182,6 +183,9 @@ export const BOARD_TOOLS = [
   { name: 'set_frames', title: 'Set frames', write: true, annotations: rw,
     description: 'Put shapes into frames in one reviewable change: for each frame, its id, an optional label and the ids that go in it. A missing frame is made; a shape named in two frames is refused. Shapes keep their places; frames that are new are laid out around them.',
     input: { path: bpath, frames: z.array(z.object({ id: z.string(), label: z.string().max(200).optional(), ids: z.array(z.string()).max(1000) })).min(1).max(100), base_revision: baseRev } },
+  { name: 'check_board_consistency', title: 'Check board consistency', write: false, annotations: ro,
+    description: 'Check a board against the folder around it: links from the board (in its text, labels, member lines and data) to a page, heading, sheet or another board\'s shape that is not there; links in other notes that name a shape this board does not have; and shapes that name source paths ({src: services/orders}) that are gone or changed after the board was last edited (git times in a repository).',
+    input: { path: bpath } },
   { name: 'auto_layout_board', title: 'Auto-layout board', write: true, annotations: rw,
     description: 'Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true.',
     input: { path: bpath, dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), all: z.boolean().optional(), base_revision: baseRev, force } },
@@ -478,6 +482,12 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'distribute_shapes': return single(boardWrite)(notes, a, wrote, 'Distributed', () => [{ op: 'distribute', ids: a.ids, axis: a.axis || 'horizontal', ...(a.gap != null ? { gap: a.gap } : {}) }]);
     case 'tidy_board': return single(boardWrite)(notes, a, wrote, 'Tidied', () => [{ op: 'tidy', ...(a.ids ? { ids: a.ids } : {}) }]);
     case 'layout_board': return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', engine: a.engine || 'dagre', scope: 'all' }]);
+    case 'check_board_consistency': {
+      await readBoard(notes, a.path);
+      const files = await notes.allFiles();
+      const { issues } = await boardConsistency(notes.root(), a.path, files, (p) => notes.read(p));
+      return { count: issues.length, issues, ...(issues.length ? {} : { message: 'The board matches the folder: every link lands, every src path is there and older than the board.' }) };
+    }
     case 'get_frames': {
       const text = await readBoard(notes, a.path), model = boardModel(parseBoardDoc(text));
       const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(drawn);
@@ -485,7 +495,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     }
     case 'set_frames': return single(boardWrite)(notes, a, wrote, 'Framed', (model) => {
       const seen = new Map(), have = new Map(model.nodes.map((n) => [n.id, n])), ops = [];
-      const named = new Set();
+      const named = new Set(), finals = new Map(); // finals: the box each frame or container ends with
       for (const f of a.frames) { if (named.has(f.id)) throw new Error(`frame ${f.id} is listed twice; give it one entry with all its ids`); named.add(f.id); }
       for (const f of a.frames) for (const id of f.ids) {
         if (seen.has(id) && seen.get(id) !== f.id) throw new Error(`${id} is named in frames ${seen.get(id)} and ${f.id}`); seen.set(id, f.id);
@@ -508,6 +518,22 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         else if (grows) ops.push({ op: 'move', id: f.id, x: fin[0], y: fin[1] }, { op: 'resize', id: f.id, w: fin[2] - fin[0], h: fin[3] - fin[1] });
         if (h && f.label != null && f.label !== h.label) ops.push({ op: 'update', id: f.id, label: f.label });
         for (const id of f.ids) if (have.get(id)?.parent !== f.id) ops.push({ op: 'set_parent', id, parent: f.id });
+        if (grows) finals.set(f.id, fin);
+      }
+      // a frame that grew may now stick out of the container it is in: each placed container up the chain grows to hold it
+      for (const [id, fin] of [...finals]) {
+        let child = fin, p = have.get(id)?.parent;
+        for (let k = 0; p && k < 64; k++) {
+          const ph = have.get(p); if (!ph || !CONTAINERS.includes(ph.shape)) break;
+          const cur = finals.get(p) || (!ph.auto && ph.x != null ? [ph.x, ph.y, ph.x + ph.w, ph.y + ph.h] : null);
+          if (!cur) break; // an unplaced container is laid out around what it holds
+          const u = [Math.min(cur[0], child[0] - 20), Math.min(cur[1], child[1] - 40), Math.max(cur[2], child[2] + 20), Math.max(cur[3], child[3] + 20)];
+          if (u.every((v, i) => v === cur[i])) break;
+          if (ph.locked) throw new Error(`${p} is locked and cannot grow to hold frame ${id}`);
+          if (u[2] - u[0] > LIMITS.maxW || u[3] - u[1] > LIMITS.maxW) throw new Error(`${p} would grow past ${LIMITS.maxW} px to hold frame ${id}`);
+          finals.set(p, u); ops.push({ op: 'move', id: p, x: u[0], y: u[1] }, { op: 'resize', id: p, w: u[2] - u[0], h: u[3] - u[1] });
+          child = u; p = ph.parent;
+        }
       }
       return ops;
     });
