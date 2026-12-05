@@ -85,20 +85,24 @@ let n = 0;
   w('Notes.md', '# Notes\n\n[[Arch.board#orders]] and [[Arch.board#missing]]\n');
   commit('board', '2026-02-01T10:00:00Z');
   w('services/pay.js', 'v2'); commit('pay changed', '2026-03-01T10:00:00Z');
+  // a path deleted (not yet committed) is missing; a link that leads out of the folder is outside
+  fs.rmSync(path.join(dir, 'services/orders'), { recursive: true });
+  const away = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-away-')); fs.symlinkSync(away, path.join(dir, 'services/link'));
+  w('Arch.board.md', fs.readFileSync(path.join(dir, 'Arch.board.md'), 'utf8').replace('out: rect "Out" {src: ../../etc}', 'out: rect "Out" {src: ../../etc}\nlnk: rect "Link" {src: services/link}')); spawnSync('git', ['commit', '-qam', 'link'], { cwd: dir, env: at('2026-02-01T10:00:00Z') });
   const r = folio(['check', dir, '--json'], os.tmpdir()); const out = JSON.parse(r.stdout);
   const codes = out.warnings.filter((x) => /src/.test(x.code)).map((x) => [x.code, x.message.split(':')[0]]);
-  assert.deepEqual(codes, [['stale-src', 'pay'], ['missing-src', 'gone'], ['src-outside', 'out']], JSON.stringify(out.warnings));
+  assert.deepEqual(codes, [['missing-src', 'orders'], ['stale-src', 'pay'], ['missing-src', 'gone'], ['src-outside', 'out'], ['src-outside', 'lnk']], JSON.stringify(out.warnings));
   assert.match(out.warnings.find((x) => x.code === 'stale-src').message, /2026-03-01.*2026-02-01/);
   // a fresh clone gives every file the same modification time: git times still tell
   const clone = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-clone-')); spawnSync('git', ['clone', '-q', dir, clone]);
   const rc = JSON.parse(folio(['check', clone, '--json'], os.tmpdir()).stdout);
-  assert.deepEqual(rc.warnings.filter((x) => x.code === 'stale-src').map((x) => x.line), [7], 'stale in a fresh clone too');
+  assert.deepEqual(rc.warnings.filter((x) => x.code === 'stale-src').map((x) => x.message.split(':')[0]), ['pay'], 'stale in a fresh clone too');
   // the MCP check: links out of the board (prose, labels, data), links into it, and the same src warnings
   const { boardConsistency } = await import('../src/main/board-consistency.js');
   const files = ['Arch.board.md', 'Notes.md', 'docs/Spec.md', 'Budget.sheet.md', 'services/orders/index.js', 'services/pay.js'];
   const { issues } = await boardConsistency(dir, 'Arch.board.md', files, async (p) => fs.readFileSync(path.join(dir, p), 'utf8'));
-  assert.deepEqual(issues.map((x) => [x.path, x.code, x.severity]), [['Arch.board.md', 'missing-heading', 'error'], ['Arch.board.md', 'missing-sheet', 'error'], ['Notes.md', 'missing-shape', 'error'], ['Arch.board.md', 'stale-src', 'warning'], ['Arch.board.md', 'missing-src', 'warning'], ['Arch.board.md', 'src-outside', 'warning']], JSON.stringify(issues, null, 1));
-  fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(clone, { recursive: true, force: true });
+  assert.deepEqual(issues.map((x) => [x.path, x.code, x.severity]), [['Arch.board.md', 'missing-heading', 'error'], ['Arch.board.md', 'missing-sheet', 'error'], ['Notes.md', 'missing-shape', 'error'], ['Arch.board.md', 'missing-src', 'warning'], ['Arch.board.md', 'stale-src', 'warning'], ['Arch.board.md', 'missing-src', 'warning'], ['Arch.board.md', 'src-outside', 'warning'], ['Arch.board.md', 'src-outside', 'warning']], JSON.stringify(issues, null, 1));
+  fs.rmSync(dir, { recursive: true, force: true }); fs.rmSync(clone, { recursive: true, force: true }); fs.rmSync(away, { recursive: true, force: true });
   ok('folio check and check_board_consistency warn about src paths that are gone or changed after the board (git times, also in a fresh clone); links in and out of a board are checked'); n++;
 }
 console.log(`\n${n} command line checks passed`);

@@ -5,19 +5,24 @@
 // every file the same modification time), from the file system otherwise.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { findRefs, resolveTarget } from '../renderer/refs-syntax.js';
 import { parseBoardDoc, boardModel } from '../renderer/board-doc.js';
 
 const lineAt = (text, at) => text.slice(0, at).split('\n').length;
 const lineOf = (n) => n.src?.code?.[0] || 0;
 
-/** when a path last changed: git's last commit time for a clean tracked path, else the newest modification time */
+/**
+ * when a path last changed: git's last commit time for a clean tracked path, else the newest modification time. git
+ * runs asynchronously and only once a path is asked about (a board with no src never starts it).
+ */
 export function createClock(root) {
-  const git = (args) => { const r = spawnSync('git', ['-C', root, ...args], { encoding: 'utf8', timeout: 10000 }); return r.status === 0 ? r.stdout : null; };
-  const inRepo = git(['rev-parse', '--is-inside-work-tree'])?.trim() === 'true';
-  const dirty = new Set();
-  if (inRepo) for (const e of (git(['status', '--porcelain', '-z', '--untracked-files=all']) || '').split('\0')) if (e.length > 3) dirty.add(e.slice(3));
+  const git = (args) => new Promise((done) => execFile('git', ['-C', root, ...args], { encoding: 'utf8', timeout: 10000, maxBuffer: 16 << 20 }, (err, out) => done(err ? null : out)));
+  let ready = null, inRepo = false; const dirty = new Set();
+  const init = () => (ready ||= (async () => {
+    inRepo = (await git(['rev-parse', '--is-inside-work-tree']))?.trim() === 'true';
+    if (inRepo) for (const e of ((await git(['status', '--porcelain', '-z', '--untracked-files=all'])) || '').split('\0')) if (e.length > 3) dirty.add(e.slice(3));
+  })());
   const touchedUnder = (rel) => [...dirty].some((d) => d === rel || d.startsWith(rel.replace(/\/$/, '') + '/'));
   const mtime = async (abs, depth = 0) => {
     const st = await fs.stat(abs);
@@ -29,11 +34,15 @@ export function createClock(root) {
     }
     return t;
   };
-  return async (rel) => {
+  const clock = async (rel) => {
     const abs = path.join(root, rel);
-    if (inRepo && !touchedUnder(rel)) { const out = git(['log', '-1', '--format=%ct', '--', rel])?.trim(); if (out) return Number(out) * 1000; }
+    await fs.stat(abs); // first: a path deleted from the folder is missing, whatever git last committed
+    await init();
+    if (inRepo && !touchedUnder(rel)) { const out = (await git(['log', '-1', '--format=%ct', '--', rel]))?.trim(); if (out) return Number(out) * 1000; }
     return mtime(abs);
   };
+  clock.isClock = true;
+  return clock;
 }
 
 /** the source paths a board's shapes name: [{ id, line, src, rel }] (rel null when it leaves the folder) */
@@ -52,13 +61,20 @@ export function sourceRefs(model, boardRel) {
 }
 
 /** missing and stale source paths of one board: [{ path, line, code, message, id }] (all warnings) */
-export async function checkSources(root, boardRel, model, clock = createClock(root)) {
+export async function checkSources(root, boardRel, model, getClock = () => createClock(root)) {
   const refs = sourceRefs(model, boardRel), out = [];
   if (!refs.length) return out;
+  const clock = getClock.isClock ? getClock : getClock(); // a clock, or a function that makes one when first needed
+  const realRoot = await fs.realpath(root);
   const boardAt = await clock(boardRel);
   for (const r of refs) {
     const at = { path: boardRel, line: r.line, id: r.id };
     if (!r.rel) { out.push({ ...at, code: 'src-outside', message: `${r.id}: src ${r.src} leaves the folder; it is not checked` }); continue; }
+    // inside the folder, symbolic links followed: a link that leads out of it is not read
+    let real;
+    try { real = await fs.realpath(path.join(root, r.rel)); } catch { out.push({ ...at, code: 'missing-src', message: `${r.id}: src ${r.src} is not there (moved or deleted?)` }); continue; }
+    const inside = path.relative(realRoot, real);
+    if (inside.startsWith('..') || path.isAbsolute(inside)) { out.push({ ...at, code: 'src-outside', message: `${r.id}: src ${r.src} leads out of the folder; it is not checked` }); continue; }
     let t;
     try { t = await clock(r.rel); } catch { out.push({ ...at, code: 'missing-src', message: `${r.id}: src ${r.src} is not there (moved or deleted?)` }); continue; }
     if (t > boardAt + 1000) out.push({ ...at, code: 'stale-src', message: `${r.id}: ${r.src} changed on ${new Date(t).toISOString().slice(0, 10)}, after the board was last edited (${new Date(boardAt).toISOString().slice(0, 10)}); check the diagram still matches` });
@@ -67,8 +83,10 @@ export async function checkSources(root, boardRel, model, clock = createClock(ro
 }
 
 const slug = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
-const headings = (text) => new Set([...String(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)].map((m) => slug(m[1])));
-const sheetNames = (text) => new Set([...String(text).matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => slug(m[1])));
+// fenced code is not prose: a # line inside it is no heading
+const prose = (text) => { let fence = null; return String(text).split('\n').filter((l) => { const f = /^\s*(`{3,}|~{3,})/.exec(l); if (f) { if (!fence) fence = f[1]; else if (l.trim().startsWith(fence)) fence = null; return false; } return !fence; }).join('\n'); };
+const headings = (text) => new Set([...prose(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)].map((m) => slug(m[1])));
+const sheetNames = (text) => new Set([...prose(text).matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => slug(m[1])));
 const boardIds = (text) => { const m = boardModel(parseBoardDoc(text)); return new Set([...m.nodes.map((n) => n.id), ...m.edges.map((e) => e.id).filter(Boolean), ...m.drawings.map((d) => d.id)]); };
 
 /**
@@ -76,12 +94,13 @@ const boardIds = (text) => { const m = boardModel(parseBoardDoc(text)); return n
  * readText(rel): its text. Outbound links (to a page, a heading of it, a sheet of a workbook, a shape of another board),
  * inbound links naming a shape this board does not have, and source paths.
  */
-export async function boardConsistency(root, boardRel, files, readText, clock) {
+export async function boardConsistency(root, boardRel, files, readText, clock = () => createClock(root)) {
   const text = await readText(boardRel), model = boardModel(parseBoardDoc(text)), issues = [];
   const cache = new Map(); const textOf = async (p) => { if (!cache.has(p)) cache.set(p, await readText(p).catch(() => '')); return cache.get(p); };
   // the file's prose, and what its shapes say (labels, member lines, data): the code block is skipped by findRefs
   const refs = findRefs(text).map((r) => ({ ...r, line: lineAt(text, r.start) }));
   for (const n of model.nodes) for (const s of [n.label, ...(n.body || []), ...Object.values(n.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: lineOf(n) });
+  for (const e of model.edges) for (const s of [e.label, ...Object.values(e.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: e.src?.code?.[0] || 0 });
   for (const r of refs) {
     if (!r.target || /^\d{4}-\d{2}-\d{2}$/.test(String(r.target).trim())) continue;
     const at = { path: boardRel, line: r.line, severity: 'error' };

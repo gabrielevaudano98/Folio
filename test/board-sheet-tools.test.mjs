@@ -223,11 +223,11 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   files.set('nest.board.md', '# N\n\n```board\nouter: frame "Outer"\ninner: frame "Inner" in outer\na: rect "A"\n```\n\n<!-- board-view\nouter @0,0 400x300\ninner @50,50 200x150\na @1000,100 120x60\n-->\n');
   await run('set_frames', { path: 'nest.board.md', frames: [{ id: 'inner', ids: ['a'] }] });
   const nf = Object.fromEntries((await run('get_frames', { path: 'nest.board.md' })).frames.map((f) => [f.id, f.box]));
-  assert.ok(nf.inner[0] + nf.inner[2] >= 1140 && nf.outer[0] + nf.outer[2] >= nf.inner[0] + nf.inner[2] + 20, JSON.stringify(nf));
+  assert.ok(nf.inner[0] + nf.inner[2] >= 1140 && nf.outer[0] <= nf.inner[0] && nf.outer[1] <= nf.inner[1] && nf.outer[0] + nf.outer[2] >= nf.inner[0] + nf.inner[2] + 20 && nf.outer[1] + nf.outer[3] >= nf.inner[1] + nf.inner[3], JSON.stringify(nf));
   // check_board_consistency: links from labels and prose to what is not there
-  files.set('Spec.md', '# Spec\n\n## Retries\n'); files.set('links.board.md', '# L\n\n[[Spec#Retries]] [[Spec#Nope]]\n\n```board\na: rect "See [[Gone]]"\n```\n');
+  files.set('Spec.md', '# Spec\n\n## Retries\n'); files.set('links.board.md', '# L\n\n[[Spec#Retries]] [[Spec#Nope]]\n\n```board\na: rect "See [[Gone]]"\nb: rect "B"\na -> b "per [[Spec#Code]]"\n```\n'); files.set('Spec.md', '# Spec\n\n## Retries\n\n```\n# Code\n```\n');
   const cc = await run('check_board_consistency', { path: 'links.board.md' });
-  assert.deepEqual(cc.issues.map((x) => x.code).sort(), ['broken-link', 'missing-heading'], JSON.stringify(cc));
+  assert.deepEqual(cc.issues.map((x) => x.code).sort(), ['broken-link', 'missing-heading', 'missing-heading'], 'a connector label is checked, and a # line in fenced code is no heading: ' + JSON.stringify(cc));
   await run('layout_board', { path: 'al.board.md', engine: 'grid' });
   s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'everything placed and pinned'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays');
   ok('align_shapes, distribute_shapes, tidy_board and layout_board place shapes; set_frames and get_frames group them into frames');

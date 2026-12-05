@@ -50,7 +50,7 @@ export async function checkFolder(root) {
         else if (i.severity === 'warning') warnings.push({ path: f, line: i.line || 0, code: i.code, message: i.message });
       }
       // shapes that name source paths: gone, or changed after the board was last edited
-      for (const w of await checkSources(root, f, model, (clock ||= createClock(root)))) warnings.push({ path: w.path, line: w.line, code: w.code, message: w.message });
+      for (const w of await checkSources(root, f, model, () => (clock ||= createClock(root)))) warnings.push({ path: w.path, line: w.line, code: w.code, message: w.message });
     }
     // links and references: the document must exist; on a board, the part must be one of its shapes or connectors
     const text = texts.get(f);

@@ -484,9 +484,10 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'layout_board': return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', engine: a.engine || 'dagre', scope: 'all' }]);
     case 'check_board_consistency': {
       await readBoard(notes, a.path);
-      const files = await notes.allFiles();
-      const { issues } = await boardConsistency(notes.root(), a.path, files, (p) => notes.read(p));
-      return { count: issues.length, issues, ...(issues.length ? {} : { message: 'The board matches the folder: every link lands, every src path is there and older than the board.' }) };
+      // the notes of the folder, as many as the listing gives: a folder past its cap is checked in part, and says so
+      const listed = notes.notePaths ? await notes.notePaths() : { paths: await notes.allFiles(), capped: false };
+      const { issues } = await boardConsistency(notes.root(), a.path, listed.paths, (p) => notes.read(p));
+      return { count: issues.length, issues, ...(listed.capped ? { capped: true, note: `The folder has more notes than Folio lists (${listed.paths.length}); links in the rest were not checked.` } : {}), ...(issues.length ? {} : { message: 'The board matches the folder: every link lands, every src path is there and older than the board.' }) };
     }
     case 'get_frames': {
       const text = await readBoard(notes, a.path), model = boardModel(parseBoardDoc(text));
