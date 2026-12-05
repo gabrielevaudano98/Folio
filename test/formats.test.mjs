@@ -1612,6 +1612,11 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(qOut.includes('CREATE TABLE "my table" (\n  "first name" text,'), qOut);
     assert.deepEqual(parseSql(qOut).nodes.find((n) => n.label === 'my table').body, mt.body, 'quoted names out and back');
     assert.ok(parseSql('CREATE TABLE app.users (id int);').report.some((r) => /schema dropped/.test(r.reason) && r.text === 'app.users'));
+    // -- inside a string is not a comment
+    assert.deepEqual(parseSql("CREATE TABLE s (a text DEFAULT 'a--b', b int, c text DEFAULT '/*', d int); -- end").nodes[0].body, ['a: text', 'b: int', 'c: text', 'd: int']);
+    // a member type that is not a plain SQL type, or a label with a line break, never becomes raw SQL
+    const inj = boardToSql({ nodes: [{ id: 'a', label: 'a', shape: 'table', body: ['id: int); DROP TABLE x; -- PK'] }, { id: 'b', label: 'b', shape: 'table', body: ['n: numeric(10, 2)'] }], edges: [{ from: 'a', to: 'b', op: '->', label: 'x\nDROP TABLE y' }] });
+    assert.ok(!/DROP/.test(inj.text.replace(/^--.*$/gm, '')) && inj.text.includes('n numeric(10, 2)') && inj.warnings.some((w) => /not a plain SQL type/.test(w)), inj.text);
     const alt = parseSql('ALTER TABLE a ADD FOREIGN KEY (b_id) REFERENCES b (id);');
     assert.deepEqual([alt.nodes.map((n) => n.id).sort(), alt.edges.map((e) => [e.from, e.to])], [['a', 'b'], [['a', 'b']]]);
     assert.ok(boardToSql({ nodes: [{ id: 'g', shape: 'group' }, { id: 't', shape: 'table', body: ['id: int PK'] }], edges: [] }).warnings.some((w) => /containers/.test(w)));
@@ -1624,6 +1629,16 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(loadBoard(boardFromImport(dk, { title: 'K' }).text).model.nodes[0].data, { data_fill: 'red', data_Name: 'x', _2024: 'y' });
     const cl = boardToCsv({ nodes: [{ id: 'a', label: 'A', shape: 'rect', tags: [], data: { type: 'svc' } }], edges: [] });
     assert.ok(cl.text.startsWith('id,label,kind,in,tags,data_type\n') && cl.warnings.some((w) => /data_type/.test(w)), cl.text);
+    // headers that come out as one data name are told apart, on import and on export
+    const dup = parseCsv('id,fill,data_fill\na,1,2\n');
+    assert.deepEqual([dup.nodes[0].data, dup.report.some((r) => /same data name/.test(r.reason))], [{ data_fill: '1', data_fill_2: '2' }, true]);
+    const dupOut = boardToCsv({ nodes: [{ id: 'a', label: 'A', shape: 'rect', tags: [], data: { type: 's', data_type: 'd' } }], edges: [] });
+    assert.ok(dupOut.text.startsWith('id,label,kind,in,tags,data_type,data_type_2\n') && dupOut.warnings.some((w) => /data_type_2/.test(w)), dupOut.text);
+    // spaces at either end of a value are quoted, so they come back
+    assert.equal(parseCsv(boardToCsv({ nodes: [{ id: 'a', label: ' A ', shape: 'rect', tags: [], data: {} }], edges: [] }).text).nodes[0].label, ' A ');
+    // a labelled connector the board drew between a row and its parent is left as it is
+    const m5 = applyOps(m1, [{ op: 'update_connector', id: m1.edges.find((e) => e.to === 'dev1').key, label: 'leads' }]).model;
+    assert.deepEqual(mergeOpsFromMermaid(m5, parseCsv('id,parent\ndev1,cto\n')), []);
     // cells a spreadsheet would run as formulas get a leading ' on export, taken off on import
     const fx = boardToCsv({ nodes: [{ id: 'a', label: '=HYPERLINK("x")', shape: 'rect', tags: [], data: { n: '-5', at: '@me' } }], edges: [] }).text;
     assert.ok(fx.includes(`"'=HYPERLINK(""x"")"`) && fx.includes("'-5") && fx.includes("'@me"), fx);
