@@ -117,6 +117,10 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `chat.current` | request | `chat:current` | `src/main/chat/service.js` |
 | `chat.delete` | request | `chat:delete` | `src/main/chat/service.js` |
 | `chat.send` | request | `chat:send` | `src/main/chat/service.js` |
+| `chat.resend` | request | `chat:resend` | `src/main/chat/service.js` |
+| `chat.undoTurn` | request | `chat:undo-turn` | `src/main/chat/service.js` |
+| `chat.skip` | request | `chat:skip` | `src/main/chat/service.js` |
+| `chat.mentions` | request | `chat:mentions` | `src/main/chat/service.js` |
 | `chat.stop` | request | `chat:stop` | `src/main/chat/service.js` |
 | `chat.approve` | request | `chat:approve` | `src/main/chat/service.js` |
 | `chat.onEvent` | event | `chat:event` | — |

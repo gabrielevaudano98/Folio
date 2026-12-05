@@ -1,5 +1,7 @@
 // Folio — the chat agent loop. Pure: the provider, the tool runner and the approval are arguments, so it is tested without a
 // network or Electron (test/chat-agent.test.mjs).
+import { add as addUsage } from './usage.js';
+const SKIPPED = 'The person skipped this step. Do not retry it unless they ask.';
 export const LIMITS = { steps: 24, toolResultChars: 30000, contextChars: 400000 };
 
 const asText = (v) => (typeof v === 'string' ? v : JSON.stringify(v, null, 2) ?? '');
@@ -8,7 +10,7 @@ const clip = (s) => (s.length > LIMITS.toolResultChars ? s.slice(0, LIMITS.toolR
 /** drops the oldest tool results from a copy of the messages until the text fits the budget */
 export function fitContext(messages, budget = LIMITS.contextChars) {
   const shrink = (v) => (typeof v === 'string' && v.length > 500 ? v.slice(0, 200) + ' […older text removed to save space]' : v);
-  const size = (m) => (m.text?.length || 0) + (m.results?.reduce((n, r) => n + r.text.length, 0) || 0) + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
+  const size = (m) => (m.text?.length || 0) + (m.context?.length || 0) + (m.results?.reduce((n, r) => n + r.text.length, 0) || 0) + (m.toolCalls ? JSON.stringify(m.toolCalls).length : 0);
   let total = messages.reduce((n, m) => n + size(m), 0);
   if (total <= budget) return messages;
   const out = messages.map((m) => (m.role === 'tool' ? { ...m, results: m.results.map((r) => ({ ...r })) } : m));
@@ -22,6 +24,10 @@ export function fitContext(messages, budget = LIMITS.contextChars) {
     if (total <= budget) break;
     if (m.role !== 'tool') continue;
     for (const r of m.results) { if (total <= budget) break; const was = r.text.length; r.text = '[older result removed to save space; read it again if needed]'; total -= was - r.text.length; }
+  }
+  for (let i = 0; i < out.length - 1 && total > budget; i++) { // notes attached to older messages: the newest message keeps its notes whole
+    const m = out[i]; if (m.role !== 'user' || (m.context?.length || 0) <= 600) continue;
+    const c = m.context.slice(0, 400) + '\n[…notes attached to this older message were removed to save space; read them again if needed]'; total -= m.context.length - c.length; out[i] = { ...m, context: c };
   }
   for (let i = 0; i < out.length - 1 && total > budget; i++) { // last resort: long older messages from the person or the model keep their start and end
     const m = out[i]; if ((m.role !== 'user' && m.role !== 'assistant') || (m.text?.length || 0) <= 4000) continue;
@@ -52,26 +58,34 @@ export function describe(name, a = {}) {
  */
 export function createAgent(d) {
   const byName = new Map(d.tools.map((t) => [t.name, t]));
+  const skipped = new Set(); // tool calls the person cancelled one by one (Skip on a step that has not started)
   return {
-    /** runs one user turn on a conversation; resolves when the model is done, stopped or failed */
-    async run(conv, userText, { system, signal }) {
-      conv.messages.push({ role: 'user', text: userText });
-      let moves = 0, usage = { input: 0, output: 0 };
+    /** cancels one tool call of the turn that is running and has not started yet (or is waiting for approval) */
+    skip(id) { skipped.add(String(id)); },
+    /** runs one user turn on a conversation; resolves when the model is done, stopped or failed.
+     *  `context`: notes attached to the message, kept beside the text so the window shows only what the person typed */
+    async run(conv, userText, { system, signal, context = '' }) {
+      skipped.clear();
+      conv.messages.push({ role: 'user', text: userText, ...(context ? { context } : {}) });
+      let moves = 0, usage = addUsage();
       const aborted = new Promise((r) => signal?.addEventListener('abort', () => r('abort'), { once: true }));
       try {
         for (let step = 0; step < LIMITS.steps; step++) {
           if (signal?.aborted) break;
           const r = await d.provider({}).stream({ system, messages: fitContext(conv.messages), tools: d.tools, signal, onText: (delta) => d.emit({ type: 'text', delta }) });
-          usage.input += r.usage?.input || 0; usage.output += r.usage?.output || 0;
+          usage = addUsage(usage, r.usage); conv.usage = addUsage(conv.usage, r.usage);
+          const key = d.usageKey?.() || ''; conv.usageBy = { ...conv.usageBy, [key]: addUsage(conv.usageBy?.[key], r.usage) }; // kept per model: each has its own price
           conv.messages.push({ role: 'assistant', text: r.text, toolCalls: r.toolCalls });
           await d.save(conv);
           if (!r.toolCalls.length) { if (r.stop === 'length') d.emit({ type: 'notice', message: 'The answer was cut because it reached the length limit. Ask it to continue.' }); d.emit({ type: 'done', usage }); return; }
           const results = [];
+          if (r.toolCalls.length > 1) for (const c of r.toolCalls) d.emit({ type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args), status: 'queued' }); // so each can be skipped before it starts
           for (const c of r.toolCalls) {
             const res = (text, isError = false) => ({ id: c.id, name: c.name, text: clip(text), isError });
             const base = { type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args) };
             const tool = byName.get(c.name);
-            if (signal?.aborted) { results.push(res('Stopped by the person.', true)); continue; }
+            if (signal?.aborted) { d.emit({ ...base, status: 'denied', detail: 'Stopped' }); results.push(res('Stopped by the person.', true)); continue; } // a queued step must not keep a live Skip button
+            if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
             if (!tool) { d.emit({ ...base, status: 'error', detail: 'Unknown tool' }); results.push(res(`Unknown tool ${c.name}.`, true)); continue; }
             if (c.args?._unparsed) { d.emit({ ...base, status: 'error', detail: 'Bad arguments' }); results.push(res('The arguments were not valid JSON. Call the tool again.', true)); continue; }
             const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites });
@@ -83,6 +97,7 @@ export function createAgent(d) {
               if (answer === 'deny') { d.emit({ ...base, status: 'denied', detail: 'You declined' }); results.push(res('The person declined this step. Do not retry it; ask what they want instead.', true)); continue; }
               if (answer === 'chat' && verdict.remember) conv.grants = { ...conv.grants, overwrites: true };
             }
+            if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
             if (signal?.aborted) { results.push(res('Stopped by the person.', true)); continue; } // Stop may have arrived while the step was being judged
             try {
               d.emit({ ...base, status: 'run' });
