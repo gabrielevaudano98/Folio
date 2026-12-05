@@ -33,6 +33,8 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `mcp-slides.js` | core | Slide-specific MCP tools (objects, motion, links, alt text, notes, design ideas). |
 | `open-guard.js` | core | Which workspace files "Open" may hand to the system (documents and media; never programs, scripts or shortcuts). |
 | `mcp-board-sheet.js` | core | Structured MCP tools for boards (shapes, connectors, layout) and sheets (cells, sheets). |
+| `folio-check.js` | core | `folio check` for CI (run as `node bin/folio.mjs check`): board lint errors, links to missing documents or shapes, exported images older than their board; exit 1 on errors. |
+| `merge-driver.js` | core | The git merge driver for `.board.md` (`folio merge-driver`, `--install` registers it): per-element merge through `mergeBoards`, falling back to `git merge-file` on a real conflict. |
 | `sheets-engine.js` | main | Starts and stops Folio Sheets' data engine (utilityProcess), resolves its paths, allows its methods. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
@@ -63,6 +65,11 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `meeting/notes-engine.js` | main | Starts `llama-server` as a child process for one meeting, asks it for notes, stops it. |
 | `meeting/mic-watch.js` | main (Windows) | Notices when another app holds the microphone (a call) by reading the consent store with `reg query`. |
 | `meeting/threads.js` | core | How many CPU threads the speech model may use (2 to 5). |
+| `meeting/widget.js` | main | The floating meeting controller: a small always-on-top window shown while recording with Folio in the background; created per recording, `widget:*` IPC from its own page only. |
+| `meeting/widget-core.js` | core | Where the controller goes on screen (saved place kept inside a display), how its panel opens, when it shows. |
+| `meeting/widget-preload.cjs` | bridge | The controller page's only door: `window.folioWidget` with the `widget:*` channels. |
+| `meeting/assistant.js` | main | The meeting assistant: one question at a time about the live transcript, streamed from the provider chosen in chat mode (own key); never a local model while recording. |
+| `meeting/assistant-core.js` | core | When the assistant is offered, the ready-made questions, and the request sent (time-ordered lines without echoes, newest 40 000 characters, only the last 5 minutes for “What did I miss?”, transcript marked as data). |
 
 ## MCP bridge — `src/mcp/`
 
@@ -94,6 +101,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `search-core.js` | core | The search window's pure core: query words and quoted phrases, content snippets, ranking and sorts, recent-pages groups, the Date and Created by filters. Shared with the main process. |
 | `search-window.js` | surface | The search window on Ctrl+P: recent pages, title and content results with snippets, filters (folder, Date, Created by), sorts (Best match, Last edited, Created), read-only preview. |
 | `recents.js` | core | Recently opened pages per folder (window storage): one store for the search window and the sidebar's Recent list. |
+| `settings-view.js` | surface | The Settings page ([#159](https://github.com/gabrielevaudano98/folio/issues/159)): a page over the whole window with the categories in the sidebar's place (General, Appearance, Pages and writing, Dates and time, AI, Optional features, About), a search that stays an icon until clicked or typed into and looks across every category with keywords in both languages, the All / Changed filter, Reset per setting and Reset all. Draws controls only; `app.js` applies every change. |
 | `refs-syntax.js` | core | Reference syntax between documents: `[[Doc#part]]`, `{{Doc#part}}`, `![[Doc#part]]`; rename rewriting; unlinked mentions. |
 | `refs.js` | core | Resolves a reference to a value or an embed and fills placeholders in rendered HTML; also imported by `main/mcp-tools.js` for `resolve_ref`. |
 | `chart.js` | core | One chart spec (```` ```chart ````) drawn as SVG in pages, slides and sheets. |
@@ -103,6 +111,10 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, composer and the Settings → AI group. Loaded on demand. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
+| `meeting-core.js` | core | Recording clock without paused time, the one-line state, and the pause/mute gate on audio blocks; shared by the bar and the controller. |
+| `meeting-widget.js` | surface (own window) | The floating meeting controller's page: clock, mute, pause, stop, open Folio. Bundled alone (about 20 KB); strings come translated from the main process. |
+| `meeting-widget.html` | page | The controller's page, strict CSP, copied into `dist/renderer/`. |
+| `meeting-widget.css` | style | The controller's styles, tokens only. |
 | `template-gallery.js` | surface | Template gallery: browse, search, preview, favourites, community templates. |
 | `template-starters.js` | data | The template collection that ships with Folio. |
 
@@ -175,6 +187,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), tree, radial, circle and grid; each returns a centre per shape. |
 | `board-diff.js` | core | What changed between two versions of a board (shapes, connectors, notes, statuses) and a one-line summary; feeds the canvas overlay and `diff_board_versions`. |
 | `board-formats.js` | core | D2, Graphviz DOT and JSON Canvas in and out of board-md (readers in the Mermaid import shape, writers with warnings), format detection, a new board from an import. |
+| `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |

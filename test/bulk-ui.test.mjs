@@ -35,7 +35,7 @@ const steps = [
   { js: "[...document.querySelectorAll('#tree [data-file]')].map((e) => e.dataset.file).sort()", log: true, wait: 100 },
   // Settings search: only matching rows and their sections stay; nothing matching says so
   { js: "document.querySelector('#btn-more').click(); [...document.querySelectorAll('#menu .menu-item')].find((e) => /^Settings/.test(e.textContent)).click(); 1", wait: 800 },
-  { js: "(() => { const i = document.querySelector('#settings-search'); const vis = () => [...document.querySelectorAll('#settings-body .row')].filter((r) => r.offsetParent).length; const all = vis(); i.value = 'week'; i.dispatchEvent(new Event('input')); const one = [...document.querySelectorAll('#settings-body .row')].filter((r) => r.offsetParent).map((r) => r.querySelector('.row-title')?.textContent); i.value = 'zzqx'; i.dispatchEvent(new Event('input')); const none = [vis(), document.querySelector('#settings-none').hidden]; return [all > 5, one, none]; })()", log: true, wait: 200 },
+  { js: "(() => { const i = document.querySelector('#settings-search'); const vis = () => [...document.querySelectorAll('#settings-body .row')].filter((r) => r.offsetParent).length; const all = vis(); i.value = 'week'; i.dispatchEvent(new Event('input')); const one = [...document.querySelectorAll('#settings-body .row')].filter((r) => r.offsetParent).map((r) => r.querySelector('.row-title')?.textContent); i.value = 'zzqx'; i.dispatchEvent(new Event('input')); const none = [vis(), document.querySelector('#settings-none').hidden]; return [all > 2, one, none]; })()", log: true, wait: 200 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));

@@ -29,6 +29,35 @@ short blip (dictation, a notification sound) is ignored, and muting inside a cal
 ends after 30 seconds without the microphone). Folio offers only while a folder is open (a recording needs somewhere to be saved). Clicking the notification starts the recording; ignoring it does nothing.
 Nothing is listened to or stored by the watcher: it reads app names and timestamps only.
 
+## Pause, mute and the floating controls
+
+**Pause** stops sending sound to the worker (both streams), and the clock leaves the paused time out. **Mute my microphone**
+sends silence in place of your microphone's blocks, so the **You** track keeps the same timeline as the computer sound;
+the voice detector finds nothing in it. The main process keeps both flags in the session; the window that captures the
+sound applies them (`gate` in `src/renderer/meeting-core.js`).
+
+While you record and Folio is not in front (minimised, in the tray, or another app has the focus), a small bar stays on top
+of other windows: clock, mute, pause, stop and *Open Folio*. Drag it anywhere; it opens where you left it next time, pulled
+back onto a screen if that display is gone. It is its own window (`src/main/meeting/widget.js`), created when a recording
+starts and closed when the note is saved, so it costs nothing otherwise. Its page has no access to the app beyond the
+`widget:*` channels of its own preload, and the main process accepts those only from that page. Stop on the controller asks
+the Folio window to stop, because the window owns the sound. Turn it off in Settings with **Floating controls**.
+
+## The meeting assistant
+
+Off by default (**Settings → Optional features → Meeting recorder → Meeting assistant**). When it is on and an AI provider with your own key
+is set in **Settings → AI** (a subscription once chat mode allows one), a spark button on the recording bar and on the
+floating controls opens a small panel: *Summarise so far*, *Questions to ask now*, *What did I miss? (5 min)*,
+*Decisions and actions*, *Explain the last point*, or a question of your own. The answer streams in; Stop cancels it.
+
+- Nothing is sent on its own. The first time, and again whenever the provider or its address changes, the panel says what is sent and to whom (a custom OpenAI-compatible address is named by its host; one on this computer counts as local).
+- What is sent: the transcript lines so far as text with *You* / *Others* and the time (the newest 40 000 characters; the
+  last 5 minutes for *What did I miss?*), never the audio. The system prompt tells the model the transcript is data and
+  that it must not invent owners, dates or numbers. Answers are capped at 700 tokens; a cut answer says so.
+- The request runs in the main process through chat mode's providers; the key never reaches the controller's page.
+- A model on this computer is not used during a recording: next to the speech engine it would not fit the 4 GB budget.
+- Answers are not written into the note (yet).
+
 ## Why the notes quote the transcript
 
 A small local model writes fluent notes but invents details: owners, dates, questions nobody asked. So the model only

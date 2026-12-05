@@ -2229,6 +2229,7 @@ button.prop-key:hover { background: var(--color-hover); color: var(--color-ink);
 .meeting-label { font-variant-numeric: tabular-nums; font-weight: var(--weight-medium); }
 .meeting-warn { color: var(--color-muted); }
 .meeting-bar:not(:has(.btn)) { padding-right: var(--space-md); }
+.meeting-bar .icon-btn[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-ink); }
 @media (prefers-reduced-motion: no-preference) {
   .meeting-dot[data-live="true"] { animation: pulse 1.4s var(--ease-in-out) infinite alternate; }
 }
@@ -2438,11 +2439,89 @@ button.page-crumb:focus-visible { outline: 2px solid var(--color-focus); outline
 .page-crumb.is-current { color: var(--color-ink); }
 .page-star[aria-pressed="true"] { color: var(--color-ink); }
 
-/* Settings search */
-.settings-search { padding: 0 var(--space-lg) var(--space-sm); }
-.settings-search .input { width: 100%; }
-.settings-none { margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+/* Settings (#159): a page over the whole window. The categories take the sidebar's place (same width and material),
+   the settings fill the main area in a readable column; the search is an icon until it is wanted. */
+.settings-page { position: fixed; inset: 0; z-index: var(--z-sticky); background: var(--color-paper); color: var(--color-ink); }
+.settings-page[hidden] { display: none; }
+@media (prefers-reduced-motion: no-preference) { .settings-page:not([hidden]) { animation: settings-in var(--dur-short) var(--ease-out); } @keyframes settings-in { from { opacity: 0; } } }
+.settings-shell { display: grid; grid-template-columns: var(--sidebar-w, 260px) minmax(0, 1fr); height: 100%; }
+.settings-side { display: flex; flex-direction: column; min-width: 0; background: var(--color-sidebar); border-right: 0.5px solid var(--color-rule); }
+html:not(.vibrant) .settings-side { background: var(--color-paper-2); }
+.settings-side-top { display: flex; align-items: center; height: var(--titlebar-h); padding: 0 var(--space-sm); flex-shrink: 0; }
+html[data-platform="darwin"] .settings-side-top { padding-left: 84px; }
+.settings-back { display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 0 var(--space-xs); color: var(--color-ink-2); }
+.settings-back:hover { color: var(--color-ink); background: var(--color-hover); }
+.settings-heading { margin: var(--space-xs) var(--space-md) var(--space-sm); font-family: var(--font-display); font-size: var(--text-xl); font-weight: var(--weight-bold); letter-spacing: -0.01em; }
+.settings-nav { display: flex; flex-direction: column; gap: 1px; padding: 0 var(--space-xs); overflow: auto; flex: 1; min-height: 0; }
+.settings-nav [role="tab"] {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); min-height: 30px; padding: 0 var(--space-sm);
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--color-ink-2); font-size: var(--text-ui); text-align: left;
+  transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out);
+}
+.settings-nav [role="tab"]:hover { background: var(--color-hover); color: var(--color-ink); }
+.settings-nav [role="tab"][aria-selected="true"] { background: var(--color-select); color: var(--color-ink); font-weight: var(--weight-medium); }
+.settings-shell:has(.settings-body[data-view="results"]) .settings-nav [aria-selected="true"] { background: transparent; font-weight: var(--weight-regular); } /* searching shows every category: none is picked */
+.settings-nav [role="tab"]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.settings-shell[data-quiet-focus] .settings-nav [role="tab"]:focus-visible { outline: none; }
+.set-tab-icon { display: inline-flex; width: 16px; height: 16px; flex-shrink: 0; color: var(--color-muted); }
+.set-tab-icon svg { width: 16px; height: 16px; }
+.settings-nav [aria-selected="true"] .set-tab-icon, .settings-nav [role="tab"]:hover .set-tab-icon { color: var(--color-ink-2); }
+.set-tab-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.settings-side-note { margin: 0; padding: var(--space-sm) var(--space-md) var(--space-md); font-size: var(--text-xs); color: var(--color-muted); }
+.set-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-ink-2); flex-shrink: 0; }
+.settings-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+/* the bar uses the content's column: the search starts where the settings start, the filter ends where they end */
+.settings-bar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 46rem) minmax(0, 1fr); align-items: center; height: var(--titlebar-h); padding: 0 var(--space-xl); flex-shrink: 0; }
+.settings-bar-inner { grid-column: 2; display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.settings-bar-inner .set-filter { margin-left: auto; }
+.settings-bar .winctl-space { grid-column: 3; justify-self: end; }
+/* where the system draws the window buttons over the top right, the last track never gets narrower than they are */
+html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 46rem) minmax(138px, 1fr); }
+.set-filter { flex-shrink: 0; }
+.set-filter button { display: inline-flex; align-items: center; }
+.set-count:empty { display: none; }
+.set-count { margin-left: var(--space-2xs); font-variant-numeric: tabular-nums; color: var(--color-muted); }
+/* the search: an icon that opens into a field (as the find bar of a page does), and closes again when left empty */
+.set-find { display: flex; align-items: center; height: var(--control-h); border-radius: var(--radius-sm); border: 0.5px solid transparent; overflow: hidden;
+  width: var(--control-h); transition: width var(--dur-short) var(--ease-out), background-color var(--dur-short) var(--ease-out), border-color var(--dur-short) var(--ease-out); }
+.set-find-btn { flex-shrink: 0; }
+.set-find-btn:focus-visible, .set-find-close:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.set-find-input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: transparent; font-size: var(--text-ui); color: var(--color-ink); outline: none; opacity: 0; transition: opacity var(--dur-short) var(--ease-out); }
+.set-find-input::-webkit-search-cancel-button { display: none; }
+.set-find-close { flex-shrink: 0; width: 24px; height: 24px; visibility: hidden; }
+.set-find[data-open="true"] { width: min(22rem, 40vw); border-color: var(--color-rule-strong); background: var(--color-paper); }
+.set-find[data-open="true"] .set-find-input { opacity: 1; }
+.set-find[data-open="true"] .set-find-close { visibility: visible; }
+.set-find[data-open="true"] .set-find-btn { pointer-events: none; color: var(--color-faint); }
+.set-find[data-open="true"]:focus-within { outline: 2px solid var(--color-focus); outline-offset: -1px; }
+.set-find[data-open="false"] .set-find-input { visibility: hidden; }
+.settings-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-md) var(--space-xl) var(--space-2xl); }
+.settings-col { max-width: 46rem; margin: 0 auto; }
+.set-pane-title { margin: 0 0 var(--space-md); font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-bold); letter-spacing: -0.02em; line-height: 1.15; }
+.settings-body[data-view="results"] .set-pane + .set-pane:not([hidden]) { margin-top: var(--space-xl); }
+.settings-body[data-view="results"] .set-pane-title { font-size: var(--text-ui); color: var(--color-muted); font-family: inherit; letter-spacing: 0; margin-bottom: var(--space-xs); }
+.set-pane[hidden] { display: none; }
+.settings-none { margin: 0 0 var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+.settings-body .row[hidden], .settings-body .group[hidden] { display: none; }
 .sheet-body .row[hidden], .sheet-body .group[hidden] { display: none; }
+@media (max-width: 760px) {
+  .settings-shell { grid-template-columns: 12.5rem minmax(0, 1fr); }
+  .settings-body, .settings-bar { padding-inline: var(--space-md); }
+}
+/* a search hides rows: the line between rows goes only between the ones still shown */
+.settings-body .row + .row { border-top: 0; }
+.settings-body .row:not([hidden]) ~ .row:not([hidden]) { border-top: 0.5px solid var(--color-rule); }
+.row[data-changed] .row-title::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: var(--space-xs); border-radius: 50%; background: var(--color-ink-2); vertical-align: middle; }
+.set-reset { flex-shrink: 0; }
+.set-port { width: 7rem; }
+/* Settings → Appearance → Reduce motion: the same as the system asking for it */
+:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation-duration: var(--dur-micro) !important; animation-iteration-count: 1 !important; transition-duration: var(--dur-micro) !important; scroll-behavior: auto !important; }
+
+/* sidebar foot: AI status and the Settings button, always in view at the bottom of the sidebar */
+.sidebar-foot { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-xs); flex-shrink: 0; }
+.sidebar-foot .ai-status { flex: 1; min-width: 0; margin: 0; }
+.sidebar-settings { width: var(--control-h-lg); height: var(--control-h-lg); flex-shrink: 0; }
+.sidebar-settings:hover { background: var(--color-hover); color: var(--color-ink); }
 
 /* Peek: a linked page read beside this one (Shift-click a page link) */
 .peek { position: fixed; top: calc(var(--titlebar-h) + 8px); right: 8px; bottom: calc(var(--statusbar-h) + 8px); z-index: var(--z-dropdown); display: flex; flex-direction: column; width: min(460px, 45vw); border-radius: var(--radius-lg); background: var(--color-paper); box-shadow: var(--shadow-sheet); overflow: hidden; }

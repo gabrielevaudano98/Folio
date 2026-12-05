@@ -141,11 +141,15 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `meeting.start` | request | `meeting:start` | `src/main/meeting/service.js` |
 | `meeting.stop` | request | `meeting:stop` | `src/main/meeting/service.js` |
 | `meeting.status` | request | `meeting:status` | `src/main/meeting/service.js` |
+| `meeting.control` | request | `meeting:control` | `src/main/meeting/service.js` |
+| `meeting.openAssistant` | request | `meeting:assistant-open` | `src/main/main.js` |
 | `meeting.recover` | request | `meeting:recover` | `src/main/meeting/service.js` |
 | `meeting.discard` | request | `meeting:discard` | `src/main/meeting/service.js` |
 | `meeting.onState` | event | `meeting:state` | — |
 | `meeting.onSegment` | event | `meeting:segment` | — |
 | `meeting.onStopRequest` | event | `meeting:stop-request` | — |
 | `meeting.onAutoStart` | event | `meeting:auto-start` | — |
+| `meeting.onCommand` | event | `meeting:command` | — |
+| `meeting.onAssistant` | event | `meeting:assistant` | — |
 
 Handled but not exposed by name in the preload (used through a generic helper or by the menu): `app:close-ready`, `history:usage`, `assets:reveal`.

@@ -30,7 +30,7 @@ const steps = [
   log("!document.querySelector('#btn-record').hidden"), // the one-click button is there once the recorder is on and its model is downloaded
   { js: "document.querySelector('dialog[open]')?.close();1", wait: 300 },
   { js: "const b=document.querySelector('#btn-record');b.click();b.click();1", wait: 800 }, // one click starts (no question about the title); a second at once changes nothing
-  waitFor("document.querySelector('.meeting-bar [data-meeting-stop]')", 90000),
+  waitFor("document.querySelector('.meeting-bar [data-meeting-stop]:not([hidden])')", 90000),
   log("document.querySelector('.meeting-bar').textContent"),
   log("document.querySelector('#btn-record').dataset.recording + '|' + !!document.querySelector('#sheet-prompt[open]')"),
   { js: '1', wait: wavMs + 5000 }, // the fake microphone plays the whole wav through the page, as real audio would

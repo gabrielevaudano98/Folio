@@ -31,6 +31,8 @@ import { exportFolder } from './folder-export.js';
 import { pageIconOf } from '../renderer/page-icon-of.js';
 import { mayOpenWithSystem } from './open-guard.js';
 import { createFeatures } from './meeting/service.js';
+import { createWidget, ASSISTANT_STRINGS } from './meeting/widget.js';
+import { createAssistant } from './meeting/assistant.js';
 import { createSheetsEngine } from './sheets-engine.js';
 import { createUpdater } from './updater.js';
 import { createChat } from './chat/service.js';
@@ -64,9 +66,15 @@ const defaults = {
   lineWidth: 72, spellcheck: true, smartTypography: true, mcpEnabled: true, mcpPort: 47321, allowWrite: true, remoteImages: false,
   token: crypto.randomBytes(24).toString('hex'), showOutline: true, sidebar: true,
   language: 'en', dateStyle: 'relative', weekStart: 'auto', lockedPages: {}, reminderStates: {}, remindersSeen: {}, favorites: {}, pageFont: '', pageSmallText: false, pageFullWidth: false, autoUpdate: false,
+  keepRunning: false, openAtLogin: false, pageBacklinks: 'count', uiScale: 1, motion: 'system',
   templateGallery: 'https://raw.githubusercontent.com/gabrielevaudano98/folio/main/community/templates/index.json',
 };
 let settings = { ...defaults };
+// what Settings can put back with Reset: the person's choices only (never the token, folders, tabs or per-workspace state)
+const RESETTABLE = ['language', 'keepRunning', 'openAtLogin', 'autoUpdate', 'theme', 'uiScale', 'motion', 'fontSize', 'lineWidth', 'pageFont', 'pageSmallText', 'pageFullWidth',
+  'spellcheck', 'smartTypography', 'pageBacklinks', 'remoteImages', 'dateStyle', 'weekStart', 'mcpEnabled', 'allowWrite', 'mcpPort'];
+/** Settings → Appearance → Interface size: the whole window's zoom, kept within 80–150 % */
+const uiScale = () => { const n = Number(settings.uiScale); return Number.isFinite(n) ? Math.min(1.5, Math.max(0.8, n)) : 1; };
 try { settings = { ...defaults, ...JSON.parse(fss.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
 // settings change often (every tab switch records the last file), so writes are batched and done off the main thread;
 // quitting writes any pending change at once. It holds the MCP token (0600) and is atomic, so a crash cannot leave it half written.
@@ -106,6 +114,7 @@ const guardAsset = (rel) => { if (isAssetPath(rel)) throw new Error('The .asset 
 /* history must never get in the way of saving */
 const keep = async (rel, text, o) => { try { if (settings.workspace && !/(^|\/)\.folio\//.test(rel)) return await history.snapshot(rel, text, o); } catch (e) { console.error('history', e.message); return false; } return null; }; // false: it could not be stored (null: nothing new to store)
 let win = null;
+let widget = null, lastPhase = 'idle'; // the floating meeting controller (src/main/meeting/widget.js), shown while recording with Folio in the background
 let chat = null; // chat mode (src/main/chat), created once the MCP backend exists
 const liveWin = () => !!win && !win.isDestroyed() && !win.webContents.isDestroyed();
 /* reminders (D1, X13): fired while Folio is open, and the ones missed while it was closed announced at the next start;
@@ -173,7 +182,11 @@ function createWindow() {
     },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('did-finish-load', () => { if (liveWin()) win.webContents.setZoomFactor(uiScale()); });
   win.once('ready-to-show', () => win.show());
+  widget?.watch(win);
+  // the window owns a recording's sound: closing it (Keep running keeps the app alive) saves the recording
+  win.on('closed', () => { if (features.active()) features.stop(); });
   // mouse and trackpad back/forward: Windows app commands, macOS swipes
   win.on('app-command', (_e, c) => { if (c === 'browser-backward') win.webContents.send('menu:command', 'nav-back'); else if (c === 'browser-forward') win.webContents.send('menu:command', 'nav-forward'); });
   win.on('swipe', (_e, dir) => { if (dir === 'left') win.webContents.send('menu:command', 'nav-back'); else if (dir === 'right') win.webContents.send('menu:command', 'nav-forward'); });
@@ -281,24 +294,37 @@ const h = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => {
 h('app:init', () => ({
   settings: { ...settings, token: undefined }, platform: process.platform,
   dark: nativeTheme.shouldUseDarkColors, accent: accent(), version: app.getVersion(),
-  mcp: mcpStatus(),
+  mcp: mcpStatus(), defaults: Object.fromEntries(RESETTABLE.map((k) => [k, defaults[k]])),
 }));
 h('settings:set', async (patch) => {
   const before = { ...settings };
   const { token: _t, features: _f, ...rest } = patch || {}; // the token and optional features have their own channels
   Object.assign(settings, rest);
   if ('theme' in patch) nativeTheme.themeSource = settings.theme;
-  if ('language' in patch) { setLocale(settings.language); buildMenu(); }
+  if ('language' in patch) { setLocale(settings.language); buildMenu(); widget?.retheme(); }
   if ('keepRunning' in patch || 'openAtLogin' in patch || 'language' in patch) background.apply(settings);
+  if ('uiScale' in patch && liveWin()) win.webContents.setZoomFactor(uiScale());
   saveSettings();
   if (patch.mcpEnabled !== undefined || patch.mcpPort !== before.mcpPort) await restartMcp();
   return { ...settings, token: undefined };
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
 const features = createFeatures({ app, net, utilityProcess, MessageChannelMain, h, getWin: () => win, settings, saveSettings, notes, workerPath: path.join(__dirname, 'meeting-asr.cjs'),
+  onState: (st) => { widget?.update(st); if ((st?.phase || 'idle') !== lastPhase) { lastPhase = st?.phase || 'idle'; notifyAssistant(); } }, // the bar's Ask button follows the recording too
+  assistantStatus: () => meetingAssistant.status(), onAssistantChange: () => notifyAssistant(),
   // Windows only: a notification when another app starts using the microphone, and the registry query that finds it
   notify: ({ title, body, onClick }) => { if (!Notification.isSupported()) return; const n = new Notification({ title, body, silent: true }); n.on('click', onClick); n.show(); },
   execReg: process.platform === 'win32' ? (args) => new Promise((res, rej) => execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'reg.exe'), args, { windowsHide: true, timeout: 5000, maxBuffer: 1 << 20 }, (e, out) => (e ? rej(e) : res(out)))) : null });
+// the meeting assistant: a question about the live transcript, answered by the provider chosen for chat mode (own key)
+const meetingAssistant = createAssistant({ ai: () => chat, recorder: () => features.recorder(), segments: () => features.segments(),
+  emit: (ev) => widget?.answer(ev), ack: (id) => features.acknowledgeAssistant(id) });
+/** the assistant's switch, the AI provider or its key changed: the recording bar and the floating controller follow at once */
+const notifyAssistant = () => meetingAssistant.status().then((st) => { widget?.send('widget:assistant', st); if (liveWin()) win.webContents.send('meeting:assistant', st); }, () => {});
+widget = createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getWin: () => (liveWin() ? win : null), settings, saveSettings,
+  preloadPath: path.join(__dirname, 'widget-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'meeting-widget.html'),
+  onControl: (patch) => features.control(patch), onCommand: (cmd) => (cmd === 'stop' ? features.requestStop() : false),
+  assistant: meetingAssistant, strings: ASSISTANT_STRINGS });
+h('meeting:assistant-open', async () => ((await meetingAssistant.status()).available ? widget.openPanel() : false));
 // updates from GitHub releases: a check at startup and every six hours (Settings → Updates switches it off)
 const updater = createUpdater({ app, shell, h, getWin: () => win, settings, saveSettings, autoUpdater: electronUpdater.autoUpdater });
 // Folio Sheets' data engine: imports, exports, queries, scripts, Python, what-if (src/sheets/engine/worker.js)
@@ -605,9 +631,10 @@ h('export:html', async (rel, html) => {
   await fs.writeFile(r.filePath, html, 'utf8'); shell.showItemInFolder(r.filePath); return r.filePath;
 });
 h('export:binary', async (rel, ext, bytes) => {
-  if (!/^[a-z0-9]{1,8}$/i.test(ext || '')) throw new Error('Unsupported file type.');
+  // one extension (excalidraw) or a double one whose last part the save dialog filters by (drawio.svg)
+  if (!/^[a-z0-9]{1,10}(\.[a-z0-9]{1,4})?$/i.test(ext || '')) throw new Error('Unsupported file type.');
   const base = rel.split('/').pop().replace(/(\.(slides|board|sheet))?\.\w+$/, '');
-  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, `${base}.${ext}`) } : await dialog.showSaveDialog(win, { defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, `${base}.${ext}`) } : await dialog.showSaveDialog(win, { defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext.split('.').pop()] }] });
   if (r.canceled) return null;
   await fs.writeFile(r.filePath, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
 });
@@ -730,6 +757,7 @@ const appBackend = {
 const chatLocal = createLocal({ installer: features.installer, h, settings, saveSettings, dir: () => app.getPath('userData') });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
+  onConfig: () => notifyAssistant(),
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'),
   mkdir: async (rel) => { guardAsset(rel); await fs.mkdir(notes.resolve(rel, { notRoot: true }), { recursive: true }); },
@@ -978,7 +1006,7 @@ app.whenReady().then(async () => {
   updater.schedule();
   const argFile = process.argv.slice(app.isPackaged ? 1 : 2).find((a) => !a.startsWith('-') && fss.existsSync(a));
   if (win && (pendingOpen || argFile)) win.webContents.once('did-finish-load', () => openPath(pendingOpen || argFile));
-  app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
+  app.on('activate', () => { if (!liveWin()) createWindow(); }); // the floating meeting controller is a window too, but not the app's
 });
 app.on('window-all-closed', () => { if (quitsOnLastClose(settings, isMac)) app.quit(); }); // Keep running for reminders: Folio stays in the tray
 app.on('before-quit', (e) => { if (quitAgreed()) return; e.preventDefault(); quitPending = true; win.webContents.send('app:before-close'); });

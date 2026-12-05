@@ -3,6 +3,7 @@
   "version": "1.7.0",
   "description": "A Markdown editor your AI assistants can read and edit through MCP.",
   "main": "dist/main.mjs",
+  "bin": { "folio": "bin/folio.mjs" },
   "scripts": {
     "build": "node build.mjs",
     "start": "node build.mjs && electron .",
