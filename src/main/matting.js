@@ -3,9 +3,12 @@
 // The window sends the picture as model input and gets a mask back; it saves the new picture with fs:save-image, so the
 // original is never changed and every path still goes through assets.js and notes.resolve.
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { COMPONENTS } from './features/catalog.js';
 
 export const MATTING_IDS = ['onnx-runtime-web', 'u2netp-matting'];
+/** files the engine opens, relative to each component's folder: the installer's check cannot see inside an unpacked archive */
+const NEEDED = { 'onnx-runtime-web': ['ort/dist/ort.wasm.min.js', 'ort/dist/ort-wasm-simd-threaded.mjs', 'ort/dist/ort-wasm-simd-threaded.wasm'], 'u2netp-matting': ['u2netp.onnx'] };
 const IDLE_MS = 60_000, CALL_MS = 120_000, SIZE = 320;
 
 export function createMatting({ installer, h, utilityProcess, workerPath, send = () => {}, env = process.env, idleMs = IDLE_MS, callMs = CALL_MS, components = COMPONENTS }) {
@@ -35,15 +38,18 @@ export function createMatting({ installer, h, utilityProcess, workerPath, send =
   /** what the confirmation dialog shows: names, licences, sizes, and where the files come from */
   async function state() {
     const st = await installer.statuses(MATTING_IDS);
-    const parts = MATTING_IDS.map((id) => {
+    const parts = await Promise.all(MATTING_IDS.map(async (id) => {
       const c = components[id], f = c.files[0];
-      return { id, name: c.name, license: c.license, licenseUrl: c.licenseUrl, url: f.url, sha256: f.sha256, bytes: f.bytes, state: st[id].state, done: st[id].done };
-    });
+      let state = st[id].state;
+      if (state === 'ready') for (const n of NEEDED[id]) if (!(await fs.stat(path.join(installer.pathOf(id), ...n.split('/'))).then((x) => x.isFile(), () => false))) state = 'corrupt'; // missing file: offer the download again
+      return { id, name: c.name, license: c.license, licenseUrl: c.licenseUrl, url: f.url, sha256: f.sha256, bytes: f.bytes, state, done: st[id].done };
+    }));
     return { ready: parts.every((p) => p.state === 'ready'), bytes: parts.reduce((n, p) => n + p.bytes, 0), parts };
   }
   /** consent is the person's explicit yes: the app never fetches the model on its own */
   async function install(consent) {
     if (consent !== true) throw new Error('Confirm the download first.');
+    for (const part of (await state()).parts) if (part.state === 'corrupt') await installer.uninstall(part.id); // a damaged install is downloaded again, not trusted
     try { await installer.install(MATTING_IDS); } catch (e) { if (!e.cancelled) throw e; }
     stop(); send('matting:progress', {});
     return state();

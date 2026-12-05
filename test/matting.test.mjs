@@ -36,7 +36,7 @@ function tar(entries) {
 
 const root = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-matting-'));
 const model = crypto.randomBytes(5000);
-const rt = tar([{ name: 'package/package.json', data: '{}' }, { name: 'package/dist/ort.wasm.min.js', data: 'x' }, { name: 'package/dist/ort.min.js.map', data: 'no' }]);
+const rt = tar([{ name: 'package/package.json', data: '{}' }, { name: 'package/dist/ort.wasm.min.js', data: 'x' }, { name: 'package/dist/ort-wasm-simd-threaded.mjs', data: 'm' }, { name: 'package/dist/ort-wasm-simd-threaded.wasm', data: 'w' }, { name: 'package/dist/ort.min.js.map', data: 'no' }]);
 const comps = {
   'onnx-runtime-web': { ...COMPONENTS['onnx-runtime-web'], files: [{ ...COMPONENTS['onnx-runtime-web'].files[0], url: 'https://test.invalid/rt.tgz', sha256: sha(rt), bytes: rt.length }] },
   'u2netp-matting': { ...COMPONENTS['u2netp-matting'], files: [{ ...COMPONENTS['u2netp-matting'].files[0], url: 'https://test.invalid/m.onnx', sha256: sha(model), bytes: model.length }] },
@@ -66,6 +66,9 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
   assert.ok((await fs.stat(path.join(installer.pathOf('onnx-runtime-web'), 'ort', 'dist', 'ort.wasm.min.js'))).isFile());
   await assert.rejects(fs.stat(path.join(installer.pathOf('onnx-runtime-web'), 'ort', 'dist', 'ort.min.js.map')), 'unneeded files are not written');
   assert.equal((await fs.readFile(path.join(installer.pathOf('u2netp-matting'), 'u2netp.onnx'))).equals(model), true);
+  const gone = path.join(installer.pathOf('onnx-runtime-web'), 'ort', 'dist', 'ort-wasm-simd-threaded.wasm');
+  await fs.rm(gone); assert.equal((await handlers['matting:state']()).ready, false, 'an unpacked file the engine needs is missing: not ready');
+  const n0 = fetched.length; assert.equal((await handlers['matting:install'](true)).ready, true); assert.ok(fetched.length > n0, 'a damaged install is downloaded again');
   console.log('  ✓ with consent both parts download, verify and unpack through the shared installer');
 }
 {
