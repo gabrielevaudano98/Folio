@@ -34,9 +34,9 @@ export function createChatStore(getRoot) {
       return out.sort((a, b) => b.updated - a.updated);
     },
     async remove(id) {
-      plain(getRoot()); const u = path.join(dir(), 'undo'); const ul = await fs.lstat(u).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); // only "not there" counts as absent
+      const r = getRoot(); plain(r); const u = path.join(dirOf(r), 'undo'); // the root is read once: every path below belongs to the same folder const ul = await fs.lstat(u).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); // only "not there" counts as absent
       if (ul && !ul.isDirectory()) throw new Error('The undo folder is a link, so Folio will not delete inside it.'); // checked before anything is removed
-      await fs.rm(file(id), { force: true }); await fs.rm(path.join(u, id + '.json'), { force: true });
+      await fs.rm(file(id, r), { force: true }); await fs.rm(path.join(u, id + '.json'), { force: true });
     },
   };
 }
