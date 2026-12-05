@@ -708,7 +708,8 @@ h('export:slides', async (rel, html, opts = {}) => {
   const W = int(opts.width, 64, 4096, 1280), H = int(opts.height, 64, 4096, 720), count = int(opts.count, 1, Infinity, 1);
   if (count > MAX) throw new Error(`This deck shows ${count} slides; pictures and GIFs export at most ${MAX}. Hide some slides or export to PDF.`);
   const gif = opts.format === 'gif';
-  const stem = rel.replace(/(\.slides)?\.\w+$/, '').split('/').pop() || 'Slides';
+  // the name comes from the deck's own file, checked against the open folder (a name like ..\x cannot leave the chosen folder)
+  const stem = path.basename(notes.resolve(String(rel ?? ''))).replace(/(\.slides)?\.\w+$/, '') || 'Slides';
   const dev = !app.isPackaged && process.env.FOLIO_EXPORT_DIR;
   let target;
   if (gif) {

@@ -33,7 +33,7 @@ a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14
 ## Next: v1.2 Editors (open after 1.5; the name is historical)
 
 - Slides: screen recording,
-  screenshots and 3D [#94](https://github.com/gabrielevaudano98/folio/issues/94), video/GIF/image export [#97](https://github.com/gabrielevaudano98/folio/issues/97).
+  screenshots and 3D [#94](https://github.com/gabrielevaudano98/folio/issues/94), video export [#97](https://github.com/gabrielevaudano98/folio/issues/97) (PNG per slide and animated GIF are done; MP4/WebM waits for the consented video tools).
 - Boards: the board upgrade [#107](https://github.com/gabrielevaudano98/folio/issues/107) (MVP [#108](https://github.com/gabrielevaudano98/folio/issues/108) for 1.8: layout section, minimal diffs, op batches for assistants, Mermaid); connector waypoints [#11](https://github.com/gabrielevaudano98/folio/issues/11) (in the format and drawn; dragging them on the canvas comes later), sequence diagrams [#12](https://github.com/gabrielevaudano98/folio/issues/12), images and pen [#13](https://github.com/gabrielevaudano98/folio/issues/13).
 - Charts: more types and axis titles [#17](https://github.com/gabrielevaudano98/folio/issues/17) — done: donut, combo with a secondary axis, axis titles,
   value labels, the same as native PowerPoint charts.

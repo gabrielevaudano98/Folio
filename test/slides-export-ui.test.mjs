@@ -19,6 +19,7 @@ const steps = [
   { js: "window.__folioRun('export-png');1", wait: 5000 },
   { js: "window.__folioRun('export-gif');1", wait: 6000 },
   { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Other.md\"]').click(); 1", wait: 6000 },
+  { js: "Promise.all(['../x.slides.md', '..\\\\x.slides.md'].map((p) => window.folio.exportSlides(p, '<section class=slide></section>', { format: 'png', count: 1 }).then((r) => 'ok ' + r, (e) => 'refused')))", log: true, wait: 3000 },
   { js: "window.folio.exportSlides('Deck.slides.md', '<p></p>', { format: 'png', count: 501 }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 500 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
@@ -32,7 +33,12 @@ child.on('close', () => {
   const logs = log.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nslides export (pictures, GIF)');
   assert.deepEqual(logs.at(-1), [], log.slice(-3000));
-  assert.match(logs[0], /shows 501 slides; pictures and GIFs export at most 500/, 'a deck over the limit is refused, not cut short');
+  assert.equal(logs[0][0], 'refused', 'a path outside the open folder is refused');
+  assert(logs[0][1] === 'refused' || path.dirname(logs[0][1].slice(3)) === out, `a backslash name stays inside the chosen folder: ${logs[0][1]}`);
+  assert.deepEqual(fs.readdirSync(tmp).sort(), ['out', 'steps.json', 'ud', 'ws'], 'nothing written next to the chosen folder');
+  for (const d of fs.readdirSync(out)) if (d.startsWith('..')) fs.rmSync(path.join(out, d), { recursive: true });
+  console.log('  ✓ the file name goes through the open-folder check: ../x is refused and ..\\x stays inside the chosen folder');
+  assert.match(logs[1], /shows 501 slides; pictures and GIFs export at most 500/, 'a deck over the limit is refused, not cut short');
   assert.deepEqual(fs.readdirSync(out).sort(), ['Deck slides', 'Deck slides 2', 'Deck slides 3', 'Deck.gif'], log.slice(-3000));
   const pngs = fs.readdirSync(path.join(out, 'Deck slides')).sort(); assert.deepEqual(pngs, ['Deck 01.png', 'Deck 02.png', 'Deck 03.png']);
   const colour = pngs.map((f) => { const p = PNG.sync.read(fs.readFileSync(path.join(out, 'Deck slides', f))); const at = (4 * (p.width * 5 + 5)); return [p.width, p.height, p.data[at], p.data[at + 1], p.data[at + 2]]; });
