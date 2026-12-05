@@ -189,7 +189,15 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
     else if (n.implicit) continue;
     // member lines too, when the import has them (a class or ER diagram, a board)
-    else { const body = n.body && JSON.stringify(n.body) !== JSON.stringify(h.body || []); if (body || h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}) }); }
+    else {
+      const body = n.body && JSON.stringify(n.body) !== JSON.stringify(h.body || []);
+      // data the import carries (a CSV row's columns): changed keys are set; a column it owns (dataKeys) left empty is
+      // cleared, and data it knows nothing about (a status set on the board) stays
+      const dk = n.data ? [...new Set([...Object.keys(n.data), ...Object.keys(h.data || {})])].filter((k) => (n.data[k] ?? null) !== (h.data?.[k] ?? null) && (k in n.data || n.dataKeys?.includes(k))) : [];
+      const data = dk.length ? Object.fromEntries(dk.map((k) => [k, n.data[k] ?? null])) : null;
+      const tags = n.tags && JSON.stringify(n.tags) !== JSON.stringify(h.tags || []);
+      if (body || data || tags || h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}), ...(data ? { data } : {}), ...(tags ? { tags: n.tags } : {}) });
+    }
   }
   const sig = (e) => `${e.from} ${e.to}`;
   const pool = new Map(); for (const e of model.edges) (pool.get(sig(e)) || pool.set(sig(e), []).get(sig(e))).push(e);
@@ -219,7 +227,7 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   // a board that was empty takes the flowchart's direction: its shapes are laid out that way (and pinned) in the same
   // batch, since the board's own direction is a front-matter setting the canvas does not rewrite. On a board that has
   // shapes, new ones are placed by the board's own direction.
-  if (!model.nodes.length && ops.length && parsed.direction && parsed.nodes.every((n) => n.x == null)) ops.push({ op: 'layout', dir: parsed.direction });
+  if (!model.nodes.length && ops.length && parsed.direction && parsed.nodes.every((n) => n.x == null)) ops.push({ op: 'layout', dir: parsed.direction, ...(parsed.engine ? { engine: parsed.engine } : {}) });
   return ops;
 }
 

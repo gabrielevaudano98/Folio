@@ -1544,6 +1544,46 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     for (const part of ['a_b = softwareSystem "A"', 'a_b_2 = softwareSystem "B"', 'a_b -> a_b_2', 'c = softwareSystem "C"', 'app = softwareSystem "App"', 'u -> app', 'k = container "K"', 'kk = component "KK"', 'kkk = softwareSystem "KKK"']) assert.ok(sz.text.includes(part), `${part} in\n${sz.text}`);
     assert.ok(!/[\w]-[\w]* = /.test(sz.text)); assert.equal(sz.warnings.filter((w) => /top level|no container around|no software system/.test(w)).length, 3, sz.warnings.join('\n'));
   }
+  {
+    // CSV/TSV: one row per shape, re-imported by id (no duplicates; a changed row touches only its line); SQL DDL ⇄ ER
+    const { parseCsv, boardToCsv, parseSql, boardToSql, parseCsvRows } = await import('../src/renderer/board-data.js');
+    const { boardFromImport, detectDiagram } = await import('../src/renderer/board-formats.js');
+    const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+    const { applyOps } = await import('../src/renderer/board-ops.js');
+    assert.deepEqual(parseCsvRows('a,b\n"x, ""y""",2\r\n"multi\nline",3\n').rows, [['a', 'b'], ['x, "y"', '2'], ['multi\nline', '3']]);
+    const csv = 'id,name,parent,team,kind\nceo,Ada,,Board,\ncto,Bob,ceo,Tech,\ndev1,Cy,cto,Tech,ellipse\ndev2,Di,cto,Tech,blob\n';
+    const p1 = parseCsv(csv);
+    assert.deepEqual(p1.nodes.map((n) => [n.id, n.label, n.shape, n.data.team]), [['ceo', 'Ada', 'rect', 'Board'], ['cto', 'Bob', 'rect', 'Tech'], ['dev1', 'Cy', 'ellipse', 'Tech'], ['dev2', 'Di', 'rect', 'Tech']]);
+    assert.deepEqual(p1.edges.map((e) => [e.from, e.to]), [['ceo', 'cto'], ['cto', 'dev1'], ['cto', 'dev2']]); assert.equal(p1.engine, 'tree');
+    assert.ok(p1.report.some((r) => /blob/.test(r.text)));
+    const b1 = boardFromImport(p1, { title: 'Org' }).text, m1 = loadBoard(b1).model;
+    assert.ok(m1.nodes.every((n) => n.x != null), 'laid out as a tree');
+    // the same CSV again: nothing to do; one changed cell: one line changes
+    assert.deepEqual(mergeOpsFromMermaid(m1, parseCsv(csv)), []);
+    const ops = mergeOpsFromMermaid(m1, parseCsv(csv.replace('dev2,Di,cto,Tech', 'dev2,Di,cto,Ops')));
+    assert.deepEqual(ops, [{ op: 'update', id: 'dev2', data: { team: 'Ops' } }]);
+    const d1 = parseBoardDoc(b1), b2 = writeBoardDoc(d1, applyOps(boardModel(d1), ops).model);
+    const changed = b2.split('\n').filter((l, i) => l !== b1.split('\n')[i]); assert.equal(changed.length, 1, changed.join('\n')); assert.match(changed[0], /^dev2: .*team: Ops/);
+    // CSV out and back: same shapes, data and tree
+    const back = parseCsv(boardToCsv(m1).text);
+    assert.deepEqual(back.nodes.map((n) => [n.id, n.label, n.data.team]), p1.nodes.map((n) => [n.id, n.label, n.data.team])); assert.deepEqual(back.edges.map((e) => [e.from, e.to]), p1.edges.map((e) => [e.from, e.to]));
+    assert.equal(parseCsv('name\tteam\nAda\tX\n').nodes[0].data.team, 'X', 'TSV, and the first column is the identity');
+    // SQL DDL → ER and back
+    const ddl = '-- shop\nCREATE TABLE customer (\n  id uuid PRIMARY KEY,\n  email text NOT NULL UNIQUE\n);\nCREATE TABLE "order" (\n  id serial,\n  customer_id uuid NOT NULL REFERENCES customer(id),\n  total numeric(10, 2),\n  PRIMARY KEY (id),\n  CHECK (total >= 0)\n);\nCREATE TABLE line (order_id int, sku text);\nALTER TABLE line ADD CONSTRAINT fk FOREIGN KEY (order_id) REFERENCES "order" (id);\n';
+    assert.equal(detectDiagram(ddl), 'sql');
+    const sq = parseSql(ddl);
+    assert.deepEqual(sq.nodes.map((n) => [n.id, n.body]), [['customer', ['id: uuid PK', 'email: text UK']], ['order', ['id: serial PK', 'customer_id: uuid FK', 'total: numeric(10, 2)']], ['line', ['order_id: int FK', 'sku: text']]]);
+    assert.deepEqual(sq.edges.map((e) => [e.from, e.to, e.label]), [['order', 'customer', 'customer_id → id'], ['line', 'order', 'order_id → id']]);
+    assert.ok(sq.report.some((r) => /constraint other than a key/.test(r.reason)));
+    const er = loadBoard(boardFromImport(sq, { title: 'Shop' }).text).model;
+    const out = boardToSql(er).text;
+    for (const part of ['CREATE TABLE customer (\n  id uuid,\n  email text UNIQUE,\n  PRIMARY KEY (id)\n);', 'FOREIGN KEY (customer_id) REFERENCES customer (id)', 'CREATE TABLE "order"', 'FOREIGN KEY (order_id) REFERENCES "order" (id)']) assert.ok(out.includes(part), `${part} in\n${out}`);
+    const again = parseSql(out);
+    const byId = (xs) => [...xs].sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+    assert.deepEqual(byId(again.nodes.map((n) => [n.id, n.body])), byId(sq.nodes.map((n) => [n.id, n.body])), 'DDL out and back');
+    assert.deepEqual(byId(again.edges.map((e) => [e.from, e.to])), byId(sq.edges.map((e) => [e.from, e.to])));
+  }
+  ok('board-md v1: CSV/TSV import by identity column (re-import updates one line, a parent column is a tree) and export; SQL DDL to ER tables and back');
   ok('board-md v1: named views in the front matter (by tag, container, kind or id, with exclusions) round-trip and filter the board');
   ok('board-md v1: Mermaid class, ER, state and sequence diagrams import as board code (members, attributes, start and end states, lifelines and messages) and round-trip');
   // images carry their board

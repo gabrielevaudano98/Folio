@@ -11,7 +11,8 @@ import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, 
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
-const FORMAT_READERS = { d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
+import { parseCsv, boardToCsv, parseSql, boardToSql } from './board-data.js';
+const FORMAT_READERS = { csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -718,8 +719,8 @@ export function mountBoard(host, ctx) {
     const s = e.dataTransfer.getData('text/x-folio-shape');
     if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
     // a diagram file from another tool merges by id, as a paste does
-    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|excalidraw|canvas|d2|dot|gv|mmd)$/i.test(x.name));
-    if (dia) { e.preventDefault(); const t = await dia.text(); const fmt = detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
+    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|excalidraw|canvas|d2|dot|gv|mmd|csv|tsv|sql)$/i.test(x.name));
+    if (dia) { e.preventDefault(); const t = await dia.text(); const fmt = /\.(csv|tsv)$/i.test(dia.name) ? 'csv' : /\.sql$/i.test(dia.name) ? 'sql' : detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
     const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png|jpe?g|gif|webp|avif)$/i.test(x.name));
     if (!f) return;
     e.preventDefault();
@@ -1035,6 +1036,8 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
+    { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
+    { label: tr('board.export-file', { format: 'SQL (.sql)' }), run: () => exportFile('sql', boardToSql, 'SQL') },
   ]);
   function showView(name) { activeView = name; sel = new Set(); render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }
   function copyAs(writer, name) {

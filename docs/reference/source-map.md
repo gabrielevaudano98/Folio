@@ -199,6 +199,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
+| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |

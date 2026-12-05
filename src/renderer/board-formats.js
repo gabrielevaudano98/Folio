@@ -425,7 +425,7 @@ export function skipDotComments(t) {
   }
 }
 
-/** which format a pasted or given text is in: excalidraw, canvas, drawio, svg, mermaid, dot, d2 (or null for plain prose) */
+/** which format a pasted or given text is in: excalidraw, canvas, drawio, svg, mermaid, dot, sql, d2 (or null for plain prose) */
 export function detectDiagram(text) {
   const t = String(text || '').trim();
   if (!t) return null;
@@ -439,6 +439,8 @@ export function detectDiagram(text) {
   }
   if (/^\s*(%%[^\n]*\n\s*)*((flowchart|graph)(\s+(LR|RL|TB|TD|BT))?\s*(;|\n|$)|((classDiagram|stateDiagram)(-v2)?|erDiagram|sequenceDiagram)\s*(;|\n|$))/i.test(t)) return 'mermaid';
   if (/^(strict\s+)?(di)?graph\b[^{\n]*\{/i.test(t.slice(skipDotComments(t)))) return 'dot';
+  // SQL DDL: a CREATE TABLE statement, after any comments
+  if (/^(\s*(--[^\n]*|\/\*[\s\S]*?\*\/))*\s*create\s+(or\s+replace\s+)?(temp(orary)?\s+)?table\s/i.test(t)) return 'sql';
   // D2: a connection between names, or a key with a block, on a line of its own
   if (/^\s*[^\s#{}:][^\n:{}]*\s(<->|->|<-|--)\s[^\n]+$/m.test(t) || /^\s*direction:\s*(right|down|left|up)\s*$/m.test(t)) return 'd2';
   return null;
