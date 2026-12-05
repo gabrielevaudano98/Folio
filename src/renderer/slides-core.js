@@ -20,6 +20,7 @@ export const LAYOUTS = [
 export const THEMES = [['folio', 'Folio'], ['graphite', 'Graphite'], ['paper', 'Paper']];
 /** slide sizes: name → [width, height] in px */
 import { parseAnim } from './slides-motion.js';
+import { enteringIds } from './slides-targets.js';
 import { spanPlugin, effectCss, columnsCss } from './slides-span.js';
 export const SIZES = { '16:9': [1280, 720], '4:3': [960, 720], '1:1': [1080, 1080], '9:16': [720, 1280], '16:10': [1280, 800], A4: [1123, 794], 'A4-portrait': [794, 1123] };
 /** theme tokens a deck (or its template) may set in front matter, and the CSS variable each one drives */
@@ -73,7 +74,7 @@ md.core.ruler.push('folio_flow_index', (state) => {
 });
 /** how many list items of a slide build one by one: its flow text and its own boxes and shapes (masters never build) */
 /** ids of the objects (and 'body', the slide text) whose first animation is an entrance: their incremental items appear with them, not one per click */
-export function enteringIds(anims = []) { const first = new Map(); for (const a of anims || []) if (!first.has(a.target)) first.set(a.target, a); return new Set([...first].filter(([, a]) => a.kind === 'entrance').map(([t]) => t)); }
+export { enteringIds }; // lives in slides-targets.js so the video export's small page does not load the whole engine
 export function fragmentCount(s) {
   if (!s || s.master) return 0;
   const enters = enteringIds(s.animations);
