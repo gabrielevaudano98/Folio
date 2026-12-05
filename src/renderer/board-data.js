@@ -1,30 +1,47 @@
 // Folio — boards from data and back: CSV/TSV (one row per shape, an identity column so a re-import updates and never
 // duplicates, a parent column for org charts and trees) and SQL DDL (CREATE TABLE → ER tables and foreign keys, and
 // back). Imports return what every importer returns ({ direction, nodes, edges, report }), merged by id like Mermaid.
-import { SHAPES, CONTAINERS } from './board-core.js';
+import { SHAPES } from './board-core.js';
+import { NODE_STYLE_KEYS } from './board-doc.js';
 
 const mid = (raw) => { const s = String(raw ?? '').trim(); const m = /^[A-Za-z_][\w-]*$/.test(s) ? s : 'n_' + s.replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
 
 /* ---------- CSV / TSV ---------- */
-/** RFC 4180 rows: quotes protect separators, line breaks and doubled quotes; the separator is a comma, tab or ; */
+/** the separator a header line uses: the comma, tab or ; it has most of outside quotes (a comma when none) */
+function csvSeparator(src) {
+  const n = { ',': 0, '\t': 0, ';': 0 }; let q = false;
+  for (const ch of src) { if (ch === '"') q = !q; else if (!q && (ch === '\n' || ch === '\r')) break; else if (!q && ch in n) n[ch]++; }
+  return [',', '\t', ';'].reduce((a, b) => (n[b] > n[a] ? b : a));
+}
+/**
+ * RFC 4180 rows: quotes protect separators, line breaks and doubled quotes; the separator is a comma, tab or ;. A
+ * quoted cell keeps its text exactly; an unquoted one loses the spaces around it.
+ */
 export function parseCsvRows(text) {
   const src = String(text).replace(/^﻿/, '');
-  const first = src.split(/\r?\n/, 1)[0] || '';
-  const sep = [',', '\t', ';'].map((c) => [c, first.split(c).length]).sort((a, b) => b[1] - a[1])[0][0];
-  const rows = []; let row = [], cell = '', q = false;
+  const sep = csvSeparator(src);
+  const rows = []; let row = [], cell = '', q = false, quoted = false;
+  const end = () => { row.push(quoted ? cell : cell.trim()); cell = ''; quoted = false; };
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
     if (q) { if (ch === '"') { if (src[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; continue; }
-    if (ch === '"' && cell === '') q = true;
-    else if (ch === sep) { row.push(cell); cell = ''; }
-    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && src[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
-    else cell += ch;
+    if (ch === '"' && !quoted && cell.trim() === '') { q = true; quoted = true; cell = ''; }
+    else if (ch === sep) end();
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && src[i + 1] === '\n') i++; end(); rows.push(row); row = []; }
+    // spaces after a closing quote are not part of the cell
+    else if (!(quoted && /\s/.test(ch))) cell += ch;
   }
-  if (cell !== '' || row.length) { row.push(cell); rows.push(row); }
+  if (cell !== '' || quoted || row.length) { end(); rows.push(row); }
   return { rows: rows.filter((r) => r.some((c) => c.trim() !== '')), sep };
 }
 
 const COLS = { id: ['id', 'key', 'identifier'], label: ['label', 'name', 'title'], kind: ['kind', 'shape', 'type'], parent: ['parent', 'manager', 'reports to', 'reports_to', 'parent id', 'parent_id'], in: ['in', 'group', 'container', 'lane'], tags: ['tags', 'tag'] };
+// header names (as data keys) that would be read back as one of the columns above
+const STRUCTURAL = new Set(Object.values(COLS).flat().map((h) => h.replace(/[^\w-]/g, '_')));
+// a spreadsheet runs a cell that starts with = + - @ (or a tab or return) as a formula: the export writes a ' before
+// it, and the import takes that ' off again
+const FORMULA = /^[=+\-@\t\r]/;
+const unformula = (v) => (/^'[=+\-@\t\r]/.test(v) ? v.slice(1) : v);
 
 /**
  * A board from CSV or TSV: one row per shape. Columns by header (any case): id (else the first column) is the
@@ -33,14 +50,41 @@ const COLS = { id: ['id', 'key', 'identifier'], label: ['label', 'name', 'title'
  */
 export function parseCsv(text) {
   const report = [], nodes = [], edges = [];
-  const { rows } = parseCsvRows(text);
+  const rows = parseCsvRows(text).rows.map((r) => r.map(unformula));
   if (rows.length < 2) return { direction: 'TB', nodes, edges, report: [{ line: 1, text: '', reason: 'a header row and at least one row are needed' }] };
   const head = rows[0].map((h) => h.trim());
   const col = (k) => head.findIndex((h) => COLS[k].includes(h.toLowerCase()));
   const c = { id: col('id'), label: col('label'), kind: col('kind'), parent: col('parent'), in: col('in'), tags: col('tags') };
   if (c.id < 0) { c.id = 0; report.push({ line: 1, text: head[0], reason: `no id column; “${head[0]}” is the identity` }); }
   const used = new Set(Object.values(c).filter((i) => i >= 0));
-  const dataKeys = head.filter((h, i) => !used.has(i) && h).map((h) => h.replace(/[^\w-]/g, '_'));
+  // data columns: each header made a data key (letters, digits, _ and -, not starting with a digit), at most 50
+  // a header named like a style key (fill, color, …) would be read back as style, and one named like a column Folio
+  // knows (a second `name`) as that column: both are written data_<name>, and reported
+  const dkey = (h) => {
+    const k0 = h.replace(/[^\w-]/g, '_'), k = /^[A-Za-z_]/.test(k0) ? k0 : '_' + k0;
+    if (!NODE_STYLE_KEYS.has(k) && !STRUCTURAL.has(k.toLowerCase())) return k;
+    report.push({ line: 1, text: h, reason: `a data column named like a ${NODE_STYLE_KEYS.has(k) ? 'style key' : 'column Folio reads'}; written as data_${k}` });
+    return 'data_' + k;
+  };
+  let dcols = head.map((h, i) => [i, h]).filter(([i, h]) => !used.has(i) && h);
+  if (dcols.length > 50) { report.push({ line: 1, text: dcols.slice(50).map(([, h]) => h).join(', ').slice(0, 80), reason: 'a shape holds at most 50 data keys; these columns are left out' }); dcols = dcols.slice(0, 50); }
+  const dataKeys = dcols.map(([, h]) => dkey(h));
+  // a value a data field cannot hold as written ({ } ; or a line break) is written with ( ) , and spaces, and reported
+  const dval = (v, line, k) => {
+    if (!/[{};\r\n]/.test(v)) return v;
+    const w = v.replace(/\r?\n|\r/g, ' ').replace(/;/g, ',').replace(/\{/g, '(').replace(/\}/g, ')');
+    report.push({ line, text: k, reason: `the value has { } ; or a line break; written as “${w.slice(0, 40)}”` });
+    return w;
+  };
+  // labels keep line breaks; a backslash or carriage return cannot be in one, and they are at most 2000 characters
+  const dlabel = (v, line) => {
+    let w = v.replace(/\r\n?/g, '\n');
+    if (w.includes('\\')) { w = w.replace(/\\/g, '/'); report.push({ line, text: v.slice(0, 40), reason: 'a label cannot hold a backslash; written as /' }); }
+    if (w.length > 2000) { w = w.slice(0, 2000); report.push({ line, text: v.slice(0, 40), reason: 'a label is at most 2000 characters; cut' }); }
+    return w;
+  };
+  // a column the file does not have leaves what the board has (a merge does not touch it); present but empty clears it
+  const absent = [['kind', 'shape'], ['label', 'label'], ['in', 'parent'], ['tags', 'tags']].filter(([k]) => c[k] < 0).map(([, f]) => f);
   const seen = new Map(), groups = new Set();
   rows.slice(1).forEach((r, k) => {
     const line = k + 2, raw = (r[c.id] ?? '').trim();
@@ -52,12 +96,15 @@ export function parseCsv(text) {
     let kind = c.kind >= 0 ? (r[c.kind] || '').trim().toLowerCase() : '';
     if (kind && !SHAPES.includes(kind)) { report.push({ line, text: kind, reason: 'not a shape kind; drawn as a rectangle' }); kind = ''; }
     const data = {};
-    head.forEach((h, i) => { if (!used.has(i) && h && (r[i] ?? '').trim() !== '') data[h.replace(/[^\w-]/g, '_')] = r[i].trim(); });
+    dcols.forEach(([i], j) => { const v = r[i] ?? ''; if (v.trim() !== '') data[dataKeys[j]] = dval(v, line, dataKeys[j]); });
     const inC = c.in >= 0 ? (r[c.in] || '').trim() : '';
-    const n = { id, shape: kind || 'rect', label: c.label >= 0 && (r[c.label] || '').trim() ? r[c.label].trim() : raw, parent: inC ? mid(inC) : null, line, data, dataKeys, tags: c.tags >= 0 ? (r[c.tags] || '').split(/[\s;]+/).map((t) => t.replace(/^#/, '')).filter((t) => /^[\w-]+$/.test(t)) : [] };
+    const lab = c.label >= 0 ? r[c.label] || '' : '';
+    const n = { id, shape: kind || 'rect', label: lab.trim() ? dlabel(lab, line) : raw, parent: inC ? mid(inC) : null, line, data, dataKeys, tags: c.tags >= 0 ? (r[c.tags] || '').split(/[\s;]+/).map((t) => t.replace(/^#/, '')).filter((t) => /^[\w-]+$/.test(t)) : [], ...(absent.length ? { absent } : {}) };
     if (inC) groups.add(inC);
-    nodes.push(n);
     const p = c.parent >= 0 ? (r[c.parent] || '').trim() : '';
+    // with a parent column, the row's parent arrow is the one it names (or none): a merge replaces an older one
+    if (c.parent >= 0) n.treeParent = p ? mid(p) : null;
+    nodes.push(n);
     if (p) edges.push({ from: mid(p), to: id, op: '->', label: '', line });
   });
   // containers named in the in column and not rows of their own
@@ -67,15 +114,22 @@ export function parseCsv(text) {
   return { direction: 'TB', engine: c.parent >= 0 ? 'tree' : undefined, nodes, edges, report };
 }
 
-const csvCell = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+const csvCell = (v) => { let s = String(v ?? ''); if (FORMULA.test(s)) s = "'" + s; return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 /** CSV from a board: id, label, kind, in, tags and one column per data key; a tree of plain arrows gives a parent column */
 export function boardToCsv(model) {
   const warnings = [];
   const incoming = new Map(); for (const e of model.edges) (incoming.get(e.to) || incoming.set(e.to, []).get(e.to)).push(e);
-  const tree = model.edges.length > 0 && model.edges.every((e) => e.op === '->' && !e.label) && [...incoming.values()].every((l) => l.length === 1);
-  if (model.edges.length && !tree) warnings.push('connectors are not carried over (only a tree of plain arrows becomes a parent column)');
-  const keys = [...new Set(model.nodes.flatMap((n) => Object.keys(n.data || {})))].filter((k) => !['id', 'label', 'kind', 'in', 'tags', 'parent'].includes(k.toLowerCase()));
-  const head = ['id', 'label', 'kind', 'in', ...(tree ? ['parent'] : []), 'tags', ...keys];
+  const oneParent = model.edges.length > 0 && model.edges.every((e) => e.op === '->' && !e.label) && [...incoming.values()].every((l) => l.length === 1);
+  // following parents up from any shape must end at a root, or the arrows are a loop and not a tree
+  const loop = oneParent && model.nodes.some((n) => { const seen = new Set(); for (let id = n.id; id != null; id = incoming.get(id)?.[0].from) { if (seen.has(id)) return true; seen.add(id); } return false; });
+  const tree = oneParent && !loop;
+  if (loop) warnings.push('the arrows go round in a loop, so they are not a parent column; connectors are not carried over');
+  else if (model.edges.length && !tree) warnings.push('connectors are not carried over (only a tree of plain arrows becomes a parent column)');
+  const keys = [...new Set(model.nodes.flatMap((n) => Object.keys(n.data || {})))];
+  // a data key named like a column Folio reads (name, type, parent, …) would come back as that column: data_<key>
+  const clash = keys.filter((k) => STRUCTURAL.has(k.toLowerCase()));
+  if (clash.length) warnings.push(`data ${clash.join(', ')} written as ${clash.map((k) => 'data_' + k).join(', ')} (named like columns Folio reads)`);
+  const head = ['id', 'label', 'kind', 'in', ...(tree ? ['parent'] : []), 'tags', ...keys.map((k) => (STRUCTURAL.has(k.toLowerCase()) ? 'data_' + k : k))];
   const rows = model.nodes.map((n) => [n.id, n.label, n.shape, n.parent || '', ...(tree ? [incoming.get(n.id)?.[0].from || ''] : []), (n.tags || []).join(' '), ...keys.map((k) => n.data?.[k] ?? '')]);
   if (model.nodes.some((n) => n.x != null && !n.auto)) warnings.push('positions and styles are not carried over');
   if (model.nodes.some((n) => n.body?.length)) warnings.push('member lines are not carried over');
@@ -83,11 +137,19 @@ export function boardToCsv(model) {
 }
 
 /* ---------- SQL DDL ---------- */
-const unquote = (s) => String(s).trim().replace(/^[`"[]|[`"\]]$/g, '');
-const tableName = (s) => unquote(String(s).trim().split('.').pop());
+// an SQL name: "quoted" (with "" for a quote), `quoted`, [quoted] or plain; ID allows a schema in front
+const QN = '(?:"(?:[^"]|"")*"|`[^`]*`|\\[[^\\]]*\\]|[\\w$]+)';
+const ID = `${QN}(?:\\s*\\.\\s*${QN})*`;
+const unquote = (s) => { const t = String(s).trim(); return /^".*"$/s.test(t) ? t.slice(1, -1).replace(/""/g, '"') : /^(`.*`|\[.*\])$/s.test(t) ? t.slice(1, -1) : t; };
+const tableName = (s) => { const parts = String(s).trim().match(new RegExp(QN, 'g')) || ['']; return unquote(parts[parts.length - 1]); };
+// a column name in a member line: quoted when it is not a plain name, so boardToSql reads it back
+const memberName = (s) => (/^[\w$]+$/.test(s) ? s : `"${s.replace(/"/g, '""')}"`);
 /** split on commas outside parentheses and quotes */
 const splitTop = (s) => { const out = []; let d = 0, q = null, cur = ''; for (const ch of s) { if (q) { if (ch === q) q = null; cur += ch; continue; } if (ch === "'" || ch === '"' || ch === '`') q = ch; if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur); return out.map((x) => x.trim()); };
-const cols = (s) => s.split(',').map(unquote);
+const cols = (s) => splitTop(s).map(unquote);
+const FK_RE = new RegExp(`^(?:constraint\\s+${QN}\\s+)?foreign\\s+key\\s*\\(([^)]*)\\)\\s*references\\s+(${ID})\\s*(?:\\(([^)]*)\\))?`, 'i');
+const REF_RE = new RegExp(`\\breferences\\s+(${ID})\\s*(?:\\(([^)]*)\\))?`, 'i');
+const COL_RE = new RegExp(`^(${QN})\\s+(.+)$`, 's');
 
 /**
  * ER tables from SQL DDL: CREATE TABLE (columns, PRIMARY KEY, FOREIGN KEY … REFERENCES, inline REFERENCES, UNIQUE) and
@@ -98,12 +160,13 @@ export function parseSql(text) {
   const report = [], tables = new Map(), edges = [];
   const src = String(text).replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' ')).replace(/--[^\n]*/g, '');
   const lineAt = (i) => src.slice(0, i).split('\n').length;
-  const fk = (from, fromCols, to, toCols, line) => { edges.push({ from: mid(from), to: mid(to), op: '->', label: `${fromCols.join(', ')} → ${toCols.length ? toCols.join(', ') : 'key'}`, line, fk: { cols: fromCols, refCols: toCols } }); };
-  const re = /\bcreate\s+(?:or\s+replace\s+)?(?:temporary\s+|temp\s+)?table\s+(?:if\s+not\s+exists\s+)?([`"[\]\w.]+)\s*\(/gi;
+  const fk = (from, fromCols, to, toCols, line) => { edges.push({ from: mid(from), to: mid(to), op: '->', label: `${fromCols.join(', ')} → ${toCols.length ? toCols.join(', ') : 'key'}`, line, names: [from, to] }); };
+  const re = new RegExp(`\\bcreate\\s+(?:or\\s+replace\\s+)?(?:temporary\\s+|temp\\s+)?table\\s+(?:if\\s+not\\s+exists\\s+)?(${ID})\\s*\\(`, 'gi');
   let m;
   while ((m = re.exec(src))) {
-    // the body runs to the parenthesis that closes the one opened
-    let d = 1, i = re.lastIndex; for (; i < src.length && d; i++) { if (src[i] === '(') d++; else if (src[i] === ')') d--; }
+    // the body runs to the parenthesis that closes the one opened ('strings' and "quoted names" do not count)
+    let d = 1, i = re.lastIndex, q = null;
+    for (; i < src.length && d; i++) { const ch = src[i]; if (q) { if (ch === q) q = null; } else if (ch === "'" || ch === '"' || ch === '`') q = ch; else if (ch === '(') d++; else if (ch === ')') d--; }
     const name = tableName(m[1]), line = lineAt(m.index), body = src.slice(re.lastIndex, i - 1);
     const t = { id: mid(name), name, cols: [], pk: new Set(), fks: new Set(), uq: new Set(), line };
     if (tables.has(t.id)) report.push({ line, text: name, reason: 'this table is created twice; the later one is used' });
@@ -111,16 +174,20 @@ export function parseSql(text) {
     for (const part of splitTop(body)) {
       let mm;
       if ((mm = /^(?:constraint\s+\S+\s+)?primary\s+key\s*\(([^)]*)\)/i.exec(part))) { cols(mm[1]).forEach((c) => t.pk.add(c)); continue; }
-      if ((mm = /^(?:constraint\s+\S+\s+)?foreign\s+key\s*\(([^)]*)\)\s*references\s+([`"[\]\w.]+)\s*(?:\(([^)]*)\))?/i.exec(part))) { const fc = cols(mm[1]); fc.forEach((c) => t.fks.add(c)); fk(name, fc, tableName(mm[2]), mm[3] ? cols(mm[3]) : [], line); continue; }
-      if ((mm = /^(?:constraint\s+\S+\s+)?unique\s*(?:key\s*)?(?:\w+\s*)?\(([^)]*)\)/i.exec(part))) { const uc = cols(mm[1]); if (uc.length === 1) t.uq.add(uc[0]); continue; }
+      if ((mm = FK_RE.exec(part))) { const fc = cols(mm[1]); fc.forEach((c) => t.fks.add(c)); fk(name, fc, tableName(mm[2]), mm[3] ? cols(mm[3]) : [], line); continue; }
+      if ((mm = /^(?:constraint\s+\S+\s+)?unique\s*(?:key\s*)?(?:\w+\s*)?\(([^)]*)\)/i.exec(part))) {
+        const uc = cols(mm[1]);
+        if (uc.length === 1) t.uq.add(uc[0]); else report.push({ line, text: part.slice(0, 60), reason: `a UNIQUE key over several columns (${uc.join(', ')}) is not drawn` });
+        continue;
+      }
       if (/^(constraint|check|index|key|exclude)\b/i.test(part)) { report.push({ line, text: part.slice(0, 60), reason: 'a constraint other than a key is not drawn' }); continue; }
-      if ((mm = /^([`"[\]\w]+)\s+(.+)$/s.exec(part))) {
+      if ((mm = COL_RE.exec(part))) {
         const cname = unquote(mm[1]); let rest = mm[2].replace(/\s+/g, ' ').trim();
         const type = (/^([\w]+(?:\s+(?:varying|precision|without time zone|with time zone))?(?:\s*\([^)]*\))?(?:\[\])?)/i.exec(rest) || [rest.split(' ')[0]])[0].replace(/\s+/g, ' ');
         rest = rest.slice(type.length);
         if (/\bprimary\s+key\b/i.test(rest)) t.pk.add(cname);
         if (/\bunique\b/i.test(rest)) t.uq.add(cname);
-        const r = /\breferences\s+([`"[\]\w.]+)\s*(?:\(([^)]*)\))?/i.exec(rest);
+        const r = REF_RE.exec(rest);
         if (r) { t.fks.add(cname); fk(name, [cname], tableName(r[1]), r[2] ? cols(r[2]) : [], line); }
         t.cols.push({ name: cname, type });
         continue;
@@ -128,16 +195,23 @@ export function parseSql(text) {
       report.push({ line, text: part.slice(0, 60), reason: 'not understood' });
     }
   }
-  const alter = /\balter\s+table\s+(?:only\s+)?([`"[\]\w.]+)\s+add\s+(?:constraint\s+\S+\s+)?foreign\s+key\s*\(([^)]*)\)\s*references\s+([`"[\]\w.]+)\s*(?:\(([^)]*)\))?/gi;
+  const alter = new RegExp(`\\balter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?(${ID})\\s+add\\s+(?:constraint\\s+${QN}\\s+)?foreign\\s+key\\s*\\(([^)]*)\\)\\s*references\\s+(${ID})\\s*(?:\\(([^)]*)\\))?`, 'gi');
   while ((m = alter.exec(src))) { const t = tables.get(mid(tableName(m[1]))); const fc = cols(m[2]); if (t) fc.forEach((c) => t.fks.add(c)); fk(tableName(m[1]), fc, tableName(m[3]), m[4] ? cols(m[4]) : [], lineAt(m.index)); }
-  const nodes = [...tables.values()].map((t) => ({ id: t.id, shape: 'table', label: t.name, parent: null, line: t.line, body: t.cols.map((c) => `${c.name}: ${c.type}${[t.pk.has(c.name) ? 'PK' : '', t.fks.has(c.name) ? 'FK' : '', t.uq.has(c.name) && !t.pk.has(c.name) ? 'UK' : ''].filter(Boolean).map((f) => ' ' + f).join('')}`) }));
-  for (const e of edges) if (!tables.has(e.to)) { report.push({ line: e.line, text: e.to, reason: 'references a table this DDL does not create; drawn as an empty table' }); if (!nodes.some((n) => n.id === e.to)) nodes.push({ id: e.to, shape: 'table', label: e.to, parent: null, line: e.line, body: [], implicit: true }); }
-  if (!tables.size) report.push({ line: 1, text: '', reason: 'no CREATE TABLE found' });
-  return { direction: 'LR', nodes, edges: edges.map(({ fk: _f, ...e }) => e), report };
+  const nodes = [...tables.values()].map((t) => ({ id: t.id, shape: 'table', label: t.name, parent: null, line: t.line, body: t.cols.map((c) => `${memberName(c.name)}: ${c.type}${[t.pk.has(c.name) ? 'PK' : '', t.fks.has(c.name) ? 'FK' : '', t.uq.has(c.name) && !t.pk.has(c.name) ? 'UK' : ''].filter(Boolean).map((f) => ' ' + f).join('')}`) }));
+  // a table a foreign key names at either end (an ALTER TABLE can name both) that this DDL does not create: empty
+  for (const e of edges) {
+    [[e.from, e.names[0]], [e.to, e.names[1]]].forEach(([id, label]) => {
+      if (tables.has(id) || nodes.some((n) => n.id === id)) return;
+      report.push({ line: e.line, text: label, reason: 'a foreign key names a table this DDL does not create; drawn as an empty table' });
+      nodes.push({ id, shape: 'table', label, parent: null, line: e.line, body: [], implicit: true });
+    });
+  }
+  if (!tables.size && !edges.length) report.push({ line: 1, text: '', reason: 'no CREATE TABLE found' });
+  return { direction: 'LR', nodes, edges: edges.map(({ names: _n, ...e }) => e), report };
 }
 
 // reserved words a table or column is often named after: quoted like any other name that is not a plain identifier
-const SQL_RESERVED = new Set('all and as asc by case check column constraint create default desc distinct drop else end for foreign from grant group having in index insert into is join key like limit not null offset on or order primary references select table then to union unique update user using values when where with'.split(' '));
+const SQL_RESERVED = new Set('all and as asc between by case check column constraint create default desc distinct drop else end for foreign from grant group having in index insert into is join key like limit not null offset on or order primary references select table then to union unique update user using values when where with'.split(' '));
 const sqlId = (s) => (/^[A-Za-z_][\w]*$/.test(s) && !SQL_RESERVED.has(s.toLowerCase()) ? s : `"${String(s).replace(/"/g, '""')}"`);
 /**
  * SQL DDL from a board's tables: each `table` (or `class`) shape a CREATE TABLE from its member lines (`name: type
@@ -152,10 +226,10 @@ export function boardToSql(model) {
     const colsOf = [];
     for (const raw of t.body || []) {
       const l = raw.trim(); if (!l || l === '--') continue;
-      const m = /^([\w"]+)\s*:?\s+([^\s].*?)?\s*((?:\b(?:PK|FK|UK)\b[\s,]*)*)$/i.exec(l);
+      const m = /^("(?:[^"]|"")*"|[\w$]+)\s*:?\s+([^\s].*?)?\s*((?:\b(?:PK|FK|UK)\b[\s,]*)*)$/i.exec(l);
       if (!m) { warnings.push(`${t.id}: “${l}” is not a column (name: type)`); continue; }
       const flags = (m[3] || '').toUpperCase().split(/[\s,]+/).filter(Boolean);
-      colsOf.push({ name: m[1].replace(/"/g, ''), type: (m[2] || 'text').trim() || 'text', pk: flags.includes('PK'), uk: flags.includes('UK') });
+      colsOf.push({ name: unquote(m[1]), type: (m[2] || 'text').trim() || 'text', pk: flags.includes('PK'), uk: flags.includes('UK') });
     }
     if (!colsOf.length) warnings.push(`${t.id} has no columns; written with an id column`);
     info.set(t.id, { t, cols: colsOf.length ? colsOf : [{ name: 'id', type: 'integer', pk: true }] });
@@ -164,10 +238,13 @@ export function boardToSql(model) {
   for (const e of model.edges) {
     const a = info.get(e.from), b = info.get(e.to);
     if (!a || !b) continue;
-    const want = String(e.label || '').split(/\s*(?:→|->)\s*/)[0].split(/\s*,\s*/).filter(Boolean);
-    const fc = want.filter((c) => a.cols.some((x) => x.name === c));
-    const pk = b.cols.filter((c) => c.pk).map((c) => c.name);
-    if (fc.length && pk.length === fc.length) (fks.get(e.from) || fks.set(e.from, []).get(e.from)).push({ cols: fc, to: b.t.label || b.t.id, refCols: pk });
+    // `cols → refcols` names both ends; without columns of the second table (or `→ key`), its primary key
+    const [lhs, rhs = ''] = String(e.label || '').split(/\s*(?:→|->)\s*/);
+    const list = (s) => s.split(/\s*,\s*/).filter(Boolean);
+    const fc = list(lhs).filter((c) => a.cols.some((x) => x.name === c));
+    const named = list(rhs).filter((c) => b.cols.some((x) => x.name === c));
+    const ref = named.length && named.length === list(rhs).length ? named : b.cols.filter((c) => c.pk).map((c) => c.name);
+    if (fc.length && fc.length === list(lhs).length && ref.length === fc.length) (fks.get(e.from) || fks.set(e.from, []).get(e.from)).push({ cols: fc, to: b.t.label || b.t.id, refCols: ref });
     else (fks.get(e.from) || fks.set(e.from, []).get(e.from)).push({ comment: `-- ${a.t.label || a.t.id} relates to ${b.t.label || b.t.id}${e.label ? ` (${e.label})` : ''}` });
   }
   for (const { t, cols: cs } of info.values()) {
@@ -179,6 +256,6 @@ export function boardToSql(model) {
     out.push(`CREATE TABLE ${sqlId(t.label || t.id)} (\n${lines.join(',\n')}\n);`, ...mine.filter((x) => x.comment).map((x) => x.comment));
   }
   if (!tables.length) warnings.push('the board has no table shapes');
-  if (model.nodes.some((n) => n.shape !== 'table' && !CONTAINERS.includes(n.shape))) warnings.push('shapes other than tables are not carried over');
+  if (model.nodes.some((n) => n.shape !== 'table')) warnings.push('shapes other than tables (containers too) are not carried over');
   return { text: out.join('\n\n') + (out.length ? '\n' : ''), warnings };
 }

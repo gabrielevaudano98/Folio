@@ -720,13 +720,16 @@ export function mountBoard(host, ctx) {
     if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
     // a diagram file from another tool merges by id, as a paste does
     const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|excalidraw|canvas|d2|dot|gv|mmd|csv|tsv|sql)$/i.test(x.name));
-    if (dia) { e.preventDefault(); const t = await dia.text(); const fmt = /\.(csv|tsv)$/i.test(dia.name) ? 'csv' : /\.sql$/i.test(dia.name) ? 'sql' : detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
+    // the file is read after the drop: if another board is shown by then, it is not merged into that one
+    const key = tabKey;
+    if (dia) { e.preventDefault(); const t = await dia.text(); if (tabKey !== key) return; const fmt = /\.(csv|tsv)$/i.test(dia.name) ? 'csv' : /\.sql$/i.test(dia.name) ? 'sql' : detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
     const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png|jpe?g|gif|webp|avif)$/i.test(x.name));
     if (!f) return;
     e.preventDefault();
     // an image that carries a board merges that board; a .drawio.svg its draw.io diagram; any other picture is placed
     const svgText = /\.svg$/i.test(f.name) ? await f.text() : null;
     const src = svgText != null ? sourceFromSvg(svgText) : /\.png$/i.test(f.name) ? pngText(new Uint8Array(await f.arrayBuffer()), PNG_KEY) : null;
+    if (tabKey !== key) return;
     if (src) return importBoardText(src);
     if (svgText != null && detectDiagram(svgText) === 'drawio') return importDiagram('drawio', svgText);
     placeImage(f, toModel(e));
@@ -991,7 +994,10 @@ export function mountBoard(host, ctx) {
   async function importDiagram(fmt, source) {
     const [read, name] = FORMAT_READERS[fmt];
     // draw.io pages may be compressed, so its reader is async; the others answer at once
+    const key = tabKey;
     let parsed; try { parsed = await read(source); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
+    // the board shown changed while a draw.io file was being read: it is not merged into the other board
+    if (tabKey !== key) return;
     const empty = !model.nodes.length;
     const ops = mergeOpsFromMermaid(model, parsed);
     if (ops.length && !run(ops)) return;
