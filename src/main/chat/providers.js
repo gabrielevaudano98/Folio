@@ -151,7 +151,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
 /**
  * OpenAI's Responses API as the ChatGPT-plan route wants it: stateless (store:false), streamed, the history sent in `input`,
  * the system prompt as `instructions`, no max_output_tokens, function tools inside one namespace. A stream counts as an answer
- * only after response.completed; failed, incomplete and cut streams are errors.
+ * only after response.completed; failed, incomplete and cut streams are errors (an incomplete answer is never kept).
  */
 function responses({ key, fetchImpl, baseUrl, model }) {
   const host = baseUrl || PROVIDERS['openai-plan'].host;
@@ -177,7 +177,7 @@ function responses({ key, fetchImpl, baseUrl, model }) {
       const body = { model, store: false, stream: true, instructions: system, input: toWire(messages),
         ...(tools?.length ? { tools: [{ type: 'namespace', name: PLAN_NAMESPACE, description: 'Tools for reading and changing the notes in the open folder', tools: tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: schemaOf(t) })) }] } : {}) };
       const res = await post(fetchImpl, `${host}/responses`, { authorization: `Bearer ${key}` }, body, signal, key);
-      let text = '', completed = false, stop = 'end', usage = {}; const calls = new Map(); // by output index
+      let text = '', completed = false; const stop = 'end'; let usage = {}; const calls = new Map(); // by output index
       for await (const ev of sse(res, signal)) {
         if (ev.type === 'response.output_text.delta' && typeof ev.delta === 'string') { text += ev.delta; onText?.(ev.delta); }
         else if (ev.type === 'response.output_item.added' && ev.item?.type === 'function_call') calls.set(ev.output_index ?? calls.size, { id: ev.item.call_id, name: ev.item.name, json: ev.item.arguments || '' });
@@ -186,7 +186,7 @@ function responses({ key, fetchImpl, baseUrl, model }) {
         else if (ev.type === 'response.completed') {
           completed = true; const u = ev.response?.usage || {}; const c = u.input_tokens_details?.cached_tokens || 0;
           usage = { input: Math.max(0, (u.input_tokens || 0) - c), output: u.output_tokens, ...(c ? { cacheRead: c } : {}) };
-        } else if (ev.type === 'response.incomplete') { completed = true; stop = 'length'; }
+        } else if (ev.type === 'response.incomplete') throw new ProviderError(`OpenAI ended the answer early (${String(ev.response?.incomplete_details?.reason || 'incomplete').slice(0, 60)}). Try again, or ask for less at a time.`);
         else if (ev.type === 'response.failed') throw new ProviderError(failure(ev.response?.error));
         else if (ev.type === 'error') throw new ProviderError(failure(ev.error || ev));
       }

@@ -8,7 +8,7 @@ Folio has two ways of working in a folder.
 |---|---|---|
 | Main view | Tabs, editors, tree | A chat bound to the open folder |
 | Who changes files | The person; an outside AI over MCP | The in-app AI, on request, with approvals |
-| AI access | MCP server (unchanged) | The person's own API key (BYOK) |
+| AI access | MCP server (unchanged) | The person's own API key (BYOK), or a ChatGPT Plus or Pro plan through OpenAI's sign-in for open-source apps |
 | Editing by hand | Always | Yes: minimise the chat to a side panel |
 
 Chat mode is a "Claude Project" for one folder: the conversation knows the folder's structure, can search and read every
@@ -84,7 +84,7 @@ the decision per provider and what it rests on:
 | Anthropic | Yes | **Not implemented** | The page ([Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance), read in full): "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users", and developers "may not collect, store, or intermediate Claude.ai credentials or session tokens". The one allowed route is the person signing in to the **unmodified Claude Code binary**, but "running Claude Code in your products or services … requires agreeing to our Commercial Terms of Service" and developers building on it "should use API key authentication". Folio has no such agreement, so whether a Folio provider that launches the person's own `claude` is covered is unclear: **not built.** Reconsider if the maintainer signs the Commercial Terms or Anthropic says in writing that launching a user's own install is fine. |
 | Google | Yes | **Not allowed** | [Gemini CLI terms](https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md): "Directly accessing the services powering Gemini CLI … using third-party software, tools, or services (for example, using OpenClaw with Gemini CLI OAuth) is a violation of applicable terms and policies", possible suspension. No documented route for a consumer Google AI plan in another app. API key only. |
 | Mistral | Yes (also OpenAI-compatible) | **Not allowed** | The consumer terms ([ROW](https://legal.mistral.ai/terms/row-consumer-terms)) exclude the APIs ("limited to business customers"), bar granting "any third party access to the Mistral AI Products without our prior written authorization" and sharing or reselling an account. No third-party sign-in is offered. API key only. |
-| xAI (Grok) | Yes (fixed address) | **Not implemented** | The consumer terms ([previous version of 10 Apr 2026](https://x.ai/legal/terms-of-service/previous-2026-04-10); the current page could not be fetched) prohibit "using bots to access" the service and sharing account credentials, and send developers to the Enterprise terms for the API. No third-party sign-in is offered: ambiguous at best, so API key only. |
+| xAI (Grok) | Yes (fixed address) | **Not implemented (unclear)** | The consumer terms ([previous version of 10 Apr 2026](https://x.ai/legal/terms-of-service/previous-2026-04-10); the current page could not be fetched) prohibit "using bots to access" the service and sharing account credentials, and send developers to the Enterprise terms for the API. No third-party sign-in is offered: ambiguous at best, so API key only. |
 | OpenRouter | Yes (fixed address) | n/a (pay per use) | |
 | Other OpenAI-compatible services | Yes (address field) | n/a | |
 | Local models | Yes (OpenAI-compatible server on `http://localhost`, such as Ollama or LM Studio); one-click download, see below | n/a | No account, no key, nothing leaves the computer. |
@@ -94,7 +94,7 @@ the decision per provider and what it rests on:
 after the sign-in, wrong or stray callbacks ignored), exchanges the code with PKCE, checks that the plan scope was granted (a
 valid ID token alone does not allow plan use) and keeps the access and refresh tokens encrypted by the operating system
 (`userData/ai-plan.json`, owner-only; with no keychain nothing is stored). Access tokens last an hour and are renewed shortly
-before they expire, one renewal at a time; if OpenAI refuses the renewal the person is signed out. Chat requests go to the
+before they expire, one renewal at a time; if OpenAI answers a renewal with `invalid_grant` the person is signed out; any other failure keeps the tokens and shows an error. *Sign out* ends a renewal or sign-in that is already running, so the tokens cannot come back. Chat requests go to the
 Responses API stateless (`store: false`, streamed, the history in `input`, the system prompt as `instructions`), with the tools
 grouped in one namespace as OpenAI's plan route requires. A usage-limit answer from OpenAI is shown as "the share of your plan
 that Folio may use is used up". The meeting assistant never uses the plan (it is for the chat the person is in). The person can
@@ -170,7 +170,7 @@ Stored conversation files keep working: `context` on a user message and `usage` 
    minimised layouts; Settings → AI; tests.
 2. **Project context** (implemented, see above). Per-folder instructions and memory notes, `@note` mentions, relevant-note
    auto-selection, prompt caching, token and cost meter, retry, edit and resend, skip a step. Turn-level undo.
-3. **Subscriptions** where allowed ([#105](https://github.com/gabrielevaudano98/folio/issues/105)): the ChatGPT plan through OpenAI's sign-in for open-source apps (implemented, see the matrix). Claude Code as a local backend is not built (Commercial Terms needed); Google, Mistral and xAI do not allow it. Open models that Folio installs itself are the no-key route (see Local models).
+3. **Subscriptions** where allowed ([#105](https://github.com/gabrielevaudano98/folio/issues/105)): the ChatGPT plan through OpenAI's sign-in for open-source apps (implemented, see the matrix). Claude Code as a local backend is not built (Commercial Terms needed); Google and Mistral do not allow it, and xAI is unclear, so those stay API-key only. Open models that Folio installs itself are the no-key route (see Local models).
 4. **Project management.** Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
    and `.md` files the person can edit; the per-change accept/reject review ([#18](https://github.com/gabrielevaudano98/folio/issues/18))
    inside the chat; the "Ask AI" command on a selection ([#20](https://github.com/gabrielevaudano98/folio/issues/20))

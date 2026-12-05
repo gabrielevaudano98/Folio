@@ -49,18 +49,21 @@ async function tokenCall(fetchImpl, form) {
 }
 export class PlanError extends Error { constructor(msg, code = '') { super(msg); this.code = code; } }
 
-const toTokens = (j, clientId, prev, now) => {
+const toTokens = (j, clientId, prev, now, { signIn = false } = {}) => {
+  // a sign-in must show the plan scope; a renewal need not repeat it (the grant is unchanged), but one that names scopes without it is refused
   const scopes = String(j.scope || '').split(/\s+/);
-  if (!scopes.includes(PLAN.need)) throw new PlanError('You signed in, but ChatGPT plan use was not switched on. Sign in again and allow Folio to use your plan.', 'plan_not_enabled');
+  if ((signIn || j.scope) && !scopes.includes(PLAN.need)) throw new PlanError('You signed in, but ChatGPT plan use was not switched on. Sign in again and allow Folio to use your plan.', 'plan_not_enabled');
   return { access: j.access_token, refresh: j.refresh_token || prev?.refresh || '', expiresAt: now + Math.max(60, Number(j.expires_in) || 3600) * 1000, clientId };
 };
 
 /**
  * One sign-in: starts a listener on 127.0.0.1 (random port), opens the person's browser, waits for OpenAI to call back with a
  * code (state checked), exchanges it. Resolves with the tokens; rejects on a refusal, a timeout or a cancel.
- * @param {{fetchImpl:typeof fetch, openExternal:(url:string)=>void, hostId:string, clientId?:string, nameHint?:string, now?:()=>number, waitMs?:number}} o
+ * The ID token OpenAI returns is not used for anything and is never stored: Folio has no account of its own to match it to, and
+ * plan use is decided by the granted scope in the token response, not by who the ID token says the person is.
+ * @param {{fetchImpl:typeof fetch, openExternal:(url:string)=>void, hostId:string, clientId?:string, nameHint?:string, now?:()=>number, waitMs?:number, signal?:AbortSignal}} o
  */
-export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', nameHint = 'Folio', now = Date.now, waitMs = PLAN.waitMs }) {
+export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', nameHint = 'Folio', now = Date.now, waitMs = PLAN.waitMs, signal }) {
   const { verifier, challenge } = newPkce(); const state = b64url(crypto.randomBytes(16)), nonce = b64url(crypto.randomBytes(16));
   let finish; const done = new Promise((res, rej) => { finish = { res, rej }; });
   const server = http.createServer((req, res) => {
@@ -68,14 +71,17 @@ export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', n
     if (u.pathname !== PLAN.callbackPath || req.method !== 'GET' || !/^127\.0\.0\.1:\d+$/.test(req.headers.host || '')) { res.writeHead(404).end(); return; }
     const page = (msg) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); res.end(`<!doctype html><meta charset="utf-8"><title>Folio</title><p style="font:16px system-ui;margin:3rem auto;max-width:28rem">${msg}</p>`); };
     if (u.searchParams.get('state') !== state) { page('This sign-in was not started by Folio. You can close this tab.'); return; } // a stray or forged callback is ignored: the real one may still come
-    const err = u.searchParams.get('error'), code = u.searchParams.get('code');
+    const err = u.searchParams.get('error'), code = u.searchParams.get('code'), issuedId = u.searchParams.get('client_id') || '';
+    if (clientId && issuedId && issuedId !== clientId) { page('Something went wrong. You can close this tab.'); finish.rej(new PlanError('OpenAI answered for a different registration than the one Folio signed in with. Try again.')); return; } // never mix two registrations
     if (err) { page('Sign-in was not completed. You can close this tab and return to Folio.'); finish.rej(new PlanError(err === 'access_denied' ? 'You did not allow Folio to use your ChatGPT plan.' : `OpenAI stopped the sign-in (${err.slice(0, 60)}).`, err)); return; }
     if (!code) { page('Something went wrong. You can close this tab.'); finish.rej(new PlanError('OpenAI did not send a code.')); return; }
     page('You are signed in. You can close this tab and return to Folio.');
-    finish.res({ code, issued: u.searchParams.get('client_id') || '' });
+    finish.res({ code, issued: issuedId });
   });
   await new Promise((res, rej) => { server.once('error', rej); server.listen(0, '127.0.0.1', res); });
   const timer = setTimeout(() => finish.rej(new PlanError('The sign-in took too long. Try again.', 'timeout')), waitMs);
+  const onAbort = () => finish.rej(new PlanError('The sign-in was cancelled.', 'cancelled'));
+  if (signal?.aborted) onAbort(); else signal?.addEventListener('abort', onAbort, { once: true });
   try {
     const redirectUri = `http://127.0.0.1:${server.address().port}${PLAN.callbackPath}`;
     openExternal(authorizeUrl({ clientId: clientId || PLAN.registration, redirectUri, state, nonce, challenge, hostId, nameHint }));
@@ -83,8 +89,8 @@ export async function signIn({ fetchImpl, openExternal, hostId, clientId = '', n
     const id = clientId || issued; // the first sign-in returns the client id to keep; later ones reuse it
     if (!id || id === PLAN.registration) throw new PlanError('OpenAI did not register Folio. Try again.');
     const j = await tokenCall(fetchImpl, { grant_type: 'authorization_code', client_id: id, code, code_verifier: verifier, redirect_uri: redirectUri, resource: PLAN.resource });
-    return toTokens(j, id, null, now());
-  } finally { clearTimeout(timer); server.close(); server.closeAllConnections?.(); }
+    return toTokens(j, id, null, now(), { signIn: true });
+  } finally { clearTimeout(timer); signal?.removeEventListener('abort', onAbort); server.close(); server.closeAllConnections?.(); }
 }
 
 export async function refresh({ fetchImpl, tokens, now = Date.now }) {
@@ -111,31 +117,40 @@ export function createPlanStore({ file, safeStorage }) {
   };
 }
 
-/** what the chat uses: a valid access token (renewed when it is about to expire, one renewal at a time), sign in, sign out */
+/**
+ * What the chat uses: a valid access token (renewed when it is about to expire, one renewal at a time), sign in, sign out.
+ * Every write of the token file goes through one queue and carries the "generation" it began in; Sign out starts a new
+ * generation, so a renewal or sign-in that was already running can never put the tokens back after the person signed out.
+ */
 export function createPlanAuth({ store, fetchImpl, openExternal, hostId, now = Date.now, waitMs }) {
-  let renewing = null, signing = null;
+  let renewing = null, signing = null, ctrl = null, gen = 0, queue = Promise.resolve();
+  const later = (fn) => { const p = queue.then(fn); queue = p.catch(() => {}); return p; };
+  const saveIn = (g, tokens) => later(async () => { if (g !== gen) throw new PlanError('You signed out.', 'signed_out'); await store.save(tokens); });
   return {
     available: store.available,
     async signedIn() { return !!(await store.load().catch(() => null))?.access; },
     async token() {
-      let t = await store.load();
+      const g = gen; const t = await store.load();
       if (!t?.access) throw new PlanError('Sign in with ChatGPT in Settings → AI.', 'signed_out');
       if (t.expiresAt - now() > PLAN.refreshAheadMs) return t.access;
       renewing ||= (async () => {
-        try { const n = await refresh({ fetchImpl, tokens: t, now }); await store.save(n); return n; }
-        catch (e) { if (e.code === 'invalid_grant') await store.clear(); throw e; } // the grant is gone: signed out rather than failing for ever
+        try { const n = await refresh({ fetchImpl, tokens: t, now }); await saveIn(g, n); return n; }
+        catch (e) { if (e.code === 'invalid_grant' && g === gen) await later(() => store.clear()); throw e; } // the grant is gone: signed out rather than failing for ever
         finally { renewing = null; }
       })();
       return (await renewing).access;
     },
-    /** one sign-in at a time; reuses the client id saved by an earlier sign-in */
+    /** one sign-in at a time, only ever started by the person's click; reuses the client id saved by an earlier sign-in */
     signIn() {
       signing ||= (async () => {
-        try { const prev = await store.load().catch(() => null); const t = await signIn({ fetchImpl, openExternal, hostId: hostId(), clientId: prev?.clientId || '', now, waitMs }); await store.save(t); }
-        finally { signing = null; }
+        const g = gen; ctrl = new AbortController();
+        try { const prev = await store.load().catch(() => null); const t = await signIn({ fetchImpl, openExternal, hostId: hostId(), clientId: prev?.clientId || '', now, waitMs, signal: ctrl.signal }); await saveIn(g, t); }
+        finally { signing = null; ctrl = null; }
       })();
       return signing;
     },
-    signOut: () => store.clear(),
+    /** ends a sign-in that is waiting for the browser */
+    cancelSignIn() { ctrl?.abort(); },
+    async signOut() { gen++; ctrl?.abort(); renewing = null; await later(() => store.clear()); },
   };
 }

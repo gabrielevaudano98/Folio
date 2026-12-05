@@ -127,10 +127,10 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     bubble = null; turnActions(); scroll.scrollTop = scroll.scrollHeight;
   }
   function empty() {
-    const ok = ready();
+    const ok = ready(); const planSetup = !!st?.providers?.[st.config.provider]?.plan;
     log.innerHTML = ok ? `<div class="chat-empty"><h2>${esc(tr('chat.empty-title'))}</h2><p>${esc(tr('chat.empty-body'))}</p>
       <ul class="chat-ideas">${['chat.idea-1', 'chat.idea-2', 'chat.idea-3'].map((k) => `<li><button type="button" class="chat-idea" data-idea="${esc(tr(k))}">${esc(tr(k))}</button></li>`).join('')}</ul></div>`
-      : `<div class="chat-empty"><h2>${esc(tr('chat.setup-title'))}</h2><p>${esc(st?.providers?.[st.config.provider]?.plan ? tr('chat.setup-plan') : tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(st?.providers?.[st.config.provider]?.plan ? tr('chat.plan-open') : tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
+      : `<div class="chat-empty"><h2>${esc(planSetup ? tr('chat.setup-title-plan') : tr('chat.setup-title'))}</h2><p>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.setup-plan-model') : tr('chat.setup-plan')) : tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.plan-model') : tr('chat.plan-open')) : tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
   }
   const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.providers[st.config.provider]?.local || (st.providers[st.config.provider]?.plan && st.plan?.signedIn) || st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
 
@@ -305,11 +305,17 @@ async function renderPlan(el, { folio, st, reload }) {
   const say = (m, bad) => { const s = el.querySelector('#cs-status'); s.textContent = m; s.dataset.bad = String(!!bad); };
   const guard = async (fn) => { try { await fn(); } catch (e) { say(e.message, true); } };
   el.querySelector('#cs-provider').onchange = (e) => guard(async () => { await folio.chat.config({ provider: e.target.value }); await reload(); });
-  el.querySelector('#cs-plan-in')?.addEventListener('click', (e) => guard(async () => { e.target.disabled = true; say(tr('chatplan.waiting')); try { await folio.chat.planSignIn(); } finally { e.target.disabled = false; } await reload(); }));
+  el.querySelector('#cs-plan-in')?.addEventListener('click', (e) => { // only the person's click starts a sign-in; while it waits the same button cancels it
+    const b = e.currentTarget;
+    if (b.dataset.waiting) { folio.chat.planCancel().catch(() => {}); return; }
+    b.dataset.waiting = '1'; b.textContent = tr('chatplan.cancel'); say(tr('chatplan.waiting'));
+    guard(async () => { try { await folio.chat.planSignIn(); } finally { delete b.dataset.waiting; } await reload(); }).then(() => { if (b.isConnected && !b.dataset.waiting) b.textContent = tr('chatplan.sign-in'); });
+  });
   el.querySelector('#cs-plan-out')?.addEventListener('click', () => guard(async () => { await folio.chat.planSignOut(); await reload(); }));
   el.querySelector('#cs-model')?.addEventListener('change', (e) => guard(async () => { await folio.chat.config({ model: e.target.value }); say(tr('chat.saved')); }));
   el.querySelector('#cs-test')?.addEventListener('click', () => guard(async () => { say(tr('chat.testing')); await folio.chat.test(); say(tr('chat.test-ok')); }));
-  if (signed) folio.chat.planModels().then((list) => { const dl = el.querySelector('#cs-models'); if (dl) dl.innerHTML = list.map((m) => `<option value="${esc(m)}">`).join(''); }, (e) => say(e.message, true));
+  const dl0 = el.querySelector('#cs-models'); // the list belongs to this panel: a slow answer after a provider switch is dropped
+  if (signed) folio.chat.planModels().then((list) => { const dl = el.querySelector('#cs-models'); if (dl && dl === dl0 && dl.isConnected) dl.innerHTML = list.map((m) => `<option value="${esc(m)}">`).join(''); }, (e) => say(e.message, true));
 }
 
 /* ---------- Settings → AI chat ---------- */

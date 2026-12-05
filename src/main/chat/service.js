@@ -88,6 +88,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       const { baseUrl, key: k } = await local.ensure(model);
       return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl });
     }
+    if (PROVIDERS[p].plan) { // the access token lasts an hour: read it again for every request, so a long turn (or one waiting for approval) never uses an expired one
+      const model = settings.chat.models[p];
+      return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl }).stream(a) };
+    }
     return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl });
   }
   async function needKey(p = settings.chat.provider) {
@@ -119,6 +123,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local || PROVIDERS[provider].plan) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
   h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); onConfig?.(); return state(); });
   h('chat:plan-signin', async () => { try { await plan.signIn(); } catch (e) { throw e instanceof PlanError ? e : new Error(`Sign-in failed: ${e.message}`); } onConfig?.(); return state(); });
+  h('chat:plan-cancel', async () => { plan.cancelSignIn(); return true; });
   h('chat:plan-signout', async () => { await plan.signOut(); onConfig?.(); return state(); });
   /** the models this ChatGPT account may use, from OpenAI's own list */
   h('chat:plan-models', async () => {

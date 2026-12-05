@@ -63,6 +63,11 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   await assert.rejects(signIn({ fetchImpl: fakeFetch(() => json(okToken())), hostId: 'h', openExternal: () => { throw new Error('no browser'); } }), /no browser/);
   const ok = await run(() => json(okToken()), ({ redirect, state }) => get(`${redirect}?code=c&state=${state}`), { clientId: 'oaiapp_saved' });
   assert.equal(ok.clientId, 'oaiapp_saved'); assert.equal(calls.at(-1).form.client_id, 'oaiapp_saved', 'later sign-ins reuse the saved client id');
+  // a callback for another registration is refused; the same one is fine
+  await assert.rejects(run(() => json(okToken()), ({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_OTHER`), { clientId: 'oaiapp_saved' }), /different registration/);
+  assert.equal((await run(() => json(okToken()), ({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_saved`), { clientId: 'oaiapp_saved' })).clientId, 'oaiapp_saved');
+  // a person can cancel a sign-in that waits for the browser
+  { const ac = new AbortController(); setTimeout(() => ac.abort(), 30); await assert.rejects(run(() => json(okToken()), () => {}, { signal: ac.signal }), /cancelled/); }
   console.log('  ✓ sign-in refusals: denied, plan not switched on, expired code (no token echoed), no client id, timeout, no browser');
 }
 
@@ -71,6 +76,9 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   const t = await refresh({ fetchImpl: fakeFetch(() => json(okToken({ access_token: 'AT-2', refresh_token: 'RT-2' }))), tokens: { access: 'AT-1', refresh: 'RT-1', clientId: 'oaiapp_a' }, now: () => 5 });
   assert.deepEqual(calls.at(-1).form, { grant_type: 'refresh_token', refresh_token: 'RT-1', client_id: 'oaiapp_a', resource: 'https://api.openai.com/v1' }, 'the saved client id, no scope');
   assert.deepEqual(t, { access: 'AT-2', refresh: 'RT-2', expiresAt: 5 + 3600_000, clientId: 'oaiapp_a' }, 'the replacement refresh token is kept');
+  // a renewal need not repeat the scope, but one that names scopes without the plan scope is refused
+  assert.equal((await refresh({ fetchImpl: fakeFetch(() => json(okToken({ scope: undefined }))), tokens: { refresh: 'R', clientId: 'c' } })).access, 'AT-1');
+  await assert.rejects(refresh({ fetchImpl: fakeFetch(() => json(okToken({ scope: 'openid' }))), tokens: { refresh: 'R', clientId: 'c' } }), /not switched on/);
   const keep = await refresh({ fetchImpl: fakeFetch(() => json(okToken({ refresh_token: undefined }))), tokens: { refresh: 'RT-OLD', clientId: 'c' } }); assert.equal(keep.refresh, 'RT-OLD');
   await assert.rejects(refresh({ fetchImpl: fakeFetch(() => json({})), tokens: null }), /Sign in/);
 
@@ -93,6 +101,18 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   clock = 1e9; const bad = createPlanAuth({ store, fetchImpl: fakeFetch(() => json({ error: 'invalid_grant' }, 400)), openExternal: () => {}, hostId: () => 'h', now: () => clock });
   await assert.rejects(bad.token(), /expired/); assert.equal(await bad.signedIn(), false, 'a lost grant signs the person out'); await assert.rejects(bad.token(), /Sign in with ChatGPT/);
   await auth.signOut(); assert.equal(await auth.signedIn(), false);
+  // sign-out wins over a renewal that is already running ...
+  await store.save({ access: 'OLD', refresh: 'R', expiresAt: 0, clientId: 'c' });
+  let release; const slow = createPlanAuth({ store, fetchImpl: fakeFetch(() => new Promise((r) => { release = () => r(json(okToken({ access_token: 'LATE' }))); })), openExternal: () => {}, hostId: () => 'h', now: () => 1e12 });
+  const pending = slow.token(); const pendingOk = assert.rejects(pending, /signed out/); await new Promise((r) => setTimeout(r, 20)); await slow.signOut(); release();
+  await pendingOk; assert.equal(await store.load(), null, 'the late renewal did not put the tokens back'); assert.equal(await slow.signedIn(), false);
+  // ... and over a sign-in that is waiting for the browser
+  const waiting = createPlanAuth({ store, fetchImpl: fakeFetch(() => json(okToken())), openExternal: () => {}, hostId: () => 'h', waitMs: 5000 });
+  const si = waiting.signIn(); const siOk = assert.rejects(si, /cancelled/); await new Promise((r) => setTimeout(r, 30)); await waiting.signOut(); await siOk; assert.equal(await store.load(), null);
+  const si2 = waiting.signIn(); const si2Ok = assert.rejects(si2, /cancelled/); await new Promise((r) => setTimeout(r, 30)); waiting.cancelSignIn(); await si2Ok;
+  // a sign-in that completes after sign-out began is not saved
+  let go; const fin = createPlanAuth({ store, fetchImpl: fakeFetch(() => new Promise((r) => { go = () => r(json(okToken())); })), openExternal: browser(({ redirect, state }) => get(`${redirect}?code=c&state=${state}&client_id=oaiapp_z`)), hostId: () => 'h' });
+  const si3 = fin.signIn(); const si3Ok = assert.rejects(si3); await new Promise((r) => setTimeout(r, 60)); await fin.signOut(); go?.(); await si3Ok; assert.equal(await store.load(), null, 'a sign-in finishing after sign-out saves nothing');
   console.log('  ✓ refresh keeps the replacement token, store is encrypted and owner-only, one renewal at a time, a lost grant signs out');
 }
 
@@ -110,6 +130,7 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
         { type: 'response.function_call_arguments.delta', output_index: 1, delta: '{"path":' }, { type: 'response.function_call_arguments.delta', output_index: 1, delta: '"a.md"}' },
         { type: 'response.output_item.done', output_index: 1, item: { type: 'function_call', call_id: 'call_a', name: 'read_note', arguments: '{"path":"a.md"}' } },
         { type: 'response.completed', response: { usage: { input_tokens: 900, output_tokens: 12, input_tokens_details: { cached_tokens: 600 } } } }]);
+      if (req.url.startsWith('/bad/')) { res.writeHead(401, { 'content-type': 'application/json' }); return res.end(JSON.stringify({ error: { message: `refused token ${req.headers.authorization}` } })); } // echoes the token back
       if (mode === 'limit') return send([{ type: 'response.failed', response: { error: { code: 'subscription_sharing_usage_limit_exceeded', message: 'raw text' } } }]);
       if (mode === 'cut') return send([{ type: 'response.output_text.delta', delta: 'half' }]); // the stream ends with no response.completed
       if (mode === 'incomplete') return send([{ type: 'response.output_text.delta', delta: 'long' }, { type: 'response.incomplete', response: { incomplete_details: { reason: 'max_output_tokens' } } }]);
@@ -133,10 +154,11 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   assert.equal(s.body.tools.length, 1); assert.equal(s.body.tools[0].type, 'namespace'); assert.deepEqual(s.body.tools[0].tools.map((t) => [t.type, t.name]), [['function', 'read_note'], ['function', 'edit_note']], 'function tools grouped in one namespace');
   await assert.rejects(p.stream({ system: 'limit', messages: history, tools }), /share of your ChatGPT plan/);
   await assert.rejects(p.stream({ system: 'cut', messages: history, tools }), /cut off/);
-  assert.equal((await p.stream({ system: 'incomplete', messages: history, tools })).stop, 'length');
+  await assert.rejects(p.stream({ system: 'incomplete', messages: history, tools }), /ended the answer early \(max_output_tokens\)/, 'an incomplete answer is never kept as if it were whole');
   assert.equal((await p.stream({ system: 'plain', messages: [{ role: 'user', text: 'q' }], tools: [] })).text, 'hi'); assert.equal('tools' in seen.at(-1).body, false);
   const e = await createProvider({ provider: 'openai-plan', key: 'AT-SECRET', model: 'm', baseUrl: base + '/bad' }).stream({ system: 'plain', messages: history, tools }).catch((x) => x);
-  assert.ok(!String(e.message).includes('AT-SECRET'));
+  assert.ok(e instanceof Error && /refused token/.test(e.message) && e.status === 401, 'the error branch ran');
+  assert.ok(!e.message.includes('AT-SECRET'), 'a server cannot hand the token back through an error');
   server.close();
   console.log('  ✓ Responses adapter: stateless and streamed, system as instructions, tools in one namespace, calls assembled, failures and cut streams are errors');
 }

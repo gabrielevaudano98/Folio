@@ -121,6 +121,7 @@ contextBridge.exposeInMainWorld('folio', {
     keySet: (p, k) => call('chat:key-set', p, k),
     keyRemove: (p) => call('chat:key-remove', p),
     planSignIn: () => call('chat:plan-signin'),
+    planCancel: () => call('chat:plan-cancel'),
     planSignOut: () => call('chat:plan-signout'),
     planModels: () => call('chat:plan-models'),
     test: () => call('chat:key-test'),
