@@ -14,6 +14,7 @@ import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidra
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from './board-data.js';
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
+import { boardLegend } from './board-legend.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
@@ -62,6 +63,7 @@ export function mountBoard(host, ctx) {
       <button class="rb" type="button" data-b="zoom-in" aria-label="${tr('board.zoom-in')}">${icons.plus}</button>
       <button class="btn" type="button" data-b="minimap" aria-pressed="true" data-tip="${tr('board.minimap-tip')}">${tr('board.minimap')}</button>
       <button class="btn" type="button" data-b="rulers" aria-pressed="false" data-tip="${tr('board.rulers-tip')}">${tr('board.rulers')}</button>
+      <button class="btn" type="button" data-b="legend" aria-pressed="false" data-tip="${tr('board.legend-tip')}">${tr('board.legend')}</button>
       <div class="sf-spacer"></div>
       <span class="bd-errors" hidden></span>
       <button class="btn" type="button" data-b="export" aria-haspopup="menu">${icons.export} Export</button>
@@ -88,6 +90,7 @@ export function mountBoard(host, ctx) {
         <svg class="bd-ruler bd-ruler-x" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <svg class="bd-ruler bd-ruler-y" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <svg class="bd-minimap" xmlns="${NS}" aria-hidden="true" hidden></svg>
+        <div class="bd-legend" role="note" aria-label="${tr('board.legend')}" hidden></div>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
         <div class="bd-changes" hidden role="status"><span class="bd-changes-text"></span><button class="btn" type="button" data-changes-close>${tr('board.changes-close')}</button></div>
@@ -338,7 +341,7 @@ export function mountBoard(host, ctx) {
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = (shown === model ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
-    applyView(); drawOverlay(); renderInspector(); renderBanner();
+    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend();
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
     if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
@@ -365,6 +368,21 @@ export function mountBoard(host, ctx) {
     banner.textContent = msgs.join(' ');
     banner.title = doc.warnings.map((w) => `Line ${w.line}: ${w.msg}`).join('\n');
     host.classList.toggle('bd-readonly', !!doc.readOnly);
+  }
+  // the legend: one row per look the board uses, named by what its shapes share (board-legend.js); derived, never
+  // written; showing it is a per-viewer choice
+  const LEGEND_KEY = 'folio.board.legend', legendEl = host.querySelector('.bd-legend');
+  let legendOn = (() => { try { return localStorage.getItem(LEGEND_KEY) === 'on'; } catch { return false; } })();
+  function drawLegend() {
+    host.querySelector('[data-b="legend"]').setAttribute('aria-pressed', String(legendOn));
+    const lg = legendOn ? boardLegend(model) : { shapes: [], connectors: [] };
+    legendEl.toggleAttribute('hidden', !lg.shapes.length && !lg.connectors.length);
+    const dash = (l) => (l === 'dashed' ? ' stroke-dasharray="4 3"' : l === 'dotted' ? ' stroke-dasharray="1.5 3"' : '');
+    const paint = (k, v) => (v ? ` style="${k}:${esc(v)}"` : '');
+    legendEl.innerHTML = [
+      ...lg.shapes.map((s) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><rect class="bd-lg-shape" x="1" y="1" width="22" height="14" rx="${s.shape === 'rect' ? 0 : 4}"${dash(s.line)}${paint('fill', s.fill)}${s.stroke ? ` stroke="${esc(s.stroke)}"` : ''}/></svg><span>${esc(s.label)}</span><span class="bd-lg-n">${s.count}</span></div>`),
+      ...lg.connectors.map((c) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><path class="bd-lg-line" d="M1,8 H23"${dash(c.line)}${c.stroke ? ` stroke="${esc(c.stroke)}"` : ''}/></svg><span>${esc(c.label)}</span><span class="bd-lg-n">${c.count}</span></div>`),
+    ].join('');
   }
   function applyView() {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
@@ -1144,6 +1162,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="undo"]').onclick = doUndo;
   host.querySelector('[data-b="redo"]').onclick = doRedo;
   host.querySelector('[data-b="fit"]').onclick = fit;
+  host.querySelector('[data-b="legend"]').onclick = () => { legendOn = !legendOn; try { localStorage.setItem(LEGEND_KEY, legendOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawLegend(); };
   host.querySelector('[data-b="rulers"]').onclick = () => { rulersOn = !rulersOn; try { localStorage.setItem(RULERS_KEY, rulersOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawRulers(); };
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };

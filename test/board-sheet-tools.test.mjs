@@ -20,6 +20,7 @@ assert(t.includes('cache: rect "Cache" @400,300') && t.includes('api --> cache "
 ok('add_shape and connect add lines; comments, other shapes and the text around the board stay');
 const g = await run('get_board', { path: 'b.board.md' });
 assert.deepEqual(g.shapes.map((s) => s.id), ['api', 'db', 'cache']); assert.equal(g.connectors.length, 2);
+assert.deepEqual([g.legend.shapes.map((s) => s.label), g.legend.connectors.map((c) => c.label)], [['component', 'cylinder', 'rect'], ['SQL', 'reads']], 'get_board carries the derived legend');
 await run('update_shape', { path: 'b.board.md', id: 'db', label: 'Orders store', style: { fill: null, stroke: '#333' }, x: 700 });
 assert(files.get('b.board.md').includes('db: cylinder "Orders store" @700,100 {stroke: #333}'), files.get('b.board.md'));
 ok('update_shape changes label, position and style keys');

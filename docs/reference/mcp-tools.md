@@ -54,7 +54,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `get_design_ideas` | no | Suggest layouts for a slide from its content (the same ideas the Designer pane shows). Returns idea ids and labels; apply one with apply_design_idea. |
 | `apply_design_idea` | yes | Replace a slide with one of the layouts from get_design_ideas. Its text is kept. |
 | `get_board_reference` | no | The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards. |
-| `get_board` | no | Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops). |
+| `get_board` | no | Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops). |
 | `describe_board` | no | A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards. |
 | `find_shapes` | no | Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth). |
 | `list_shape_kinds` | no | The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name. |
@@ -551,7 +551,7 @@ No arguments.
 
 ## `get_board`
 
-Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops).
+Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops).
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
