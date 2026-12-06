@@ -1772,7 +1772,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const named = '# N\n\n```board\nguides: rect "G"\n```\n';
     const nw = edit(named, [{ op: 'guides', x: [30] }]); assert.deepEqual(loadBoard(nw).model.guides, { x: [30], y: [] }); assert.equal(loadBoard(nw).model.nodes[0].id, 'guides');
     assert.match(edit(g0.replace('guides x 240 480 y 120', 'guides x 240 480 y 120  // grid'), [{ op: 'guides', x: [1] }]), /\nguides x 1 y 120 {2}\/\/ grid\n/);
-    assert.match(edit(code.replace('```\n', '```\n\n<!-- board-view\nguides x 5\n-->\n').replace('```board\na: rect "A"\n```\n\n', '```board\na: rect "A"\n```\n\n'), [{ op: 'layout', engine: 'grid' }]), /<!-- board-view\nlayout grid [^\n]*\nguides x 5\n/);
+    assert.match(edit(code.replace('```\n', '```\n\n<!-- board-view\nguides x 5\n-->\n'), [{ op: 'layout', engine: 'grid' }]), /<!-- board-view\nlayout grid [^\n]*\nguides x 5\n/);
     // rulers: major ticks at least 60px apart, labelled in board units; snapping takes the nearest edge or centre
     const tk = rulerTicks({ x: 0, y: 0, k: 1 }, 'x', 300).filter((t) => t.major);
     assert.deepEqual(tk.map((t) => t.value), [0, 100, 200, 300]);
