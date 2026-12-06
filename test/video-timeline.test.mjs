@@ -72,6 +72,7 @@ console.log('\nvideo timeline');
   assert.deepEqual([...dataUrlBytes('data:audio/webm,%FF%00%80a%C3%A9')], [0xff, 0x00, 0x80, 0x61, 0xc3, 0xa9], 'percent escapes are raw bytes, not UTF-8 text');
   assert.deepEqual([...dataUrlBytes('data:audio/webm,é')], [0xc3, 0xa9], 'a literal character is its UTF-8 bytes');
   assert.deepEqual([...dataUrlBytes('data:audio/webm;base64,/wCA')], [0xff, 0x00, 0x80], 'base64');
+  assert.deepEqual([...dataUrlBytes('data:audio/webm;base64,%2FwCA')], [0xff, 0x00, 0x80], 'percent-encoded base64');
   const odd = videoSize(1123, 794, 720); assert(odd.width % 2 === 0 && odd.height % 2 === 0, 'sizes are even');
   assert(videoBitrate(1920, 1080) > videoBitrate(1280, 720));
   console.log('  ✓ 720p and 1080p follow the deck\'s shape with even sizes');

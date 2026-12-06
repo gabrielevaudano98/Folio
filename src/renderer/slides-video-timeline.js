@@ -36,7 +36,7 @@ export function videoSize(deckW, deckH, p = 720) {
  *  character is its UTF-8 bytes */
 export function dataUrlBytes(url) {
   const i = url.indexOf(','); const head = url.slice(0, i), body = url.slice(i + 1);
-  if (/;base64$/i.test(head)) { const bin = atob(body); const out = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k); return out; }
+  if (/;base64$/i.test(head)) { const bin = atob(decodeURIComponent(body).replace(/\s+/g, '')); // base64 may itself be percent-encoded (%2F, %2B, %3D) const out = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k); return out; }
   const out = [], utf8 = new TextEncoder();
   for (let k = 0; k < body.length;) {
     if (body[k] === '%' && /^[0-9a-f]{2}$/i.test(body.slice(k + 1, k + 3))) { out.push(parseInt(body.slice(k + 1, k + 3), 16)); k += 3; continue; }
