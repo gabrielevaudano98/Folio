@@ -1,7 +1,7 @@
 // Folio — board layout engines behind one interface: layout(graph, constraints) → positions. The graph is
 // { nodes: [{ id, w, h }], edges: [{ from, to }] }; constraints are { dir, parentOf } (parentOf: id → container id, for
 // engines that nest). The answer is a Map id → { cx, cy } (centres), plus { w, h } for a container an engine sized.
-// dagre is the default; tree, radial, circle and grid are small deterministic engines of their own; elk (ELK's layered
+// dagre is the default; tree, radial, mindmap, circle and grid are small deterministic engines of their own; elk (ELK's layered
 // algorithm) is loaded on first use.
 import dagre from '@dagrejs/dagre';
 
@@ -91,6 +91,34 @@ function circleLayout(graph) {
   return shift(new Map(graph.nodes.map((n, i) => [n.id, { cx: Math.cos(-Math.PI / 2 + (2 * Math.PI * i) / N) * r, cy: Math.sin(-Math.PI / 2 + (2 * Math.PI * i) / N) * r }])), by);
 }
 
+/** mind map: each root in the middle of its map, its branches split between the right and the left side (by how many
+ * leaves they hold, in connector order), each side a tidy tree growing outwards; several roots stack downwards */
+function mindmapLayout(graph) {
+  const by = new Map(graph.nodes.map((n) => [n.id, n])), { roots, kids } = forest(graph);
+  const leaves = new Map(); const count = (id) => { const v = kids.get(id).reduce((s, k) => s + count(k), 0) || 1; leaves.set(id, v); return v; };
+  const sub = (id, into) => { into.add(id); for (const k of kids.get(id)) sub(k, into); return into; };
+  const out = new Map(); let top = 0;
+  for (const r of roots) {
+    count(r);
+    const ks = kids.get(r), half = leaves.get(r) / 2; let acc = 0, cut = 0;
+    while (cut < ks.length && (cut === 0 || acc + leaves.get(ks[cut]) / 2 <= half)) acc += leaves.get(ks[cut++]);
+    const side = (list, dir) => {
+      const ids = new Set([r]); for (const k of list) sub(k, ids);
+      // only the tree's own connectors, so the side is laid out as this branch set alone
+      const edges = []; for (const id of ids) for (const k of kids.get(id)) if (ids.has(k)) edges.push({ from: id, to: k });
+      return treeLayout({ nodes: [...ids].map((id) => by.get(id)), edges }, { dir });
+    };
+    const R = side(ks.slice(0, cut), 'LR'), L = side(ks.slice(cut), 'RL');
+    const dx = R.get(r).cx - L.get(r).cx, dy = R.get(r).cy - L.get(r).cy;
+    const map = new Map(R); for (const [id, p] of L) if (id !== r) map.set(id, { cx: p.cx + dx, cy: p.cy + dy });
+    let y0 = Infinity, y1 = -Infinity;
+    for (const [id, p] of map) { y0 = Math.min(y0, p.cy - by.get(id).h / 2); y1 = Math.max(y1, p.cy + by.get(id).h / 2); }
+    for (const [id, p] of map) out.set(id, { cx: p.cx, cy: p.cy - y0 + top });
+    top += y1 - y0 + RANK;
+  }
+  return shift(out, by);
+}
+
 /** grid: rows of about √n shapes, in model order */
 function gridLayout(graph) {
   const cols = Math.max(1, Math.ceil(Math.sqrt(graph.nodes.length)));
@@ -165,6 +193,7 @@ export const ENGINES = {
   elk: { version: ELK_VERSION, nests: true, layout: elkLayout, ready: () => !!elkRun },
   tree: { version: '1', nests: false, layout: treeLayout },
   radial: { version: '1', nests: false, layout: radialLayout },
+  mindmap: { version: '1', nests: false, layout: mindmapLayout },
   circle: { version: '1', nests: false, layout: circleLayout },
   grid: { version: '1', nests: false, layout: gridLayout },
 };

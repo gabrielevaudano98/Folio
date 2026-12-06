@@ -285,6 +285,11 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.deepEqual((await run('export_board', { path: 'org.board.md', format: 'csv' })).text.split('\n').sort(), ['', 'ceo,Ada,rect,,,,Board', 'cto,Bob,rect,,ceo,,Ops', 'dev,Cy,rect,,cto,,Ops', 'id,label,kind,in,parent,tags,team']);
   await run('import_diagram', { path: 'er.board.md', source: 'CREATE TABLE a (id int PRIMARY KEY);\nCREATE TABLE b (id int, a_id int REFERENCES a(id));\n', mode: 'new' });
   assert.match((await run('export_board', { path: 'er.board.md', format: 'sql' })).text, /CREATE TABLE b \([\s\S]*FOREIGN KEY \(a_id\) REFERENCES a \(id\)/);
+  // an outline: detected without a format, laid out as a mind map, exported back unchanged
+  const outline = '- Goal\n  - Step one\n    - Detail\n  - Step two\n';
+  await run('import_diagram', { path: 'mind.board.md', source: outline, mode: 'new' });
+  assert.match(files.get('mind.board.md'), /\nlayout mindmap 1 LR\n/);
+  assert.equal((await run('export_board', { path: 'mind.board.md', format: 'outline' })).text, outline);
   // draw.io and Excalidraw: detected, imported with places kept, exported (also as a .drawio.svg) and read back
   const dx = (await run('export_board', { path: 'canvas.board.md', format: 'drawio' })).text;
   await run('import_diagram', { path: 'dx.board.md', source: dx, mode: 'new' });

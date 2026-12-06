@@ -286,3 +286,67 @@ export function boardToSql(model) {
   if (model.nodes.some((n) => n.shape !== 'table')) warnings.push('shapes other than tables (containers too) are not carried over');
   return { text: out.join('\n\n') + (out.length ? '\n' : ''), warnings };
 }
+
+/* ---------- outline (mind map) ---------- */
+// one shape per line, the indentation gives the parent: a Markdown list (- * + or 1.), plain indented lines, or a
+// Mermaid mindmap (its `mindmap` line, and the (( )) ( ) [ ] {{ }} )) (( wrappers around a label, an id before them)
+const OUTLINE_WRAP = /^([A-Za-z_][\w-]*)?(\(\(|\)\)|\{\{|\(|\)|\[)(.+?)(\)\)|\(\(|\}\}|\)|\(|\])$/;
+const OUTLINE_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+const indentOf = (l) => l.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
+/** an indented Markdown list (two items at least, one of them under another) or a Mermaid mindmap */
+export function isOutline(text) {
+  const lines = String(text || '').split(/\r?\n|\r/).filter((l) => l.trim());
+  if (/^\s*mindmap\s*$/i.test(lines[0] || '')) return lines.length > 1;
+  return lines.length > 1 && lines.every((l) => OUTLINE_ITEM.test(l)) && lines.some((l) => indentOf(l) > indentOf(lines[0]));
+}
+/** an outline: shapes with their labels (ids from the labels, so a re-import updates them), an arrow from each parent */
+export function parseOutline(text) {
+  const report = [], nodes = [], edges = [], stack = [], used = new Set();
+  const idOf = (raw) => { const base = mid(String(raw).trim().replace(/\s+/g, '_')); let id = base, i = 2; while (used.has(id)) id = `${base}_${i++}`; used.add(id); return id; };
+  const lines = String(text).replace(/^﻿/, '').split(/\r?\n|\r/);
+  const first = lines.findIndex((l) => l.trim());
+  const skip = first >= 0 && /^\s*mindmap\s*$/i.test(lines[first]) ? first : -1;
+  lines.forEach((raw, k) => {
+    const line = k + 1;
+    if (k <= skip || !raw.trim()) return;
+    const indent = indentOf(raw);
+    let t = raw.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^\[[ xX]\]\s+/, '').replace(/\s*:::[\w\s-]+$/, '');
+    if (/^::icon\(/.test(t)) { report.push({ line, text: t.slice(0, 40), reason: 'icons are not carried over' }); return; }
+    const w = skip >= 0 && OUTLINE_WRAP.exec(t); let given = null; // wrappers are Mermaid's; in a list f(x) is a label
+    if (w) { given = w[1] || null; t = w[3].trim(); }
+    if (!t) return;
+    if (t.includes('\\')) { t = t.replace(/\\/g, '/'); report.push({ line, text: t.slice(0, 40), reason: 'a label cannot hold a backslash; written as /' }); }
+    if (t.length > 2000) { t = t.slice(0, 2000); report.push({ line, text: t.slice(0, 40), reason: 'a label is at most 2000 characters; cut' }); }
+    while (stack.length && stack.at(-1).indent >= indent) stack.pop();
+    const parent = stack.at(-1)?.id ?? null, id = idOf(given || t);
+    // the outline names no kinds, containers or tags: a merge leaves those as the board has them
+    nodes.push({ id, shape: 'rounded', label: t, parent: null, line, tags: [], treeParent: parent, absent: ['shape', 'parent', 'tags'] });
+    if (parent) edges.push({ from: parent, to: id, op: '->', label: '', line, soft: true });
+    stack.push({ indent, id });
+  });
+  if (!nodes.length) report.push({ line: 1, text: '', reason: 'no items to import' });
+  return { direction: 'LR', engine: 'mindmap', nodes, edges, report };
+}
+/** a Markdown outline from a board: each shape under its first parent by connector order, roots in board order */
+export function boardToOutline(model) {
+  const warnings = [], ids = model.nodes.map((n) => n.id), has = new Set(ids), parent = new Map(), kids = new Map(ids.map((id) => [id, []]));
+  let extra = 0;
+  for (const e of model.edges) {
+    if (!has.has(e.from) || !has.has(e.to) || e.from === e.to || parent.has(e.to)) { extra++; continue; }
+    let a = e.from, cyc = false; while (a != null) { if (a === e.to) { cyc = true; break; } a = parent.get(a); }
+    if (cyc) { extra++; continue; }
+    parent.set(e.to, e.from); kids.get(e.from).push(e.to);
+  }
+  const byId = new Map(model.nodes.map((n) => [n.id, n])), out = []; let joined = false;
+  const walk = (id, d) => {
+    let l = String(byId.get(id).label ?? '').trim();
+    if (/\n/.test(l)) { joined = true; l = l.replace(/\s*\n\s*/g, ' '); }
+    out.push(`${'  '.repeat(d)}- ${l || id}`);
+    for (const k of kids.get(id)) walk(k, d + 1);
+  };
+  for (const id of ids) if (!parent.has(id)) walk(id, 0);
+  if (extra) warnings.push(`${extra} connector${extra > 1 ? 's' : ''} outside the tree ${extra > 1 ? 'are' : 'is'} not carried over`);
+  if (model.edges.some((e) => e.label)) warnings.push('connector labels are not carried over');
+  if (joined) warnings.push('labels with line breaks are written on one line');
+  return { text: out.join('\n') + (out.length ? '\n' : ''), warnings };
+}
