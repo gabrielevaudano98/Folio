@@ -1368,7 +1368,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     ctx.toast(r.warnings.length ? tr('board.mermaid-copied-warn', { warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.mermaid-copied'));
   }
 
-  new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } }).observe(canvas);
+  // the first size the canvas gets fits the board; any later size keeps the view and redraws the minimap for it
+  new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } else drawMinimap(); }).observe(canvas);
   renderLib();
 
   return {

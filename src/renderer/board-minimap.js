@@ -21,7 +21,11 @@ export function minimapGeometry(boxes, view, canvas, map, pad = 4) {
   const s = Math.min((map.w - 2 * pad) / ext.w, (map.h - 2 * pad) / ext.h);
   // centred in the map
   const ox = pad + ((map.w - 2 * pad) - ext.w * s) / 2 - ext.x * s, oy = pad + ((map.h - 2 * pad) - ext.h * s) / 2 - ext.y * s;
-  const at = (b) => ({ x: b.x * s + ox, y: b.y * s + oy, w: Math.max(1, (b.w || 0) * s), h: Math.max(1, (b.h || 0) * s) });
+  // a box smaller than a pixel is drawn one pixel wide, grown evenly around its centre, so a click on it still centres it
+  const at = (b) => {
+    const w = (b.w || 0) * s, h = (b.h || 0) * s, W = Math.max(1, w), H = Math.max(1, h);
+    return { x: b.x * s + ox - (W - w) / 2, y: b.y * s + oy - (H - h) / 2, w: W, h: H };
+  };
   return {
     s, ox, oy,
     rects: boxes.filter((b) => b && Number.isFinite(b.x) && Number.isFinite(b.y)).map((b) => ({ ...at(b), container: !!b.container })),
