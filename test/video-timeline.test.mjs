@@ -1,7 +1,7 @@
 // The timetable of a deck exported as video (src/renderer/slides-video-timeline.js): how long each slide lasts, when its
 // transition and builds play, where narration goes, and which frames can reuse the last picture.
 import assert from 'node:assert/strict';
-import { buildTimeline, frameState, videoSize, videoBitrate, FPS, STEP_LEAD, STEP_GAP, BUILD_TAIL, NARRATION_TAIL, DEFAULT_ADVANCE } from '../src/renderer/slides-video-timeline.js';
+import { buildTimeline, frameState, videoSize, dataUrlBytes, videoBitrate, FPS, STEP_LEAD, STEP_GAP, BUILD_TAIL, NARRATION_TAIL, DEFAULT_ADVANCE } from '../src/renderer/slides-video-timeline.js';
 
 const near = (a, b, msg) => assert(Math.abs(a - b) < 1e-9, `${msg}: ${a} is not ${b}`);
 const plain = { transition: null, advance: null, narration: null, steps: [] };
@@ -67,6 +67,11 @@ console.log('\nvideo timeline');
   assert.deepEqual(videoSize(960, 720, 720), { width: 960, height: 720 }, '4:3 keeps its shape');
   assert.deepEqual(videoSize(720, 1280, 720), { width: 720, height: 1280 }, 'a vertical deck: the short side is 720');
   const thin = videoSize(4096, 64, 1080); assert(thin.width <= 4096 && thin.height >= 2 && thin.width * thin.height <= 1920 * 1080 + 4096 * 2, `a very long deck is clamped: ${JSON.stringify(thin)}`);
+  const wide = videoSize(4096, 1024, 1080); assert(wide.width * wide.height <= 1920 * 1080 && wide.width <= 4096 && wide.height <= 4096, `the pixel cap holds: ${JSON.stringify(wide)}`);
+  assert(wide.width * wide.height > 1920 * 1080 * 0.9, 'and uses most of it');
+  assert.deepEqual([...dataUrlBytes('data:audio/webm,%FF%00%80a%C3%A9')], [0xff, 0x00, 0x80, 0x61, 0xc3, 0xa9], 'percent escapes are raw bytes, not UTF-8 text');
+  assert.deepEqual([...dataUrlBytes('data:audio/webm,é')], [0xc3, 0xa9], 'a literal character is its UTF-8 bytes');
+  assert.deepEqual([...dataUrlBytes('data:audio/webm;base64,/wCA')], [0xff, 0x00, 0x80], 'base64');
   const odd = videoSize(1123, 794, 720); assert(odd.width % 2 === 0 && odd.height % 2 === 0, 'sizes are even');
   assert(videoBitrate(1920, 1080) > videoBitrate(1280, 720));
   console.log('  ✓ 720p and 1080p follow the deck\'s shape with even sizes');

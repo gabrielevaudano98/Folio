@@ -1,7 +1,7 @@
 // Folio — atomic writes: the old or the new text, never a half; links keep their target; no temporary files left.
 import assert from 'node:assert/strict';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
-import { writeAtomic, writeAtomicSync, writeNew } from '../src/main/atomic.js';
+import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from '../src/main/atomic.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-atomic-'));
 let n = 0; const t = async (name, fn) => { await fn(); n++; console.log('  ok', name); };
@@ -83,6 +83,19 @@ await t('writeNew creates a file and never replaces one', async () => {
 if (process.platform !== 'win32') await t('an explicit mode replaces a wider one (the bridge file holds the token)', () => {
   const f = path.join(dir, 'bridge.json'); fs.writeFileSync(f, '{}'); fs.chmodSync(f, 0o644);
   writeAtomicSync(f, '{"a":1}', { mode: 0o600 }); assert.equal(fs.statSync(f).mode & 0o777, 0o600);
+});
+if (process.platform !== 'win32') await t('replaceWith (video export): keeps the mode, writes through a link, refuses read-only up front and at the end', async () => {
+  const real = path.join(dir, 'clip.webm'), link = path.join(dir, 'clip-link.webm');
+  fs.writeFileSync(real, 'old'); fs.chmodSync(real, 0o640); fs.symlinkSync(real, link);
+  const target = await replaceableTarget(link); assert.equal(fs.realpathSync(target), fs.realpathSync(real));
+  const part = path.join(path.dirname(target), '.clip.webm.folio-part'); fs.writeFileSync(part, 'new');
+  await replaceWith(target, part);
+  assert.equal(fs.readFileSync(link, 'utf8'), 'new'); assert(fs.lstatSync(link).isSymbolicLink(), 'the link is kept');
+  assert.equal(fs.statSync(real).mode & 0o777, 0o640); assert(!fs.existsSync(part));
+  fs.chmodSync(real, 0o444);
+  await assert.rejects(replaceableTarget(real), /read-only/);
+  const part2 = path.join(dir, '.clip.webm.2.folio-part'); fs.writeFileSync(part2, 'newer');
+  await assert.rejects(replaceWith(real, part2), /read-only/); assert(!fs.existsSync(part2)); assert.equal(fs.readFileSync(real, 'utf8'), 'new');
 });
 await t('sync version, with a file mode', () => {
   const f = path.join(dir, 'settings.json'); writeAtomicSync(f, '{"a":1}', { mode: 0o600 }); writeAtomicSync(f, '{"a":2}', { mode: 0o600 });

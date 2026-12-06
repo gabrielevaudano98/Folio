@@ -32,6 +32,20 @@ export function videoSize(deckW, deckH, p = 720) {
   const even = (v) => Math.max(2, 2 * Math.floor(v / 2 + 0.5));
   return { width: even(deckW * k), height: even(deckH * k) };
 }
+/** the bytes of a data: URL: base64, or percent-encoded where each %XX is one byte (never decoded as text) and any other
+ *  character is its UTF-8 bytes */
+export function dataUrlBytes(url) {
+  const i = url.indexOf(','); const head = url.slice(0, i), body = url.slice(i + 1);
+  if (/;base64$/i.test(head)) { const bin = atob(body); const out = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k); return out; }
+  const out = [], utf8 = new TextEncoder();
+  for (let k = 0; k < body.length;) {
+    if (body[k] === '%' && /^[0-9a-f]{2}$/i.test(body.slice(k + 1, k + 3))) { out.push(parseInt(body.slice(k + 1, k + 3), 16)); k += 3; continue; }
+    const cp = body.codePointAt(k), ch = String.fromCodePoint(cp);
+    for (const b of utf8.encode(ch)) out.push(b);
+    k += ch.length;
+  }
+  return Uint8Array.from(out);
+}
 export const videoBitrate = (w, h, fps = FPS) => Math.round(w * h * fps * BITS_PER_PIXEL);
 
 const ceilFrames = (sec, fps) => Math.ceil(sec * fps - 1e-6);

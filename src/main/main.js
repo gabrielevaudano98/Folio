@@ -41,7 +41,7 @@ import { createChat } from './chat/service.js';
 import { createLocal } from './chat/local/service.js';
 import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
-import { writeAtomic, writeAtomicSync, writeNew } from './atomic.js';
+import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
 import { createVideoExport } from './video-export.js';
 import { videoSize, videoBitrate, FPS, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
 // tests: a fake microphone and camera, granted without a prompt
@@ -718,7 +718,7 @@ h('export:slides', async (rel, html, opts = {}) => {
   let target;
   if (gif) {
     const r = dev ? { filePath: path.join(dev, `${stem}.gif`) } : await dialog.showSaveDialog(win, { defaultPath: `${stem}.gif`, filters: [{ name: 'GIF', extensions: ['gif'] }] });
-    if (r.canceled || !r.filePath) return null; target = r.filePath;
+    if (r.canceled || !r.filePath) return null; target = await replaceableTarget(r.filePath); // a link writes to its target; read-only is refused before any work
   } else {
     const r = dev ? { filePaths: [dev] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Export pictures'), properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths?.[0]) return null;
@@ -810,7 +810,7 @@ h('export:video', async (rel, html, opts = {}) => {
         try { await fs.link(tmp, file); target = file; break; } catch (e) { if (e.code !== 'EEXIST' || n > 999) throw e; }
       }
       await fs.rm(tmp, { force: true });
-    } else await fs.rename(tmp, target); // the save dialog already asked before replacing a file
+    } else await replaceWith(target, tmp); // the save dialog already asked before replacing a file; mode kept, read-only refused
   } catch (e) { if (tmp) await fs.rm(tmp, { force: true }).catch(() => {}); if (e.code === 'CANCELED' || job.canceled) return null; throw e; }
   finally { host?.removeListener('closed', hostGone); if (videoJob === job) videoJob = null; videoCancelPending = false; }
   if (!dev) shell.showItemInFolder(target);

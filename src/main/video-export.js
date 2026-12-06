@@ -22,7 +22,10 @@ export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPat
   async function finish(err, value) {
     const c = cur; if (!c) return; cur = null; clearTimeout(c.timer);
     try { if (!c.win.isDestroyed()) c.win.destroy(); } catch {}
-    try { await c.fh.sync().catch(() => {}); await c.fh.close(); } catch {}
+    let io = null; // a disk error while flushing or closing means the file may be incomplete: never publish it
+    try { await c.fh.sync(); } catch (e) { io ||= e; }
+    try { await c.fh.close(); } catch (e) { io ||= e; }
+    if (!err && io) err = new Error(`The video could not be written to disk (${io.code || io.message}). Nothing was saved.`);
     if (err || !c.size) { await fs.rm(c.tmp, { force: true }).catch(() => {}); c.reject(err || new Error('The video came out empty.')); } else c.resolve(c.tmp);
   }
 

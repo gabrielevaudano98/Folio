@@ -2,7 +2,7 @@
 // sends to the hidden video window (its slides' timing, transitions and builds, and the narration clips).
 // Loaded only when a video is exported. The drawing and encoding are in video-render.js, in a window of their own.
 import { parseTransition } from './slides-motion.js';
-import { videoSize, videoBitrate, MAX_NARRATION_BYTES } from './slides-video-timeline.js';
+import { videoSize, videoBitrate, MAX_NARRATION_BYTES, dataUrlBytes as bytesOf } from './slides-video-timeline.js';
 
 const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -31,12 +31,6 @@ export function slideInfo(deck) {
   }));
 }
 
-/** the bytes of a data: URL, base64 or percent-encoded */
-const bytesOf = (url) => {
-  const i = url.indexOf(','); const head = url.slice(0, i), body = url.slice(i + 1);
-  const bin = /;base64$/i.test(head) ? atob(body) : decodeURIComponent(body);
-  const out = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) out[k] = bin.charCodeAt(k); return out;
-};
 /** the narration clip of each slide that has one (`::: media #narration … :::`, recorded while presenting). `skipped` counts clips that could not be read; the total is capped (an Error says so) */
 export async function narrationClips(deck, ctx, at) {
   const clips = []; let skipped = 0, total = 0;
