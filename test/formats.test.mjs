@@ -1968,6 +1968,30 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     }
     ok('board layout: engines (dagre, tree, radial, circle, grid), pinned shapes stay, collapse round-trips, 200 connectors routed around shapes');
   }
+  {
+    // the minimap: the board and the visible frame fit in the map; a click centres the view there at the same zoom
+    const { minimapGeometry, viewAtMinimap } = await import('../src/renderer/board-minimap.js');
+    const boxes = [{ x: 0, y: 0, w: 100, h: 50 }, { x: 900, y: 450, w: 100, h: 50, container: true }, { x: NaN, y: 0 }];
+    const canvas = { w: 400, h: 300 }, map = { w: 180, h: 120 };
+    const all = minimapGeometry(boxes, { x: 0, y: 0, k: 0.3 }, canvas, map);
+    assert.equal(all.fits, true, 'the whole board on screen');
+    const g = minimapGeometry(boxes, { x: 0, y: 0, k: 1 }, canvas, map);
+    assert.equal(g.fits, false); assert.equal(g.rects.length, 2); assert.equal(g.rects[1].container, true);
+    for (const b of [...g.rects, g.frame]) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= map.w + 1e-9 && b.y + b.h <= map.h + 1e-9, JSON.stringify(b));
+    // the frame is the canvas at board 0,0 to 400,300
+    assert.ok(Math.abs(g.frame.w / g.frame.h - 400 / 300) < 1e-9);
+    // a click on the far shape's centre puts that board point in the middle of the canvas
+    const c = g.rects[1], v = viewAtMinimap(g, c.x + c.w / 2, c.y + c.h / 2, { x: 0, y: 0, k: 2 }, canvas);
+    assert.equal(v.k, 2); assert.ok(Math.abs(950 * 2 + v.x - 200) < 1e-6 && Math.abs(475 * 2 + v.y - 150) < 1e-6, JSON.stringify(v));
+    // a view far from every shape still shows its frame inside the map
+    const off = minimapGeometry(boxes, { x: 5000, y: 5000, k: 1 }, canvas, map);
+    assert.ok(off.frame.x >= 0 && off.frame.x + off.frame.w <= map.w + 1e-9 && off.frame.y >= 0 && off.frame.y + off.frame.h <= map.h + 1e-9);
+    // a shape far smaller than a map pixel: its marker grows around its centre, so a click there centres the shape
+    const tiny = minimapGeometry([{ x: 0, y: 0, w: 100, h: 100 }, { x: 1e6, y: 0, w: 100, h: 100 }], { x: 0, y: 0, k: 1 }, canvas, map);
+    const tm = tiny.rects[1], tv = viewAtMinimap(tiny, tm.x + tm.w / 2, tm.y + tm.h / 2, { x: 0, y: 0, k: 1 }, canvas);
+    assert.ok(Math.abs(1e6 + 50 + tv.x - 200) < 1, JSON.stringify(tv));
+    ok('board minimap: shapes and the visible frame fit the map, a whole board on screen needs none, a click centres the view there');
+  }
   // #109 notes, status and the diff between versions
   {
     const { diffBoards } = await import('../src/renderer/board-diff.js');

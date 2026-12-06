@@ -204,6 +204,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back. |
+| `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |

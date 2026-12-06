@@ -12,6 +12,7 @@ import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, d
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql } from './board-data.js';
+import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 const FORMAT_READERS = { csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
 
@@ -57,6 +58,7 @@ export function mountBoard(host, ctx) {
       <button class="rb" type="button" data-b="zoom-out" aria-label="${tr('board.zoom-out')}">${icons.minus || '−'}</button>
       <button class="btn bd-zoom" type="button" data-b="fit" data-tip="${tr('board.fit-to-screen')}">100%</button>
       <button class="rb" type="button" data-b="zoom-in" aria-label="${tr('board.zoom-in')}">${icons.plus}</button>
+      <button class="btn" type="button" data-b="minimap" aria-pressed="true" data-tip="${tr('board.minimap-tip')}">${tr('board.minimap')}</button>
       <div class="sf-spacer"></div>
       <span class="bd-errors" hidden></span>
       <button class="btn" type="button" data-b="export" aria-haspopup="menu">${icons.export} Export</button>
@@ -79,6 +81,7 @@ export function mountBoard(host, ctx) {
           <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
           <rect class="bd-marquee" hidden/>
         </svg>
+        <svg class="bd-minimap" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
         <div class="bd-changes" hidden role="status"><span class="bd-changes-text"></span><button class="btn" type="button" data-changes-close>${tr('board.changes-close')}</button></div>
@@ -361,7 +364,43 @@ export function mountBoard(host, ctx) {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
     host.querySelector('#bd-grid')?.setAttribute('patternTransform', `translate(${view.x},${view.y}) scale(${view.k})`);
     host.querySelector('.bd-zoom').textContent = `${Math.round(view.k * 100)}%`;
+    drawMinimap();
   }
+  // the minimap: the whole board small in a corner, the part on screen framed; a click or drag there moves the view.
+  // Shown while some of the board is off screen (and the person has not turned it off); the canvas keys stay the way
+  // to move for keyboard and screen-reader users, so the map is hidden from assistive technology
+  const MINIMAP_KEY = 'folio.board.minimap', MAP = { w: 180, h: 120 };
+  let minimapOn = (() => { try { return localStorage.getItem(MINIMAP_KEY) !== 'off'; } catch { return true; } })(), mapGeo = null, mapDrag = null;
+  const minimapEl = host.querySelector('.bd-minimap');
+  function drawMinimap() {
+    host.querySelector('[data-b="minimap"]').setAttribute('aria-pressed', String(minimapOn));
+    const r = canvas.getBoundingClientRect();
+    const boxes = [...vis.values()].filter((n) => n.x != null && !hiddenIds.has(n.id)).map((n) => ({ x: n.x, y: n.y, w: n.w, h: n.h, container: CONTAINERS.includes(n.shape) }))
+      .concat((activeView == null ? model.drawings : []).map(drawingBox));
+    // while dragging, the map keeps the scale it had when the drag began, so the board does not slide under the pointer
+    const geo = mapDrag || minimapGeometry(boxes, view, { w: r.width, h: r.height }, MAP);
+    // an svg element has no hidden property: the attribute itself is set
+    const off = !minimapOn || !r.width || !boxes.length || (geo.fits && !mapDrag); minimapEl.toggleAttribute('hidden', off);
+    if (off) return;
+    mapGeo = geo;
+    const frame = mapDrag ? minimapGeometry(boxes, view, { w: r.width, h: r.height }, MAP).frame : geo.frame;
+    // the frame in the frozen map: the view's visible box at the drag's scale
+    const f = mapDrag ? { x: (-view.x / view.k) * geo.s + geo.ox, y: (-view.y / view.k) * geo.s + geo.oy, w: (r.width / view.k) * geo.s, h: (r.height / view.k) * geo.s } : frame;
+    const n = (v) => Math.round(v * 10) / 10;
+    minimapEl.setAttribute('viewBox', `0 0 ${MAP.w} ${MAP.h}`);
+    minimapEl.innerHTML = geo.rects.map((b) => `<rect class="${b.container ? 'bd-mm-group' : 'bd-mm-shape'}" x="${n(b.x)}" y="${n(b.y)}" width="${n(b.w)}" height="${n(b.h)}"/>`).join('') + `<rect class="bd-mm-frame" x="${n(f.x)}" y="${n(f.y)}" width="${n(f.w)}" height="${n(f.h)}"/>`;
+  }
+  function minimapTo(e) {
+    const m = minimapEl.getBoundingClientRect(), r = canvas.getBoundingClientRect();
+    if (!m.width || !mapGeo) return;
+    view = viewAtMinimap(mapGeo, (e.clientX - m.left) * (MAP.w / m.width), (e.clientY - m.top) * (MAP.h / m.height), view, { w: r.width, h: r.height });
+    applyView(); drawOverlay();
+  }
+  minimapEl.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; e.preventDefault(); e.stopPropagation(); mapDrag = mapGeo; try { minimapEl.setPointerCapture(e.pointerId); } catch { /* no such pointer (a synthetic event) */ } minimapTo(e); });
+  minimapEl.addEventListener('pointermove', (e) => { if (mapDrag) { e.stopPropagation(); minimapTo(e); } });
+  const endMapDrag = (e) => { if (!mapDrag) return; mapDrag = null; try { minimapEl.releasePointerCapture(e.pointerId); } catch { /* not captured */ } drawMinimap(); };
+  minimapEl.addEventListener('pointerup', endMapDrag); minimapEl.addEventListener('pointercancel', endMapDrag);
+  minimapEl.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
   function drawOverlay(hoverId) {
     let h = '';
     const nodesSel = [...sel].filter((s) => !s.startsWith('e:') && !s.startsWith('d:') && !hiddenIds.has(s)).map(vnode).filter(Boolean);
@@ -1014,6 +1053,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="undo"]').onclick = doUndo;
   host.querySelector('[data-b="redo"]').onclick = doRedo;
   host.querySelector('[data-b="fit"]').onclick = fit;
+  host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
   host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
@@ -1328,7 +1368,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     ctx.toast(r.warnings.length ? tr('board.mermaid-copied-warn', { warnings: r.warnings.slice(0, 2).join('; ') }) : tr('board.mermaid-copied'));
   }
 
-  new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } }).observe(canvas);
+  // the first size the canvas gets fits the board; any later size keeps the view and redraws the minimap for it
+  new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } else drawMinimap(); }).observe(canvas);
   renderLib();
 
   return {

@@ -668,6 +668,8 @@ export default {
   'board.type': 'Tipo',
   'board.undo': 'Annulla',
   'board.zoom-in': 'Ingrandisci',
+  'board.minimap': 'Minimappa',
+  'board.minimap-tip': 'Mostra la lavagna intera in un angolo quando una parte è fuori schermo; fai clic o trascina lì per spostarti',
   'board.zoom-out': 'Riduci',
   'board.auto-placed': 'Posizionata dal layout automatico. Spostala per fissarla qui.',
   'board.cheat-fanout': 'una riga, due connettori',
