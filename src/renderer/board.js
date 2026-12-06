@@ -1099,7 +1099,7 @@ export function mountBoard(host, ctx) {
     const tab = tabKey, at = model;
     const go = () => {
       if (drag) { setTimeout(go, 100); return; }
-      ctx.flushCode?.();
+      ctx.flushCode?.(); if (tab === tabKey) flushPending(); // a label or field being edited is committed first
       if (tab !== tabKey) return;
       if (at !== model) { ctx.toast(tr('board.layout-stale')); return; }
       layoutAll(dir, 'elk');
