@@ -1,13 +1,15 @@
 // Folio — live captions while presenting: the rules that do not need Electron. Captions reuse the meeting recorder's speech
 // worker (one microphone track, short segments) and share its memory budget, so only one speech job runs at a time.
 
-/** a caption appears a few seconds after the words: segments are cut at most this long (the meeting recorder's are up to 28 s) */
-export const CAPTION_SEGMENT_SEC = 3.5;
+/** captions use Parakeet, never Whisper: Whisper pads every segment to 30 s (26 s of audio took 28 s to decode), Parakeet does not */
+export const CAPTION_ASR = 'parakeet-tdt-0.6b-v3-int8';
+/** a caption appears a few seconds after the words: segments are cut at most this long (the meeting recorder's are up to 28 s); Parakeet has no padding, so short pieces cost little */
+export const CAPTION_SEGMENT_SEC = 2.5;
 /** a short pause already ends a caption segment (the meeting recorder waits 0.5 s) */
 export const CAPTION_MIN_SILENCE_SEC = 0.3;
 /** speech segments waiting to be decoded; older ones are dropped when the computer is slower than the speaker, so captions never fall far behind */
 export const CAPTION_MAX_QUEUE = 2;
-/** Whisper stays at two threads whatever the processor: a presentation program runs next to it */
+/** two threads whatever the processor: a presentation program runs next to it */
 export const CAPTION_MAX_THREADS = 2;
 
 /** CPU threads for the captions engine: the catalog's number, never more than CAPTION_MAX_THREADS */
@@ -26,7 +28,7 @@ export function speechConflict(want, running = {}) {
   return null;
 }
 
-/** why captions cannot start on this computer, or null: 'unsupported' (platform), 'not-installed' (speech model missing) */
+/** why captions cannot start on this computer, or null: 'unsupported' (platform), 'not-installed' (the Parakeet model, runtime or voice detector missing) */
 export function captionAvailability({ supported, installed, fake = false }) {
   if (fake) return null; // tests: a fake worker needs no model
   if (!supported) return 'unsupported';

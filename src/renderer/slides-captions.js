@@ -9,7 +9,7 @@ import { mic as sharedMic } from './shared-mic.js';
 const NOTICE_MS = 12000;
 
 /**
- * `openSettings()` is called when the person asks to open Settings → Optional features (the host ends the show first,
+ * `openSettings()` is called when the person asks to open Settings → Optional features, where the Parakeet model is downloaded after their confirmation (the host ends the show first,
  * as the show covers the whole window). `micSource` and `api` are for tests.
  */
 export function createCaptions({ openSettings, micSource = sharedMic, api = window.folio.captions, now = () => Date.now() } = {}) {
@@ -68,7 +68,7 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
     try {
       const st = await api.status();
       if (stale()) return;
-      if (!st.available) { set('off'); return say(tr(st.reason === 'unsupported' ? 'captions.unsupported' : st.reason === 'meeting' ? 'captions.err-meeting' : 'captions.not-installed'), { settings: st.reason === 'not-installed' }); }
+      if (!st.available) { set('off'); return say(st.reason === 'unsupported' ? tr('captions.unsupported') : st.reason === 'meeting' ? tr('captions.err-meeting') : tr('captions.not-installed', { size: `${Math.round(st.bytes / 2 ** 20)} MB` }), { settings: st.reason === 'not-installed' }); }
       try { held = await micSource.acquire(); } catch (e) { set('off'); return say(tr('captions.mic-unavailable', { err: e.message })); }
       if (stale()) { held.release(); held = null; return; }
       await api.start(); // the speech model loads here (seconds)

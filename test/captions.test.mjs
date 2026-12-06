@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { wrapCaption, createCaptionBuffer, HIDE_AFTER_MS, LINE_CHARS } from '../src/renderer/captions-core.js';
 import { createSharedMic } from '../src/renderer/shared-mic.js';
-import { speechConflict, captionAvailability, captionThreads, CAPTION_SEGMENT_SEC, CAPTION_MAX_THREADS, CAPTION_MAX_QUEUE } from '../src/main/meeting/captions-core.js';
+import { speechConflict, captionAvailability, captionThreads, CAPTION_ASR, CAPTION_SEGMENT_SEC, CAPTION_MAX_THREADS, CAPTION_MAX_QUEUE } from '../src/main/meeting/captions-core.js';
 
 console.log('\ncaptions');
 
@@ -46,7 +46,15 @@ assert.equal(captionAvailability({ supported: true, installed: false }), 'not-in
 assert.equal(captionAvailability({ supported: true, installed: true }), null);
 assert.equal(captionAvailability({ supported: false, installed: false, fake: true }), null);
 assert.equal(captionThreads(2), 2); assert.equal(captionThreads(4), CAPTION_MAX_THREADS); assert.equal(captionThreads(0), 1); assert.equal(captionThreads(NaN), 1);
-assert.ok(CAPTION_SEGMENT_SEC <= 4 && CAPTION_SEGMENT_SEC >= 3); assert.ok(CAPTION_MAX_QUEUE >= 1 && CAPTION_MAX_QUEUE <= 3);
+assert.ok(CAPTION_SEGMENT_SEC <= 3 && CAPTION_SEGMENT_SEC >= 2); assert.ok(CAPTION_MAX_QUEUE >= 1 && CAPTION_MAX_QUEUE <= 3);
+{
+  const { COMPONENTS, FEATURES, validateCatalog, featureSupported } = await import('../src/main/features/catalog.js');
+  const f = FEATURES['meeting-recorder'];
+  assert.equal(CAPTION_ASR, 'parakeet-tdt-0.6b-v3-int8'); assert.equal(COMPONENTS[CAPTION_ASR].modelType, 'nemo_transducer');
+  assert.deepEqual(f.captions, ['sherpa-runtime', 'silero-vad', CAPTION_ASR], 'captions need the runtime, the voice detector and Parakeet');
+  assert.ok(!f.captions.includes('whisper-large-v3-turbo-int8') && f.required.includes('whisper-large-v3-turbo-int8'), 'meetings stay on Whisper, captions never load it');
+  assert.deepEqual(validateCatalog(), []); assert.ok(featureSupported('meeting-recorder', 'win32', 'win32-x64'));
+}
 console.log('  ✓ availability reasons, two threads at most, short segments and a short queue');
 
 {

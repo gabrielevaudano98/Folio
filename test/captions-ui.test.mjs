@@ -68,8 +68,12 @@ const inits = fs.readdirSync(fakeDir).filter((f) => f.startsWith('init-')).map((
 assert.equal(inits.length, 4, `four workers started, one per time captions went on: ${JSON.stringify(inits)}`);
 const ends = [L.marks.off1, L.marks.off2, L.marks.off3, L.marks.off4];
 inits.forEach((init, n) => {
-  assert.equal(init.mode, 'captions'); assert.ok(init.threads <= 2, 'two threads at most'); assert.ok(init.maxSegmentSec <= 4, 'short segments'); assert.ok(init.maxQueue >= 1 && init.maxQueue <= 3);
+  assert.equal(init.mode, 'captions'); assert.ok(init.threads <= 2, 'two threads at most'); assert.ok(init.maxSegmentSec <= 3, 'short segments'); assert.ok(init.maxQueue >= 1 && init.maxQueue <= 3);
   const beat = Number(fs.readFileSync(path.join(fakeDir, `beat-${init.pid}.txt`), 'utf8'));
+  assert.equal(init.asr.type, 'nemo_transducer', 'captions use Parakeet, not Whisper');
+  for (const f of ['encoder', 'decoder', 'joiner']) assert.match(init.asr[f], /parakeet-tdt-0\.6b-v3-int8[\\/]\w+\.int8\.onnx$/);
+  assert.match(init.asr.tokens, /parakeet-tdt-0\.6b-v3-int8[\\/]tokens\.txt$/); assert.ok(!/whisper/.test(JSON.stringify(init.asr)));
+  assert.ok(!init.language, 'no language is passed: Parakeet detects it');
   assert.ok(beat > init.startedAt, 'the worker ran');
   assert.ok(beat - ends[n] < 1000, `worker ${n + 1} was still running ${beat - ends[n]} ms after captions went off`);
 });
@@ -87,10 +91,13 @@ const r2 = await runApp(w2, [
   lab('state', "[document.querySelector('[data-pv=captions]').getAttribute('aria-pressed'), window.__folioCaptions.phase]"),
   step("document.querySelector('.pv-cur .pr-cap-btn').click()", 1500),
   lab('after', "[!document.querySelector('.pv'), !!document.querySelector('#set-features')]"),
+  { js: "new Promise((r)=>{const t0=Date.now();const k=()=>{const row=document.querySelector('#set-features [data-part-row=captions]');if(row||Date.now()-t0>8000)r(['row',row?[row.dataset.highlight,/Parakeet/.test(row.textContent),/Download/.test(row.textContent),document.activeElement===row.querySelector('button')]:null]);else setTimeout(k,200)};k()})", log: true, wait: 300 },
   errors,
 ], { FOLIO_FAKE_MEDIA: '1', FOLIO_FEATURES_ANY_PLATFORM: '1', FOLIO_COMPONENTS_DIR: empty }, 120000);
 const L2 = Object.fromEntries(r2.js.filter((x) => Array.isArray(x) && typeof x[0] === 'string' && x.length === 2));
 assert.deepEqual(r2.js.at(-1), [], JSON.stringify(r2.js.at(-1)) + r2.log.slice(-1500));
-assert.match(L2.note, /speech model/); assert.match(L2.note, /Optional features/); assert.deepEqual(L2.state, ['false', 'off']);
+assert.match(L2.note, /Parakeet speech model \(about \d+ MB\)/); assert.match(L2.note, /until you confirm/); assert.deepEqual(L2.state, ['false', 'off']);
 assert.deepEqual(L2.after, [true, true], 'the button ends the show and opens Settings, Optional features');
-console.log('  ✓ without the speech model the control explains why and opens Settings, Optional features; nothing is downloaded');
+assert.deepEqual(L2.row, ['true', true, true, true], 'the Parakeet row is marked, offers the download and has the focus');
+assert.deepEqual(fs.readdirSync(empty).filter((f) => /parakeet|sherpa|silero/.test(f)), [], 'nothing was downloaded');
+console.log('  ✓ without the Parakeet model the control names it, opens Optional features at its row and downloads nothing');

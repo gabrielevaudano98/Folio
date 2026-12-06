@@ -13,7 +13,7 @@ const write = (name, text) => { if (dir) try { fs.writeFileSync(path.join(dir, n
 port.on('message', (e) => {
   const m = e.data || {};
   if (m.type === 'init') {
-    write(`init-${process.pid}.json`, JSON.stringify({ startedAt: Date.now(), mode: m.mode, threads: m.threads, maxSegmentSec: m.maxSegmentSec, minSilence: m.minSilence, maxQueue: m.maxQueue, language: m.language }));
+    write(`init-${process.pid}.json`, JSON.stringify({ startedAt: Date.now(), mode: m.mode, threads: m.threads, maxSegmentSec: m.maxSegmentSec, minSilence: m.minSilence, maxQueue: m.maxQueue, language: m.language, asr: m.asr, vad: m.vad, sherpaDir: m.sherpaDir }));
     let samples = 0, n = 0;
     const audio = e.ports && e.ports[0];
     if (audio) {

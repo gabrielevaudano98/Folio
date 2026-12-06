@@ -71,7 +71,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `meeting/notes-core.js` | core | Builds the prompt and checks the model's notes against the transcript (quote must be on the cited line). |
 | `meeting/notes-engine.js` | main | Starts `llama-server` as a child process for one meeting, asks it for notes, stops it. |
 | `meeting/mic-watch.js` | main (Windows) | Notices when another app holds the microphone (a call) by reading the consent store with `reg query`. |
-| `meeting/captions-core.js` | core | Live captions: the one-speech-job-at-a-time rule, the engine settings (3.5 s segments, two threads, short queue) and why captions cannot start. |
+| `meeting/captions-core.js` | core | Live captions: the one-speech-job-at-a-time rule, the engine settings (Parakeet, 2.5 s segments, two threads, short queue) and why captions cannot start. |
 | `meeting/threads.js` | core | How many CPU threads the speech model may use (2 to 5). |
 | `meeting/widget.js` | main | The floating meeting controller: a small always-on-top window shown while recording with Folio in the background; created per recording, `widget:*` IPC from its own page only. |
 | `meeting/widget-core.js` | core | Where the controller goes on screen (saved place kept inside a display), how its panel opens, when it shows. |

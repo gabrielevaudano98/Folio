@@ -13,7 +13,7 @@ import { t } from '../../renderer/i18n.js';
 import { writeAtomic, writeNew } from '../atomic.js';
 import { createMicWatch, createEpisodes } from './mic-watch.js';
 import { asrThreads } from './threads.js';
-import { speechConflict, captionAvailability, captionThreads, CAPTION_SEGMENT_SEC, CAPTION_MIN_SILENCE_SEC, CAPTION_MAX_QUEUE } from './captions-core.js';
+import { speechConflict, captionAvailability, captionThreads, CAPTION_ASR, CAPTION_SEGMENT_SEC, CAPTION_MIN_SILENCE_SEC, CAPTION_MAX_QUEUE } from './captions-core.js';
 
 const FEATURE = 'meeting-recorder';
 const RATE = 16000;
@@ -67,7 +67,8 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     const f = FEATURES[FEATURE], st = state();
     const ids = [...f.required, ...f.notes];
     const s = await installer.statuses(ids);
-    const comp = (id) => ({ id, kind: COMPONENTS[id].kind, name: COMPONENTS[id].name, license: COMPONENTS[id].license, licenseUrl: COMPONENTS[id].licenseUrl, attribution: COMPONENTS[id].attribution, ...s[id] });
+    const cs = await installer.statuses(f.captions);
+    const comp = (id, from = s) => ({ id, kind: COMPONENTS[id].kind, name: COMPONENTS[id].name, license: COMPONENTS[id].license, licenseUrl: COMPONENTS[id].licenseUrl, attribution: COMPONENTS[id].attribution, ...from[id] });
     return [{
       id: FEATURE, name: f.name, description: f.description,
       supported: featureSupported(FEATURE, process.platform, platformKey, env),
@@ -75,11 +76,12 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       detectSupported: detectSupported(), detectCalls: st.detectCalls === true, floatingControls: st.floatingControls !== false,
       assistant: { on: st.assistant === true, ...(assistantStatus ? await assistantStatus().catch(() => ({})) : {}) },
       required: { ready: f.required.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.required, platformKey), components: f.required.map(comp) },
+      captions: { ready: f.captions.every((id) => cs[id].state === 'ready'), bytes: downloadBytes(f.captions, platformKey), components: f.captions.map((id) => comp(id, cs)) },
       notes: { ready: f.notes.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.notes, platformKey), components: f.notes.map(comp) },
       busy: installer.busy(), session: session ? publicSession() : null, unsaved: await unsaved(),
     }];
   }
-  const part = (which) => { const f = FEATURES[FEATURE]; if (which === 'required') return f.required; if (which === 'notes') return f.notes; throw new Error('Unknown part.'); };
+  const part = (which) => { const f = FEATURES[FEATURE]; if (which === 'required') return f.required; if (which === 'notes') return f.notes; if (which === 'captions') return f.captions; throw new Error('Unknown part.'); };
   const check = (id) => { if (id !== FEATURE) throw new Error('Unknown feature.'); };
 
   h('features:list', () => describe());
@@ -109,7 +111,8 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     check(id);
     if (session) throw new Error(t('mtg.err-stop-first'));
     if (captions) throw new Error(t('captions.err-uninstall'));
-    for (const c of part(which)) await installer.uninstall(c);
+    // removing the captions model leaves the runtime and the voice detector: the recorder uses them too
+    for (const c of which === 'captions' ? [CAPTION_ASR] : part(which)) await installer.uninstall(c);
     syncWatch();
     return describe();
   });
@@ -351,9 +354,9 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   async function captionsStatus() {
     const f = FEATURES[FEATURE];
     const supported = featureSupported(FEATURE, process.platform, platformKey, env);
-    const installed = supported && !fakeCaptions ? Object.values(await installer.statuses(f.required)).every((x) => x.state === 'ready') : false;
+    const installed = supported && !fakeCaptions ? Object.values(await installer.statuses(f.captions)).every((x) => x.state === 'ready') : false;
     const why = captionAvailability({ supported, installed, fake: !!fakeCaptions }) || (speechConflict('captions', { meeting: !!session }) === 'meeting-running' ? 'meeting' : null);
-    return { available: !why, reason: why, on: captions?.phase === 'on', language: state().language || '' };
+    return { available: !why, reason: why, on: captions?.phase === 'on', model: COMPONENTS[CAPTION_ASR].name, bytes: downloadBytes([CAPTION_ASR], platformKey) };
   }
   async function captionsStart() {
     const why = speechConflict('captions', { meeting: !!session, captions: !!captions });
@@ -363,10 +366,10 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     try {
       const status = await captionsStatus();
       if (status.reason === 'unsupported') throw new Error(t('captions.unsupported'));
-      if (status.reason === 'not-installed') throw new Error(t('captions.not-installed'));
+      if (status.reason === 'not-installed') throw new Error(t('captions.not-installed', { size: `${Math.round(status.bytes / 2 ** 20)} MB` }));
       if (status.reason === 'meeting' || session) throw new Error(t('captions.err-meeting'));
       captionsSend();
-      const asrId = FEATURES[FEATURE].required.find((c) => COMPONENTS[c].kind === 'asr');
+      const asrId = CAPTION_ASR; // Parakeet, whatever the meeting recorder uses: Whisper is never loaded for captions
       const asr = COMPONENTS[asrId], dir = (c) => installer.pathOf(c);
       const worker = utilityProcess.fork(fakeCaptions || workerPath, [], { serviceName: 'Folio live captions', stdio: 'pipe' });
       mine.worker = worker;
@@ -392,7 +395,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
         const { port1, port2 } = new MessageChannelMain();
         worker.postMessage({ type: 'init', mode: 'captions', sherpaDir: dir('sherpa-runtime'), vad: path.join(dir('silero-vad'), 'silero_vad.onnx'),
           asr: { type: asr.modelType, encoder: path.join(dir(asrId), 'encoder.int8.onnx'), decoder: path.join(dir(asrId), 'decoder.int8.onnx'), joiner: path.join(dir(asrId), 'joiner.int8.onnx'), tokens: path.join(dir(asrId), 'tokens.txt'), maxTokensPerSecond: asr.maxTokensPerSecond },
-          language: state().language || '', threads: captionThreads(asr.threads), maxSegmentSec: CAPTION_SEGMENT_SEC, minSilence: CAPTION_MIN_SILENCE_SEC, maxQueue: CAPTION_MAX_QUEUE }, [port1]);
+          threads: captionThreads(asr.threads), maxSegmentSec: CAPTION_SEGMENT_SEC, minSilence: CAPTION_MIN_SILENCE_SEC, maxQueue: CAPTION_MAX_QUEUE }, [port1]);
         mine.port = port2;
       });
       await ready;

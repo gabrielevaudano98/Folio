@@ -1362,7 +1362,7 @@ export function mountSlides(host, ctx) {
     const order = deck.shown; if (!order.length) return ctx.toast('There are no slides to present, only masters.');
     const { startPresenterView } = await import('./slides-presenter.js');
     const { createCaptions } = await import('./slides-captions.js');
-    const captions = createCaptions({ openSettings: () => { show?.end(); ctx.openSettings?.('features'); } });
+    const captions = createCaptions({ openSettings: () => { show?.end(); ctx.openSettings?.('features', { reveal: 'captions' }); } });
     const from = rehearse ? 0 : Math.max(0, order.indexOf(deck.slides[cur]));
     const openLink = (L) => { if (/^https?:/.test(L)) window.open(L, '_blank'); };
     show = startPresenterView({ deck, order, start: from, renderSlide, hydrate, openLink, rehearse, toast: ctx.toast, captions,
@@ -1447,7 +1447,7 @@ export function mountSlides(host, ctx) {
       if (/^https?:/.test(L)) window.open(L, '_blank');
     };
     const { createCaptions } = await import('./slides-captions.js');
-    const captions = createCaptions({ openSettings: () => { show?.close(); ctx.openSettings?.('features'); } }); // the show covers the window: leave it to read Settings
+    const captions = createCaptions({ openSettings: () => { show?.close(); ctx.openSettings?.('features', { reveal: 'captions' }); } }); // the show covers the window: leave it to read Settings
     show = P.startShow({ deck, order, start: from, renderSlide, hydrate, openLink, onCaptionsKey: () => captions.toggle(), decorate: (api) => captions.attach(api, { operator: true }),
       onExit: (s) => { captions.stop(); show = null; select(s.index); } });
     window.__folioShow = show; window.__folioCaptions = captions;
