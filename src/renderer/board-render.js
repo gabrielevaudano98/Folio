@@ -84,7 +84,7 @@ export function describeForReaders(model) {
   return `${model.nodes.length} shape${model.nodes.length === 1 ? '' : 's'}: ${shapes.join('; ') || 'none'}. ${model.edges.length} connector${model.edges.length === 1 ? '' : 's'}: ${edges.join('; ') || 'none'}.`;
 }
 
-const THEMES = {
+export const THEMES = {
   light: { bg: '#ffffff', ink: '#1c1c1c', muted: '#6e6e6e', fill: '#ffffff', container: 'rgba(0,0,0,.025)', cstroke: '#9a9a9a', labelBg: '#ffffff' },
   dark: { bg: '#161616', ink: '#e8e8e8', muted: '#9a9a9a', fill: '#232323', container: 'rgba(255,255,255,.04)', cstroke: '#6e6e6e', labelBg: '#161616' },
 };
