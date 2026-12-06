@@ -87,8 +87,12 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`window.__gd = (ruler, x, y) => { const svg = document.querySelector('${B} .bd-canvas svg.bd-svg'), r = svg.getBoundingClientRect(), rl = document.querySelector('${B} ' + ruler).getBoundingClientRect(); const ev = (t, el, cx, cy) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: cx, clientY: cy, pointerId: 1, button: 0 })); ev('pointerdown', document.querySelector('${B} ' + ruler), rl.left + 5, rl.top + 5); ev('pointermove', svg, r.left + x, r.top + y); ev('pointerup', svg, r.left + x, r.top + y); }; __gd('.bd-ruler-x', 300, 200)`, 500),
   step(`__gd('.bd-ruler-y', 400, 300)`, 500),
   step(`window.__g = [!document.querySelector('${B} .bd-ruler-x').hasAttribute('hidden'), document.querySelectorAll('${B} .bd-guide').length]; const h = document.querySelector('${B} .bd-guide-hit.bd-guide-x'); h.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }))`, 500),
+  // a guide drag begun before switching documents (A→B→A) never lands
+  step(`const rl = document.querySelector('${B} .bd-ruler-x').getBoundingClientRect(); document.querySelector('${B} .bd-ruler-x').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: rl.left + 5, clientY: rl.top + 5, pointerId: 1, button: 0 }))`, 200),
+  open('Draw.board.md'), { js: '1', wait: 800 }, open('Big.board.md'), { js: '1', wait: 800 },
+  step(`const svg = document.querySelector('${B} .bd-canvas svg.bd-svg'), r = svg.getBoundingClientRect(); for (const t of ['pointermove', 'pointerup']) svg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: r.left + 350, clientY: r.top + 250, pointerId: 1, button: 0 })); __g.push(document.querySelectorAll('${B} .bd-guide').length)`, 500),
   step(`document.querySelector('${B} [data-b="rulers"]').click()`, 200),
-  log(`[...__g, document.querySelectorAll('${B} .bd-guide').length, document.querySelector('${B} .bd-ruler-x').hasAttribute('hidden')]`), // 11
+  log(`[...__g,document.querySelectorAll('${B} .bd-guide').length, document.querySelector('${B} .bd-ruler-x').hasAttribute('hidden')]`), // 11
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
@@ -123,8 +127,9 @@ assert.ok(views.includes('b: rect "Bee"') && !views.includes('a: rect "Aye"') &&
 console.log('  ✓ with a named view, a marquee over everything and Delete remove only the shapes shown; find skips the others');
 assert.deepEqual(j[10], [true, false, 1, 2, true, true, 'false'], 'minimap: hidden when all fits, shown when zoomed in, moves the view, turned off by its button');
 console.log('  ✓ the minimap shows while part of the board is off screen, a click on it moves the view, and its button turns it off');
-assert.deepEqual(j[11], [true, 2, 1, true], 'rulers: two guides made by dragging, one removed by a double-click, rulers turned off');
-assert.match(w.read('Big.board.md'), /\nguides y -?\d+\n/, 'the horizontal guide is kept in the view section');
+assert.deepEqual(j[11], [true, 2, 1, 1, true], 'rulers: two guides made by dragging, one removed by a double-click, a drag begun before A→B→A not committed, rulers turned off');
+assert.match(w.read('Big.board.md'), /\nguides y -?\d+\n/, 'the horizontal guide is kept in the view section, and the stale drag added nothing');
+assert.ok(!/\nguides /.test(w.read('Draw.board.md')), 'the stale guide drag never lands on the other document');
 console.log('  ✓ dragging from a ruler makes a guide kept in the file; a double-click removes one');
 assert.deepEqual(j[12], [], 'no errors in the page');
 console.log('\n9 board drawing checks passed');

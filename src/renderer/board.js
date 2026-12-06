@@ -1451,6 +1451,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
+      if (guideDrag && (moved || t !== text)) { if (drag === guideDrag) drag = null; guideDrag = null; drawGuides(); } // a guide drag begun on another document never lands (A→B→A included)
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
       const first = !text && !had, outside = !moved && had;
