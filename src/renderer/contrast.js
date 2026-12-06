@@ -9,5 +9,11 @@ export function rgb(c) {
   return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 }
 const lum = ([r, g, b]) => { const f = (v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
+/** colour `a` drawn at opacity `o` (0..1) over colour `b`, as #rrggbb; null when either is not a plain colour */
+export function over(a, b, o) {
+  const x = rgb(a), y = rgb(b); if (!x || !y) return null;
+  const k = Math.min(1, Math.max(0, Number.isFinite(o) ? o : 1));
+  return '#' + x.map((v, i) => Math.round((v * k + y[i] * (1 - k)) * 255).toString(16).padStart(2, '0')).join('');
+}
 /** WCAG contrast ratio of two colours, or null when either is not a plain colour */
 export function contrast(a, b) { const x = rgb(a), y = rgb(b); if (!x || !y) return null; const [l1, l2] = [lum(x), lum(y)].sort((p, q) => q - p); return (l1 + 0.05) / (l2 + 0.05); }

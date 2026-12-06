@@ -1725,6 +1725,17 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.match(pale[0][2], /in the light theme$/);
     // a label inside a dark container is measured against the container's fill
     assert.deepEqual(lint('g: group "G" {fill: #1c1c1c; color: #ffffff}\nt: text "T" in g').map((i) => [i[0], i[1]]), [['low-contrast-text', 't']]);
+    // labels where the canvas draws them: a server's below it, a lifeline's on its head, a start state's not at all
+    assert.deepEqual(lint('s: server "S" {fill: #000000}\nstart: initial {color: #eeeeee}'), []);
+    assert.deepEqual(lint('l: lifeline "L" {fill: #000000}').map((i) => [i[0], i[1]]), [['low-contrast-text', 'l']]);
+    // a group filled with a colour that cannot be measured: its label is skipped, not measured against the board
+    assert.deepEqual(lint('g: group "G" {fill: rgba(0,0,0,.5); color: #eeeeee}'), []);
+    // a frame's title is drawn at 12px bold whatever its size, in its header (the shape fill)
+    assert.deepEqual(lint('f: frame "F" {color: #949494; size: 30}').map((i) => [i[0], i[1], /below 4\.5:1 in the light theme$/.test(i[2])]), [['low-contrast-text', 'f', true]]);
+    // opacity is blended in
+    assert.ok(lint('o: rect "O" {opacity: 0.3}').some((i) => i[0] === 'low-contrast-text' && i[1] === 'o'));
+    // a malformed style rule never stops the lint
+    { const { doc, model } = loadBoard('# A\n\n```board\na: rect "A" #x {fill: #888888; color: #777777}\n```\n'); model.rules = [{ match: 5, style: {} }]; assert.ok(boardIssues(doc, model, { layout: false }).some((i) => i.code === 'low-contrast-text')); }
     ok('board accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, per theme, with the shape id');
   }
   // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
