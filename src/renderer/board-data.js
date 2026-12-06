@@ -292,27 +292,40 @@ export function boardToSql(model) {
 // Mermaid mindmap (its `mindmap` line, and the (( )) ( ) [ ] {{ }} )) (( wrappers around a label, an id before them)
 const OUTLINE_WRAP = /^([A-Za-z_][\w-]*)?(\(\(|\)\)|\{\{|\(|\)|\[)(.+?)(\)\)|\(\(|\}\}|\)|\(|\])$/;
 const OUTLINE_ITEM = /^\s*(?:[-*+]|\d+[.)])\s+\S/;
+const MM_COMMENT = /^\s*%%/;
 const indentOf = (l) => l.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
 /** an indented Markdown list (two items at least, one of them under another) or a Mermaid mindmap */
 export function isOutline(text) {
-  const lines = String(text || '').split(/\r?\n|\r/).filter((l) => l.trim());
+  const lines = String(text || '').split(/\r?\n|\r/).filter((l) => l.trim() && !MM_COMMENT.test(l));
   if (/^\s*mindmap\s*$/i.test(lines[0] || '')) return lines.length > 1;
   return lines.length > 1 && lines.every((l) => OUTLINE_ITEM.test(l)) && lines.some((l) => indentOf(l) > indentOf(lines[0]));
 }
 /** an outline: shapes with their labels (ids from the labels, so a re-import updates them), an arrow from each parent */
 export function parseOutline(text) {
   const report = [], nodes = [], edges = [], stack = [], used = new Set();
-  const idOf = (raw) => { const base = mid(String(raw).trim().replace(/\s+/g, '_')); let id = base, i = 2; while (used.has(id)) id = `${base}_${i++}`; used.add(id); return id; };
+  // a repeated label gets _2, _3 …: the next number per base is kept, so many repeats never search from the start
+  const nextOf = new Map();
+  const idOf = (raw) => {
+    const base = mid(String(raw).trim().replace(/\s+/g, '_'));
+    let n = nextOf.get(base) || 1, id = n === 1 ? base : `${base}_${n}`;
+    while (used.has(id)) id = `${base}_${++n}`;
+    nextOf.set(base, n + 1); used.add(id); return id;
+  };
   const lines = String(text).replace(/^﻿/, '').split(/\r?\n|\r/);
-  const first = lines.findIndex((l) => l.trim());
-  const skip = first >= 0 && /^\s*mindmap\s*$/i.test(lines[first]) ? first : -1;
+  // Mermaid: %% comment lines (before its `mindmap` line too) are not items
+  const first = lines.findIndex((l) => l.trim() && !MM_COMMENT.test(l));
+  const skip = first >= 0 && /^\s*mindmap\s*$/i.test(lines[first]) ? first : -1, mermaid = skip >= 0;
   lines.forEach((raw, k) => {
     const line = k + 1;
-    if (k <= skip || !raw.trim()) return;
+    if (k <= skip || !raw.trim() || (mermaid && MM_COMMENT.test(raw))) return;
     const indent = indentOf(raw);
-    let t = raw.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^\[[ xX]\]\s+/, '').replace(/\s*:::[\w\s-]+$/, '');
-    if (/^::icon\(/.test(t)) { report.push({ line, text: t.slice(0, 40), reason: 'icons are not carried over' }); return; }
-    const w = skip >= 0 && OUTLINE_WRAP.exec(t); let given = null; // wrappers are Mermaid's; in a list f(x) is a label
+    let t = raw.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '');
+    // Mermaid's own syntax (classes, icons, wrappers) is read only in a mindmap: in a list, `f(x)` or `API :::x` is a label
+    if (mermaid) {
+      t = t.replace(/\s*:::[\w\s-]+$/, '');
+      if (/^::icon\(/.test(t)) { report.push({ line, text: t.slice(0, 40), reason: 'icons are not carried over' }); return; }
+    }
+    const w = mermaid && OUTLINE_WRAP.exec(t); let given = null;
     if (w) { given = w[1] || null; t = w[3].trim(); }
     if (!t) return;
     if (t.includes('\\')) { t = t.replace(/\\/g, '/'); report.push({ line, text: t.slice(0, 40), reason: 'a label cannot hold a backslash; written as /' }); }
@@ -320,18 +333,20 @@ export function parseOutline(text) {
     while (stack.length && stack.at(-1).indent >= indent) stack.pop();
     const parent = stack.at(-1)?.id ?? null, id = idOf(given || t);
     // the outline names no kinds, containers or tags: a merge leaves those as the board has them
-    nodes.push({ id, shape: 'rounded', label: t, parent: null, line, tags: [], treeParent: parent, absent: ['shape', 'parent', 'tags'] });
+    // a root names no parent arrow, so a merge leaves the arrows into it as they are
+    nodes.push({ id, shape: 'rounded', label: t, parent: null, line, tags: [], ...(parent ? { treeParent: parent } : {}), absent: ['shape', 'parent', 'tags'] });
     if (parent) edges.push({ from: parent, to: id, op: '->', label: '', line, soft: true });
     stack.push({ indent, id });
   });
   if (!nodes.length) report.push({ line: 1, text: '', reason: 'no items to import' });
   return { direction: 'LR', engine: 'mindmap', nodes, edges, report };
 }
-/** a Markdown outline from a board: each shape under its first parent by connector order, roots in board order */
+/** a Markdown outline from a board: each shape under its first parent by a plain arrow (->), roots in board order */
 export function boardToOutline(model) {
   const warnings = [], ids = model.nodes.map((n) => n.id), has = new Set(ids), parent = new Map(), kids = new Map(ids.map((id) => [id, []]));
-  let extra = 0;
+  let extra = 0, other = 0;
   for (const e of model.edges) {
+    if (!(e.line === 'solid' && !e.start && e.end === 'arrow')) { other++; continue; } // only -> gives the tree
     if (!has.has(e.from) || !has.has(e.to) || e.from === e.to || parent.has(e.to)) { extra++; continue; }
     let a = e.from, cyc = false; while (a != null) { if (a === e.to) { cyc = true; break; } a = parent.get(a); }
     if (cyc) { extra++; continue; }
@@ -346,6 +361,7 @@ export function boardToOutline(model) {
   };
   for (const id of ids) if (!parent.has(id)) walk(id, 0);
   if (extra) warnings.push(`${extra} connector${extra > 1 ? 's' : ''} outside the tree ${extra > 1 ? 'are' : 'is'} not carried over`);
+  if (other) warnings.push(`${other} connector${other > 1 ? 's' : ''} other than a plain arrow (->) ${other > 1 ? 'are' : 'is'} not carried over`);
   if (model.edges.some((e) => e.label)) warnings.push('connector labels are not carried over');
   if (joined) warnings.push('labels with line breaks are written on one line');
   return { text: out.join('\n') + (out.length ? '\n' : ''), warnings };

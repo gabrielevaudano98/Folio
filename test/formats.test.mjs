@@ -2034,14 +2034,18 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.equal(R2.nodes.length, 10); assert.equal(R2.nodes.filter((n) => n.id === 'Book_hotel').length, 1);
       assert.ok(R2.edges.some((e) => e.from === 'Budget' && e.to === 'Book_hotel') && !R2.edges.some((e) => e.from === 'Plan' && e.to === 'Book_hotel'), 'the moved item has its new parent arrow only');
       // Mermaid mindmap: wrappers and ids, icons reported; plain lists keep f(x) as a label; tabs and numbered items
-      const mm = parseOutline('mindmap\n  root((Mind map))\n    a[Origins]\n      ::icon(fa fa-book)\n      Long history\n    (Research)\n');
-      assert.deepEqual(mm.nodes.map((n) => [n.id, n.label, n.treeParent]), [['root', 'Mind map', null], ['a', 'Origins', 'root'], ['Long_history', 'Long history', 'a'], ['Research', 'Research', 'root']]);
+      const mm = parseOutline('%% a comment\nmindmap\n  %% another\n  root((Mind map))\n    a[Origins]\n      ::icon(fa fa-book)\n      Long history\n    (Research)\n');
+      assert.deepEqual(mm.nodes.map((n) => [n.id, n.label, n.treeParent ?? null]), [['root', 'Mind map', null], ['a', 'Origins', 'root'], ['Long_history', 'Long history', 'a'], ['Research', 'Research', 'root']]);
       assert.equal(mm.report[0].reason, 'icons are not carried over');
-      assert.deepEqual(parseOutline('1. f(x)\n\t2. g\n').nodes.map((n) => [n.label, n.treeParent]), [['f(x)', null], ['g', 'n_f_x_']]);
+      assert.deepEqual(parseOutline('1. f(x)\n\t2. g\n\t- [ ] task :::x\n').nodes.map((n) => [n.label, n.treeParent ?? null]), [['f(x)', null], ['g', 'n_f_x_'], ['[ ] task :::x', 'n_f_x_']]);
+      assert.deepEqual(parseOutline('- a\n  - a\n  - a\n- a_2\n').nodes.map((n) => n.id), ['a', 'a_2', 'a_3', 'a_2_2'], 'repeated labels get _2, _3 and never collide');
+      // a root of the outline leaves an arrow the board has into it
+      const rb = '```board\nx: rect\nGoal: rect\nx -> Goal\n```\n', rd = parseBoardDoc(rb), rm = boardModel(rd);
+      assert.match(writeBoardDoc(rd, applyOps(rm, mergeOpsFromMermaid(rm, parseOutline('- Goal\n  - Sub\n'))).model), /\nx -> Goal\n/);
       // the export: cross links and labels on connectors are reported, line breaks joined
-      const ex = boardToOutline(loadBoard('```board\na: rect "A"\nb: rect "B\\nline"\nc: rect\na -> b "go"\nb -> c\nc -> a\n```\n').model);
+      const ex = boardToOutline(loadBoard('```board\na: rect "A"\nb: rect "B\\nline"\nc: rect\na -> b "go"\nb -> c\nc -> a\na --> c\n```\n').model);
       assert.equal(ex.text, '- A\n  - B line\n    - c\n');
-      assert.deepEqual(ex.warnings, ['1 connector outside the tree is not carried over', 'connector labels are not carried over', 'labels with line breaks are written on one line']);
+      assert.deepEqual(ex.warnings, ['1 connector outside the tree is not carried over', '1 connector other than a plain arrow (->) is not carried over', 'connector labels are not carried over', 'labels with line breaks are written on one line']);
     }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
