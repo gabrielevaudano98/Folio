@@ -20,6 +20,7 @@ Folio Sheets targets: recalculation under 1 s, opening a big workbook under 4 s,
 - **No code signing for now.** There are no certificates. Signing and notarisation (#3 macOS, #4 Windows) move to milestone 2.0, a few weeks out. Builds are unsigned.
 - **Release rule.** When a batch of tasks is merged to `main`, even if follow-ups remain, bump the version and publish a GitHub release (see [release how-to](how-to/release.md)). Auto-update reads GitHub releases.
 - **Milestone 1.8 keeps everything except signing.** Later milestones are defined by the maintainer.
+- **Exports and the workspace boundary** (maintainer, 2026-12-06): exports may write outside the open folder only to the path picked in the OS save dialog, with that export's file type (AGENTS.md invariant 2).
 - **Merging is delegated.** Agents may merge their own green PRs and cut releases without asking, unless a step needs a person.
 - **Budget.** Avoid heavy token use. At most about two parallel jobs; rely on CI instead of local full test suites.
 - **Review bots.** CodeRabbit, cubic and CodeAnt review every PR. Address their findings before merging.
