@@ -95,11 +95,16 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`const svg = document.querySelector('${B} .bd-canvas svg.bd-svg'), r = svg.getBoundingClientRect(), h = document.querySelector('${B} .bd-guide-hit'), hr = h.getBoundingClientRect(), ev = (t, el, x, y) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, button: 0 })); ev('pointerdown', h, hr.left + 40, hr.top + hr.height / 2); ev('pointerup', svg, hr.left + 40, hr.top + hr.height / 2); const px = r.left + r.width - 60, py = r.top + r.height - 60; for (let i = 0; i < 2; i++) { ev('pointerdown', svg, px, py); ev('pointerup', svg, px, py); } svg.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: px, clientY: py })); __g.push(document.querySelectorAll('${B} .bd-guide').length)`, 500),
   step(`document.querySelector('${B} [data-b="rulers"]').click()`, 200),
   log(`[...__g,document.querySelectorAll('${B} .bd-guide').length, document.querySelector('${B} .bd-ruler-x').hasAttribute('hidden')]`), // 11
+  // ELK from the Layout menu: loaded on first use, then the board is laid out and the engine recorded
+  open('Draw.board.md'), { js: '1', wait: 800 },
+  step(`document.querySelector('${B} [data-b="layout"]').click()`, 300),
+  step(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent.trim() === 'Layered (ELK)').click()`, 2500),
+  log(`document.querySelectorAll('${B} .b-node').length`), // 12
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 13, fail);
+assert.equal(j.length, 14, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -133,6 +138,8 @@ assert.deepEqual(j[11], [true, 2, 1, 1, 1, true], 'rulers: two guides made by dr
 assert.match(w.read('Big.board.md'), /\nguides y -?\d+\n/, 'the horizontal guide is kept in the view section, and the stale drag added nothing');
 assert.ok(!/\nguides /.test(w.read('Draw.board.md')), 'the stale guide drag never lands on the other document');
 console.log('  ✓ dragging from a ruler makes a guide kept in the file; a double-click removes one');
-assert.deepEqual(j[12], [], 'no errors in the page');
-console.log('\n9 board drawing checks passed');
+assert.ok(j[12] > 0); assert.match(w.read('Draw.board.md'), /\nlayout elk 0\.12\.2 \w\w\n/, 'the Layout menu runs ELK and records it');
+console.log('  ✓ the Layout menu loads ELK on first use, lays the board out and records the engine');
+assert.deepEqual(j[13], [], 'no errors in the page');
+console.log('\n10 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

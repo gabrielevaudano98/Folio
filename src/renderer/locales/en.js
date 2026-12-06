@@ -571,6 +571,7 @@ export default {
   'cmd.board-changes-version': 'Show board changes since the last saved version',
   'cmd.board-changes-commit': 'Show board changes since the last commit',
   'board.expand': 'Expand',
+  'board.layout-elk': 'Layered (ELK)',
   'board.layout-tree': 'Tree',
   'board.layout-radial': 'Radial',
   'board.layout-circle': 'Circle',

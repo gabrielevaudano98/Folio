@@ -102,6 +102,7 @@
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
+    "elkjs": "0.12.2",
     "esbuild": "^0.28.2",
     "gemoji": "^8.1.0",
     "happy-dom": "^21.0.4",

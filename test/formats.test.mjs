@@ -1947,7 +1947,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
     const { ENGINES } = await import('../src/renderer/board-layout.js');
-    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'tree', 'radial', 'circle', 'grid']);
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'radial', 'circle', 'grid']);
     // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
     let code = '```board\n', view = '<!-- board-view\n';
     for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }
@@ -1979,7 +1979,30 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const R = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'radial' }])).model.nodes.map((n) => [n.id, n]));
     const rc = [R.r.x + 60, R.r.y + 30], d1 = Math.hypot(R.b1.x + 60 - rc[0], R.b1.y + 30 - rc[1]), d2 = Math.hypot(R.c1.x + 60 - rc[0], R.c1.y + 30 - rc[1]);
     assert.ok(d2 > d1 && d1 > 50, JSON.stringify([d1, d2]));
-    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /Unknown layout "elk"/);
+    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'nope' }]), /Unknown layout "nope"/);
+    // ELK: refused until loaded; then layered like dagre, recorded with its pinned version, containers sized around
+    // their shapes, and the record round-trips
+    {
+      const { loadEngine, loadEnginesFor, ELK_VERSION } = await import('../src/renderer/board-layout.js');
+      const overlap = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /elk layout is not loaded yet/);
+      await loadEnginesFor([{ op: 'layout', engine: 'elk' }, { op: 'add', id: 'q' }]); await loadEngine('elk');
+      assert.equal(ELK_VERSION, JSON.parse(fs.readFileSync('node_modules/elkjs/package.json', 'utf8')).version, 'the recorded version is the bundled one');
+      const el = edit(tsrc, [{ op: 'layout', engine: 'elk', dir: 'TB' }]);
+      assert.match(el, /\nlayout elk 0\.12\.2 TB\n/);
+      const E = Object.fromEntries(loadBoard(el).model.nodes.map((n) => [n.id, n]));
+      assert.ok(E.r.y < E.b1.y && E.b1.y === E.b2.y && E.c1.y > E.b1.y && !overlap(Object.values(E)), JSON.stringify(E));
+      assert.equal(edit(el, []), el, 'a board laid out by ELK opens and writes back unchanged');
+      const lr = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'elk' }])).model.nodes.map((n) => [n.id, n]));
+      assert.ok(lr.r.x < lr.b1.x && lr.b1.x < lr.c1.x, 'the board direction (LR) is the default');
+      const nest = loadBoard(edit('```board\ng: group "G"\nx: rect in g\ny: rect in g\nz: rect\nx -> y\ny -> z\nz -> g\n```\n', [{ op: 'layout', engine: 'elk' }])).model.nodes;
+      const g = nest.find((n) => n.id === 'g');
+      for (const id of ['x', 'y']) { const n = nest.find((q) => q.id === id); assert.ok(n.x >= g.x && n.y >= g.y + 30 && n.x + n.w <= g.x + g.w && n.y + n.h <= g.y + g.h, id); }
+      assert.ok(!overlap(nest.filter((n) => n.id !== 'g')), 'nothing overlaps');
+      // a locked shape stays where it is under ELK too
+      const lk = edit('```board\na: rect\nb: rect\na -> b\n```\n\n<!-- board-view\na @500,500 locked\n-->\n', [{ op: 'layout', engine: 'elk' }]);
+      assert.match(lk, /\na @500,500 locked\n/);
+    }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
     const gg = grp.find((n) => n.id === 'g');

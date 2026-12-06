@@ -1,7 +1,8 @@
 // Folio — board layout engines behind one interface: layout(graph, constraints) → positions. The graph is
 // { nodes: [{ id, w, h }], edges: [{ from, to }] }; constraints are { dir, parentOf } (parentOf: id → container id, for
 // engines that nest). The answer is a Map id → { cx, cy } (centres), plus { w, h } for a container an engine sized.
-// dagre is the default; tree, radial, circle and grid are small deterministic engines of their own.
+// dagre is the default; tree, radial, circle and grid are small deterministic engines of their own; elk (ELK's layered
+// algorithm) is loaded on first use.
 import dagre from '@dagrejs/dagre';
 
 const GAP = 50, RANK = 80;
@@ -105,9 +106,63 @@ function shift(out, by) {
   return out;
 }
 
-/** the engines, by the name a `layout` op and the view's `layout` line use */
+/* ELK (elkjs, used under its GPL-3.0-or-later option; ADR 0014). Its 1.6 MB stay out of startup: loadEngine('elk')
+ * imports the same file Mermaid uses (one chunk for both). elkjs answers through a worker, in process here; the layout
+ * runs synchronously through that worker's dispatcher, so the ops stay synchronous once it is loaded. */
+export const ELK_VERSION = '0.12.2';
+let elkRun = null, elkLoading = null;
+export function loadEngine(name) {
+  if (name !== 'elk' || elkRun) return Promise.resolve();
+  return (elkLoading ||= import('elkjs/lib/elk.bundled.js').then(async (m) => {
+    const ELK = m.default?.default || m.default || m;
+    const elk = new ELK();
+    await elk.knownLayoutAlgorithms(); // the algorithms are registered
+    const fw = elk.worker?.worker;
+    if (!fw?.dispatcher) throw new Error('This elkjs build has no in-process worker');
+    let answer = null; fw.onmessage = (e) => { answer = e.data; };
+    elkRun = (graph) => {
+      answer = null; fw.dispatcher.saveDispatch({ data: { id: 1, cmd: 'layout', graph } });
+      if (!answer || answer.error) throw new Error(`ELK could not lay out the board: ${answer?.error?.message || answer?.error || 'no answer'}`);
+      return answer.data;
+    };
+  }).catch((e) => { elkLoading = null; throw e; }));
+}
+/** loads every engine the ops name that is not bundled with the ops (today only ELK) */
+export function loadEnginesFor(ops) { return Promise.all([...new Set((ops || []).filter((o) => o?.op === 'layout' && o.engine).map((o) => o.engine))].map(loadEngine)); }
+
+const ELK_DIR = { LR: 'RIGHT', RL: 'LEFT', TB: 'DOWN', BT: 'UP' };
+/** ELK's layered algorithm, containers included (each laid out with what is in it, connectors across them counted) */
+function elkLayout(graph, { dir = 'LR', parentOf } = {}) {
+  if (!elkRun) throw new Error('ELK is not loaded yet');
+  const ids = new Set(graph.nodes.map((n) => n.id));
+  const up = (id) => (parentOf && ids.has(parentOf.get(id)) ? parentOf.get(id) : null);
+  const kids = new Map(), at = new Map();
+  for (const n of graph.nodes) at.set(n.id, { id: n.id, width: n.w, height: n.h });
+  for (const n of graph.nodes) { const p = up(n.id); if (p) (kids.get(p) || kids.set(p, []).get(p)).push(at.get(n.id)); }
+  for (const [p, list] of kids) Object.assign(at.get(p), { children: list, layoutOptions: { 'elk.padding': '[top=40,left=20,bottom=20,right=20]' } });
+  const ancestor = (a, b) => { for (let q = up(b); q; q = up(q)) if (q === a) return true; return false; };
+  const edges = graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to && !ancestor(e.from, e.to) && !ancestor(e.to, e.from))
+    .map((e, i) => ({ id: `#e${i}`, sources: [e.from], targets: [e.to] }));
+  const root = {
+    id: '#root', children: graph.nodes.filter((n) => !up(n.id)).map((n) => at.get(n.id)), edges,
+    layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': ELK_DIR[dir] || 'RIGHT', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.spacing.nodeNode': String(GAP), 'elk.layered.spacing.nodeNodeBetweenLayers': String(RANK), 'elk.padding': '[top=40,left=40,bottom=40,right=40]' },
+  };
+  const out = new Map();
+  const walk = (list, ox, oy) => {
+    for (const q of list || []) {
+      const x = ox + q.x, y = oy + q.y, cx = x + q.width / 2, cy = y + q.height / 2;
+      out.set(q.id, kids.has(q.id) ? { cx, cy, w: q.width, h: q.height } : { cx, cy });
+      walk(q.children, x, y);
+    }
+  };
+  walk(elkRun(root).children, 0, 0);
+  return out;
+}
+
+/** the engines, by the name a `layout` op and the view's `layout` line use; `ready` is false until a lazy one is loaded */
 export const ENGINES = {
   dagre: { version: dagre.version || null, nests: true, layout: dagreLayout },
+  elk: { version: ELK_VERSION, nests: true, layout: elkLayout, ready: () => !!elkRun },
   tree: { version: '1', nests: false, layout: treeLayout },
   radial: { version: '1', nests: false, layout: radialLayout },
   circle: { version: '1', nests: false, layout: circleLayout },

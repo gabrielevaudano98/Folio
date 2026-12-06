@@ -315,6 +315,7 @@ export function applyOps(model, ops, opts = {}) {
         if (!['LR', 'RL', 'TB', 'BT'].includes(dir)) fail('dir is LR, RL, TB or BT');
         const engine = op.engine || 'dagre';
         if (!ENGINES[engine]) fail(`Unknown layout "${engine}"; use ${Object.keys(ENGINES).join(', ')}`, nearest(String(engine), Object.keys(ENGINES)));
+        if (ENGINES[engine].ready && !ENGINES[engine].ready()) fail(`The ${engine} layout is not loaded yet; try again`);
         const all = op.scope !== 'auto';
         const pinnedLocked = m.nodes.filter((n) => n.locked && !opts.force);
         for (const n of m.nodes) touchN(n.id);
