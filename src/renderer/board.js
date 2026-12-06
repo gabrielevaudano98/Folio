@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -26,7 +26,8 @@ const snap = (v) => Math.round(v / GRID) * GRID;
 const FILLS = ['', '#ffffff', '#f2f2f2', '#e3e3e3', '#cfcfcf', '#a8a8a8', '#6e6e6e', '#3a3a3a', '#1c1c1c'];
 const STROKES = ['', '#1c1c1c', '#5c5c5c', '#9a9a9a', '#d0d0d0', '#ffffff'];
 const MARKER_NAMES = { arrow: tl('board', 'Arrow'), open: tl('board', 'Open arrow'), triangle: tl('board', 'Hollow triangle'), diamond: tl('board', 'Filled diamond'), diamondOpen: tl('board', 'Hollow diamond'), circle: tl('board', 'Circle'), one: tl('board', 'One'), onlyOne: tl('board', 'Only one'), zeroOne: tl('board', 'Zero or one'), many: tl('board', 'Many'), oneMany: tl('board', 'One or many'), zeroMany: tl('board', 'Zero or many') };
-const MARKERS = [['', tl('board', 'None')], ...MARKER_LIST.map((k) => [k, MARKER_NAMES[k]])];
+const NO_END = tl('board', 'None');
+const MARKERS = [['', NO_END], ...MARKER_LIST.map((k) => [k, MARKER_NAMES[k]])];
 const HISTORY = 200;
 
 let measureCtx, boards = 0;
@@ -208,7 +209,7 @@ export function mountBoard(host, ctx) {
   const libName = ([, name, key]) => (key ? tr(key) : name); // a library entry's shown name
   const typeName = (shape) => { const e = LIBRARY.flatMap(([, l]) => l).find(([x]) => x === shape); return e ? libName(e) : shape; };
   const nameOf = (n) => { const l = String(n.label || '').trim(); return l && l !== n.id ? tr('board.shape-name', { label: l, type: typeName(n.shape) }) : `${typeName(n.shape)} ${n.id}`; };
-  const edgeName = (e) => { const a = node(e.from), b = node(e.to); const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }); return e.label ? `${t}, ${e.label}` : t; };
+  const edgeName = (e) => { const a = node(e.from), b = node(e.to); const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }) + (e.label ? `, ${e.label}` : ''); return ER_MARKERS.includes(e.start) || ER_MARKERS.includes(e.end) ? `${t} (${MARKER_NAMES[e.start] || NO_END} – ${MARKER_NAMES[e.end] || NO_END})` : t; };
   const live = host.querySelector('.bd-live');
   /** say something politely; the same words twice in a row are said again */
   function say(msg) { live.textContent = ''; requestAnimationFrame(() => { live.textContent = msg; }); }

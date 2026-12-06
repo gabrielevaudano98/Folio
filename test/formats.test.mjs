@@ -2109,6 +2109,15 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.match(dx, /endArrow=ERzeroToMany/); assert.match(dx, /startArrow=ERmandOne/);
       const de = (await readDrawio(dx)).edges[0];
       assert.deepEqual([de.from, de.to, de.op, de.start, de.end], ['c', 'o', '--', 'onlyOne', 'zeroMany'], 'draw.io out and back keeps the ends');
+      const de2 = (await readDrawio(dx.replace('endArrow=ERzeroToMany', 'endArrow=block;endFill=0'))).edges[0];
+      assert.deepEqual([de2.start, de2.end], ['onlyOne', 'triangle'], 'a head beside a crow’s foot keeps its kind');
+      const { boardToExcalidraw } = await import('../src/renderer/board-interop.js');
+      assert.ok(boardToExcalidraw(loadBoard(csrc).model).warnings.some((w) => /crow/.test(w)), 'Excalidraw has no crow’s feet: said');
+      // a re-import of the ER diagram updates the cardinalities of a connector it matches
+      const { parseMermaid: pm, mergeOpsFromMermaid: mo } = await import('../src/renderer/board-mermaid.js');
+      const er0 = loadBoard(csrc).model, mops = mo(er0, pm('erDiagram\n  c ||--|{ o : places\n'));
+      assert.deepEqual(mops.filter((o) => o.op === 'update_connector').map((o) => [o.start, o.end]), [[undefined, 'oneMany']]);
+      assert.equal(applyOps(er0, mops).model.edges[0].end, 'oneMany'); assert.deepEqual(mo(er0, pm('erDiagram\n  c ||--o{ o : places\n')), []);
     }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;

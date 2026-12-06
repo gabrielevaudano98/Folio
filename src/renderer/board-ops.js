@@ -7,6 +7,8 @@ import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, I
 
 export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
+/** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
+const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const clone = (v) => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const BAD_ATTR = /[{};\r\n]/;
@@ -176,7 +178,7 @@ export function applyOps(model, ops, opts = {}) {
         const e = { key, id: op.id || null, from, fromPort: port(op.fromPort), to, toPort: port(op.toPort), op: kop, label: label(op.label) || '', tags: tagList(op.tags) || [], data: attrs(op.data, {}, 'data'), ...ARROWS[kop], start: ARROWS[kop].start || null, end: ARROWS[kop].end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } };
         e.style = style(e, op.style);
         // ends other than the type's own (a Mermaid --o is a line ending in a circle)
-        for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; }
+        setEnds(e, op, fail);
         m.edges.push(e);
         if (op.id) created.push(op.id);
         break;
@@ -193,6 +195,7 @@ export function applyOps(model, ops, opts = {}) {
             if (!m.nodes.some((n) => n.id === id)) fail(`No shape "${id}"`, nearest(String(id), m.nodes.map((n) => n.id)));
             if (e[end] !== id) { e[end] = id; if (op[end + 'Port'] === undefined) e[end + 'Port'] = null; }
           }
+          setEnds(e, op, fail);
           if (op.fromPort !== undefined) e.fromPort = port(op.fromPort);
           if (op.toPort !== undefined) e.toPort = port(op.toPort);
           if (op.style !== undefined) e.style = style(e, op.style);
