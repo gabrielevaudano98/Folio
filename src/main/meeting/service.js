@@ -75,9 +75,9 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       enabled: !!st.enabled, noticeSeen: !!st.noticeSeen, autoNotes: st.autoNotes !== false, language: st.language || '',
       detectSupported: detectSupported(), detectCalls: st.detectCalls === true, floatingControls: st.floatingControls !== false,
       assistant: { on: st.assistant === true, ...(assistantStatus ? await assistantStatus().catch(() => ({})) : {}) },
-      required: { ready: f.required.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.required, platformKey), components: f.required.map(comp) },
+      required: { ready: f.required.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.required, platformKey), components: f.required.map((id) => comp(id)) },
       captions: { ready: f.captions.every((id) => cs[id].state === 'ready'), bytes: downloadBytes(f.captions, platformKey), components: f.captions.map((id) => comp(id, cs)) },
-      notes: { ready: f.notes.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.notes, platformKey), components: f.notes.map(comp) },
+      notes: { ready: f.notes.every((id) => s[id].state === 'ready'), bytes: downloadBytes(f.notes, platformKey), components: f.notes.map((id) => comp(id)) },
       busy: installer.busy(), session: session ? publicSession() : null, unsaved: await unsaved(),
     }];
   }
@@ -349,7 +349,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   let captions = null; // { worker, pid, phase: 'starting' | 'on', port }
   const fakeCaptions = env.FOLIO_CAPTIONS_FAKE_WORKER || ''; // tests: a stand-in worker, so CI needs no model
   const captionsPublic = (extra = {}) => ({ phase: captions ? captions.phase : 'off', ...extra });
-  const captionsSend = (extra) => send('captions:state', captionsPublic(extra));
+  const captionsSend = (extra) => { try { send('captions:state', captionsPublic(extra)); } catch {} }; // the window may be gone (closing it stops captions)
   /** whether captions can start now, and if not, why: 'unsupported', 'not-installed' or 'meeting' */
   async function captionsStatus() {
     const f = FEATURES[FEATURE];
@@ -365,6 +365,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     const mine = captions = { worker: null, pid: 0, phase: 'starting', port: null }; // claimed before the first await: a second start finds it
     try {
       const status = await captionsStatus();
+      if (captions !== mine) throw new Error(t('captions.err-died')); // stopped while the status was read: no worker is started
       if (status.reason === 'unsupported') throw new Error(t('captions.unsupported'));
       if (status.reason === 'not-installed') throw new Error(t('captions.not-installed', { size: `${Math.round(status.bytes / 2 ** 20)} MB` }));
       if (status.reason === 'meeting' || session) throw new Error(t('captions.err-meeting'));

@@ -71,12 +71,13 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
       if (!st.available) { set('off'); return say(st.reason === 'unsupported' ? tr('captions.unsupported') : st.reason === 'meeting' ? tr('captions.err-meeting') : tr('captions.not-installed', { size: `${Math.round(st.bytes / 2 ** 20)} MB` }), { settings: st.reason === 'not-installed' }); }
       try { held = await micSource.acquire(); } catch (e) { set('off'); return say(tr('captions.mic-unavailable', { err: e.message })); }
       if (stale()) { held.release(); held = null; return; }
-      let gone = false; // the worker ended after it was ready but before the audio was connected
+      let gone = false, armed = false; // gone: the worker ended after it was ready but before the audio was connected; armed: only then does an 'off' count (an earlier one belongs to a worker stopped just before)
       off = [ // listening before the worker starts, so an early end is never missed
         api.onText(({ text }) => { buffer.push(text, now()); paintAll(); }),
-        api.onState((s) => { if (s.error) say(s.error); if (s.phase === 'off') { if (phase === 'on') stop({ remote: true }); else gone = true; } }),
+        api.onState((s) => { if (s.error) say(s.error); if (s.phase === 'off') { if (phase === 'on') stop({ remote: true }); else if (armed) gone = true; } }),
       ];
       await api.start(); // the speech model loads here (seconds)
+      armed = true;
       if (stale()) { api.stop().catch(() => {}); held?.release(); held = null; return; }
       ctx = new AudioContext({ sampleRate: 16000 });
       await ctx.audioWorklet.addModule('./meeting-worklet.js');
@@ -89,7 +90,9 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
       set('on');
     } catch (e) {
       if (stale()) return;
-      teardownAudio(); await api.stop().catch(() => {}); set('off'); say(e.message || String(e));
+      teardownAudio(); await api.stop().catch(() => {});
+      if (stale()) return; // stopped, or started again, while this cleanup waited
+      set('off'); say(e.message || String(e));
     }
   }
   function teardownAudio() {

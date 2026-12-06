@@ -200,6 +200,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
   ov.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
     if (kiosk && e.key !== 'Escape') return;
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest?.('button')) return; // a focused button (the captions message) keeps its own Space and Enter
     const ctrl = e.ctrlKey || e.metaKey; const key = e.key.toLowerCase();
     if (ctrl && 'piel'.includes(key) && key.length === 1) { setTool({ p: 'pen', i: 'highlighter', e: 'eraser', l: 'laser' }[key] === tool ? null : { p: 'pen', i: 'highlighter', e: 'eraser', l: 'laser' }[key]); e.preventDefault(); return; }
     if (ctrl && key === 'a') { setTool(null); e.preventDefault(); return; }

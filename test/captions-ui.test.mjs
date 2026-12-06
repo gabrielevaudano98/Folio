@@ -99,5 +99,5 @@ assert.deepEqual(r2.js.at(-1), [], JSON.stringify(r2.js.at(-1)) + r2.log.slice(-
 assert.match(L2.note, /Parakeet speech model \(about \d+ MB\)/); assert.match(L2.note, /until you confirm/); assert.deepEqual(L2.state, ['false', 'off']);
 assert.deepEqual(L2.after, [true, true], 'the button ends the show and opens Settings, Optional features');
 assert.deepEqual(L2.row, ['true', true, true, true], 'the Parakeet row is marked, offers the download and has the focus');
-assert.deepEqual(fs.readdirSync(empty).filter((f) => /parakeet|sherpa|silero/.test(f)), [], 'nothing was downloaded');
+assert.deepEqual(fs.readdirSync(empty, { recursive: true }), [], 'nothing was downloaded, not even a partial file');
 console.log('  ✓ without the Parakeet model the control names it, opens Optional features at its row and downloads nothing');

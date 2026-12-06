@@ -52,7 +52,7 @@ export function startPresenterView(opts) {
     if (aud && (aud.i !== i || aud.step !== step)) { if (aud.i === i && aud.step === step - 1) aud.next(); else if (aud.i === i - 1 && step === 0) aud.next(); else aud.seek(i, step); }
   };
   const toggleCaptions = opts.captions ? () => opts.captions.toggle() : null;
-  const cur = startShow({ ...opts, root: $('.pv-cur'), fullscreen: false, keys: false, onChange, onExit: undefined, onCaptionsKey: toggleCaptions });
+  const cur = startShow({ ...opts, root: $('.pv-cur'), fullscreen: false, keys: false, onChange, onExit: () => end(), onCaptionsKey: toggleCaptions }); // Escape inside the current slide ends the whole view, captions and microphone with it
   // live captions: this window shows them too, with the messages only the presenter should see; the button follows their state
   let unsubCaptions = null;
   if (opts.captions) {
@@ -69,6 +69,7 @@ export function startPresenterView(opts) {
   const both = (fn) => { fn(cur); };
   ov.addEventListener('keydown', (e) => {
     if (e.target !== ov && e.target.closest('.presenter')) return; // the show's own keys
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('button')) return; // a focused toolbar button keeps its own Space and Enter
     const k = e.key; const ctrl = e.ctrlKey || e.metaKey;
     if (/^[0-9]$/.test(k) && !ctrl) { typed += k; e.preventDefault(); return; }
     if (k === 'Enter' && typed) { const n = order.findIndex((x) => x.number === +typed); typed = ''; if (n >= 0) cur.go(n); e.preventDefault(); return; }

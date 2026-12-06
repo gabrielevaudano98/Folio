@@ -158,7 +158,7 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   Left for a person: trying it with NVDA, JAWS and VoiceOver.
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
-- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94))
+- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)),
   video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97); PNG per slide and animated GIF are done; MP4/WebM with
   transitions waits for the consented video tools).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
