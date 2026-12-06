@@ -44,7 +44,7 @@ import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
 import { createVideoExport } from './video-export.js';
 import { exportPath } from './export-path.js';
-import { videoSize, videoBitrate, FPS, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
+import { videoSize, videoBitrate, FPS, MAX_CLIP_BYTES, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
 if (process.env.FOLIO_FAKE_AUDIO_FILE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.FOLIO_FAKE_AUDIO_FILE); // tests: the fake microphone speaks this wav
@@ -791,7 +791,7 @@ h('export:video', async (rel, html, opts = {}) => {
   }
   if (videoCancelPending) { videoCancelPending = false; return null; } // Cancel was pressed while the dialog was open
   const size = videoSize(W, H, opts.quality === 1080 ? 1080 : 720);
-  const bytes = (v) => (v instanceof Uint8Array && v.length && v.length <= 64 * 1024 * 1024 ? v : null);
+  const bytes = (v) => (v instanceof Uint8Array && v.length && v.length <= MAX_CLIP_BYTES ? v : null); // the window already refuses bigger clips with a message
   const clips = (Array.isArray(opts.narration) ? opts.narration : []).flatMap((c) => (Number.isInteger(c?.slide) && c.slide >= 0 && c.slide < count && bytes(c.bytes) ? [{ slide: c.slide, bytes: c.bytes }] : []));
   if (clips.reduce((n, c) => n + c.bytes.length, 0) > MAX_NARRATION_BYTES) throw new Error(`The narration is over ${MAX_NARRATION_BYTES / 2 ** 20} MB in all, too much to put in a video.`);
   const payload = {
@@ -815,7 +815,7 @@ h('export:video', async (rel, html, opts = {}) => {
         try { await fs.link(tmp, file); target = file; break; } catch (e) { if (e.code !== 'EEXIST' || n > 999) throw e; }
       }
       await fs.rm(tmp, { force: true });
-    } else await replaceWith(target, tmp); // the save dialog already asked before replacing a file; mode kept, read-only refused
+    } else await replaceWith(target, tmp, { canceled: () => job.canceled }); // the save dialog already asked before replacing a file; mode kept, read-only refused
   } catch (e) { if (tmp) await fs.rm(tmp, { force: true }).catch(() => {}); if (e.code === 'CANCELED' || job.canceled) return null; throw e; }
   finally { host?.removeListener('closed', hostGone); if (videoJob === job) videoJob = null; videoCancelPending = false; }
   if (!dev) shell.showItemInFolder(target);

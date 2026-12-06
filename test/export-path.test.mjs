@@ -11,8 +11,15 @@ assert.equal(await exportPath(path.join(dir, 'Board.drawio.svg'), 'drawio.svg'),
 console.log('  ok the right extension is kept');
 await assert.rejects(exportPath(path.join(dir, 'Notes.md'), 'webm'), /must be saved as a \.webm file/);
 await assert.rejects(exportPath(path.join(dir, 'Deck.svg'), 'drawio.svg'), /drawio\.svg/);
-console.log('  ok another extension is refused (a note is never replaced)');
-assert.equal(await exportPath(path.join(dir, 'Deck'), 'gif'), path.join(dir, 'Deck.gif'));
-fs.writeFileSync(path.join(dir, 'Taken.gif'), 'x');
-await assert.rejects(exportPath(path.join(dir, 'Taken'), 'gif'), /already exists/);
-console.log('  ok a name without an extension gets it, unless that file exists');
+await assert.rejects(exportPath(path.join(dir, 'Deck'), 'gif'), /\.gif file/);
+console.log('  ok another extension, or none, is refused (a note is never replaced)');
+if (process.platform !== 'win32') {
+  fs.writeFileSync(path.join(dir, 'Notes.md'), '# note'); fs.symlinkSync(path.join(dir, 'Notes.md'), path.join(dir, 'Trap.webm'));
+  await assert.rejects(exportPath(path.join(dir, 'Trap.webm'), 'webm'), /\.webm file/);
+  fs.symlinkSync(path.join(dir, 'Missing.md'), path.join(dir, 'Dangling.pdf'));
+  await assert.rejects(exportPath(path.join(dir, 'Dangling.pdf'), 'pdf'), /\.pdf file/);
+  fs.writeFileSync(path.join(dir, 'Real.webm'), ''); fs.symlinkSync(path.join(dir, 'Real.webm'), path.join(dir, 'Ok.webm'));
+  assert.equal(await exportPath(path.join(dir, 'Ok.webm'), 'webm'), path.join(dir, 'Ok.webm'));
+  assert.equal(fs.readFileSync(path.join(dir, 'Notes.md'), 'utf8'), '# note');
+  console.log('  ok a link is checked by where it leads');
+}

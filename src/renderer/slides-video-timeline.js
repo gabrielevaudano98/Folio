@@ -21,6 +21,7 @@ export const NARRATION_TAIL = 0.3;  // seconds of silence after a narration clip
 export const MAX_SECONDS = 30 * 60; // a longer deck is refused: the file would be too big to be useful
 export const MAX_SLIDES = 500;
 export const MAX_NARRATION_BYTES = 512 * 1024 * 1024; // all narration clips together
+export const MAX_CLIP_BYTES = 64 * 1024 * 1024;       // one narration clip (the main process refuses bigger ones too)
 const MAX_SIDE = 4096, MAX_PIXELS = 1920 * 1080;
 const BITS_PER_PIXEL = 0.12;        // slides are flat colour and sharp text: a modest rate keeps the edges clean
 

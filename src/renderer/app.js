@@ -2936,6 +2936,7 @@ async function exportAs(kind, o = null) {
   if (kind === 'docx') { if (curType() !== 'md') return toast(tr('app.word-export-is-for-pages')); try { return await exportWord(t, o); } catch (e) { return toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); } }
   const s = curSurface();
   flushSurface({ keepEditing: true }); // split view: code-pane text still waiting for its pause reaches the surface
+  if (t !== activeTab()) return toast(tr('app.open-a-note-to-export-it')); // the tab changed while its editor loaded: export nothing rather than mix documents
   if (s && app.dataset.modeView === 'code' && curType() !== 'md') s.setText(t.text); // code view: the surface holds the text from before the edits
   if ((kind === 'png' || kind === 'gif') && !s?.exportImages) return toast(tr('app.picture-export-is-for-slides')); // never the page exporter
   if ((kind === 'mp4' || kind === 'webm') && !s?.exportVideo) return toast(tr('app.video-export-is-for-slides'));

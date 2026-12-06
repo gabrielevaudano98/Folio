@@ -14,6 +14,7 @@ const MAX_FILE = 2 ** 40;
 
 export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPath }) {
   let cur = null; // { win, payload, resolve, reject, timer, onProgress, fh, tmp, size }
+  let opening = null; // { canceled } while run() opens its temporary file, so a Cancel then is not lost
 
   const mine = (e) => !!cur && !cur.win.isDestroyed() && e.sender === cur.win.webContents && e.senderFrame === cur.win.webContents.mainFrame;
   const reply = (fn) => async (e, ...a) => { if (!mine(e)) return { ok: false, error: 'Not allowed from here.' }; try { touch(); return { ok: true, value: await fn(...a) }; } catch (err) { return { ok: false, error: String(err?.message || err) }; } };
@@ -49,16 +50,19 @@ export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPat
   ipcMain.on('video:progress', (e, n, total) => { if (mine(e)) { touch(); try { cur.onProgress?.(Math.max(0, +n || 0), Math.max(1, +total || 1)); } catch { /* the listener's window went away; the caller cancels */ } } });
 
   return {
-    busy: () => !!cur,
+    busy: () => !!cur || !!opening,
     /** draws and encodes into a hidden temporary file next to `target`; resolves with that file's path (the caller moves it into place).
      *  payload: { html, width, height, size: {width,height}, fps, format, bitrate, slides, narration } */
     async run(payload, { onProgress, target } = {}) {
-      if (cur) throw new Error('A video is already being made. Wait for it, or cancel it.');
+      if (cur || opening) throw new Error('A video is already being made. Wait for it, or cancel it.');
+      const me = opening = { canceled: false };
       let fh, tmp;
       for (let n = 0; ; n++) { // exclusive: never into a file that is already there
         tmp = path.join(path.dirname(target), `.${path.basename(target)}${n ? `.${n}` : ''}.folio-part`);
-        try { fh = await fs.open(tmp, 'wx'); break; } catch (e) { if (e.code !== 'EEXIST' || n > 99) throw e; }
+        try { fh = await fs.open(tmp, 'wx'); break; } catch (e) { if (e.code !== 'EEXIST' || n > 99) { opening = null; throw e; } }
       }
+      opening = null;
+      if (me.canceled) { await fh.close().catch(() => {}); await fs.rm(tmp, { force: true }).catch(() => {}); throw Object.assign(new Error('Video export canceled.'), { code: 'CANCELED' }); }
       if (cur) { await fh.close().catch(() => {}); await fs.rm(tmp, { force: true }).catch(() => {}); throw new Error('A video is already being made. Wait for it, or cancel it.'); }
       return new Promise((resolve, reject) => {
         const { width, height } = payload.size;
@@ -77,6 +81,6 @@ export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPat
         win.loadFile(htmlPath).then(() => win.setContentSize(width, height), (e) => finish(e));
       });
     },
-    cancel() { finish(Object.assign(new Error('Video export canceled.'), { code: 'CANCELED' })); },
+    cancel() { if (opening) opening.canceled = true; finish(Object.assign(new Error('Video export canceled.'), { code: 'CANCELED' })); },
   };
 }

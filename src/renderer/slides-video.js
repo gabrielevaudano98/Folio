@@ -2,7 +2,7 @@
 // sends to the hidden video window (its slides' timing, transitions and builds, and the narration clips).
 // Loaded only when a video is exported. The drawing and encoding are in video-render.js, in a window of their own.
 import { parseTransition } from './slides-motion.js';
-import { videoSize, videoBitrate, MAX_NARRATION_BYTES, dataUrlBytes as bytesOf } from './slides-video-timeline.js';
+import { videoSize, videoBitrate, MAX_NARRATION_BYTES, MAX_CLIP_BYTES, dataUrlBytes as bytesOf } from './slides-video-timeline.js';
 
 const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -39,6 +39,7 @@ export async function narrationClips(deck, ctx, at) {
     if (!o) continue;
     try {
       const bytes = bytesOf(await ctx.dataUrl(o.attrs.src, at));
+      if (bytes.length > MAX_CLIP_BYTES) throw Object.assign(new Error(`The narration of slide ${slide + 1} is over ${MAX_CLIP_BYTES / 2 ** 20} MB, too long to put in a video. Record it again in shorter parts.`), { fatal: true });
       total += bytes.length;
       if (total > MAX_NARRATION_BYTES) throw Object.assign(new Error(`The narration is over ${MAX_NARRATION_BYTES / 2 ** 20} MB in all, too much to put in a video.`), { fatal: true });
       clips.push({ slide, bytes });

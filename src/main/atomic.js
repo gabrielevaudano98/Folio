@@ -93,11 +93,12 @@ export async function replaceableTarget(file) {
 }
 /** moves a finished, synced temporary file (in the same folder) onto target with writeAtomic's rules: the replaced file's
  *  mode is kept, a read-only file is refused, a busy file is retried. The temporary file is removed on failure. */
-export async function replaceWith(target, tmp) {
+export async function replaceWith(target, tmp, { canceled = () => false } = {}) {
   return serial('real:' + target, async () => {
     const m = modeFor((await current(target))?.stat ?? null);
     if (m.readOnly) { await fs.rm(tmp, { force: true }); throw readOnly(target); }
     if (m.mode !== undefined) await fs.chmod(tmp, m.mode).catch(() => {});
+    if (canceled()) { await fs.rm(tmp, { force: true }); throw Object.assign(new Error('Canceled.'), { code: 'CANCELED' }); } // the last moment Cancel can still count
     await renameInto(tmp, target);
   });
 }

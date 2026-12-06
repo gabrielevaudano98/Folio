@@ -97,6 +97,12 @@ if (process.platform !== 'win32') await t('replaceWith (video export): keeps the
   const part2 = path.join(dir, '.clip.webm.2.folio-part'); fs.writeFileSync(part2, 'newer');
   await assert.rejects(replaceWith(real, part2), /read-only/); assert(!fs.existsSync(part2)); assert.equal(fs.readFileSync(real, 'utf8'), 'new');
 });
+await t('replaceWith: a cancel before the rename leaves the old file and no temporary file', async () => {
+  const f = path.join(dir, 'keep.webm'); fs.writeFileSync(f, 'old');
+  const part = path.join(dir, '.keep.webm.folio-part'); fs.writeFileSync(part, 'new');
+  await assert.rejects(replaceWith(f, part, { canceled: () => true }), (e) => e.code === 'CANCELED');
+  assert.equal(fs.readFileSync(f, 'utf8'), 'old'); assert(!fs.existsSync(part));
+});
 await t('sync version, with a file mode', () => {
   const f = path.join(dir, 'settings.json'); writeAtomicSync(f, '{"a":1}', { mode: 0o600 }); writeAtomicSync(f, '{"a":2}', { mode: 0o600 });
   assert.equal(fs.readFileSync(f, 'utf8'), '{"a":2}'); if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);

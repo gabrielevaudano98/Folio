@@ -7,6 +7,9 @@ import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'
 import electron from 'electron';
 import assert from 'node:assert/strict';
 import { PNG } from 'pngjs';
+import { videoSize, videoBitrate } from '../src/renderer/slides-video-timeline.js';
+// the menu's rule: MP4 is offered when either size encodes, probed with the app's own bitrate (Deck is 1280 × 720)
+const probe = (p) => { const { width, height } = videoSize(1280, 720, p); return `VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: ${width}, height: ${height}, bitrate: ${videoBitrate(width, height)}, framerate: 30 }).then((r) => r.supported === true, () => false)`; };
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-slides-video-'));
 const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud'), out = path.join(tmp, 'out');
@@ -33,7 +36,7 @@ const steps = [
   { js: "[!!document.querySelector('.sl-video'), document.querySelector('.sl-video h2')?.textContent, [...document.querySelectorAll('.sl-video [name=\"sl-video-q\"]')].map((r) => r.checked)]", log: true, wait: 100 },
   { js: go, wait: 100 },
   { js: finished, log: true, wait: 100 },
-  { js: "VideoEncoder.isConfigSupported({ codec: 'avc1.640028', width: 1280, height: 720, bitrate: 4e6, framerate: 30 }).then((r) => r.supported === true, () => false)", log: true, wait: 100 },
+  { js: `Promise.all([${probe(720)}, ${probe(1080)}])`, log: true, wait: 100 },
   { js: "window.__folioRun('export-mp4');1", wait: 800 },
   { js: "document.querySelector('.sl-video [value=\"1080\"]') ? (document.querySelector('.sl-video [value=\"1080\"]').click(), 1) : 0", wait: 100 },
   { js: "document.querySelector('.sl-video [data-go]') ? (document.querySelector('.sl-video [data-go]').click(), 1) : 0", wait: 100 },
@@ -106,7 +109,7 @@ child.on('close', () => {
   assert.equal(fs.readdirSync(out).filter((f) => f.endsWith('.folio-part')).length, 0, 'no temporary file is left behind');
   assert.deepEqual(logs[0], [true, 'Export as a WebM video', [true, false]], 'the sheet opens with 720p chosen');
   assert.deepEqual(logs[1], [false, true], 'the sheet closes and a toast says the video is done');
-  const mp4 = logs[2] === true; if (mp4) assert.deepEqual(logs[3], [false, true]);
+  const [mp4At720, mp4At1080] = logs[2], mp4 = mp4At720 || mp4At1080; if (mp4) assert.deepEqual(logs[3], [false, true]);
   const files = fs.readdirSync(out).sort();
   assert.deepEqual(files, mp4 ? ['Deck.mp4', 'Deck.webm', 'Three.webm', 'Voice.webm'] : ['Deck.webm', 'Three.webm', 'Voice.webm'], `a canceled export leaves nothing; files: ${files} ${log.slice(-2500)}`);
   assert.equal(logs[4], false, 'canceling closes the sheet'); assert.deepEqual(logs[5], [false, true]); assert.deepEqual(logs[6], [false, true]);
@@ -165,7 +168,7 @@ child.on('close', () => {
   else {
     const m = fs.readFileSync(path.join(out, 'Deck.mp4')); const i = mp4Info(m);
     assert(Math.abs(i.seconds - 2) < 0.2, `about 2 s long: ${i.seconds}`); assert(m.includes(Buffer.from('avc1')), 'an H.264 track');
-    if (ff) { const f = frameAt(path.join(out, 'Deck.mp4'), 0.5); assert.deepEqual([f.width, f.height], [1920, 1080], '1080p chosen'); assert(near(px(f, 5, 5), [255, 0, 0])); }
-    console.log(`  ✓ MP4 (1080p): ftyp, avc1, ${i.seconds.toFixed(2)} s`);
+    if (ff) { const f = frameAt(path.join(out, 'Deck.mp4'), 0.5); assert.deepEqual([f.width, f.height], mp4At1080 ? [1920, 1080] : [1280, 720], mp4At1080 ? '1080p chosen' : '1080p is not offered here: 720p'); assert(near(px(f, 5, 5), [255, 0, 0])); }
+    console.log(`  ✓ MP4 (${mp4At1080 ? '1080p' : '720p'}): ftyp, avc1, ${i.seconds.toFixed(2)} s`);
   }
 });
