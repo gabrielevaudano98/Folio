@@ -237,7 +237,7 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'everything placed and pinned'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays');
   // ELK is loaded by the tool itself on first use, and recorded with its version
   await run('layout_board', { path: 'al.board.md', engine: 'elk', dir: 'TB' });
-  s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null), 'ELK placed everything'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays under ELK');
+  s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'ELK placed everything'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays under ELK');
   assert.match(files.get('al.board.md'), /\nlayout elk 0\.12\.2 TB\n/);
   ok('align_shapes, distribute_shapes, tidy_board and layout_board (ELK too) place shapes; set_frames and get_frames group them into frames');
 }

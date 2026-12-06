@@ -1999,6 +1999,9 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const g = nest.find((n) => n.id === 'g');
       for (const id of ['x', 'y']) { const n = nest.find((q) => q.id === id); assert.ok(n.x >= g.x && n.y >= g.y + 30 && n.x + n.w <= g.x + g.w && n.y + n.h <= g.y + g.h, id); }
       assert.ok(!overlap(nest.filter((n) => n.id !== 'g')), 'nothing overlaps');
+      // an empty container is laid out with its connectors (dagre puts it in a row below)
+      const em = Object.fromEntries(loadBoard(edit('```board\na: rect\nb: rect\ne: group "E"\na -> e\ne -> b\n```\n', [{ op: 'layout', engine: 'elk' }])).model.nodes.map((n) => [n.id, n]));
+      assert.ok(em.a.x < em.e.x && em.e.x < em.b.x, 'ELK ranks an empty container between its connectors: ' + JSON.stringify(em));
       // a locked shape stays where it is under ELK too
       const lk = edit('```board\na: rect\nb: rect\na -> b\n```\n\n<!-- board-view\na @500,500 locked\n-->\n', [{ op: 'layout', engine: 'elk' }]);
       assert.match(lk, /\na @500,500 locked\n/);

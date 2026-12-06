@@ -28,4 +28,4 @@ For automatic layout: dagre (already bundled), elkjs, or both. For text diagrams
 - Diffs of a canvas edit are one or two lines, and the file and the canvas can be edited at the same time: unsaved canvas edits merge per element and field with a change on disk.
 - Assistants change boards with batches of ops on ids (`apply_board_ops`), all or nothing, guarded by a revision.
 - Two places to look for one shape. The canvas, the code view's selection sync and `get_board` hide that; the format doc explains it.
-- Adding elkjs is a separate change: pin the version, check its `LICENSE.md` again, record it in the licence list. Done in 1.8 (6 Dec 2026): elkjs 0.12.2, whose `LICENSE.md` still carries the Exhibit A notice, pinned exactly and listed in NOTICE, as the `elk` engine. Revisit D4 only if PlantUML can run without Java.
+- Adding elkjs is a separate change: pin the version, check its `LICENSE.md` again, record it in the licence list. Revisit D4 only if PlantUML can run without Java.

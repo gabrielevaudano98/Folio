@@ -227,7 +227,8 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
     for (const n of lifeFree.sort((a, b) => rank(a) - rank(b))) { set(n, x, y); x += n.w + 50; free.delete(n.id); }
     lifeRight = x + 30;
   }
-  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
+  // an empty container is laid out with its connectors by an engine that routes edges to containers (elk); dagre cannot
+  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || engine === 'elk' || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
   const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
   let ox = 0;
   if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
