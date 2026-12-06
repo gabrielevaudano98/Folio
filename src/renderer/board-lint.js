@@ -123,14 +123,14 @@ export function contrastIssues(model) {
       const s = styleOf(model, n), bg = ground(n);
       const o = s.opacity != null ? Number(s.opacity) : 1, seen = (c) => (o < 1 ? over(c, bg, o) : c);
       // text: on what the canvas draws under it
-      const shown = n.label && !(['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id) && !(n.shape === 'note' && n.body?.length);
+      const shown = n.label && !(['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id);
       let under = null, skip = false;
       if (LABEL_BELOW.has(n.shape) || n.shape === 'text') under = bg;
       else if (n.shape === 'group') { if (s.fill == null) under = bg; else if (plain(s.fill)) under = s.fill; else skip = true; }
       else under = s.fill || t.fill; // frame, package and swimlane headers, lifeline heads and every other shape: its own fill
       if (shown && !skip) {
         const lb = labelBox({ ...n, w: n.w || 0, h: n.h || 0, body: n.body || [] });
-        const size = lb.size || Number(s.size) || (n.shape === 'text' ? 15 : 13), bold = !!s.bold || !!lb.bold || ['class', 'interface', 'table'].includes(n.shape);
+        const size = lb.size || Number(s.size) || (n.shape === 'text' ? 15 : 13), bold = !!s.bold || !!lb.bold || ['class', 'interface', 'table'].includes(n.shape) || (n.shape === 'note' && !!n.body?.length);
         const need = size >= 24 || (bold && size >= 18.66) ? 3 : 4.5;
         const ink = seen(s.color || t.ink), back = LABEL_BELOW.has(n.shape) || n.shape === 'text' || under === bg ? under : seen(under), r = contrast(ink, back);
         if (r != null && r < need) found.push({ code: 'low-contrast-text', ids: [n.id], theme, msg: `The label of ${n.id} has a contrast of ${fmt(r)} (${ink} on ${back}), below ${need}:1` });

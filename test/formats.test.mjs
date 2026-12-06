@@ -1732,6 +1732,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(lint('g: group "G" {fill: rgba(0,0,0,.5); color: #eeeeee}'), []);
     // a frame's title is drawn at 12px bold whatever its size, in its header (the shape fill)
     assert.deepEqual(lint('f: frame "F" {color: #949494; size: 30}').map((i) => [i[0], i[1], /below 4\.5:1 in the light theme$/.test(i[2])]), [['low-contrast-text', 'f', true]]);
+    // a note with member lines still has its title measured on its fill
+    assert.deepEqual(lint('n: note "N" {fill: #000000} [\n  first point\n]').map((i) => [i[0], i[1]]), [['low-contrast-text', 'n']]);
     // opacity is blended in
     assert.ok(lint('o: rect "O" {opacity: 0.3}').some((i) => i[0] === 'low-contrast-text' && i[1] === 'o'));
     // a malformed style rule never stops the lint
