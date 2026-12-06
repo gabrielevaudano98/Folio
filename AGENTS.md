@@ -22,6 +22,8 @@ AI assistants edit through MCP. Everything the user creates is a `.md` file.
 1. **Lossless round-trip.** Opening a file must not rewrite it. Editing one thing must not reformat unrelated text.
    Every format change ships with a test in `test/formats.test.mjs`.
 2. **Workspace boundary.** No file access outside the open folder; writes only to `.md .markdown .mdx .txt` (pictures and other attached files are copied into the note's `.asset/` folder by `src/main/assets.js`, which refuses a folder that leads outside through a link).
+   Exception: exports (PDF, PPTX, DOCX, PNG, GIF, MP4, WebM and the like) write only to the path the person picks in the OS
+   save dialog, only with that export's file type, and never read anything outside the open folder.
 3. **MCP safety.** HTTP server binds 127.0.0.1, checks the bearer token and Host/Origin. Write tools respect "Let AI edit notes".
 4. **Electron security.** `contextIsolation: true`, `sandbox: true`, no `nodeIntegration`, no remote content in the app window.
 5. **Design system.** Colours, fonts, radii and motion only through `src/renderer/tokens.css`. Grey palette only (chroma 0).
