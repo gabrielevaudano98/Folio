@@ -100,11 +100,14 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`window.__pos = () => [...document.querySelectorAll('${B} .b-node[data-id]')].map((g) => g.dataset.id + '@' + g.getAttribute('transform')).sort().join(); window.__p0 = __pos(); document.querySelector('${B} [data-b="layout"]').click()`, 300),
   step(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent.trim() === 'Layered (ELK)').click()`, 2500),
   log(`[document.querySelectorAll('${B} .b-node').length, __pos() !== __p0]`), // 12
+  // the legend: shown by its button, a row per look; the button hides it again
+  step(`document.querySelector('${B} [data-b="legend"]').click(); const l = document.querySelector('${B} .bd-legend'); window.__lg = [!l.hasAttribute('hidden'), l.querySelectorAll('.bd-lg-row').length, document.querySelector('${B} [data-b="legend"]').getAttribute('aria-pressed')]; document.querySelector('${B} [data-b="legend"]').click()`, 300),
+  log(`[...__lg, document.querySelector('${B} .bd-legend').hasAttribute('hidden')]`), // 13
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 14, fail);
+assert.equal(j.length, 15, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -140,6 +143,9 @@ assert.ok(!/\nguides /.test(w.read('Draw.board.md')), 'the stale guide drag neve
 console.log('  ✓ dragging from a ruler makes a guide kept in the file; a double-click removes one');
 assert.ok(j[12][0] > 0 && j[12][1], 'ELK moved the shapes: ' + JSON.stringify(j[12])); assert.match(w.read('Draw.board.md'), /\nlayout elk 0\.12\.2 \w\w\n/, 'the Layout menu runs ELK and records it');
 console.log('  ✓ the Layout menu loads ELK on first use, lays the board out and records the engine');
-assert.deepEqual(j[13], [], 'no errors in the page');
-console.log('\n10 board drawing checks passed');
+assert.ok(j[13][0] && j[13][1] >= 2 && j[13][2] === 'true' && j[13][3], 'the legend shows a row per look and its button hides it: ' + JSON.stringify(j[13]));
+assert.ok(!/legend/i.test(w.read('Draw.board.md')), 'the legend is never written');
+console.log('  ✓ the Legend button shows a row per look the board uses, and hides it again');
+assert.deepEqual(j[14], [], 'no errors in the page');
+console.log('\n11 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

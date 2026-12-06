@@ -680,6 +680,8 @@ export default {
   'board.minimap': 'Minimap',
   'board.rulers': 'Rulers',
   'board.rulers-tip': 'Show rulers; drag from one to add a guide that shapes snap to',
+  'board.legend': 'Legend',
+  'board.legend-tip': 'Show a legend of the colours, shapes and connectors the board uses',
   'board.guide-tip': 'Guide: drag to move, drag onto a ruler or double-click to remove',
   'board.minimap-tip': 'Show the whole board in a corner while part of it is off screen; click or drag there to move',
   'board.zoom-out': 'Zoom out',

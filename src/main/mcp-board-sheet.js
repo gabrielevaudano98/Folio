@@ -8,6 +8,7 @@ import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLa
 import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest } from '../renderer/board-doc.js';
 import { applyOps, summarize, makeId, BoardOpError, OP_NAMES, LIMITS } from '../renderer/board-ops.js';
 import { loadEnginesFor } from '../renderer/board-layout.js';
+import { boardLegend } from '../renderer/board-legend.js';
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
 import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
@@ -109,7 +110,7 @@ export const BOARD_TOOLS = [
     description: 'The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards.',
     input: {} },
   { name: 'get_board', title: 'Get board', write: false, annotations: ro,
-    description: 'Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
+    description: 'Read a .board.md note. detail "full" (default): shapes with id, shape (the kind), label, in (the container), tags, data, x, y, w, h, auto, style, locked and body; connectors with id, from, fromPort, to, toPort, op, label, style, data and via; plus rules, notes, the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": id, shape, label, in, tags and data for shapes, from, to, op, label and id for connectors (no positions, styles, rules, notes or legend). Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
     input: { path: bpath, detail: z.enum(['concise', 'full']).optional(), ids: z.array(z.string()).optional(), tag: z.string().optional(), around: z.string().optional(), depth: z.number().int().min(1).max(5).optional() } },
   { name: 'describe_board', title: 'Describe board', write: false, annotations: ro,
     description: 'A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.',
@@ -419,7 +420,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
           : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
         connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
           : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}) }),
-        ...(concise ? {} : { rules: model.rules, notes: model.notes, ...(model.drawings.length ? { drawings: model.drawings } : {}) }),
+        ...(concise ? {} : { rules: model.rules, notes: model.notes, legend: boardLegend(model), ...(model.drawings.length ? { drawings: model.drawings } : {}) }),
         unreadable: doc.errors, warnings: doc.warnings,
       };
     }

@@ -676,6 +676,8 @@ export default {
   'board.minimap': 'Minimappa',
   'board.rulers': 'Righelli',
   'board.rulers-tip': 'Mostra i righelli; trascina da uno per aggiungere una guida a cui le forme si agganciano',
+  'board.legend': 'Legenda',
+  'board.legend-tip': 'Mostra una legenda dei colori, delle forme e dei connettori usati nella lavagna',
   'board.guide-tip': 'Guida: trascina per spostarla, trascinala su un righello o fai doppio clic per rimuoverla',
   'board.minimap-tip': 'Mostra la lavagna intera in un angolo quando una parte è fuori schermo; fai clic o trascina lì per spostarti',
   'board.zoom-out': 'Riduci',

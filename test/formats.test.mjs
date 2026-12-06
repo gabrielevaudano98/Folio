@@ -2047,6 +2047,19 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.equal(ex.text, '- A\n  - B line\n    - c\n');
       assert.deepEqual(ex.warnings, ['1 connector outside the tree is not carried over', '1 connector other than a plain arrow (->) is not carried over', 'connector labels are not carried over', 'labels with line breaks are written on one line']);
     }
+    // legend: one entry per look, named by a shared tag (a rule's), else the kind; connectors by style, named by a
+    // shared label, else the arrow; text and containers left out; one look alone gives no legend; nothing is written
+    {
+      const { boardLegend } = await import('../src/renderer/board-legend.js');
+      const lsrc = '```board\ng: group "G"\nt: text "note"\napi: rect "API" #svc\ndb: cylinder "DB" #store\nq: cylinder "Q" #store\nweb: rect "Web" #svc\nx: rect "X"\napi -> db "reads"\nweb -> q "reads"\napi --> x\n```\n\n<!-- board-view\n#svc {fill: #dbeafe}\nx {fill: #fee2e2}\n-->\n';
+      const L = boardLegend(loadBoard(lsrc).model);
+      assert.deepEqual(L.shapes.map((s) => [s.label, s.shape, s.fill, s.count]), [['#svc', 'rect', '#dbeafe', 2], ['#store', 'cylinder', null, 2], ['rect', 'rect', '#fee2e2', 1]], JSON.stringify(L.shapes));
+      assert.deepEqual(L.connectors.map((c) => [c.label, c.line, c.count]), [['reads', 'solid', 2], ['-->', 'dashed', 1]], JSON.stringify(L.connectors));
+      assert.deepEqual(boardLegend(loadBoard('```board\na: rect\nb: rect\n```\n').model), { shapes: [], connectors: [] }, 'one look: no legend');
+      const er = boardLegend(loadBoard('```board\na: rect\nb: rect\nc: rect\na -> b #async\nb -> c\n```\n\n<!-- board-view\n#async {line: dashed}\n-->\n').model).connectors;
+      assert.deepEqual(er.map((c) => [c.label, c.line]), [['#async', 'dashed'], ['->', 'solid']], 'a rule by tag that dashes connectors is its own look: ' + JSON.stringify(er));
+      assert.equal(edit(lsrc, []), lsrc, 'the legend is derived: opening the board writes nothing');
+    }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
     const gg = grp.find((n) => n.id === 'g');
