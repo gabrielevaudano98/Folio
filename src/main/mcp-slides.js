@@ -86,7 +86,7 @@ export async function runSlideTool(notes, name, a, wrote) {
         const geo = `x=${num(a.x)} y=${num(a.y)} w=${num(a.w)} h=${num(a.h)}`;
         if (a.kind === 'image') { if (!src) throw new Error('An image needs attrs.src.'); return addObject(c, `![${(a.text || '').replace(/[[\]]/g, '')}](${src}){#${newId} ${geo}${attrs ? ' ' + attrs : ''}}`); }
         const body = a.text?.trim();
-        return addObject(c, body && !['line', 'icon', 'media', 'path', 'zoom'].includes(a.kind) ? `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''}\n${body}\n:::` : `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''} :::`);
+        return addObject(c, body && !['line', 'icon', 'media', 'model', 'path', 'zoom'].includes(a.kind) ? `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''}\n${body}\n:::` : `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''} :::`);
       }, 'Added an object to');
       return `${r} (#${newId})`;
     }

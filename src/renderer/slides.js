@@ -15,6 +15,8 @@ import { LIBRARY, shapeSvg, defaultSize } from './board-core.js';
 import { startTextEdit } from './slides-text.js';
 import { mountRulers } from './slides-rulers.js';
 import { removeBackground } from './slides-matting.js';
+import { hydrateModels, orbitEdit } from './slides-model-ui.js';
+import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
 import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, listMarkers, keepMarkers, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -164,11 +166,21 @@ export function mountSlides(host, ctx) {
     commit(joinDeck(fm, list), { keepEditor: true });
   }
 
+  /** the bytes of a model file for the viewer; the last few are kept so a redraw of the slide does not read the file again */
+  const modelCache = new Map();
+  async function modelBytes(src) {
+    if (modelCache.has(src)) return modelCache.get(src);
+    const M = await import('./slides-model.js'); const bytes = M.modelInput(await ctx.dataUrl(src), src);
+    modelCache.set(src, bytes); if (modelCache.size > 2) modelCache.delete(modelCache.keys().next().value);
+    return bytes;
+  }
   function hydrate(root) {
     if (root.querySelector('.chart-block[data-spec]')) hydrateCharts(root, ctx.readNote);
     if (root.querySelector('.sl-icon-svg')) import('./slides-icons.js').then(({ hydrateIcons }) => hydrateIcons(root));
     for (const m of root.querySelectorAll('.sl-media-el[data-src]')) { const src = m.dataset.src; const set = (u) => { if (u) m.src = u; }; if (/^(data:|blob:)/i.test(src)) set(src); else Promise.resolve(ctx.resolveImage(src)).then(set); if (m.dataset.poster) Promise.resolve(ctx.resolveImage(m.dataset.poster)).then((u) => u && (m.poster = u)); }
     if (root.querySelector('[data-ref]') && ctx.refEnv) import('./refs.js').then(({ hydrateRefs }) => hydrateRefs(root, ctx.refEnv()));
+    // 3D models: the viewer (the lazy three.js chunk) only on the slide being edited or shown, never in thumbnails, the grid or the idea pane
+    if (root === frame || root.classList?.contains('pr-layer')) { if (root.querySelector('.sl-model[data-model]')) hydrateModels(root, { live: root === frame ? 'edit' : 'show', readBytes: modelBytes }); }
     for (const img of root.querySelectorAll('img[data-src]')) {
       const src = img.dataset.src;
       if (/^(data:|blob:)/i.test(src)) img.src = src;
@@ -269,6 +281,7 @@ export function mountSlides(host, ctx) {
     loadFonts();
     const s = deck.slides[cur];
     if (!keepFrame) {
+    for (const m of frame.querySelectorAll('.sl-model')) m.__model?.dispose(); // free the graphics memory of the slide being replaced
     frame.innerHTML = `<div class="sl-scale">${renderSlide(deck, s)}</div>`;
     hydrate(frame); fit(); shrinkFit(frame);
     canvas?.destroy();
@@ -489,6 +502,7 @@ export function mountSlides(host, ctx) {
   }
 
   function startEdit(i) {
+    if (!textEdit && editing < 0 && orbitModel(i)) return;
     const o = objsNow()[i]; if (!isText(o) || locked(o) || textEdit) return;
     const el = frame.querySelector(`.sl-obj[data-obj="${i}"]`); if (!el) return;
     if (!inlineSafe(o.body)) { ctx.toast(tr('slides.this-box-has-blocks-the-text-editor-ca')); return; }
@@ -898,6 +912,7 @@ export function mountSlides(host, ctx) {
     }
     if (only('path') && a.points) h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}</h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
     if (only('icon')) h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}</h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
+    if (only('model')) h += `<section class="fp-sec"><h3>${tr('slides.3d-model-title')}</h3>${fRow(tr('model.auto-rotate'), `<input type="checkbox" data-fk="autorotate"${isTrueAttr(a.autorotate) ? ' checked' : ''}>`)}<p class="fp-note">${tr('model.pane-note')}</p><div class="fp-btns"><button class="btn" type="button" data-fa="model-reset">${tr('model.default-view')}</button></div></section>`;
     if (only('smartart')) h += `<section class="fp-sec"><h3>Diagram</h3>${fRow(tl('slides', 'Type'), sel('type', a.type || 'process', SMART_TYPES))}${fRow(tl('slides', 'Colour'), col('fill', a.fill, '#1f1f1f'))}<p class="fp-note">Double-click the diagram to edit its list. Indent an item to make a sub-item.</p><div class="fp-btns"><button class="btn" type="button" data-fa="explode">Convert to shapes</button><button class="btn" type="button" data-fa="sm-box">Convert to text box</button></div></section>`;
     if (only('box') && /^\s*[-*+]\s/m.test(o.body || '')) h += `<section class="fp-sec"><h3>List</h3><div class="fp-btns"><button class="btn" type="button" data-fa="to-smartart">Convert to diagram…</button></div></section>`;
     { // link: where a click goes when presenting
@@ -979,6 +994,15 @@ export function mountSlides(host, ctx) {
     }
     const i = selected[0]; const o = objs[i];
     if (act === 'replace') { const src = await ctx.pickImage?.(); if (src) editChunk2((c) => replaceImageSrc(c, i, src)); }
+    if (act === 'model-reset') {
+      b.disabled = true;
+      try {
+        const g = geometry(o); const k = Math.min(1, 1920 / Math.max(g.w, g.h) / 2); const M = await import('./slides-model.js');
+        const blob = await M.renderPoster(await modelBytes(o.attrs.src), { width: Math.round(g.w * 2 * k), height: Math.round(g.h * 2 * k) });
+        const rel = await ctx.saveAsset(`${modelName(o.attrs.src)}-poster.png`, new Uint8Array(await blob.arrayBuffer()));
+        editChunk2((c) => setObjectAttrs(c, i, { orbit: null, poster: rel }));
+      } catch (e) { fail(e); } finally { b.disabled = false; }
+    }
     if (act === 'matting') {
       b.disabled = true;
       const at = { path: ctx.getPath?.(), cur, deck, src: o.src, i }; // the work takes a while: the result applies only if this very picture is still selected
@@ -1187,8 +1211,8 @@ export function mountSlides(host, ctx) {
       placeBlock(({ x, y, id }) => `::: icon #${id('icon')} name=${b.dataset.icon} x=${x} y=${y} w=120 h=120 :::`, 120, 120);
     };
   }
-  async function insertImage() {
-    const src = await ctx.pickImage?.(); if (!src) return;
+  async function insertImage() { const src = await ctx.pickImage?.(); if (src) return insertImageAt(src); }
+  async function insertImageAt(src) {
     const url = await ctx.resolveImage(src);
     const dim = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([800, 600]); im.src = url; });
     const k2 = Math.min(1, 640 / dim[0], 420 / dim[1]); const w = Math.round(dim[0] * k2), h = Math.round(dim[1] * k2);
@@ -1199,6 +1223,62 @@ export function mountSlides(host, ctx) {
     const audio = /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(src);
     const [w, h] = audio ? [480, 64] : [640, 360];
     placeBlock(({ x, y, id }) => `::: media #${id('media')} src=${src} x=${x} y=${y} w=${w} h=${h} :::`, w, h);
+  }
+  /* Insert → Screen recording, Screenshot, 3D model */
+  const fail = (e) => ctx.toast(String(e?.message || e), { kind: 'error' });
+  async function insertScreenshot() {
+    try {
+      const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'shot' }); if (!pick) return;
+      await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
+      const note = ctx.notePath(); const src = await ctx.capture.still(note, pick.id);
+      if (ctx.notePath() !== note) return ctx.toast(tr('capture.shot-saved-elsewhere', { src }));
+      await insertImageAt(src);
+    } catch (e) { fail(e); }
+  }
+  let recording = false;
+  async function insertRecording() {
+    if (recording) return ctx.toast(tr('capture.already-recording'));
+    try {
+      const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'record' }); if (!pick) return;
+      const note = ctx.notePath(); recording = true;
+      const r = await C.record(ctx.capture, (name, bytes) => ctx.saveAssetFor(note, name, bytes), pick, { onStart: ({ micMissing }) => { if (micMissing) ctx.toast(tr('capture.no-microphone')); } }).finally(() => { recording = false; });
+      if (!r) return ctx.toast(tr('capture.nothing-recorded'));
+      if (ctx.notePath() !== note) return ctx.toast(tr('capture.saved-elsewhere', { src: r.src }));
+      const w = 640, h = Math.max(120, Math.round((w * r.height) / r.width));
+      placeBlock(({ x, y, id }) => `::: media #${id('media')} src=${r.src} ${r.poster ? `poster=${r.poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
+    } catch (e) { recording = false; fail(e); }
+  }
+  async function insertModel() {
+    let src; try { src = await ctx.pickModel?.(); } catch (e) { return fail(e); }
+    if (!src) return;
+    const w = 640, h = 420; let poster = null;
+    try {
+      const M = await import('./slides-model.js');
+      const blob = await M.renderPoster(M.modelInput(await ctx.dataUrl(src), src), { width: w * 2, height: h * 2 });
+      poster = await ctx.saveAsset(`${modelName(src)}-poster.png`, new Uint8Array(await blob.arrayBuffer()));
+    } catch (e) {
+      if (e.code !== 'webgl') return ctx.toast(tr('model.cannot-use', { message: String(e.message || e).slice(0, 160) }), { kind: 'error' }); // a file the viewer cannot read is not put in the deck
+      ctx.toast(tr('model.no-poster')); // no 3D on this computer: the model goes in without a poster picture
+    }
+    placeBlock(({ x, y, id }) => `::: model #${id('model')} src=${src} ${poster ? `poster=${poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
+  }
+  /** edit mode: turn the model of object i with the mouse; "Use this view" saves the view and a new poster picture */
+  function orbitModel(i) {
+    const el = frame.querySelector(`.sl-obj[data-obj="${i}"]`); if (!el?.classList.contains('sl-model')) return false;
+    const o = objsNow()[i]; if (!o || locked(o)) return true;
+    if (!el.__model) { ctx.toast(tr('model.not-ready')); return true; }
+    selected = [i]; canvas?.select([], { notify: false }); editing = i; renderLayers();
+    const end = () => { editing = -1; selected = [i]; render({ keepEditor: false }); stage.focus(); };
+    orbitEdit(el, {
+      onEnd: () => { if (editing === i) end(); },
+      onSave: async ({ orbit, poster }) => {
+        try {
+          const blob = await poster(); const rel = await ctx.saveAsset(`${modelName(o.attrs.src)}-view.png`, new Uint8Array(await blob.arrayBuffer()));
+          editing = -1; editChunk2((c) => setObjectAttrs(c, i, { orbit: sameOrbit(orbit, DEFAULT_ORBIT) ? null : formatOrbit(orbit), poster: rel }));
+        } catch (e) { fail(e); }
+      },
+    });
+    return true;
   }
   async function insertChart() {
     const t = await ctx.pickRef?.({ kind: 'embed' }); if (!t) return;
@@ -1228,6 +1308,9 @@ export function mountSlides(host, ctx) {
       { label: tr('slides.connector-between-two-objects'), run: connectSelected, disabled: selected.length !== 2 }, '-',
       { label: tr('slides.image'), run: insertImage },
       { label: tr('slides.video-or-audio'), run: insertMedia },
+      { label: tr('slides.screen-recording'), run: insertRecording, disabled: !ctx.capture },
+      { label: tr('slides.screenshot'), run: insertScreenshot, disabled: !ctx.capture },
+      { label: tr('slides.3d-model'), run: insertModel, disabled: !ctx.pickModel },
       { label: tr('slides.table'), run: () => box('| Item | Value |\n| --- | --- |\n| One | 1 |\n| Two | 2 |', 560, 220) },
       { label: tr('slides.chart-from-a-sheet'), run: insertChart },
       { label: tr('slides.equation'), run: () => box('$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$', 480, 160, ' align=center valign=middle') },

@@ -76,7 +76,7 @@ Rules:
 | PPTX export | pptxgenjs (in Folio) + our XML post-processing for animations and Morph | MIT |
 | PPTX import | [pptxtojson](https://github.com/pipipi-pikachu/pptxtojson) | MIT |
 | Image background removal | @imgly/background-removal (runs locally) | AGPL-3.0: check before adopting |
-| 3D models | model-viewer / three.js (glTF) | MIT |
+| 3D models | three.js (GLTFLoader, OrbitControls), bundled in a lazy chunk; not `<model-viewer>` (needs a CDN) — done in [#94](https://github.com/gabrielevaudano98/folio/issues/94) | MIT |
 | Video and GIF export | ffmpeg.wasm or the system ffmpeg | LGPL |
 | Speech (captions, coach) | Web Speech API / local Whisper, to be evaluated | — |
 | Spelling | Electron's built-in spellchecker | — |

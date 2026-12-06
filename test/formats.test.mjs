@@ -2229,4 +2229,20 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   }
   }
 }
+
+// 3D models (#94): `::: model` objects, lossless and editable one line at a time (the poster stands in for them in exports: slides-model-ui test)
+{
+  const { parseOrbit, formatOrbit } = await import('../src/renderer/slides-model-core.js');
+  const src = '---\nmarp: true\n---\n\n# Robot\n\n::: model #model-1 src=.asset/1a2b3c4d-robot.glb poster=.asset/5e6f7a8b-robot-poster.png orbit=-35.5,12,0.8 autorotate=true alt="A small robot" x=120 y=180 w=640 h=420 :::\n\nText after the model.\n\n---\n\n# Second\n\n::: model #model-2 src=".asset/aa11bb22-two words.gltf" x=1 y=2 w=300 h=200 :::\n\n<!-- a comment -->\n';
+  const fmM = parseFrontmatter(src);
+  assert.equal(joinDeck(fmM.raw, splitSlides(fmM.body)), src); ok('a deck with 3D model objects round-trips byte for byte');
+  const dm = parseDeck(src); const objs = dm.slides[0].objects; assert.deepEqual(objs.map((o) => o.kind), ['model']);
+  assert.deepEqual([objs[0].id, objs[0].attrs.src, objs[0].attrs.poster, objs[0].attrs.orbit, objs[0].attrs.autorotate, objs[0].attrs.alt], ['model-1', '.asset/1a2b3c4d-robot.glb', '.asset/5e6f7a8b-robot-poster.png', '-35.5,12,0.8', 'true', 'A small robot']);
+  assert.deepEqual(geometry(objs[0]), { ...geometry(objs[0]), x: 120, y: 180, w: 640, h: 420 }); assert.equal(dm.slides[1].objects[0].attrs.src, '.asset/aa11bb22-two words.gltf'); ok('src, poster, orbit, autorotate, alt and the box are read; a quoted name with spaces too');
+  const chunk0 = splitSlides(fmM.body)[0];
+  const turned = setObjectAttrs(chunk0, 'model-1', { orbit: formatOrbit({ az: 10, el: 20, dist: 1.5 }), poster: '.asset/99887766-robot-view.png' });
+  assert.equal(chunk0.split('\n').filter((l, i) => l !== turned.split('\n')[i]).length, 1); assert.match(turned, /orbit=10,20,1\.5/); assert.match(turned, /poster=\.asset\/99887766-robot-view\.png/); assert.match(turned, /autorotate=true alt="A small robot" x=120/);
+  assert.equal(setObjectAttrs(turned, 'model-1', { orbit: null }).includes('orbit='), false); ok('turning the model changes only its own line; a cleared orbit leaves no trace');
+  assert.deepEqual(parseOrbit(parseDeck(joinDeck(fmM.raw, [turned, ...splitSlides(fmM.body).slice(1)])).slides[0].objects[0].attrs.orbit), { az: 10, el: 20, dist: 1.5 });
+}
 console.log(`\n${n} format checks passed`);

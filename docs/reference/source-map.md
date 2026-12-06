@@ -41,6 +41,8 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `matting-worker.js` | main | The background removal engine (utilityProcess): ONNX Runtime Web (WASM) running U2-Netp; receives numbers, returns numbers. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `gif.js` | core | Animated GIF writer with no dependencies (a 256-colour palette per frame, LZW, per-frame delay); used by Export → Animated GIF for slides. |
+| `gltf-check.js` | core | What a 3D model file must be before it is copied into a deck: a `.glb`, or a `.gltf` with its data inside; refuses files that need other files or use compression the viewer cannot read. |
+| `capture.js` | main | Screen and window capture for slides (Insert, Screen recording and Screenshot): lists sources with thumbnails, arms one display-media grant for the one source a person picked, takes full-size stills. |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
 | `importers.js` | core | Other apps' exports as pages, read locally: OPML (WorkFlowy), Evernote .enex, Notion Markdown zip (ids dropped, links to [[wiki links]]). |
 | `background.js` | core | Reminders while the window is closed: optional Keep running (tray icon) and Start at sign-in. |
@@ -185,6 +187,10 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-pptx-motion.js` | core | Transitions and animations as PowerPoint XML, both ways. |
 | `slides-import.js` | surface helper | `.pptx` and `.potx` import (pptxtojson plus the package's own XML). |
 | `slides-matting.js` | surface helper | Remove a picture's background: asks before the first download, runs the engine, saves a new PNG in `.asset/`. |
+| `slides-capture.js` | surface helper | Folio's own picker of screens and windows, the screen recorder (MediaRecorder, WebM) with its Stop bar, loaded on first use. |
+| `slides-model-core.js` | core | The camera of a 3D model object (`orbit=az,el,dist`): read, write and convert to a camera position; names. No three.js. |
+| `slides-model-ui.js` | surface helper | Puts the 3D viewer over a drawn model object (Reset view, orbit mode with Use this view) and falls back to the poster picture when 3D cannot run. |
+| `slides-model.js` | surface helper | The 3D viewer: the only file that imports three.js (a lazy chunk); loads a `.glb` or self-contained `.gltf` from bytes, orbits and zooms, renders PNG posters. Loads nothing from the network. |
 | `matting-core.js` | core | Background removal maths: picture to model input, model output to alpha (pure, tested on a fixture). |
 | `slides-icons.js` | data | Lucide icons for slides, loaded on first use. |
 | `slides.css` | styles | Slide editor and show styles. |

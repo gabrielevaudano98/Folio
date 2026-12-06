@@ -42,8 +42,11 @@ import { createLocal } from './chat/local/service.js';
 import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew } from './atomic.js';
+import { createCapture } from './capture.js';
+import { checkModel, MAX_MODEL_BYTES } from './gltf-check.js';
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
+if (!app.isPackaged && process.env.FOLIO_SOFT_GL) for (const [k, v] of [['ignore-gpu-blocklist'], ['use-angle', 'swiftshader'], ['enable-unsafe-swiftshader']]) app.commandLine.appendSwitch(k, v); // tests: WebGL by software on a machine without a graphics card (the 3D viewer of slides)
 if (process.env.FOLIO_FAKE_AUDIO_FILE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.FOLIO_FAKE_AUDIO_FILE); // tests: the fake microphone speaks this wav
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -112,6 +115,8 @@ const notes = createNotes(() => settings.workspace);
 const history = createHistory(() => settings.workspace);
 const gitLog = createGitLog(() => settings.workspace);
 const assets = createAssets(notes);
+// screen and window capture for slides (Insert → Screen recording, Screenshot): a pick in Folio's own picker arms one grant (capture.js). FOLIO_FAKE_CAPTURE: tests only
+const capture = createCapture({ desktopCapturer, screen, systemPreferences, getWin: () => win, nativeImage, fake: !app.isPackaged && process.env.FOLIO_FAKE_CAPTURE === '1' });
 const guardAsset = (rel) => { if (isAssetPath(rel)) throw new Error('The .asset folder belongs to Folio. Remove files from a page, or use Clean up unused files.'); };
 /* history must never get in the way of saving */
 const keep = async (rel, text, o) => { try { if (settings.workspace && !/(^|\/)\.folio\//.test(rel)) return await history.snapshot(rel, text, o); } catch (e) { console.error('history', e.message); return false; } return null; }; // false: it could not be stored (null: nothing new to store)
@@ -526,6 +531,24 @@ h('fs:pick-media', async (noteRel, kind) => {
   if (r.canceled || !r.filePaths[0]) return null;
   return assets.importFile(noteRel, r.filePaths[0]);
 });
+h('fs:pick-model', async (noteRel) => {
+  // a .glb, or a .gltf with everything inside it; checked before anything is copied into the asset folder
+  const dev = !app.isPackaged && process.env.FOLIO_PICK_MODEL;
+  const r = dev ? { filePaths: [process.env.FOLIO_PICK_MODEL] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Insert a 3D model'), properties: ['openFile'], filters: [{ name: tl('dlg', '3D models'), extensions: ['glb', 'gltf'] }] });
+  if (r.canceled || !r.filePaths?.[0]) return null;
+  const file = r.filePaths[0]; const st = await fs.stat(file);
+  if (!st.isFile()) throw new Error(t('model.not-a-file'));
+  if (st.size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big'));
+  const c = checkModel(path.basename(file), await fs.readFile(file));
+  if (!c.ok) throw new Error(t(`model.err-${c.code}`));
+  return assets.importFile(noteRel, file);
+});
+/* screen and window capture: the picker's list, one armed grant for the pick, a still saved into the note's .asset folder */
+h('capture:sources', (o) => capture.list({ hideOwn: !!o?.hideOwn }));
+h('capture:arm', (id) => capture.arm(String(id)));
+h('capture:disarm', () => capture.disarm());
+h('capture:still', async (noteRel, id) => assets.save(noteRel, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, await capture.still(String(id))));
+h('capture:permission', () => ({ status: capture.permission(), platform: process.platform }));
 /* assets: files a page lost, files a page needs, unused and missing files, migration from assets/ */
 /* property types chosen per name, kept beside the history: <workspace>/.folio/property-types.json */
 const typesFile = () => path.join(notes.root(), '.folio', 'property-types.json');
@@ -640,7 +663,7 @@ h('export:binary', async (rel, ext, bytes) => {
   if (r.canceled) return null;
   await fs.writeFile(r.filePath, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
 });
-const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 const MAX_REMOTE = 30 * 1024 * 1024;
 const TEST_LOOPBACK = !app.isPackaged && process.env.FOLIO_TEST_LOOPBACK === '1'; // tests only: lets the allowed path be checked against a local server; never in a packaged app
 async function readCapped(res, max) {
@@ -1040,13 +1063,17 @@ app.on('second-instance', (_e, argv) => {
 });
 /** the app page may use the microphone (narration) and nothing else; no page may attach a webview */
 function lockDownSession() {
-  const ok = (wc, permission, mediaTypes) => (permission === 'display-capture' ? wc === win?.webContents && features.allowLoopback(win.webContents.mainFrame) : mayUse(permission, wc === win?.webContents, mediaTypes));
+  const ok = (wc, permission, mediaTypes) => (permission === 'display-capture' ? wc === win?.webContents && (features.allowLoopback(win.webContents.mainFrame) || capture.isArmed(win.webContents.mainFrame)) : mayUse(permission, wc === win?.webContents, mediaTypes));
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => cb(ok(wc, permission, details?.mediaTypes)));
   session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => ok(wc, permission, details?.mediaType ? [details.mediaType] : []));
   app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (e) => e.preventDefault()));
-  // screen capture is never granted; the meeting recorder gets the computer's sound (Windows loopback) while it records
+  // screen capture is granted only to the meeting recorder (the computer's sound, Windows loopback, while it records) and to the one source a person picked for a slide recording (capture.js)
   session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
-    if (!features.allowLoopback(request.frame)) return cb({});
+    if (!features.allowLoopback(request.frame)) {
+      // not the meeting recorder: only the one source the person just picked in Folio's picker (Insert → Screen recording), once; no sound, nothing else
+      const id = capture.take(request.frame); if (!id) return cb({});
+      return desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then((s) => { const src = s.find((x) => x.id === id); cb(src ? { video: src } : {}); }, () => cb({}));
+    }
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((s) => cb(s[0] ? { video: s[0], audio: 'loopback' } : {}), () => cb({}));
   });
 }

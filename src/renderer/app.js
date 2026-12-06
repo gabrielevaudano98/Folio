@@ -105,6 +105,7 @@ function surfaceCtx(type) {
     exportPdf: (html, o = {}) => folio.exportPdf(S.active, html, { cssPage: true, ...o }),
     exportSlides: (html, o, p = S.active) => folio.exportSlides(p, html, o),
     saveAsset: (name, bytes) => folio.saveImage(S.active, name, bytes),
+    saveAssetFor: (note, name, bytes) => folio.saveImage(note, name, bytes),
     qa: folio.qa,
     saveBinary: (ext, bytes) => folio.exportBinary(S.active, ext, bytes),
     isDark: () => S.dark,
@@ -116,6 +117,8 @@ function surfaceCtx(type) {
     userName: () => folio.userName(),
     pickImage: () => folio.pickImage(S.active),
     pickMedia: (kind) => folio.pickMedia(S.active, kind),
+    pickModel: () => folio.pickModel(S.active),
+    capture: folio.capture, notePath: () => S.active,
     createDoc: createDocHere,
     openFile: (p) => openFile(p),
   };

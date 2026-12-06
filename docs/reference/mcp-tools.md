@@ -42,7 +42,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `finish_ai_request` *(app only)* | yes | Mark a request from get_ai_requests as done and tell the user in one or two sentences what you did or why you could not. |
 | `list_slides` | no | List the slides of a deck: number, title, layout, section, hidden, transition, number of placed objects and animations, and whether it has speaker notes. |
 | `list_slide_objects` | no | List the placed objects on a slide with id, kind, geometry in px (the slide is 1280×720 for 16:9), attributes, text and link. Use the ids with the other slide tools. |
-| `add_object` | yes | Place an object on a slide at x, y, w, h (px). kind: box, shape, line, icon, media, path, smartart, zoom. attrs are slides-md attributes (fill, stroke, border, radius, size, color, font, align, valign, type for shapes, name for icons, link, …). text is Markdown for boxes and shapes. For an image use kind=image with attrs.src. Returns the new id. |
+| `add_object` | yes | Place an object on a slide at x, y, w, h (px). kind: box, shape, line, icon, media, model, path, smartart, zoom. attrs are slides-md attributes (fill, stroke, border, radius, size, color, font, align, valign, type for shapes, name for icons, link, …). text is Markdown for boxes and shapes. For an image use kind=image with attrs.src. Returns the new id. |
 | `move_object` | yes | Change the position, size or rotation of an object (px, degrees). Give only what changes. |
 | `restyle_object` | yes | Set or remove attributes of an object: a value sets it, null removes it. Also sets its Markdown text when text is given. |
 | `remove_object` | yes | Remove an object from a slide, with any animation of it. |
@@ -421,13 +421,13 @@ List the placed objects on a slide with id, kind, geometry in px (the slide is 1
 
 ## `add_object`
 
-Place an object on a slide at x, y, w, h (px). kind: box, shape, line, icon, media, path, smartart, zoom. attrs are slides-md attributes (fill, stroke, border, radius, size, color, font, align, valign, type for shapes, name for icons, link, …). text is Markdown for boxes and shapes. For an image use kind=image with attrs.src. Returns the new id.
+Place an object on a slide at x, y, w, h (px). kind: box, shape, line, icon, media, model, path, smartart, zoom. attrs are slides-md attributes (fill, stroke, border, radius, size, color, font, align, valign, type for shapes, name for icons, link, …). text is Markdown for boxes and shapes. For an image use kind=image with attrs.src. Returns the new id.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .slides.md deck |
 | `slide` | integer | yes | Slide number (1 = first slide, masters not counted) |
-| `kind` | `box`, `shape`, `line`, `icon`, `media`, `path`, `smartart`, `zoom`, `image` | yes |  |
+| `kind` | `box`, `shape`, `line`, `icon`, `media`, `model`, `path`, `smartart`, `zoom`, `image` | yes |  |
 | `x` | number | yes |  |
 | `y` | number | yes |  |
 | `w` | number | yes |  |

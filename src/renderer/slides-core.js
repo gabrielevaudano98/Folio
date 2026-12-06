@@ -11,6 +11,7 @@ import { extractObjects, scanObjects, addObject, nextId, geometry, textStyle, li
 import { shapeSvg } from './board-core.js';
 import { refsPlugin } from './refs-syntax.js';
 import { smartArt, parseItems } from './slides-smartart.js';
+import { isTrue, modelName } from './slides-model-core.js';
 
 export const LAYOUTS = [
   ['default', 'Title and content'], ['title', 'Title'], ['section', 'Section header'], ['two-columns', 'Two columns'],
@@ -317,6 +318,13 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
       const audio = /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(a.src || '');
       const opts = `${a.loop === 'true' ? ' loop' : ''}${a.muted === 'true' ? ' muted' : ''}${a.autoplay === 'true' ? ' data-autoplay="1"' : ''}`;
       return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}">${audio ? `<audio class="sl-media-el" controls preload="metadata" data-src="${escape(a.src || '')}"${opts}></audio>` : `<video class="sl-media-el" controls preload="metadata" playsinline data-src="${escape(a.src || '')}"${a.poster ? ` data-poster="${escape(a.poster)}"` : ''}${opts}></video>`}</div>`;
+    }
+    if (o.kind === 'model') {
+      // a 3D model: the poster picture stands in for it everywhere that cannot run the viewer (thumbnails, PDF, PNG, GIF, PowerPoint, no WebGL);
+      // the viewer is mounted over it only on the slide being edited or shown (slides.js, slides-model.js)
+      const name = a.alt || modelName(a.src);
+      const poster = a.poster ? `<img class="sl-img sl-model-poster" data-src="${escape(a.poster)}" alt="">` : `<div class="sl-model-ph"><span>${escape(modelName(a.src))}</span></div>`;
+      return `<div class="${cls.join(' ')}"${ref} data-model="${escape(a.src || '')}"${a.orbit ? ` data-orbit="${escape(a.orbit)}"` : ''}${isTrue(a.autorotate) ? ' data-autorotate="1"' : ''} role="img" aria-label="${escape(name)}" style="${st.join(';')}">${poster}</div>`;
     }
     if (o.kind === 'smartart') {
       const c = safeColor(a.fill) || null;
