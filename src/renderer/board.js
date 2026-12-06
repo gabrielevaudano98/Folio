@@ -378,10 +378,11 @@ export function mountBoard(host, ctx) {
     const lg = legendOn ? boardLegend(model) : { shapes: [], connectors: [] };
     legendEl.toggleAttribute('hidden', !lg.shapes.length && !lg.connectors.length);
     const dash = (l) => (l === 'dashed' ? ' stroke-dasharray="4 3"' : l === 'dotted' ? ' stroke-dasharray="1.5 3"' : '');
-    const paint = (k, v) => (v ? ` style="${k}:${esc(v)}"` : '');
+    // inline style, so the board's own colours win over the swatch's defaults in the stylesheet
+    const paint = (fill, stroke) => { const s = [fill && `fill:${fill}`, stroke && `stroke:${stroke}`].filter(Boolean).join(';'); return s ? ` style="${esc(s)}"` : ''; };
     legendEl.innerHTML = [
-      ...lg.shapes.map((s) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><rect class="bd-lg-shape" x="1" y="1" width="22" height="14" rx="${s.shape === 'rect' ? 0 : 4}"${dash(s.line)}${paint('fill', s.fill)}${s.stroke ? ` stroke="${esc(s.stroke)}"` : ''}/></svg><span>${esc(s.label)}</span><span class="bd-lg-n">${s.count}</span></div>`),
-      ...lg.connectors.map((c) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><path class="bd-lg-line" d="M1,8 H23"${dash(c.line)}${c.stroke ? ` stroke="${esc(c.stroke)}"` : ''}/></svg><span>${esc(c.label)}</span><span class="bd-lg-n">${c.count}</span></div>`),
+      ...lg.shapes.map((s) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><rect class="bd-lg-shape" x="1" y="1" width="22" height="14" rx="${s.shape === 'rect' ? 0 : 4}"${dash(s.line)}${paint(s.fill, s.stroke)}/></svg><span>${esc(s.label)}</span><span class="bd-lg-n">${s.count}</span></div>`),
+      ...lg.connectors.map((c) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><path class="bd-lg-line" d="M1,8 H23"${dash(c.line)}${paint(null, c.stroke)}/></svg><span>${esc(c.label)}</span><span class="bd-lg-n">${c.count}</span></div>`),
     ].join('');
   }
   function applyView() {
