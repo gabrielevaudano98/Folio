@@ -43,6 +43,7 @@ import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
 import { createVideoExport } from './video-export.js';
+import { exportPath } from './export-path.js';
 import { videoSize, videoBitrate, FPS, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
@@ -586,7 +587,8 @@ h('fs:save-copy', async (rel) => {
   const name = path.basename(abs).replace(/^[0-9a-f]{8}-(?=.)/, '');
   const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, name) } : await dialog.showSaveDialog(win, { defaultPath: name });
   if (r.canceled || !r.filePath) return null;
-  await fs.copyFile(abs, r.filePath); return r.filePath;
+  const out = path.extname(name) ? await exportPath(r.filePath, path.extname(name).slice(1)) : !path.extname(r.filePath) ? r.filePath : (() => { throw new Error('This file has no extension; save the copy without one.'); })();
+  await fs.copyFile(abs, out); return out;
 });
 h('shell:open-file', async (rel) => { const abs = notes.resolve(rel, { allowAsset: true }); if (!mayOpenWithSystem(abs)) throw new Error('Folio opens documents and media only, not programs or scripts.'); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.'); const err = await shell.openPath(abs); if (err) throw new Error(err); return true; });
 h('clipboard:write', (text) => clipboard.writeText(text));
@@ -631,16 +633,18 @@ h('export:folder', async (rel) => {
 });
 h('export:html', async (rel, html) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: rel.replace(/\.\w+$/, '.html').split('/').pop(), filters: [{ name: 'HTML', extensions: ['html'] }] });
-  if (r.canceled) return null;
-  await fs.writeFile(r.filePath, html, 'utf8'); shell.showItemInFolder(r.filePath); return r.filePath;
+  if (r.canceled || !r.filePath) return null;
+  const out = await exportPath(r.filePath, 'html');
+  await fs.writeFile(out, html, 'utf8'); shell.showItemInFolder(out); return out;
 });
 h('export:binary', async (rel, ext, bytes) => {
   // one extension (excalidraw) or a double one whose last part the save dialog filters by (drawio.svg)
   if (!/^[a-z0-9]{1,10}(\.[a-z0-9]{1,4})?$/i.test(ext || '')) throw new Error('Unsupported file type.');
   const base = rel.split('/').pop().replace(/(\.(slides|board|sheet))?\.\w+$/, '');
   const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, `${base}.${ext}`) } : await dialog.showSaveDialog(win, { defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext.split('.').pop()] }] });
-  if (r.canceled) return null;
-  await fs.writeFile(r.filePath, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
+  if (r.canceled || !r.filePath) return null;
+  const out = await exportPath(r.filePath, ext);
+  await fs.writeFile(out, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 const MAX_REMOTE = 30 * 1024 * 1024;
@@ -691,7 +695,8 @@ h('export:pdf', async (rel, html, opts = {}) => {
   const suffix = /^[a-z-]{1,20}$/.test(opts.suffix || '') ? ` ${opts.suffix}` : '';
   const pdfName = rel.replace(/(\.(slides|board|sheet))?\.\w+$/, `${suffix}.pdf`).split('/').pop();
   const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, pdfName) } : await dialog.showSaveDialog(win, { defaultPath: pdfName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-  if (r.canceled) return null;
+  if (r.canceled || !r.filePath) return null;
+  const out = await exportPath(r.filePath, 'pdf');
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-export-')); // owner-only, so nobody can plant a link where the file goes
   const tmp = path.join(tmpDir, 'export.html');
   await fs.writeFile(tmp, html, 'utf8');
@@ -701,7 +706,7 @@ h('export:pdf', async (rel, html, opts = {}) => {
     await pw.loadFile(tmp);
     pdf = await pw.webContents.printToPDF(opts.print ? opts.print : opts.cssPage ? { printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } } : { printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } });
   } finally { pw.destroy(); if (!process.env.FOLIO_KEEP_HTML) fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {}); }
-  await fs.writeFile(r.filePath, pdf); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
+  await fs.writeFile(out, pdf); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
 
 /* slides as pictures: one PNG per slide in a new folder, or an animated GIF. The deck is drawn off screen at its own size
@@ -718,7 +723,7 @@ h('export:slides', async (rel, html, opts = {}) => {
   let target;
   if (gif) {
     const r = dev ? { filePath: path.join(dev, `${stem}.gif`) } : await dialog.showSaveDialog(win, { defaultPath: `${stem}.gif`, filters: [{ name: 'GIF', extensions: ['gif'] }] });
-    if (r.canceled || !r.filePath) return null; target = await replaceableTarget(r.filePath); // a link writes to its target; read-only is refused before any work
+    if (r.canceled || !r.filePath) return null; target = await exportPath(r.filePath, 'gif');
   } else {
     const r = dev ? { filePaths: [dev] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Export pictures'), properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths?.[0]) return null;
@@ -782,7 +787,7 @@ h('export:video', async (rel, html, opts = {}) => {
   if (dev) target = path.join(dev, `${stem}.${format}`);
   else {
     const r = await dialog.showSaveDialog(win, { defaultPath: path.join(path.dirname(notes.resolve(String(rel ?? ''))), `${stem}.${format}`), filters: [{ name: tl('dlg', 'Video'), extensions: [format] }] });
-    if (r.canceled || !r.filePath) return null; target = r.filePath;
+    if (r.canceled || !r.filePath) return null; target = await replaceableTarget(await exportPath(r.filePath, format)); // a link writes to its target; read-only is refused before any work
   }
   if (videoCancelPending) { videoCancelPending = false; return null; } // Cancel was pressed while the dialog was open
   const size = videoSize(W, H, opts.quality === 1080 ? 1080 : 720);
