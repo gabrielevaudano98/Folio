@@ -2,6 +2,7 @@
 import { t as tr, tl } from './i18n.js';
 import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideChunk, syncedCopy, parseDeck, renderSlide, joinDeck, setDirective, setNotes, setGlobal, splitSlides, parseFrontmatter, LAYOUTS, THEMES, TEMPLATES, relocateSlide, placeFlowBlock } from './slides-core.js';
 import { createEditor } from './editor.js';
+import { mic as sharedMic } from './shared-mic.js';
 import { perDoc } from './history.js';
 import slidesCss from './slides.css';
 import tokensCss from './tokens.css'; // PDF and handouts: the slide palette tokens travel with the slide styles
@@ -1360,9 +1361,11 @@ export function mountSlides(host, ctx) {
   async function presenterView({ rehearse = false } = {}) {
     const order = deck.shown; if (!order.length) return ctx.toast('There are no slides to present, only masters.');
     const { startPresenterView } = await import('./slides-presenter.js');
+    const { createCaptions } = await import('./slides-captions.js');
+    const captions = createCaptions({ openSettings: () => { show?.end(); ctx.openSettings?.('features', { reveal: 'captions' }); } });
     const from = rehearse ? 0 : Math.max(0, order.indexOf(deck.slides[cur]));
     const openLink = (L) => { if (/^https?:/.test(L)) window.open(L, '_blank'); };
-    show = startPresenterView({ deck, order, start: from, renderSlide, hydrate, openLink, rehearse, toast: ctx.toast,
+    show = startPresenterView({ deck, order, start: from, renderSlide, hydrate, openLink, rehearse, toast: ctx.toast, captions,
       qa: ctx.qa ? { start: () => ctx.qa.start(deck.global.title || deck.shown[0]?.title || ''), poll: () => ctx.qa.poll(), stop: () => ctx.qa.stop() } : null,
       record: navigator.mediaDevices?.getUserMedia && ctx.saveAsset ? { start: recordNarration } : null,
       onExit: async (s, { times }) => {
@@ -1373,18 +1376,18 @@ export function mountSlides(host, ctx) {
           commit(joinDeck(fm, list)); ctx.toast('Timings saved as auto-advance.');
         }
       } });
-    window.__folioShow = show.show; window.__folioPresenter = show;
+    window.__folioShow = show.show; window.__folioPresenter = show; window.__folioCaptions = captions;
   }
   /** record narration while presenting: one clip per slide, added to the slide as an audio object that plays on its own */
   async function recordNarration(slideNow) {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const held = await sharedMic.acquire(); const stream = held.stream; // the same microphone stream live captions use, when they are on
     const clips = []; let rec = null, slide = null, chunksA = [];
     const begin = () => { slide = slideNow(); chunksA = []; rec = new MediaRecorder(stream); rec.ondataavailable = (e) => chunksA.push(e.data); rec.start(); };
     const finish = () => new Promise((res) => { if (!rec) return res(); const s = slide; rec.onstop = () => { clips.push({ slide: s, blob: new Blob(chunksA, { type: rec.mimeType || 'audio/webm' }) }); res(); }; rec.stop(); });
-    begin();
+    try { begin(); } catch (e) { held.release(); throw e; } // the microphone is let go when the recorder cannot start
     const watch = setInterval(async () => { if (slideNow() !== slide) { await finish(); begin(); } }, 300);
     return { stop: async () => {
-      clearInterval(watch); await finish(); stream.getTracks().forEach((t) => t.stop());
+      clearInterval(watch); await finish(); held.release();
       // the deck and its slides as they are now; the clip files are written next (awaits), during which the deck may change
       const owner = doc, base = chunks().list, saved = [];
       const stillHere = () => doc === owner && ctx.docKey?.() === owner;
@@ -1449,8 +1452,11 @@ export function mountSlides(host, ctx) {
       if (wiki) { api.close(); ctx.onWikiLink ? ctx.onWikiLink(wiki[1]) : ctx.toast(`Open ${wiki[1]} from the sidebar.`); return; }
       if (/^https?:/.test(L)) window.open(L, '_blank');
     };
-    show = P.startShow({ deck, order, start: from, renderSlide, hydrate, openLink, onExit: (s) => { show = null; select(s.index); } });
-    window.__folioShow = show;
+    const { createCaptions } = await import('./slides-captions.js');
+    const captions = createCaptions({ openSettings: () => { show?.close(); ctx.openSettings?.('features', { reveal: 'captions' }); } }); // the show covers the window: leave it to read Settings
+    show = P.startShow({ deck, order, start: from, renderSlide, hydrate, openLink, onCaptionsKey: () => captions.toggle(), decorate: (api) => captions.attach(api, { operator: true }),
+      onExit: (s) => { captions.stop(); show = null; select(s.index); } });
+    window.__folioShow = show; window.__folioCaptions = captions;
   }
 
   /* exports */

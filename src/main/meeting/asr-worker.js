@@ -1,4 +1,4 @@
-// Folio — meeting transcription worker. Runs in an Electron utilityProcess, started for one recording and ended after it,
+// Folio — meeting transcription worker (also the live captions engine: init `mode: 'captions'`, one microphone track, short segments, a bounded queue). Runs in an Electron utilityProcess, started for one recording and ended after it,
 // so the speech models never sit in the app's memory. Audio arrives on a MessagePort straight from the window as 16 kHz
 // mono Int16 blocks, one stream per track ('me' microphone, 'them' computer sound). Each track has its own voice
 // detector; speech segments are decoded one at a time off the JavaScript thread (decodeAsync).
@@ -18,7 +18,7 @@ const queue = []; let decoding = false, queuedSamples = 0, nextId = 1, stopping 
 function vadFor(track) {
   if (!vads[track]) {
     vads[track] = new sherpa.Vad({
-      sileroVad: { model: cfg.vad, threshold: 0.5, minSilenceDuration: 0.5, minSpeechDuration: 0.25, maxSpeechDuration: cfg.maxSegmentSec, windowSize: 512 },
+      sileroVad: { model: cfg.vad, threshold: 0.5, minSilenceDuration: cfg.minSilence || 0.5, minSpeechDuration: 0.25, maxSpeechDuration: cfg.maxSegmentSec, windowSize: 512 },
       sampleRate: RATE, numThreads: 1, debug: false,
     }, 60);
   }
@@ -31,6 +31,8 @@ function collect(track) {
     const seg = v.front(false); v.pop(); // false: copy into V8 memory; Electron does not allow external buffers
     queue.push({ track, start: seg.start, samples: seg.samples });
     queuedSamples += seg.samples.length;
+    // live captions: a slow computer drops the oldest speech instead of falling further behind
+    while (cfg.maxQueue && queue.length > cfg.maxQueue) queuedSamples -= queue.shift().samples.length;
   }
   pump();
 }
@@ -55,6 +57,7 @@ async function pump() {
 
 function accept(track, buf) {
   if (!rec || stopping || (track !== 'me' && track !== 'them') || !(buf instanceof ArrayBuffer)) return;
+  if (cfg.mode === 'captions' && track !== 'me') return; // captions hear the microphone only
   const i16 = new Int16Array(buf); const f = new Float32Array(i16.length);
   for (let i = 0; i < i16.length; i++) f[i] = i16[i] / 32768;
   // the voice detector misses pauses in large blocks (1 s blocks gave one segment for a whole minute), so feed it 100 ms at a time
@@ -95,6 +98,7 @@ port.on('message', async (e) => {
     } else if (m.type === 'feed') accept(m.track, m.pcm);
     else if (m.type === 'stop') {
       stopping = true;
+      if (cfg.mode === 'captions') { queue.length = 0; queuedSamples = 0; if (!decoding) finish(); return; } // captions are not kept: nothing to finish
       for (const [track, v] of Object.entries(vads)) { v.flush(); collect(track); }
       if (!decoding && !queue.length) finish();
     }

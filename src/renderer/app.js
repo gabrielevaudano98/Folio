@@ -89,6 +89,7 @@ function surfaceFor(type) {
 function surfaceCtx(type) {
   return {
     icons, keyLabel, toast, prompt, confirm: confirmSheet, showMenu,
+    openSettings: (which, o) => { openSettings(typeof which === 'string' ? which : undefined); if (o?.reveal) revealFeaturePart(o.reveal); },
     // every change a surface reports names the tab whose document it holds (the tab object, which a rename keeps; see
     // docKey): a change that lands after the tab changed (notes and labels wait for a pause) goes to its own tab, never
     // into the one now shown
@@ -2439,6 +2440,17 @@ async function setAppMode(mode) {
 }
 async function setChatLayout(layout) { await saveSetting({ chatLayout: layout }); applyAppMode(); }
 
+/** Settings → Optional features opened for one download row (live captions' speech model): scrolled to, marked and focused; nothing starts by itself */
+function revealFeaturePart(part) {
+  let tries = 0;
+  const look = () => {
+    const row = document.querySelector(`#set-features [data-part-row="${part}"]`);
+    if (!row) { if (++tries < 40) setTimeout(look, 100); return; }
+    for (const r of document.querySelectorAll('#set-features [data-highlight]')) delete r.dataset.highlight;
+    row.dataset.highlight = 'true'; row.scrollIntoView({ block: 'center' }); row.querySelector('button')?.focus();
+  };
+  look();
+}
 /* ============ meeting recorder (optional feature, loaded on demand) ============ */
 let meetingP = null;
 function meeting() {

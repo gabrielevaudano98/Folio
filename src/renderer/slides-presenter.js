@@ -1,6 +1,7 @@
 // Folio — presenter view: the current slide (live), the next one, speaker notes, timer, clock and tools.
 // With "Audience window" the show also runs full screen on a second display, kept in step with this one.
 import { startShow } from './slides-present.js';
+import { t as tr } from './i18n.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const mmss = (ms) => { const s = Math.floor(ms / 1000); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); return `${h ? h + ':' + String(m).padStart(2, '0') : m}:${String(s % 60).padStart(2, '0')}`; };
@@ -17,7 +18,7 @@ export function startPresenterView(opts) {
       <div class="pv-tools" role="toolbar" aria-label="Tools">
         <button type="button" class="pv-btn" data-pv="tool" data-t="laser" title="Laser pointer (Ctrl+L)">Laser</button><button type="button" class="pv-btn" data-pv="tool" data-t="pen" title="Pen (Ctrl+P)">Pen</button><button type="button" class="pv-btn" data-pv="tool" data-t="highlighter" title="Highlighter (Ctrl+I)">Highlighter</button><button type="button" class="pv-btn" data-pv="tool" data-t="eraser" title="Eraser (Ctrl+E)">Eraser</button>
         <button type="button" class="pv-btn" data-pv="black" title="Black screen (B)">Black</button><button type="button" class="pv-btn" data-pv="zoom" title="Magnifier (+ and −)">Zoom</button>
-        <button type="button" class="pv-btn" data-pv="audience">Audience window</button>${opts.qa ? '<button type="button" class="pv-btn" data-pv="qa">Q&amp;A</button>' : ''}${opts.record ? '<button type="button" class="pv-btn" data-pv="record">Record narration</button>' : ''}
+        <button type="button" class="pv-btn" data-pv="audience">Audience window</button>${opts.captions ? `<button type="button" class="pv-btn" data-pv="captions" aria-pressed="false" title="${esc(tr('captions.button-tip'))}">${esc(tr('captions.button'))}</button>` : ''}${opts.qa ? '<button type="button" class="pv-btn" data-pv="qa">Q&amp;A</button>' : ''}${opts.record ? '<button type="button" class="pv-btn" data-pv="record">Record narration</button>' : ''}
       </div>
       <div class="pv-end"><span class="pv-count"></span><button type="button" class="pv-btn pv-primary" data-pv="end">End show</button></div>
     </header>
@@ -50,22 +51,32 @@ export function startPresenterView(opts) {
     // keep the audience window on the same slide and build
     if (aud && (aud.i !== i || aud.step !== step)) { if (aud.i === i && aud.step === step - 1) aud.next(); else if (aud.i === i - 1 && step === 0) aud.next(); else aud.seek(i, step); }
   };
-  const cur = startShow({ ...opts, root: $('.pv-cur'), fullscreen: false, keys: false, onChange, onExit: undefined });
+  const toggleCaptions = opts.captions ? () => opts.captions.toggle() : null;
+  const cur = startShow({ ...opts, root: $('.pv-cur'), fullscreen: false, keys: false, onChange, onExit: () => end(), onCaptionsKey: toggleCaptions }); // Escape inside the current slide ends the whole view, captions and microphone with it
+  // live captions: this window shows them too, with the messages only the presenter should see; the button follows their state
+  let unsubCaptions = null;
+  if (opts.captions) {
+    opts.captions.attach(cur, { operator: true });
+    unsubCaptions = opts.captions.subscribe((p) => { const b = $('[data-pv=captions]'); if (!b) return; b.setAttribute('aria-pressed', String(p !== 'off')); b.setAttribute('aria-busy', String(p === 'starting')); b.textContent = p === 'starting' ? tr('captions.loading') : tr('captions.button'); });
+  }
   const end = () => {
     clearInterval(clock); if (rehearse && lastI >= 0) times.set(order[lastI].index, (times.get(order[lastI].index) || 0) + (Date.now() - slideStart));
     try { audWin?.close(); } catch {} opts.qa?.stop?.();
+    unsubCaptions?.(); opts.captions?.stop(); // the speech worker ends with the show
     ov.remove(); document.exitFullscreen?.().catch(() => {});
     opts.onExit?.(order[cur.i], { times: rehearse ? times : null });
   };
   const both = (fn) => { fn(cur); };
   ov.addEventListener('keydown', (e) => {
     if (e.target !== ov && e.target.closest('.presenter')) return; // the show's own keys
+    if ((e.key === ' ' || e.key === 'Enter') && e.target.closest('button')) return; // a focused toolbar button keeps its own Space and Enter
     const k = e.key; const ctrl = e.ctrlKey || e.metaKey;
     if (/^[0-9]$/.test(k) && !ctrl) { typed += k; e.preventDefault(); return; }
     if (k === 'Enter' && typed) { const n = order.findIndex((x) => x.number === +typed); typed = ''; if (n >= 0) cur.go(n); e.preventDefault(); return; }
     typed = '';
     if (['ArrowRight', 'ArrowDown', ' ', 'PageDown', 'n', 'Enter'].includes(k) && !ctrl) both((s) => s.next());
     else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'p', 'Backspace'].includes(k) && !ctrl) both((s) => s.prev());
+    else if (k.toLowerCase() === 'c' && !ctrl && toggleCaptions) toggleCaptions();
     else if (k === 'Escape' && !ov.querySelector('.presenter[data-tool]:not([data-tool=""])')) end();
     else { if (e.target !== ov) return; const fwd = (o) => o?.overlay.dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey, bubbles: false, cancelable: true })); fwd(cur); fwd(aud); return; }
     e.preventDefault();
@@ -80,6 +91,7 @@ export function startPresenterView(opts) {
     else if (a === 'zoom') b.setAttribute('aria-pressed', String(cur.magnify()));
     else if (a === 'smaller' || a === 'bigger') { notesSize = Math.max(12, Math.min(44, notesSize + (a === 'bigger' ? 2 : -2))); $('.pv-notes').style.fontSize = notesSize + 'px'; }
     else if (a === 'audience') openAudience();
+    else if (a === 'captions') toggleCaptions?.();
     else if (a === 'qa') toggleQa();
     else if (a === 'record') toggleRecord(b);
     ov.focus();
@@ -92,7 +104,8 @@ export function startPresenterView(opts) {
     const d = audWin.document; d.title = 'Folio — audience';
     d.head.innerHTML = [...document.querySelectorAll('style, link[rel=stylesheet]')].map((n) => (n.tagName === 'LINK' ? `<link rel="stylesheet" href="${n.href}">` : n.outerHTML)).join('');
     d.body.style.margin = '0'; d.body.style.background = '#000';
-    aud = startShow({ ...opts, start: cur.i, win: audWin, fullscreen: true, keys: true, onChange: undefined, onExit: () => { aud = null; } });
+    aud = startShow({ ...opts, start: cur.i, win: audWin, fullscreen: true, keys: true, onChange: undefined, onCaptionsKey: toggleCaptions, onExit: () => { aud = null; } });
+    opts.captions?.attach(aud, { operator: false }); // the audience sees the words, never the messages
     aud.seek(cur.i, cur.step);
     // clicks and keys in the audience window drive the presenter too
     aud.overlay.addEventListener('keydown', (e) => { if (['ArrowRight', ' ', 'PageDown', 'Enter', 'ArrowLeft', 'PageUp'].includes(e.key)) setTimeout(() => { if (aud && (aud.i !== cur.i || aud.step !== cur.step)) cur.seek(aud.i, aud.step); }, 0); });
