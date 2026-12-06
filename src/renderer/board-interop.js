@@ -1,7 +1,7 @@
 // Folio — draw.io (diagrams.net) and Excalidraw in and out of board-md. The readers return the import shape the other
 // formats share ({ direction, nodes, edges, drawings?, report }), so merging by id and the report work the same; both
 // formats carry places and sizes, so nothing needs a layout. Writers return { text, warnings }.
-import { CONTAINERS, containerMap, autoLayout, penFromTrace } from './board-core.js';
+import { CONTAINERS, ER_MARKERS, containerMap, autoLayout, penFromTrace } from './board-core.js';
 import { idMaker, opFor, HEX } from './board-formats.js';
 
 /* ---------- a small XML reader: indexOf scans only, so no input makes it backtrack ---------- */
@@ -113,6 +113,12 @@ export function htmlText(s) {
 }
 const SIDE_OF = (x, y) => (x === '0' ? 'left' : x === '1' ? 'right' : y === '0' ? 'top' : y === '1' ? 'bottom' : null);
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
+/** board end name → draw.io [arrow, fill] (no fill: either), one table both ways; a name not here is written as classic */
+const HEADS = Object.assign(Object.create(null), { arrow: ['classic'], open: ['open'], triangle: ['block', '0'], diamond: ['diamondThin', '1'], diamondOpen: ['diamondThin', '0'], one: ['ERone'], onlyOne: ['ERmandOne'], zeroOne: ['ERzeroToOne'], many: ['ERmany'], oneMany: ['ERoneToMany'], zeroMany: ['ERzeroToMany'] });
+const headOutDrawio = (h, side) => { const d = HEADS[h] || (h ? HEADS.arrow : null); return d ? `${side}Arrow=${d[0]}${d[1] ? `;${side}Fill=${d[1]}` : ''}` : `${side}Arrow=none`; };
+/** a draw.io arrow (and its fill, filled when unset) as the board end name; anything unknown is an arrow */
+const headInDrawio = (a, fill = '1') => Object.keys(HEADS).find((k) => HEADS[k][0] === a && (!HEADS[k][1] || HEADS[k][1] === fill)) || 'arrow';
+const isEr = (a) => ER_MARKERS.includes(headInDrawio(a));
 
 /** base64 of raw-deflated, URI-encoded XML (how draw.io compresses a page) back to the XML */
 // a compressed page is read up to this many bytes: a few kilobytes of deflate can expand to gigabytes
@@ -214,15 +220,18 @@ function parseDrawioModel(gm, report) {
     const st = drawioStyle(c.style);
     const dashed = st.dashed === '1';
     const endA = st.endArrow ?? 'classic', startA = st.startArrow ?? 'none';
-    let op;
+    let op, er = null;
+    // a crow's-foot end on either side: a plain line with both ends as drawn
+    if (isEr(endA) || isEr(startA)) { op = dashed ? '..' : '--'; er = {}; for (const [k, h] of [['start', startA], ['end', endA]]) if (h !== 'none') er[k] = headInDrawio(h, st[k + 'Fill']); }
     // a diamond start is aggregation or composition; a board connector of that kind has no end head, so one is reported
-    if (/^diamond/.test(startA)) { op = st.startFill === '0' ? 'o--' : '*--'; if (endA !== 'none') report.push({ line: 0, text: c.id, reason: 'the end arrow of an aggregation or composition is not imported' }); }
+    else if (/^diamond/.test(startA)) { op = st.startFill === '0' ? 'o--' : '*--'; if (endA !== 'none') report.push({ line: 0, text: c.id, reason: 'the end arrow of an aggregation or composition is not imported' }); }
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
     else op = opFor({ line: dashed ? 'dashed' : 'solid', start: startA !== 'none' && endA !== 'none', end: endA !== 'none' });
     let a = from, b = to, fp = SIDE_OF(st.exitX, st.exitY), tp = SIDE_OF(st.entryX, st.entryY);
-    if (startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
+    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
+    if (er) Object.assign(out, er);
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;
@@ -269,9 +278,8 @@ export function boardToDrawio(model) {
   m.edges.forEach((e, i) => {
     const s = [];
     if (e.style?.route === 'orthogonal') s.push('edgeStyle=orthogonalEdgeStyle'); else if (e.style?.route === 'curved') s.push('curved=1');
-    const head = (h, side) => (h === 'triangle' ? `${side}Arrow=block;${side}Fill=0` : h === 'diamond' ? `${side}Arrow=diamondThin;${side}Fill=1` : h === 'diamondOpen' ? `${side}Arrow=diamondThin;${side}Fill=0` : h === 'open' ? `${side}Arrow=open` : h ? `${side}Arrow=classic` : `${side}Arrow=none`);
-    s.push(head(e.end, 'end'));
-    if (e.start) s.push(head(e.start, 'start'));
+    s.push(headOutDrawio(e.end, 'end'));
+    if (e.start) s.push(headOutDrawio(e.start, 'start'));
     if (e.line === 'dashed' || e.line === 'dotted') s.push('dashed=1');
     if (e.fromPort) s.push(`exitX=${PORT_XY[e.fromPort][0]};exitY=${PORT_XY[e.fromPort][1]}`);
     if (e.toPort) s.push(`entryX=${PORT_XY[e.toPort][0]};entryY=${PORT_XY[e.toPort][1]}`);
@@ -414,6 +422,7 @@ export function boardToExcalidraw(model) {
     const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b) return;
     const [sx, sy] = clip(a, b.x + b.w / 2, b.y + b.h / 2), [ex, ey] = clip(b, a.x + a.w / 2, a.y + a.h / 2);
     const id = ids[i], colour = HEX.test(String(e.style?.stroke || '')) ? { strokeColor: e.style.stroke } : {};
+    if (ER_MARKERS.includes(e.start) || ER_MARKERS.includes(e.end)) warnings.push(`${id}: crow’s-foot ends are exported as plain arrows`);
     elements.push(el(id, 'arrow', sx, sy, Math.abs(ex - sx), Math.abs(ey - sy), { ...colour, strokeStyle: e.line === 'dotted' ? 'dotted' : e.line === 'dashed' ? 'dashed' : 'solid', points: [[0, 0], [Math.round(ex - sx), Math.round(ey - sy)]], lastCommittedPoint: null, startBinding: { elementId: e.from, focus: 0, gap: 4 }, endBinding: { elementId: e.to, focus: 0, gap: 4 }, startArrowhead: headOut(e.start), endArrowhead: headOut(e.end), roundness: e.style?.route === 'curved' ? { type: 2 } : null }));
     bind(e.from, { type: 'arrow', id }); bind(e.to, { type: 'arrow', id });
     if (e.label) { const tid = labelId(id); elements.push(text(tid, e.label, (sx + ex) / 2, (sy + ey) / 2, id, null)); bind(id, { type: 'text', id: tid }); }
