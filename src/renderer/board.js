@@ -1122,7 +1122,7 @@ export function mountBoard(host, ctx) {
     ctx.toast(parsed.report.length ? tr('board.mermaid-imported-report', { n: parsed.nodes.length, skipped: parsed.report.length, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.mermaid-imported', { n: parsed.nodes.length }));
   }
   async function importDiagram(fmt, source) {
-    const [read, name] = FORMAT_READERS[fmt];
+    const [read, raw] = FORMAT_READERS[fmt], name = fmt === 'outline' ? tr('board.outline') : raw; // a format name that is a word is translated
     // draw.io pages may be compressed, so its reader is async; the others answer at once
     const key = tabKey;
     let parsed; try { parsed = await read(source); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
@@ -1175,7 +1175,7 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
     { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
-    { label: tr('board.export-file', { format: 'Outline (.md)' }), run: () => exportFile('md', boardToOutline, 'outline') },
+    { label: tr('board.export-file', { format: tr('board.outline') + ' (.md)' }), run: () => exportFile('md', boardToOutline, tr('board.outline')) },
     { label: tr('board.export-file', { format: 'SQL (.sql)' }), run: () => exportFile('sql', boardToSql, 'SQL') },
   ]);
   function showView(name) { activeView = name; sel = new Set(); render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }

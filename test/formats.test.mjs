@@ -2015,7 +2015,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const ov = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
       const list = '- Trip\n  - Plan\n    - Book flights\n    - Book hotel\n  - Pack\n    - Clothes\n  - Budget\n  - Visit\n    - Museum\n';
       assert.ok(isOutline(list) && detectDiagram(list) === 'outline' && detectDiagram('mindmap\n  root((A))\n    B\n') === 'outline');
-      assert.ok(!isOutline('- one\n- two\n') && !isOutline('Some prose\n  - and a list\n') && detectDiagram('- a\n- b\n') === null, 'a flat list or prose is not an outline');
+      assert.ok(!isOutline('- one\n- two\n') && !isOutline('Some prose\n  - and a list\n') && detectDiagram('- a\n- b\n') === null && !isOutline('%% note\n- a\n  - b\n') && isOutline('%% c\nmindmap\n  A\n'), 'a flat list, prose or a %% line outside a mindmap is not an outline');
       const imp = boardFromImport(parseOutline(list), { title: 'Trip' });
       assert.match(imp.text, /\nlayout mindmap 1 LR\n/);
       assert.match(imp.text, /\nTrip -> Plan\n/); assert.match(imp.text, /\nPlan -> Book_flights\n/);

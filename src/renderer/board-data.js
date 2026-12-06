@@ -296,8 +296,11 @@ const MM_COMMENT = /^\s*%%/;
 const indentOf = (l) => l.match(/^[ \t]*/)[0].replace(/\t/g, '    ').length;
 /** an indented Markdown list (two items at least, one of them under another) or a Mermaid mindmap */
 export function isOutline(text) {
-  const lines = String(text || '').split(/\r?\n|\r/).filter((l) => l.trim() && !MM_COMMENT.test(l));
-  if (/^\s*mindmap\s*$/i.test(lines[0] || '')) return lines.length > 1;
+  const all = String(text || '').split(/\r?\n|\r/).filter((l) => l.trim());
+  // %% comments are skipped only in a Mermaid mindmap: in a list, a %% line keeps it from being an outline
+  const mm = all.filter((l) => !MM_COMMENT.test(l));
+  if (/^\s*mindmap\s*$/i.test(mm[0] || '')) return mm.length > 1;
+  const lines = all;
   return lines.length > 1 && lines.every((l) => OUTLINE_ITEM.test(l)) && lines.some((l) => indentOf(l) > indentOf(lines[0]));
 }
 /** an outline: shapes with their labels (ids from the labels, so a re-import updates them), an arrow from each parent */
