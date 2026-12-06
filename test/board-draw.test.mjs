@@ -1,6 +1,6 @@
 // Board canvas, by pointer (#11, #12, #13): a connector gets a bend point by dragging its +, and loses it by double-click;
 // an end dragged onto another shape reconnects it; the pen draws a stroke that is saved as a view line; a sequence
-// draws its messages top to bottom with an activation bar.
+// draws its messages top to bottom with an activation bar; the minimap shows while part of the board is off screen.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -9,6 +9,7 @@ import { workspace, runApp, open, errors, log, step } from './harness.mjs';
 const w = workspace('board-draw', 47643);
 fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect "A"\nb: rect "B"\nc: rect "C"\na -> b "go" =e1\n```\n\n<!-- board-view\na @40,40\nb @400,40\nc @400,300\n-->\n\n## Notes\n\n- [e1] Check the arrow (question)\n');
 fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n  views:\n    onlya: id:a\n---\n# Views\n\n```board\na: rect "Aye"\nb: rect "Bee"\n```\n\n<!-- board-view\na @40,40\nb @300,40\npen p1 @500,40 "M0,0 l10,10"\n-->\n\n## Notes\n\n- [b] Check Bee\n');
+fs.writeFileSync(path.join(w.ws, 'Big.board.md'), '# Big\n\n```board\na: rect "A"\nz: rect "Z"\n```\n\n<!-- board-view\na @0,0\nz @3000,2000\n-->\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
 const B = '.surface-board';
 // pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
@@ -73,11 +74,18 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   log(`[${count('.b-node')}, document.querySelector('${B} .bd-find-n').textContent]`), // 9
   step(`__bd.fire('pointerdown',-200,-200);__bd.fire('pointermove',300,200);__bd.fire('pointermove',900,600);__bd.fire('pointerup',900,600)`, 400),
   kc('Delete', '', 800),
+  // the minimap: hidden while the whole board fits; shown once zoomed in, a click there moves the view; the button hides it
+  open('Big.board.md'), { js: '1', wait: 1000 },
+  step(`window.__mm = [document.querySelector('${B} .bd-minimap').hasAttribute('hidden')]`, 50),
+  step(`for (let i = 0; i < 6; i++) document.querySelector('${B} [data-b="zoom-in"]').click()`, 300),
+  step(`const m = document.querySelector('${B} .bd-minimap'); __mm.push(m.hasAttribute('hidden'), m.querySelectorAll('.bd-mm-frame').length, m.querySelectorAll('.bd-mm-shape').length); window.__t0 = document.querySelector('${B} .bd-view').getAttribute('transform'); const r = m.getBoundingClientRect(); for (const t of ['pointerdown', 'pointerup']) m.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: r.right - 8, clientY: r.bottom - 8, pointerId: 1, button: 0 }))`, 300),
+  step(`__mm.push(document.querySelector('${B} .bd-view').getAttribute('transform') !== __t0); document.querySelector('${B} [data-b="minimap"]').click()`, 200),
+  log(`[...__mm, document.querySelector('${B} .bd-minimap').hasAttribute('hidden'), document.querySelector('${B} [data-b="minimap"]').getAttribute('aria-pressed')]`), // 10
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 11, fail);
+assert.equal(j.length, 12, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -105,6 +113,8 @@ assert.deepEqual(j[9], [1, 'No match'], 'a view draws its shapes only, and find 
 const views = w.read('Views.board.md');
 assert.ok(views.includes('b: rect "Bee"') && !views.includes('a: rect "Aye"') && views.includes('pen p1 @500,40'), views);
 console.log('  ✓ with a named view, a marquee over everything and Delete remove only the shapes shown; find skips the others');
-assert.deepEqual(j[10], [], 'no errors in the page');
-console.log('\n7 board drawing checks passed');
+assert.deepEqual(j[10], [true, false, 1, 2, true, true, 'false'], 'minimap: hidden when all fits, shown when zoomed in, moves the view, turned off by its button');
+console.log('  ✓ the minimap shows while part of the board is off screen, a click on it moves the view, and its button turns it off');
+assert.deepEqual(j[11], [], 'no errors in the page');
+console.log('\n8 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

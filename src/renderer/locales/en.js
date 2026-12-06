@@ -672,6 +672,8 @@ export default {
   'board.type': 'Type',
   'board.undo': 'Undo',
   'board.zoom-in': 'Zoom in',
+  'board.minimap': 'Minimap',
+  'board.minimap-tip': 'Show the whole board in a corner while part of it is off screen; click or drag there to move',
   'board.zoom-out': 'Zoom out',
   'board.auto-placed': 'Placed by auto layout. Move it to pin it here.',
   'board.cheat-fanout': 'one line, two connectors',
