@@ -1707,6 +1707,26 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
     ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
   }
+  {
+    // accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, with the shape id
+    const { boardIssues } = await import('../src/renderer/board-lint.js');
+    const lint = (code) => { const { doc, model } = loadBoard('# A\n\n```board\n' + code + '\n```\n'); return boardIssues(doc, model, { layout: false }).filter((i) => i.code.startsWith('low-contrast')).map((i) => [i.code, i.ids.join(' '), i.message]); };
+    assert.deepEqual(lint('a: rect "A"\nb: rect "B"\nc: text "C"\ng: group "G"\na -> b'), [], 'the themes pass on their own');
+    // both colours set: one finding, whatever the theme
+    assert.deepEqual(lint('a: rect "A" {color: #777777; fill: #888888}'), [['low-contrast-text', 'a', 'The label of a has a contrast of 1.2:1 (#777777 on #888888), below 4.5:1']]);
+    // a white fill keeps the theme's text: dark ink on white fails in the dark theme only
+    assert.deepEqual(lint('b: rect "B" {fill: #ffffff}').map((i) => i[2]), ['The label of b has a contrast of 1.2:1 (#e8e8e8 on #ffffff), below 4.5:1 in the dark theme']);
+    // 3:1 is enough from 24px; a 3:1 pair is reported at the default size
+    assert.deepEqual(lint('c: text "Big" {color: #949494; size: 24}'), []);
+    assert.deepEqual(lint('c: text "Small" {color: #949494}'), [['low-contrast-text', 'c', 'The label of c has a contrast of 3.0:1 (#949494 on #ffffff), below 4.5:1 in the light theme']]);
+    // a pale border on a white fill does not stand out on a white board; a pale connector neither
+    const pale = lint('d: rect "D" {stroke: #eeeeee; fill: #ffffff; color: #1c1c1c}\ne: rect "E"\nd -> e {stroke: #eeeeee}');
+    assert.deepEqual(pale.map((i) => [i[0], i[1]]), [['low-contrast-border', 'd'], ['low-contrast-connector', 'd e']]);
+    assert.match(pale[0][2], /in the light theme$/);
+    // a label inside a dark container is measured against the container's fill
+    assert.deepEqual(lint('g: group "G" {fill: #1c1c1c; color: #ffffff}\nt: text "T" in g').map((i) => [i[0], i[1]]), [['low-contrast-text', 't']]);
+    ok('board accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, per theme, with the shape id');
+  }
   // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
   {
     const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');

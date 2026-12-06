@@ -1,7 +1,8 @@
 // Folio — board checks and compact views for assistants: lint (structure, layout, review basics), a short outline of
 // the graph without any styling, and shape search.
 import { CONTAINERS, autoLayout, containerMap } from './board-core.js';
-import { charWidth, wrapText } from './board-render.js';
+import { charWidth, wrapText, effectiveStyle, THEMES } from './board-render.js';
+import { contrast } from './contrast.js';
 import { quote, attrsText } from './board-doc.js';
 
 const box = (n) => ({ x: n.x, y: n.y, w: n.w, h: n.h });
@@ -50,6 +51,7 @@ export function boardIssues(doc, model, opts = {}) {
   if (!doc.title) add('missing-title', 'info', 'The board has no title: add a # heading above the block (or title: in the board settings)');
   const unlabeled = model.edges.filter((e) => !e.label);
   if (unlabeled.length && model.edges.length) add('unlabeled-connector', 'info', `${unlabeled.length} connector${unlabeled.length === 1 ? ' has' : 's have'} no label: ${unlabeled.slice(0, 8).map((e) => `${e.from} ${e.op} ${e.to}`).join(', ')}${unlabeled.length > 8 ? ', …' : ''}`, [...new Set(unlabeled.flatMap((e) => [e.from, e.to]))]);
+  for (const i of contrastIssues(model)) add(...i);
   if (opts.layout !== false) {
     const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })) };
     autoLayout(m);
@@ -88,6 +90,52 @@ export function boardIssues(doc, model, opts = {}) {
   }
   const rank = { error: 0, warning: 1, info: 2 };
   return out.sort((a, b) => rank[a.severity] - rank[b.severity]);
+}
+
+// shapes whose label is drawn on the board (or its container) rather than on a fill of their own
+const NO_FILL = new Set(['text', 'actor', 'initial', 'final', 'fork', 'lifeline']);
+/**
+ * Accessibility: text below 4.5:1 against what it is drawn on (3:1 from 24px, or bold from 19px), and a shape or
+ * connector whose edge is below 3:1 against the board (WCAG 1.4.3 and 1.4.11). Colours the board leaves to the theme
+ * are checked in the light and the dark theme; only plain colours (#rgb, #rrggbb, white, black) are measured.
+ * Returns add() arguments.
+ */
+export function contrastIssues(model) {
+  const found = [], by = new Map(model.nodes.map((n) => [n.id, n]));
+  const fmt = (r) => `${(Math.floor(r * 10) / 10).toFixed(1)}:1`;
+  const plain = (c) => c && contrast(c, '#000') != null;
+  for (const [theme, t] of Object.entries(THEMES)) {
+    // what a shape sits on: the nearest container with a plain fill of its own, else the board
+    const ground = (n) => {
+      const seen = new Set();
+      for (let p = by.get(n.parent); p && !seen.has(p.id); p = by.get(p.parent)) { seen.add(p.id); const f = effectiveStyle(model, p).fill; if (plain(f)) return f; }
+      return t.bg;
+    };
+    for (const n of model.nodes) {
+      const s = effectiveStyle(model, n), bg = ground(n), container = CONTAINERS.includes(n.shape);
+      // a container's label is on its own fill when that is a plain colour; a shape's on its fill (the theme's when unset)
+      if (n.label) {
+        const under = NO_FILL.has(n.shape) ? bg : container ? (plain(s.fill) ? s.fill : bg) : s.fill || t.fill;
+        const ink = s.color || t.ink, size = Number(s.size) || 13, need = size >= 24 || (s.bold && size >= 18.66) ? 3 : 4.5;
+        const r = contrast(ink, under);
+        if (r != null && r < need) found.push({ code: 'low-contrast-text', ids: [n.id], theme, msg: `The label of ${n.id} has a contrast of ${fmt(r)} (${ink} on ${under}), below ${need}:1` });
+      }
+      // a shape stands out by its border or by its fill: one of them needs 3:1 against what is around it
+      if (!container && !NO_FILL.has(n.shape)) {
+        const edge = s.stroke || t.ink, fill = s.fill || t.fill, rs = contrast(edge, bg), rf = contrast(fill, bg);
+        if (rs != null && rf != null && rs < 3 && rf < 3) found.push({ code: 'low-contrast-border', ids: [n.id], theme, msg: `${n.id} stands out from what is around it by ${fmt(Math.max(rs, rf))} (border ${edge}, fill ${fill} on ${bg}), below 3:1` });
+      }
+    }
+    for (const e of model.edges) {
+      const stroke = effectiveStyle(model, e).stroke || t.ink, r = contrast(stroke, t.bg);
+      if (r != null && r < 3) found.push({ code: 'low-contrast-connector', ids: [e.from, e.to], theme, msg: `The connector ${e.from} ${e.op} ${e.to} has a contrast of ${fmt(r)} (${stroke} on ${t.bg}), below 3:1` });
+    }
+  }
+  // a finding in every theme (the board set both colours) is reported once; one theme only says which
+  const groups = new Map();
+  for (const f of found) { const k = `${f.code}\n${f.msg}`; (groups.get(k) || groups.set(k, []).get(k)).push(f); }
+  const all = Object.keys(THEMES).length;
+  return [...groups.values()].flatMap((g) => g.length === all ? [[g[0].code, 'warning', g[0].msg, g[0].ids]] : g.map((f) => [f.code, 'warning', `${f.msg} in the ${f.theme} theme`, f.ids]));
 }
 
 /** a compact outline: ids, kinds, labels, containment, tags, data and connectors; no positions, no styles */
