@@ -1740,6 +1740,47 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     { const { doc, model } = loadBoard('# A\n\n```board\na: rect "A" #x {fill: #888888; color: #777777}\n```\n'); model.rules = [{ match: 5, style: {} }]; assert.ok(boardIssues(doc, model, { layout: false }).some((i) => i.code === 'low-contrast-text')); }
     ok('board accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, per theme, with the shape id');
   }
+  {
+    // guides: one view line, read and written back as it is, changed by the guides op, merged per coordinate
+    const { normGuides } = await import('../src/renderer/board-doc.js');
+    const { rulerTicks, snapToGuides } = await import('../src/renderer/board-guides.js');
+    const g0 = '# G\n\n```board\na: rect "A"\nb: rect "B"\n```\n\n<!-- board-view\nlayout dagre 1 LR\nguides x 240 480 y 120\na @0,0\nb @300,0\n-->\n';
+    assert.equal(writeBoardDoc(parseBoardDoc(g0), boardModel(parseBoardDoc(g0))), g0, 'opening writes nothing');
+    assert.deepEqual(loadBoard(g0).model.guides, { x: [240, 480], y: [120] });
+    const g1 = edit(g0, [{ op: 'guides', y: [120, 300.4] }]);
+    assert.equal(g1, g0.replace('guides x 240 480 y 120', 'guides x 240 480 y 120 300'), 'one line changes; a side left out stays');
+    assert.equal(edit(g0, [{ op: 'guides', x: [], y: [] }]), g0.replace('guides x 240 480 y 120\n', ''), 'no guides, no line');
+    // a board without guides gets the line after its layout record; a board with only code gets a view section
+    const plain = g0.replace('guides x 240 480 y 120\n', '');
+    assert.equal(edit(plain, [{ op: 'guides', x: [40] }]), g0.replace('guides x 240 480 y 120', 'guides x 40'));
+    const code = '# C\n\n```board\na: rect "A"\n```\n';
+    assert.match(edit(code, [{ op: 'guides', y: [10] }]), /<!-- board-view\nguides y 10\n-->/);
+    // inline geometry moves to a view section, as with drawings
+    assert.match(edit('# I\n\n```board\na: rect "A" @10,10\n```\n', [{ op: 'guides', x: [5] }]), /```board\na: rect "A"\n```[\s\S]*<!-- board-view\nguides x 5\na @10,10\n-->/);
+    // undo brings the bytes back; bad values are refused
+    const d0 = parseBoardDoc(g0), r = applyOps(boardModel(d0), [{ op: 'guides', x: [1, 2] }]);
+    assert.equal(writeBoardDoc(d0, applyOps(r.model, r.inverse).model), g0);
+    assert.throws(() => applyOps(boardModel(d0), [{ op: 'guides', x: ['a'] }]), /guides x is a list of numbers/);
+    // two guides lines read as one; normGuides sorts, rounds and drops repeats
+    assert.deepEqual(loadBoard(g0.replace('a @0,0', 'guides x 10\na @0,0')).model.guides, { x: [10, 240, 480], y: [120] });
+    assert.deepEqual(normGuides({ x: [3, 1.6, 1, 3], y: [] }), { x: [1, 2, 3], y: [] }); assert.equal(normGuides({ x: [], y: [] }), null);
+    // a merge keeps a guide added on each side and drops one removed on one side
+    const mine = edit(g0, [{ op: 'guides', x: [240, 480, 600] }]), theirs = edit(g0, [{ op: 'guides', y: [50] }]);
+    const mg = mergeBoards(g0, mine, theirs);
+    assert.deepEqual(loadBoard(mg.text).model.guides, { x: [240, 480, 600], y: [50] });
+    // a shape may be named guides; a changed guides line keeps its comment; a new layout line goes before the guides
+    const named = '# N\n\n```board\nguides: rect "G"\n```\n';
+    const nw = edit(named, [{ op: 'guides', x: [30] }]); assert.deepEqual(loadBoard(nw).model.guides, { x: [30], y: [] }); assert.equal(loadBoard(nw).model.nodes[0].id, 'guides');
+    assert.match(edit(g0.replace('guides x 240 480 y 120', 'guides x 240 480 y 120  // grid'), [{ op: 'guides', x: [1] }]), /\nguides x 1 y 120 {2}\/\/ grid\n/);
+    assert.match(edit(code.replace('```\n', '```\n\n<!-- board-view\nguides x 5\n-->\n'), [{ op: 'layout', engine: 'grid' }]), /<!-- board-view\nlayout grid [^\n]*\nguides x 5\n/);
+    // rulers: major ticks at least 60px apart, labelled in board units; snapping takes the nearest edge or centre
+    const tk = rulerTicks({ x: 0, y: 0, k: 1 }, 'x', 300).filter((t) => t.major);
+    assert.deepEqual(tk.map((t) => t.value), [0, 100, 200, 300]);
+    assert.deepEqual(rulerTicks({ x: 50, y: 0, k: 0.5 }, 'x', 200).filter((t) => t.major).map((t) => [t.value, t.px]), [[0, 50], [200, 150]]);
+    assert.deepEqual(snapToGuides({ x: 236, y: 0, w: 100, h: 40 }, { x: [240], y: [25] }, 6), { dx: 4, dy: 5, x: 240, y: 25 });
+    assert.deepEqual(snapToGuides({ x: 100, y: 0, w: 100, h: 40 }, { x: [240] }, 6), { dx: 0, dy: 0, x: null, y: null });
+    ok('board guides: one view line that opens unchanged, a guides op that rewrites only it (undo, inline boards, new sections), merged per coordinate; ruler ticks and snapping');
+  }
   // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
   {
     const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');
