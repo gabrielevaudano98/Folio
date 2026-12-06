@@ -12,10 +12,10 @@ import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, 
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
-import { parseCsv, boardToCsv, parseSql, boardToSql } from './board-data.js';
+import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from './board-data.js';
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
-const FORMAT_READERS = { csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
+const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -1122,7 +1122,7 @@ export function mountBoard(host, ctx) {
     ctx.toast(parsed.report.length ? tr('board.mermaid-imported-report', { n: parsed.nodes.length, skipped: parsed.report.length, lines: parsed.report.slice(0, 3).map((r) => `${r.text}: ${r.reason}`).join('; ') }) : tr('board.mermaid-imported', { n: parsed.nodes.length }));
   }
   async function importDiagram(fmt, source) {
-    const [read, name] = FORMAT_READERS[fmt];
+    const [read, raw] = FORMAT_READERS[fmt], name = fmt === 'outline' ? tr('board.outline') : raw; // a format name that is a word is translated
     // draw.io pages may be compressed, so its reader is async; the others answer at once
     const key = tabKey;
     let parsed; try { parsed = await read(source); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
@@ -1148,7 +1148,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
-  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-elk'), run: () => layoutElk(model.settings?.direction || 'LR') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
+  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-elk'), run: () => layoutElk(model.settings?.direction || 'LR') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutAll('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
   host.querySelector('[data-b="pen"]').onclick = () => setPen(!penOn);
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;
@@ -1175,6 +1175,7 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
     { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
+    { label: tr('board.export-file', { format: tr('board.outline') + ' (.md)' }), run: () => exportFile('md', boardToOutline, tr('board.outline')) },
     { label: tr('board.export-file', { format: 'SQL (.sql)' }), run: () => exportFile('sql', boardToSql, 'SQL') },
   ]);
   function showView(name) { activeView = name; sel = new Set(); render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }

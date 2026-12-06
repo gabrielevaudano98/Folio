@@ -1947,7 +1947,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
     const { ENGINES } = await import('../src/renderer/board-layout.js');
-    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'radial', 'circle', 'grid']);
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'radial', 'mindmap', 'circle', 'grid']);
     // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
     let code = '```board\n', view = '<!-- board-view\n';
     for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }
@@ -2005,6 +2005,47 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       // a locked shape stays where it is under ELK too
       const lk = edit('```board\na: rect\nb: rect\na -> b\n```\n\n<!-- board-view\na @500,500 locked\n-->\n', [{ op: 'layout', engine: 'elk' }]);
       assert.match(lk, /\na @500,500 locked\n/);
+    }
+    // mind map: the root in the middle, branches on both sides growing outwards, nothing overlapping; an outline (a
+    // Markdown list or a Mermaid mindmap) imports as one, merges by id, and exports back to the same list
+    {
+      const { parseOutline, boardToOutline, isOutline } = await import('../src/renderer/board-data.js');
+      const { detectDiagram, boardFromImport } = await import('../src/renderer/board-formats.js');
+      const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const ov = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      const list = '- Trip\n  - Plan\n    - Book flights\n    - Book hotel\n  - Pack\n    - Clothes\n  - Budget\n  - Visit\n    - Museum\n';
+      assert.ok(isOutline(list) && detectDiagram(list) === 'outline' && detectDiagram('mindmap\n  root((A))\n    B\n') === 'outline');
+      assert.ok(!isOutline('- one\n- two\n') && !isOutline('Some prose\n  - and a list\n') && detectDiagram('- a\n- b\n') === null && !isOutline('%% note\n- a\n  - b\n') && isOutline('%% c\nmindmap\n  A\n'), 'a flat list, prose or a %% line outside a mindmap is not an outline');
+      const imp = boardFromImport(parseOutline(list), { title: 'Trip' });
+      assert.match(imp.text, /\nlayout mindmap 1 LR\n/);
+      assert.match(imp.text, /\nTrip -> Plan\n/); assert.match(imp.text, /\nPlan -> Book_flights\n/);
+      const M = Object.fromEntries(loadBoard(imp.text).model.nodes.map((n) => [n.id, n]));
+      const cx = (n) => n.x + n.w / 2;
+      const sides = ['Plan', 'Pack', 'Budget', 'Visit'].map((id) => Math.sign(cx(M[id]) - cx(M.Trip)));
+      assert.ok(sides.includes(1) && sides.includes(-1), 'branches on both sides: ' + sides);
+      assert.ok(Math.sign(cx(M.Book_flights) - cx(M.Trip)) === Math.sign(cx(M.Plan) - cx(M.Trip)) && Math.abs(cx(M.Book_flights) - cx(M.Trip)) > Math.abs(cx(M.Plan) - cx(M.Trip)), 'a branch grows outwards');
+      assert.ok(Math.abs(cx(M.Museum) - cx(M.Trip)) > Math.abs(cx(M.Visit) - cx(M.Trip)));
+      assert.ok(!ov(Object.values(M)), 'nothing overlaps');
+      assert.equal(boardToOutline(loadBoard(imp.text).model).text, list, 'out and back gives the same outline');
+      // re-import with a new item merges by id: nothing doubles, a moved item gets its new parent arrow
+      const doc0 = parseBoardDoc(imp.text), m0 = boardModel(doc0);
+      const re = writeBoardDoc(doc0, applyOps(m0, mergeOpsFromMermaid(m0, parseOutline(list.replace('  - Budget\n', '  - Budget\n    - Book hotel\n').replace('    - Book hotel\n  - Pack', '  - Pack') + '  - Insurance\n'))).model);
+      const R2 = loadBoard(re).model;
+      assert.equal(R2.nodes.length, 10); assert.equal(R2.nodes.filter((n) => n.id === 'Book_hotel').length, 1);
+      assert.ok(R2.edges.some((e) => e.from === 'Budget' && e.to === 'Book_hotel') && !R2.edges.some((e) => e.from === 'Plan' && e.to === 'Book_hotel'), 'the moved item has its new parent arrow only');
+      // Mermaid mindmap: wrappers and ids, icons reported; plain lists keep f(x) as a label; tabs and numbered items
+      const mm = parseOutline('%% a comment\nmindmap\n  %% another\n  root((Mind map))\n    a[Origins]\n      ::icon(fa fa-book)\n      Long history\n    (Research)\n');
+      assert.deepEqual(mm.nodes.map((n) => [n.id, n.label, n.treeParent ?? null]), [['root', 'Mind map', null], ['a', 'Origins', 'root'], ['Long_history', 'Long history', 'a'], ['Research', 'Research', 'root']]);
+      assert.equal(mm.report[0].reason, 'icons are not carried over');
+      assert.deepEqual(parseOutline('1. f(x)\n\t2. g\n\t- [ ] task :::x\n').nodes.map((n) => [n.label, n.treeParent ?? null]), [['f(x)', null], ['g', 'n_f_x_'], ['[ ] task :::x', 'n_f_x_']]);
+      assert.deepEqual(parseOutline('- a\n  - a\n  - a\n- a_2\n').nodes.map((n) => n.id), ['a', 'a_2', 'a_3', 'a_2_2'], 'repeated labels get _2, _3 and never collide');
+      // a root of the outline leaves an arrow the board has into it
+      const rb = '```board\nx: rect\nGoal: rect\nx -> Goal\n```\n', rd = parseBoardDoc(rb), rm = boardModel(rd);
+      assert.match(writeBoardDoc(rd, applyOps(rm, mergeOpsFromMermaid(rm, parseOutline('- Goal\n  - Sub\n'))).model), /\nx -> Goal\n/);
+      // the export: cross links and labels on connectors are reported, line breaks joined
+      const ex = boardToOutline(loadBoard('```board\na: rect "A"\nb: rect "B\\nline"\nc: rect\na -> b "go"\nb -> c\nc -> a\na --> c\n```\n').model);
+      assert.equal(ex.text, '- A\n  - B line\n    - c\n');
+      assert.deepEqual(ex.warnings, ['1 connector outside the tree is not carried over', '1 connector other than a plain arrow (->) is not carried over', 'connector labels are not carried over', 'labels with line breaks are written on one line']);
     }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;

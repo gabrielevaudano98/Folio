@@ -574,6 +574,8 @@ export default {
   'board.layout-elk': 'Layered (ELK)',
   'board.layout-stale': 'The board changed while the layout was loading; choose it again.',
   'board.layout-tree': 'Tree',
+  'board.layout-mindmap': 'Mind map',
+  'board.outline': 'Outline',
   'board.layout-radial': 'Radial',
   'board.layout-circle': 'Circle',
   'board.layout-grid': 'Grid',

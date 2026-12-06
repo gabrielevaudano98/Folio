@@ -570,6 +570,8 @@ export default {
   'board.layout-elk': 'A livelli (ELK)',
   'board.layout-stale': 'La lavagna è cambiata mentre il layout si caricava; sceglilo di nuovo.',
   'board.layout-tree': 'Albero',
+  'board.layout-mindmap': 'Mappa mentale',
+  'board.outline': 'Scaletta',
   'board.layout-radial': 'Radiale',
   'board.layout-circle': 'Cerchio',
   'board.layout-grid': 'Griglia',
