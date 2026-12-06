@@ -122,13 +122,13 @@ export function mountSlides(host, ctx) {
   }
   /** fonts: assets/Brand-Regular.woff2, assets/Brand-Bold.woff2 → @font-face rules (family from the file name) */
   let fontKey = '';
-  async function fontFaces({ inline = false } = {}) {
-    const list = String(deck?.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
+  async function fontFaces({ inline = false, d = deck, at } = {}) { // d and at: the deck and note an export started on, not whatever is open when the fonts arrive
+    const list = String(d?.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
     const W = { thin: 100, extralight: 200, light: 300, regular: 400, book: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800, black: 900 };
     const rules = await Promise.all(list.map(async (f) => {
       const base = f.split('/').pop().replace(/\.\w+$/, ''); const [fam, ...rest] = base.split(/[-_]/); const tag = rest.join('').toLowerCase();
       const weight = Object.entries(W).find(([k]) => tag.includes(k))?.[1] || 400; const style = tag.includes('italic') ? 'italic' : 'normal';
-      const url = inline ? await ctx.dataUrl(f).catch(() => null) : await ctx.resolveImage(f);
+      const url = inline ? await ctx.dataUrl(f, at).catch(() => null) : await ctx.resolveImage(f);
       return url ? `@font-face{font-family:"${fam.replace(/"/g, '')}";src:url("${url}");font-weight:${weight};font-style:${style};font-display:block}` : '';
     }));
     return rules.join('');
@@ -1410,12 +1410,18 @@ export function mountSlides(host, ctx) {
       commit(joinDeck(fm, list)); ctx.toast(`Narration recorded for ${clips.filter((c) => c.blob.size >= 2000).length} slides.`);
     } };
   }
-  host.querySelector('[data-sl="export"]').addEventListener('click', (e) => ctx.showMenu(e.currentTarget, [
-    { label: tr('slides.powerpoint-pptx'), run: () => exportPptx() },
-    { label: tr('slides.pdf'), run: () => exportPdf() },
-    { label: tr('slides.export-png'), run: () => exportImages('png') },
-    { label: tr('slides.export-gif'), run: () => exportImages('gif') },
-  ]));
+  host.querySelector('[data-sl="export"]').addEventListener('click', async (e) => {
+    const anchor = e.currentTarget;
+    const mp4 = await import('./slides-video.js').then((m) => m.canMakeMp4(deck), () => false); // MP4 needs an H.264 encoder, which not every computer has
+    ctx.showMenu(anchor, [
+      { label: tr('slides.powerpoint-pptx'), run: () => exportPptx() },
+      { label: tr('slides.pdf'), run: () => exportPdf() },
+      { label: tr('slides.export-png'), run: () => exportImages('png') },
+      { label: tr('slides.export-gif'), run: () => exportImages('gif') },
+      { label: tr(mp4 ? 'slides.export-mp4' : 'slides.export-mp4-unavailable'), disabled: !mp4, run: () => exportVideo('mp4') },
+      { label: tr('slides.export-webm'), run: () => exportVideo('webm') },
+    ]);
+  });
 
   /* animations */
   const apane = host.querySelector('.sl-anim');
@@ -1458,7 +1464,7 @@ export function mountSlides(host, ctx) {
     return (await resolvedBox(deck.shown.map((s) => renderSlide(deck, s)).join(''))).innerHTML;
   }
   /** slides as a detached element with charts, icons, live values and pictures resolved */
-  async function resolvedBox(html) {
+  async function resolvedBox(html, at) { // at: the note whose folder relative pictures are read from (default: the open one)
     const box = document.createElement('div');
     box.innerHTML = html;
     await hydrateCharts(box, ctx.readNote);
@@ -1466,7 +1472,7 @@ export function mountSlides(host, ctx) {
     if (ctx.refEnv) { const { hydrateRefs } = await import('./refs.js'); await hydrateRefs(box, ctx.refEnv()); }
     await Promise.all([...box.querySelectorAll('img')].map(async (img) => {
       const src = img.dataset.src || img.getAttribute('src') || '';
-      try { img.src = await ctx.dataUrl(src); } catch { img.remove(); }
+      try { img.src = await ctx.dataUrl(src, at); } catch { img.remove(); }
     }));
     return box;
   }
@@ -1478,6 +1484,34 @@ export function mountSlides(host, ctx) {
       if (out) ctx.toast(tr('slides.slides-exported-to-pdf'));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
+  /** every shown slide in one page at its own size, with pictures, charts and fonts inside it: what the picture and video exports draw */
+  async function slidesPage(d, at) {
+    const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''), at)).innerHTML;
+    return `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true, d, at })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
+  }
+  /** the deck as an MP4 or WebM video: each slide with its transition and builds, narration as the sound (see slides-video-timeline.js) */
+  async function exportVideo(format) {
+    const d = deck, at = ctx.getPath?.(); // what is exported is fixed now, as for pictures
+    try {
+      const V = await import('./slides-video.js');
+      const support = format === 'mp4' ? await V.mp4Support(d) : undefined;
+      if (support && !support[720] && !support[1080]) return ctx.toast(tr('slides.mp4-unavailable-reason'), { kind: 'error' });
+      const out = await V.videoSheet({
+        format, deck: d, tr, support,
+        cancel: () => ctx.exportVideoCancel(),
+        run: async ({ quality, onProgress, isCanceled }) => {
+          const off = ctx.onVideoProgress?.(onProgress);
+          try {
+            const html = await slidesPage(d, at); const slides = V.slideInfo(d); const { clips: narration, skipped } = await V.narrationClips(d, ctx, at);
+            if (skipped) ctx.toast(tr('slides.video-narration-skipped', { n: skipped }), { kind: 'error' });
+            if (isCanceled()) return null;
+            return await ctx.exportVideo(html, { format, quality, width: d.width, height: d.height, count: d.shown.length, slides, narration }, at);
+          } finally { off?.(); }
+        },
+      });
+      if (out) ctx.toast(tr('slides.exported-video'));
+    } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
+  }
   /** every shown slide as a PNG in a new folder, or an animated GIF that waits each slide's `advance:` (3 s by default) */
   async function exportImages(format) {
     // what is exported is fixed now: another deck may open while the pictures are resolved
@@ -1485,8 +1519,7 @@ export function mountSlides(host, ctx) {
     const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
     const opts = { format, width: d.width, height: d.height, count: d.shown.length, delays: d.shown.map((s) => secs(s.advance ?? d.global.advance) ?? 3) };
     try {
-      const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''))).innerHTML;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
+      const html = await slidesPage(d, at);
       const out = await ctx.exportSlides(html, opts, at);
       if (out) ctx.toast(tr(format === 'gif' ? 'slides.exported-gif' : 'slides.exported-png', { n: opts.count }));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
@@ -1568,7 +1601,7 @@ export function mountSlides(host, ctx) {
     insertText(t) { flushNotes(); const { fm, list } = chunks(); list[cur] = addObject(list[cur], t); commit(joinDeck(fm, list)); },
     gotoSlide(i) { if (deck && i >= 0) select(i, { reveal: false }); },
     refresh() { if (deck) { render({ keepEditor: true }); checkSync(); } },
-    exportPdf, exportPptx, exportHandouts, exportImages,
+    exportPdf, exportPptx, exportHandouts, exportImages, exportVideo,
     focus() { thumbs.querySelector('[aria-current="true"]')?.focus(); },
   };
 }

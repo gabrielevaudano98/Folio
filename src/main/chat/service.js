@@ -12,16 +12,22 @@ import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
 import { buildSystem } from './prompt.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine } from './context.js';
 import { createTurnLog } from './turns.js';
+import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
 import { costBy, cleanPrice } from './usage.js';
 import { assertUnlocked } from '../locks.js';
 
 export const CLIENT = 'Folio chat';
 
-export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null }) {
+export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null }) {
   settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
   settings.chat.prices = { ...(settings.chat.prices || {}) }; // price per million tokens, entered by the person, keyed "provider/model"
   const keys = createKeyStore({ file: keyFile, safeStorage });
+  // the ChatGPT plan: sign-in through the person's browser, tokens in the OS keychain (openai-plan.js)
+  const plan = createPlanAuth({
+    store: createPlanStore({ file: planFile, safeStorage }), fetchImpl: fetchImpl || globalThis.fetch, openExternal,
+    hostId: () => { if (!settings.chat.planHostId) { settings.chat.planHostId = newHostId(); saveSettings(); } return settings.chat.planHostId; },
+  });
   const store = createChatStore(() => settings.workspace);
   const send = (convId, ev) => { try { getWin()?.webContents.send('chat:event', { convId, ...ev }); } catch { /* window gone */ } };
 
@@ -29,7 +35,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))) }));
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
-  let cur = null, run = null; const approvals = new Map();
+  let cur = null, run = null; const approvals = new Map(), plans = new Set(); // plans: the ids whose answer is a list of steps
+  const dropApprovals = () => { for (const r of approvals.values()) r('deny'); approvals.clear(); plans.clear(); };
   const unrecorded = new Map(); // conversation id -> last turn whose changes could not be recorded: Retry and Edit stay blocked at or before it
   const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
   const modelKey = () => `${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`;
@@ -70,7 +77,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   const agent = createAgent({
     provider: () => run.provider, tools: wire, runTool, classify,
-    ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
+    ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
     allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
   });
@@ -82,18 +89,24 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       const { baseUrl, key: k } = await local.ensure(model);
       return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl });
     }
+    if (PROVIDERS[p].plan) { // the access token lasts an hour: read it again for every request, so a long turn (or one waiting for approval) never uses an expired one
+      const model = settings.chat.models[p];
+      if (!model) throw new Error('Choose a model in Settings → AI.');
+      return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl }).stream(a) };
+    }
     return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl });
   }
   async function needKey(p = settings.chat.provider) {
     if (PROVIDERS[p].local) return '';
+    if (PROVIDERS[p].plan) return plan.token(); // renewed when about to expire
     const key = await keys.get(p);
     if (!key && !(p === 'openai' && settings.chat.openaiBase)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
     return key || '';
   }
 
   const state = async () => ({
-    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local }])),
-    config: settings.chat, price: priceOf() || null, keys: await keys.status(), keychain: keys.available(), allowWrite: !!settings.allowWrite,
+    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan }])),
+    config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
     busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null, conversations: settings.workspace ? await store.list() : [],
   });
   h('chat:state', state);
@@ -109,8 +122,18 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });
-  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
+  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local || PROVIDERS[provider].plan) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
   h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); onConfig?.(); return state(); });
+  h('chat:plan-signin', async () => { try { await plan.signIn(); } catch (e) { throw e instanceof PlanError ? e : new Error(`Sign-in failed: ${e.message}`); } onConfig?.(); return state(); });
+  h('chat:plan-cancel', async () => { plan.cancelSignIn(); return true; });
+  h('chat:plan-signout', async () => { await plan.signOut(); onConfig?.(); return state(); });
+  /** the models this ChatGPT account may use, from OpenAI's own list */
+  h('chat:plan-models', async () => {
+    const token = await plan.token();
+    let res; try { res = await (fetchImpl || globalThis.fetch)('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${token}` }, redirect: 'error' }); } catch (e) { throw new Error(`Could not reach OpenAI: ${e.cause?.code || e.message}`); }
+    if (!res.ok) throw new Error(`OpenAI did not give the list of models (HTTP ${res.status}).`);
+    const j = await res.json().catch(() => ({})); return (Array.isArray(j.data) ? j.data : []).map((m) => String(m.id)).filter(Boolean).sort().slice(0, 200);
+  });
   h('chat:key-test', async () => {
     const pr = settings.chat.provider; const r = await (await providerNow(await needKey(pr), pr)).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
     return { ok: true, text: r.text.slice(0, 40) };
@@ -163,7 +186,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
       .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.max(unrecorded.get(conv.id) ?? -1, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
-      .finally(() => { for (const r of approvals.values()) r('deny'); approvals.clear(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
+      .finally(() => { dropApprovals(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
     return { id: conv.id, index };
   }
   h('chat:send', async (text) => {
@@ -202,7 +225,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       conv.messages.length = index;
     } });
   });
-  h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); r('deny'); } return true; });
+  h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */
   h('chat:mentions', async (prefix) => {
     if (!settings.workspace) return [];
@@ -211,8 +234,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     const base = (f) => f.split('/').pop().toLowerCase();
     return files.filter((f) => f.toLowerCase().includes(q)).sort((a, b) => (base(b).startsWith(q) - base(a).startsWith(q)) || a.length - b.length).slice(0, 8);
   });
-  h('chat:stop', async () => { run?.ctrl.abort(); for (const r of approvals.values()) r('deny'); approvals.clear(); return true; });
-  h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); r(['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
+  h('chat:stop', async () => { run?.ctrl.abort(); dropApprovals(); return true; });
+  h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); const plan = plans.delete(id); r(plan && Array.isArray(answer) ? answer.filter(Number.isInteger) : !plan && ['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
 
   /** the meeting assistant (src/main/meeting/assistant.js) uses the provider chosen here; it never starts a model on this computer */
   async function meetingAi() {
@@ -222,7 +245,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
   async function meetingProvider({ maxTokens } = {}) {
     const p = settings.chat.provider;
-    if (!PROVIDERS[p] || (await meetingAi()).local) throw new Error('Choose a provider with your own API key in Settings → AI.');
+    if (!PROVIDERS[p] || PROVIDERS[p].plan || (await meetingAi()).local) throw new Error('Choose a provider with your own API key in Settings → AI.'); // a plan is for the chat the person is in, not for background use
     return createProvider({ provider: p, key: await needKey(p), model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
   }
 

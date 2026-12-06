@@ -7,13 +7,14 @@ import { workspace, runApp, errors, log } from './harness.mjs';
 
 console.log('\nchat mode (in the app)');
 const w = workspace('chat', 47611);
-let asked = 0;
+let asked = 0, toolBack = '';
 const server = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
     const msgs = JSON.parse(body).messages; const last = msgs[msgs.length - 1];
     const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of [...events, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 600 } } }]) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
     const call = (name, args) => send([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c' + msgs.length, function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }] }]);
-    if (last.role === 'tool') return send([{ choices: [{ delta: { content: 'All **done**.' }, finish_reason: 'stop' }] }]);
+    if (last.role === 'tool') return toolBack = JSON.stringify(last), send([{ choices: [{ delta: { content: 'All **done**.' }, finish_reason: 'stop' }] }]);
+    if (/propose/.test(last.content)) return call('propose_plan', { steps: [{ title: 'Merge A and B' }, { title: 'Delete C', detail: 'old' }, { title: 'Rename D' }] });
     const made = /make (\S+\.md)/.exec(last.content); if (made) return call('create_note', { path: made[1], content: '# Idea\n' });
     if (/summarise/.test(last.content)) return send([{ choices: [{ delta: { content: (last.content.includes('<note path="Plan.md"') ? 'ctx:yes' : 'ctx:no') + ':' + ++asked }, finish_reason: 'stop' }] }]);
     if (/create/.test(last.content)) return call('create_note', { path: 'Plan.md', content: '# Plan\n\nStart here.\n' });
@@ -70,6 +71,10 @@ const r = await runApp(w, [
   { js: "[...document.querySelectorAll('[data-edit]')].pop().click();1", wait: 300 },
   { js: "(()=>{document.querySelector('.chat-edit').value='hello again';document.querySelector('[data-edit-send]').click();return 1})()", wait: 2500 },
   log("({users:[...document.querySelectorAll('.chat-user')].map(u=>u.dataset.text).slice(-2),ai:[...document.querySelectorAll('.chat-ai')].pop().textContent.trim()})"),
+  ask('propose a reorganisation'),
+  log("({card:!!document.querySelector('.chat-plan'),steps:[...document.querySelectorAll('.chat-plan [data-step]')].map(c=>[c.checked,c.nextElementSibling.textContent]),focus:document.activeElement?.dataset?.plan})"),
+  { js: "document.querySelector('.chat-plan [data-step=\"1\"]').click();document.querySelector('.chat-plan [data-plan=go]').click();1", wait: 2500 },
+  log("({card:!!document.querySelector('.chat-plan'),steps:[...document.querySelectorAll('.chat-step')].map(s=>s.dataset.status).slice(-1),busy:document.querySelector('#chat').dataset.busy})"),
   errors,
 ], {}, 180000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
@@ -82,6 +87,9 @@ assert.equal(at(4).card, false); assert.ok(at(4).steps.includes('denied')); asse
 assert.equal(at(6).layout, 'dock'); assert.ok(at(6).w >= 370 && at(6).w <= 390, 'minimised: a side panel'); assert.ok(Math.abs(at(6).right - at(6).w) <= 2, 'the editor area ends where the chat begins');
 assert.equal(at(7).convs, 1); assert.deepEqual(at(8), [['Plan.md', 'Folio chat']], 'the live AI-edit event arrived'); assert.deepEqual(at(9), [], 'no errors in the window');
 {
+  assert.equal(at(19).card, true); assert.deepEqual(at(19).steps, [[true, 'Merge A and B'], [true, 'Delete C'], [true, 'Rename D']]); assert.equal(at(19).focus, 'no', 'a stray Enter declines');
+  assert.equal(at(20).card, false); assert.deepEqual(at(20).steps, ['done']); assert.equal(at(20).busy, 'false');
+  assert.match(toolBack, /approved 2 of 3 steps: 1\. Merge A and B; 3\. Rename D/, 'the model was told which steps the person ticked');
   const n = j.length - 1;
   assert.match(at(10).row, /Changed|1 note/); assert.match(at(10).meter, /in · .* out/); assert.match(at(10).meter, /cost 0\.\d+/, 'a price was entered, so the cost shows'); assert.match(at(10).title, /Read from cache: [1-9]/); assert.equal(at(10).hidden, false);
   assert.equal(at(11), 'there'); assert.equal(at(12), 'gone', 'Undo this step removed the note the turn created'); assert.equal(at(13).rows, 1, 'only the first turn (Plan.md) still has its Undo row');

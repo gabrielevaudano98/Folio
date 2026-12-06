@@ -77,6 +77,9 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `exportHtml` | request | `export:html` | `src/main/main.js` |
 | `exportPdf` | request | `export:pdf` | `src/main/main.js` |
 | `exportSlides` | request | `export:slides` | `src/main/main.js` |
+| `exportVideo` | request | `export:video` | `src/main/main.js` |
+| `exportVideoCancel` | request | `export:video-cancel` | `src/main/main.js` |
+| `onExportVideoProgress` | event | `export:video-progress` | — |
 | `exportBinary` | request | `export:binary` | `src/main/main.js` |
 | `dataUrl` | request | `fs:data-url` | `src/main/main.js` |
 | `mcpStatus` | request | `mcp:status` | `src/main/main.js` |
@@ -111,6 +114,10 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `chat.config` | request | `chat:config` | `src/main/chat/service.js` |
 | `chat.keySet` | request | `chat:key-set` | `src/main/chat/service.js` |
 | `chat.keyRemove` | request | `chat:key-remove` | `src/main/chat/service.js` |
+| `chat.planSignIn` | request | `chat:plan-signin` | `src/main/chat/service.js` |
+| `chat.planCancel` | request | `chat:plan-cancel` | `src/main/chat/service.js` |
+| `chat.planSignOut` | request | `chat:plan-signout` | `src/main/chat/service.js` |
+| `chat.planModels` | request | `chat:plan-models` | `src/main/chat/service.js` |
 | `chat.test` | request | `chat:key-test` | `src/main/chat/service.js` |
 | `chat.newChat` | request | `chat:new` | `src/main/chat/service.js` |
 | `chat.open` | request | `chat:open` | `src/main/chat/service.js` |

@@ -97,7 +97,7 @@ function surfaceCtx(type) {
     onStatus: (s) => { S.surfaceStatus = s; renderStatus(); },
     resolveImage: resolveImg,
     matting: folio.matting,
-    dataUrl: (src) => folio.dataUrl(src, S.active),
+    dataUrl: (src, note = S.active) => folio.dataUrl(src, note),
     readNote: readRelative,
     getPath: () => S.active,
     docKey: () => activeTab(),
@@ -105,6 +105,9 @@ function surfaceCtx(type) {
     revealLine: (n) => { if (app.dataset.modeView === 'split') editor.scrollToLine(n); },
     exportPdf: (html, o = {}) => folio.exportPdf(S.active, html, { cssPage: true, ...o }),
     exportSlides: (html, o, p = S.active) => folio.exportSlides(p, html, o),
+    exportVideo: (html, o, p = S.active) => folio.exportVideo(p, html, o),
+    exportVideoCancel: () => folio.exportVideoCancel(),
+    onVideoProgress: (fn) => folio.onExportVideoProgress(fn),
     saveAsset: (name, bytes) => folio.saveImage(S.active, name, bytes),
     qa: folio.qa,
     saveBinary: (ext, bytes) => folio.exportBinary(S.active, ext, bytes),
@@ -2342,6 +2345,7 @@ const settingsOpen = () => !$('#settings-page').hidden;
 function closeSettings() {
   const d = $('#settings-page'); if (d.hidden) return;
   d.hidden = true; app.inert = false; delete document.documentElement.dataset.settings; d.innerHTML = ''; settingsUi = null;
+  if (app.dataset.appMode === 'chat') chatMod().then(({ view }) => view.refresh()).catch(() => {}); // a sign-in or key saved in Settings opens the composer
   (settingsReturn?.isConnected && settingsReturn !== document.body ? settingsReturn : $('#btn-settings'))?.focus?.();
   settingsReturn = null;
 }
@@ -2652,6 +2656,8 @@ const COMMANDS = [
   { id: 'export-pptx', title: 'Export slides as PowerPoint…', run: () => (curType() === 'slides' ? exportAs('pptx') : toast('Open a slides document first.')) },
   { id: 'export-png', title: 'Export slides as pictures (PNG)…', run: () => (curType() === 'slides' ? exportAs('png') : toast('Open a slides document first.')) },
   { id: 'export-gif', title: 'Export slides as an animated GIF…', run: () => (curType() === 'slides' ? exportAs('gif') : toast('Open a slides document first.')) },
+  { id: 'export-mp4', title: 'Export slides as a video (MP4)…', run: () => (curType() === 'slides' ? exportAs('mp4') : toast('Open a slides document first.')) },
+  { id: 'export-webm', title: 'Export slides as a video (WebM)…', run: () => (curType() === 'slides' ? exportAs('webm') : toast('Open a slides document first.')) },
   { id: 'import-pptx', title: 'Import PowerPoint or template (.pptx, .potx)…', run: () => importPowerPointFile() },
   { id: 'export-handouts', title: 'Export slide handouts as PDF…', run: async () => {
     if (curType() !== 'slides') return toast('Open a slides document first.');
@@ -2942,14 +2948,18 @@ async function exportAs(kind, o = null) {
   if (SURFACES[curType()]) { try { await loadSurface(curType()); } catch (e) { return toast(e.message, { kind: 'error' }); } } // its editor may still be loading
   if (kind === 'docx') { if (curType() !== 'md') return toast(tr('app.word-export-is-for-pages')); try { return await exportWord(t, o); } catch (e) { return toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); } }
   const s = curSurface();
+  flushSurface({ keepEditing: true }); // split view: code-pane text still waiting for its pause reaches the surface
+  if (t !== activeTab()) return toast(tr('app.open-a-note-to-export-it')); // the tab changed while its editor loaded: export nothing rather than mix documents
+  if (s && app.dataset.modeView === 'code' && curType() !== 'md') s.setText(t.text); // code view: the surface holds the text from before the edits
   if ((kind === 'png' || kind === 'gif') && !s?.exportImages) return toast(tr('app.picture-export-is-for-slides')); // never the page exporter
+  if ((kind === 'mp4' || kind === 'webm') && !s?.exportVideo) return toast(tr('app.video-export-is-for-slides'));
   if (kind === 'md') {
     if (curType() !== 'md') return toast(tr('app.portable-markdown-export-is-for-pages'));
     try { const out = await folio.exportBinary(t.path, 'md', new TextEncoder().encode(portableMarkdown(t.text))); if (out) toast(tr('app.exported-to-out-folio-colour-and-align', { out: base(out) })); }
     catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
     return;
   }
-  if (s) { if (kind === 'pdf' && s.exportPdf) return s.exportPdf(); if (kind === 'pptx' && s.exportPptx) return s.exportPptx(); if ((kind === 'png' || kind === 'gif') && s.exportImages) return s.exportImages(kind); if (kind === 'html') return toast(tr('app.html-export-is-for-pages-use-pdf-for-t')); }
+  if (s) { if (kind === 'pdf' && s.exportPdf) return s.exportPdf(); if (kind === 'pptx' && s.exportPptx) return s.exportPptx(); if ((kind === 'png' || kind === 'gif') && s.exportImages) return s.exportImages(kind); if ((kind === 'mp4' || kind === 'webm') && s.exportVideo) return s.exportVideo(kind); if (kind === 'html') return toast(tr('app.html-export-is-for-pages-use-pdf-for-t')); }
   const prose = stylesCss.slice(stylesCss.indexOf('/* ---------- preview prose')).split('/* ---------- palette')[0];
   const css = tokensCss + '\nbody{margin:0;font-family:var(--font-sans);color:var(--color-ink);background:var(--color-paper);-webkit-print-color-adjust:exact}' + prose + '\n.copy-code{display:none}.prose{padding:48px 24px}@media print{.prose{padding:0}}';
   const page = o && curType() === 'md' ? pageCss(o) : '';

@@ -41,6 +41,9 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `matting-worker.js` | main | The background removal engine (utilityProcess): ONNX Runtime Web (WASM) running U2-Netp; receives numbers, returns numbers. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `gif.js` | core | Animated GIF writer with no dependencies (a 256-colour palette per frame, LZW, per-frame delay); used by Export → Animated GIF for slides. |
+| `export-path.js` | core | Where an export may be written: only the save-dialog path, only with the export's own file type (a missing extension is added unless that file exists; any other is refused). Used by every export handler. |
+| `video-export.js` | core (injected Electron) | Slides → Export → Video: starts the hidden video window, hands it the deck, takes a snapshot of that window when asked, writes the pieces it streams into a hidden temporary file next to the target (exclusive, bounded chunks, deleted on cancel or failure) and returns its path. Only that page's `video:*` IPC is accepted; a session of its own, no network, an idle watchdog and cancel. The frames are drawn and encoded in the window's process, not here. |
+| `video-preload.cjs` | bridge | The video window's only door: `window.folioVideo` (`job`, `capture`, `progress`, `write`, `done`, `fail`). |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
 | `importers.js` | core | Other apps' exports as pages, read locally: OPML (WorkFlowy), Evernote .enex, Notion Markdown zip (ids dropped, links to [[wiki links]]). |
 | `background.js` | core | Reminders while the window is closed: optional Keep running (tray icon) and Start at sign-in. |
@@ -54,9 +57,10 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/providers.js` | core | Chat providers: Anthropic, OpenAI (and compatible) and Google over streaming `fetch`, one neutral message format. |
 | `chat/policy.js` | core | What the chat may do alone, what needs approval, what is denied. |
 | `chat/agent.js` | core | The chat's tool loop: step cap, context trimming, approvals, stop. |
-| `chat/chat-tools.js` | core | The two chat-only tools, `create_folder` and `delete_path`. |
+| `chat/chat-tools.js` | core | The chat-only tools: `create_folder`, `delete_path`, `remember` and `propose_plan`. |
 | `chat/prompt.js` | core | The chat's system prompt (folder tree, standing instructions, rules). |
 | `chat/keystore.js` | main | API keys encrypted with Electron `safeStorage`; refuses plain text. |
+| `chat/openai-plan.js` | main | Sign in with ChatGPT for open-source apps: PKCE sign-in on a loopback callback, token refresh and the encrypted token store, so the chat can use a Plus or Pro plan. |
 | `chat/context.js` | core | What the chat knows beyond the note list: `@` mentions, relevant-note selection, the instructions and memory note names, the fenced context block. |
 | `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits. |
 | `chat/usage.js` | core | The token and cost meter: adding usage, cost from a price the person entered. |
@@ -182,6 +186,11 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-present.js` | surface | The slide show: build steps, transitions, Morph. |
 | `captions-core.js` | core | Live captions: wraps text into lines and keeps the last two, each fading out five seconds after it arrived. |
 | `slides-captions.js` | surface helper | Live captions while presenting: opens the shared microphone, feeds the captions worker, draws the caption bar in the show, the audience window and the presenter view. |
+| `slides-targets.js` | surface helper | Which elements of a rendered slide an animation moves (`targetsOf`, `fragmentsIn`, `enteringIds`). It queries the rendered slide's DOM and is kept small so the live show, the engine and the video window share it without the Markdown engine. |
+| `slides-video-timeline.js` | core | The timetable of a deck as video, with no DOM: slide lengths (advance, narration, builds), transitions, which frames can reuse the last picture, output size and bitrate. Unit tested. |
+| `slides-video.js` | surface | Export → Video: the resolution sheet and progress with Cancel, what the deck sends (slides' timing, builds, narration clips), the MP4 support probe. Loaded only when a video is exported. |
+| `video-render.js` | surface (own window) | The video window's page: lays the deck out once, sets every paused animation to the clock of frame n, asks for a snapshot, encodes with WebCodecs and muxes MP4 or WebM through mediabunny, streaming the file in pieces to the main process, which writes it (the page never touches the disk). Bundled alone (about 290 KB, never loaded by the app window). |
+| `video-render.html` | page | The video window's page, strict CSP (no network, no inline scripts), copied into `dist/renderer/`. |
 | `slides-presenter.js` | surface | Presenter view and audience window; pen, laser, Q&A, timer. |
 | `slides-handouts.js` | surface helper | Handouts and notes pages as one HTML document for PDF. |
 | `slides-pptx.js` | surface helper | PowerPoint export at 1:1 (measures the rendered slide, pptxgenjs). |
@@ -206,6 +215,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
+| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back. |
+| `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |
