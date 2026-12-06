@@ -32,7 +32,7 @@ export const LIBRARY = [
   ['BPMN', [
     ['task', 'Task'], ['event-start', 'Start event'], ['event-intermediate', 'Intermediate event'], ['event-end', 'End event'],
     ['gateway', 'Exclusive gateway'], ['gateway-parallel', 'Parallel gateway'], ['gateway-inclusive', 'Inclusive gateway'],
-    ['document', 'Data object'], ['cylinder', 'Data store'], ['note', 'Annotation'], ['swimlane', 'Pool or lane'],
+    ['document', 'Data object'], ['cylinder', 'Data store'], ['note', 'Annotation'], ['swimlane', 'Swimlane'],
   ]],
   ['Entity relation', [['table', 'Entity'], ['diamond', 'Relationship'], ['ellipse', 'Attribute']]],
   ['Architecture', [
@@ -53,6 +53,8 @@ const SIZE = {
   'event-end': [40, 40], gateway: [56, 56], 'gateway-parallel': [56, 56], 'gateway-inclusive': [56, 56],
 };
 export const CONTAINERS = ['group', 'swimlane', 'frame', 'package'];
+/** kinds whose label is drawn below the shape, on what is behind it: labelBox, the export bounds and the lint all use this */
+export const LABEL_BELOW = new Set(['actor', 'server', 'mobile', 'initial', 'final', 'fork', 'event-start', 'event-intermediate', 'event-end', 'gateway', 'gateway-parallel', 'gateway-inclusive']);
 export const ARROWS = {
   '->': { line: 'solid', end: 'arrow' }, '-->': { line: 'dashed', end: 'arrow' }, '--': { line: 'solid' }, '..': { line: 'dashed' },
   '<->': { line: 'solid', start: 'arrow', end: 'arrow' }, '-|>': { line: 'solid', end: 'triangle' }, '..|>': { line: 'dashed', end: 'triangle' },
@@ -587,14 +589,13 @@ export function labelBox(n) {
     case 'frame': return { x: 8, y: 0, w: Math.min(110, w * 0.5) - 14, h: 18, size: 12, bold: true, align: 'left' };
     case 'group': return { x: 12, y: 8, w: w - 24, h: 24, valign: 'top', align: 'left', bold: true };
     case 'swimlane': return { x: 0, y: 0, w: 34, h, vertical: true, bold: true };
-    case 'initial': case 'final': case 'fork': case 'event-start': case 'event-intermediate': case 'event-end': case 'gateway': case 'gateway-parallel': case 'gateway-inclusive':
-      return { x: -50, y: h + 4, w: w + 100, h: 22, valign: 'top' };
     case 'note': return { x: 10, y: 10, w: w - 28, h: h - 20, valign: n.body.length ? 'top' : 'middle', align: n.body.length ? 'left' : 'center' };
     case 'diamond': return { x: w * 0.18, y: h * 0.18, w: w * 0.64, h: h * 0.64 };
     case 'browser': return { x: 8, y: 26, w: w - 16, h: h - 30 };
     case 'callout': return { x: 6, y: 4, w: w - 12, h: h * 0.68 };
     case 'server': case 'mobile': return { x: -40, y: h + 4, w: w + 80, h: 40, valign: 'top' };
     case 'component': return { x: 14, y: 0, w: w - 20, h };
-    default: return { x: 6, y: 4, w: w - 12, h: h - 8 };
+    // the other kinds whose label is below them: one line under the shape
+    default: return LABEL_BELOW.has(n.shape) ? { x: -50, y: h + 4, w: w + 100, h: 22, valign: 'top' } : { x: 6, y: 4, w: w - 12, h: h - 8 };
   }
 }

@@ -2,7 +2,7 @@
 // in, byte-identical SVG out (text is measured with a fixed character-width table unless the caller passes a measure).
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
-import { CONTAINERS, shapeSvg, labelBox, edgePath, autoLayout, applySequence, applyCollapse, drawingBox } from './board-core.js';
+import { CONTAINERS, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, applyCollapse, drawingBox } from './board-core.js';
 import { statusOf } from './board-doc.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -150,7 +150,7 @@ export function boardBounds(model, pad = 50) {
   const ns = model.nodes.filter((n) => n.x != null), ds = model.drawings || [];
   if (!ns.length && !ds.length) return { x: 0, y: 0, w: 200, h: 100 };
   const xs = [], ys = [];
-  for (const n of ns) { xs.push(n.x, n.x + n.w); ys.push(n.y, n.y + n.h + (['actor', 'server', 'mobile', 'initial', 'final', 'fork'].includes(n.shape) ? 44 : 0)); }
+  for (const n of ns) { xs.push(n.x, n.x + n.w); ys.push(n.y, n.y + n.h + (LABEL_BELOW.has(n.shape) ? 44 : 0)); }
   for (const e of model.edges) for (const [x, y] of e.via || []) { xs.push(x); ys.push(y); }
   for (const d of ds) { const b = drawingBox(d); xs.push(b.x, b.x + b.w); ys.push(b.y, b.y + b.h); }
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
