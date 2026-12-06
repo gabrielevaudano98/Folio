@@ -1,6 +1,6 @@
 // Folio — board checks and compact views for assistants: lint (structure, layout, review basics), a short outline of
 // the graph without any styling, and shape search.
-import { CONTAINERS, autoLayout, containerMap, labelBox } from './board-core.js';
+import { CONTAINERS, LABEL_BELOW, autoLayout, containerMap, labelBox } from './board-core.js';
 import { charWidth, wrapText, effectiveStyle, cleanStyle, THEMES } from './board-render.js';
 import { contrast, over } from './contrast.js';
 import { quote, attrsText } from './board-doc.js';
@@ -67,7 +67,7 @@ export function boardIssues(doc, model, opts = {}) {
     for (const n of m.nodes) {
       const p = n.parent && by.get(n.parent);
       if (p && CONTAINERS.includes(p.shape) && !inside(box(n), box(p))) add('outside-container', 'warning', `${n.id} is in ${p.id} but drawn outside it`, [n.id, p.id]);
-      if (!n.label || ['class', 'interface', 'table', 'text', 'actor', 'server', 'mobile', 'initial', 'final', 'fork', 'swimlane', 'group', 'frame', 'package'].includes(n.shape)) continue;
+      if (!n.label || (LABEL_BELOW.has(n.shape) || ['class', 'interface', 'table', 'text', 'swimlane', 'group', 'frame', 'package'].includes(n.shape))) continue;
       const fs = Number(n.style?.size) || 13, lines = wrapText(n.label, Math.max(20, n.w - 12), fs, !!n.style?.bold);
       const longest = Math.max(...lines.map((l) => charWidth(l, fs, !!n.style?.bold)));
       if (lines.length * fs * 1.3 > n.h - 4 || longest > n.w - 4) add('label-overflow', 'info', `The label of ${n.id} does not fit its shape (${n.w}x${n.h})`, [n.id]);
@@ -94,7 +94,6 @@ export function boardIssues(doc, model, opts = {}) {
 }
 
 // where the canvas draws a shape's label (see nodeInner and labelBox): below the shape, on what is around it
-const LABEL_BELOW = new Set(['actor', 'server', 'mobile', 'initial', 'final', 'fork']);
 // shapes whose graphic is drawn in the ink (stroke) colour alone, with no fill of their own to stand out by
 const INK_ONLY = new Set(['actor', 'initial', 'fork']);
 /** the style the canvas draws with; a malformed rule or style never stops the lint */

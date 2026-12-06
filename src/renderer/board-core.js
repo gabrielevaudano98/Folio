@@ -28,6 +28,14 @@ export const LIBRARY = [
     ['component', 'Component'], ['lifeline', 'Lifeline'], ['state', 'State'], ['initial', 'Initial state'], ['final', 'Final state'],
     ['activity', 'Activity'], ['fork', 'Fork or join'], ['note', 'Note'], ['frame', 'Frame'], ['cube', 'Node'],
   ]],
+  // BPMN 2.0: flow objects as their own kinds; a sequence flow is ->, a message flow ..>, an association ..
+  ['BPMN', [
+    // a third item is the name's i18n key (the surface shows it translated; the English name is the fallback)
+    ['task', 'Task', 'board.bpmn-task'], ['event-start', 'Start event', 'board.bpmn-event-start'], ['event-intermediate', 'Intermediate event', 'board.bpmn-event-intermediate'],
+    ['event-end', 'End event', 'board.bpmn-event-end'], ['gateway', 'Exclusive gateway', 'board.bpmn-gateway'], ['gateway-parallel', 'Parallel gateway', 'board.bpmn-gateway-parallel'],
+    ['gateway-inclusive', 'Inclusive gateway', 'board.bpmn-gateway-inclusive'], ['document', 'Data object', 'board.bpmn-data-object'], ['cylinder', 'Data store', 'board.bpmn-data-store'],
+    ['note', 'Annotation', 'board.bpmn-annotation'], ['swimlane', 'Swimlane'],
+  ]],
   ['Entity relation', [['table', 'Entity'], ['diamond', 'Relationship'], ['ellipse', 'Attribute']]],
   ['Architecture', [
     ['server', 'Server'], ['cylinder', 'Database'], ['queue', 'Queue'], ['cloud', 'Cloud'], ['browser', 'Browser'],
@@ -43,9 +51,12 @@ const SIZE = {
   manual: [130, 60], delay: [110, 60], connector: [40, 40], offpage: [70, 70], class: [190, 0], interface: [190, 0], actor: [40, 80],
   usecase: [150, 70], package: [180, 120], component: [150, 70], lifeline: [130, 320], state: [130, 56], initial: [26, 26], final: [30, 30],
   activity: [140, 56], fork: [140, 8], frame: [300, 200], table: [210, 0], server: [70, 96], queue: [140, 54], browser: [180, 120],
-  mobile: [74, 130], group: [340, 230], swimlane: [520, 200],
+  mobile: [74, 130], group: [340, 230], swimlane: [520, 200], task: [120, 70], 'event-start': [40, 40], 'event-intermediate': [40, 40],
+  'event-end': [40, 40], gateway: [56, 56], 'gateway-parallel': [56, 56], 'gateway-inclusive': [56, 56],
 };
 export const CONTAINERS = ['group', 'swimlane', 'frame', 'package'];
+/** kinds whose label is drawn below the shape, on what is behind it: labelBox, the export bounds and the lint all use this */
+export const LABEL_BELOW = new Set(['actor', 'server', 'mobile', 'initial', 'final', 'fork', 'event-start', 'event-intermediate', 'event-end', 'gateway', 'gateway-parallel', 'gateway-inclusive']);
 export const ARROWS = {
   '->': { line: 'solid', end: 'arrow' }, '-->': { line: 'dashed', end: 'arrow' }, '--': { line: 'solid' }, '..': { line: 'dashed' },
   '<->': { line: 'solid', start: 'arrow', end: 'arrow' }, '-|>': { line: 'solid', end: 'triangle' }, '..|>': { line: 'dashed', end: 'triangle' },
@@ -264,8 +275,9 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
 /* ---------- geometry ---------- */
 export function ports(n) {
   const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
-  const h = n.shape === 'actor' ? n.h : n.h;
-  return { top: [cx, n.y], right: [n.x + n.w, cy], bottom: [cx, n.y + h], left: [n.x, cy] };
+  // a BPMN event is a circle in the middle of its box: its ports are on the circle, whatever the box's proportions
+  if (n.shape?.startsWith('event-')) { const r = Math.min(n.w, n.h) / 2; return { top: [cx, cy - r], right: [cx + r, cy], bottom: [cx, cy + r], left: [cx - r, cy] }; }
+  return { top: [cx, n.y], right: [n.x + n.w, cy], bottom: [cx, n.y + n.h], left: [n.x, cy] };
 }
 function pickPorts(a, b, e) {
   const pa = ports(a), pb = ports(b);
@@ -524,6 +536,19 @@ export function shapeSvg(n, cls = 'b-shape') {
     case 'initial': return `<circle class="b-fill-ink" cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}"/>`;
     case 'final': return `<circle ${a} cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}"/><circle class="b-fill-ink" cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2 - 6}"/>`;
     case 'diamond': return p(`M${w / 2},0 L${w},${h / 2} L${w / 2},${h} L0,${h / 2}Z`);
+    case 'task': return r(0, 0, w, h, 10);
+    case 'event-start': case 'event-intermediate': case 'event-end': {
+      const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2;
+      // an end event has a thick edge, an intermediate one a double edge
+      if (n.shape === 'event-end') return `<circle class="${cls}" style="${s.fill ? `fill:${s.fill};` : ''}stroke-width:3.5" cx="${cx}" cy="${cy}" r="${rr - 1.5}"/>`;
+      return `<circle ${a} cx="${cx}" cy="${cy}" r="${rr}"/>` + (n.shape === 'event-intermediate' ? `<circle class="b-line" cx="${cx}" cy="${cy}" r="${Math.max(1, rr - 4)}"/>` : '');
+    }
+    case 'gateway': case 'gateway-parallel': case 'gateway-inclusive': {
+      const d = p(`M${w / 2},0 L${w},${h / 2} L${w / 2},${h} L0,${h / 2}Z`), cx = w / 2, cy = h / 2, k = Math.min(w, h) * 0.2;
+      if (n.shape === 'gateway-inclusive') return d + `<circle class="b-line" style="stroke-width:2.5" cx="${cx}" cy="${cy}" r="${k}"/>`;
+      // the marker: X for exclusive, + for parallel
+      return d + `<path class="b-line" style="stroke-width:3" d="${n.shape === 'gateway' ? `M${cx - k},${cy - k} L${cx + k},${cy + k} M${cx + k},${cy - k} L${cx - k},${cy + k}` : `M${cx},${cy - k * 1.3} V${cy + k * 1.3} M${cx - k * 1.3},${cy} H${cx + k * 1.3}`}"/>`;
+    }
     case 'triangle': return p(`M${w / 2},0 L${w},${h} L0,${h}Z`);
     case 'hexagon': return p(`M${w * 0.22},0 H${w * 0.78} L${w},${h / 2} L${w * 0.78},${h} H${w * 0.22} L0,${h / 2}Z`);
     case 'parallelogram': return p(`M${w * 0.18},0 H${w} L${w * 0.82},${h} H0Z`);
@@ -567,13 +592,13 @@ export function labelBox(n) {
     case 'frame': return { x: 8, y: 0, w: Math.min(110, w * 0.5) - 14, h: 18, size: 12, bold: true, align: 'left' };
     case 'group': return { x: 12, y: 8, w: w - 24, h: 24, valign: 'top', align: 'left', bold: true };
     case 'swimlane': return { x: 0, y: 0, w: 34, h, vertical: true, bold: true };
-    case 'initial': case 'final': case 'fork': return { x: -50, y: h + 4, w: w + 100, h: 22, valign: 'top' };
     case 'note': return { x: 10, y: 10, w: w - 28, h: h - 20, valign: n.body.length ? 'top' : 'middle', align: n.body.length ? 'left' : 'center' };
     case 'diamond': return { x: w * 0.18, y: h * 0.18, w: w * 0.64, h: h * 0.64 };
     case 'browser': return { x: 8, y: 26, w: w - 16, h: h - 30 };
     case 'callout': return { x: 6, y: 4, w: w - 12, h: h * 0.68 };
     case 'server': case 'mobile': return { x: -40, y: h + 4, w: w + 80, h: 40, valign: 'top' };
     case 'component': return { x: 14, y: 0, w: w - 20, h };
-    default: return { x: 6, y: 4, w: w - 12, h: h - 8 };
+    // the other kinds whose label is below them: one line under the shape
+    default: return LABEL_BELOW.has(n.shape) ? { x: -50, y: h + 4, w: w + 100, h: 22, valign: 'top' } : { x: 6, y: 4, w: w - 12, h: h - 8 };
   }
 }

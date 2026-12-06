@@ -204,7 +204,8 @@ export function mountBoard(host, ctx) {
   const node = (id) => model.nodes.find((n) => n.id === id);
   const edge = (key) => model.edges.find((e) => e.key === key);
   /* ---------- names: what a screen reader says for a shape or a line ---------- */
-  const typeName = (shape) => LIBRARY.flatMap(([, l]) => l).find(([x]) => x === shape)?.[1] || shape;
+  const libName = ([, name, key]) => (key ? tr(key) : name); // a library entry's shown name
+  const typeName = (shape) => { const e = LIBRARY.flatMap(([, l]) => l).find(([x]) => x === shape); return e ? libName(e) : shape; };
   const nameOf = (n) => { const l = String(n.label || '').trim(); return l && l !== n.id ? tr('board.shape-name', { label: l, type: typeName(n.shape) }) : `${typeName(n.shape)} ${n.id}`; };
   const edgeName = (e) => { const a = node(e.from), b = node(e.to); const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }); return e.label ? `${t}, ${e.label}` : t; };
   const live = host.querySelector('.bd-live');
@@ -541,8 +542,8 @@ export function mountBoard(host, ctx) {
   function renderLib(q = '') {
     const ql = q.trim().toLowerCase();
     host.querySelector('.bd-lib-list').innerHTML = LIBRARY.map(([cat, list]) => {
-      const items = list.filter(([s, name]) => !ql || name.toLowerCase().includes(ql) || s.includes(ql) || cat.toLowerCase().includes(ql));
-      return items.length ? `<details class="bd-cat" open><summary>${esc(cat)}</summary><div class="bd-tiles">${items.map(([s, name]) => libTile(s, name)).join('')}</div></details>` : '';
+      const items = list.filter((e) => !ql || libName(e).toLowerCase().includes(ql) || e[0].includes(ql) || cat.toLowerCase().includes(ql));
+      return items.length ? `<details class="bd-cat" open><summary>${esc(cat)}</summary><div class="bd-tiles">${items.map((e) => libTile(e[0], libName(e))).join('')}</div></details>` : '';
     }).join('') || '<p class="side-empty">' + tr('board.no-shapes-match') + '</p>';
     host.querySelector('.bd-lib-list .bd-tile')?.setAttribute('tabindex', '0');
   }
