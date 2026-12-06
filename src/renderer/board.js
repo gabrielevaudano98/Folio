@@ -376,6 +376,7 @@ export function mountBoard(host, ctx) {
   // back onto a ruler (or double-click it) to remove it. In text, a guides line in the view does the same
   const RULERS_KEY = 'folio.board.rulers', RULER = 18;
   let guideDrag = null; // the guide being dragged (also the canvas drag), drawn where the pointer is
+  let guidePress = null; // the guide last pressed: pointer capture sends a double-click on it to the svg
   let rulersOn = (() => { try { return localStorage.getItem(RULERS_KEY) === 'on'; } catch { return false; } })();
   const rulerX = host.querySelector('.bd-ruler-x'), rulerY = host.querySelector('.bd-ruler-y'), guidesG = host.querySelector('.bd-guides');
   function drawRulers() {
@@ -407,6 +408,7 @@ export function mountBoard(host, ctx) {
     if (doc.readOnly || ev.button !== 0) return;
     ev.preventDefault(); ev.stopPropagation();
     guideDrag = drag = { type: 'guide', axis, from, v: from, tab: tabKey }; capture(ev);
+    guidePress = from == null ? null : { axis, v: from, at: ev.timeStamp, tab: tabKey };
   }
   // the top ruler gives a horizontal guide (a y), the left one a vertical guide (an x)
   rulerX.addEventListener('pointerdown', (ev) => startGuide(ev, 'y', null));
@@ -788,7 +790,10 @@ export function mountBoard(host, ctx) {
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
-    if (ev.target.classList.contains('bd-guide-hit')) { const a = ev.target.dataset.axis, v = Number(ev.target.dataset.v); run([{ op: 'guides', [a]: (model.guides?.[a] || []).filter((x) => x !== v) }]); return; }
+    const gp = ev.target.classList.contains('bd-guide-hit') ? { axis: ev.target.dataset.axis, v: Number(ev.target.dataset.v) }
+      : guidePress && guidePress.tab === tabKey && ev.timeStamp - guidePress.at < 800 ? guidePress : null;
+    guidePress = null;
+    if (gp) { run([{ op: 'guides', [gp.axis]: (model.guides?.[gp.axis] || []).filter((x) => x !== gp.v) }]); return; }
     if (ev.target.classList.contains('bd-wp')) { const e = edge([...sel][0]?.slice(2)); if (e?.via) { const i = Number(ev.target.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
     const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
     if (g) editLabel(g.dataset.id);
