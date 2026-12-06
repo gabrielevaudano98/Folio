@@ -20,6 +20,8 @@ const rate = 16000, tone = Buffer.alloc(44 + 2 * rate * 2.5);
 tone.write('RIFF', 0); tone.writeUInt32LE(tone.length - 8, 4); tone.write('WAVEfmt ', 8); tone.writeUInt32LE(16, 16); tone.writeUInt16LE(1, 20); tone.writeUInt16LE(1, 22); tone.writeUInt32LE(rate, 24); tone.writeUInt32LE(rate * 2, 28); tone.writeUInt16LE(2, 32); tone.writeUInt16LE(16, 34); tone.write('data', 36); tone.writeUInt32LE(tone.length - 44, 40);
 for (let i = 0; i < rate * 2.5; i++) tone.writeInt16LE(Math.round(8000 * Math.sin((2 * Math.PI * 440 * i) / rate)), 44 + 2 * i);
 fs.writeFileSync(path.join(ws, 'tone.wav'), tone);
+// a third deck: three slides, each arriving by a fade, so the middle one fades in too
+fs.writeFileSync(path.join(ws, 'Three.slides.md'), '---\nmarp: true\n---\n\n' + [['ff0000', 'One'], ['00ff00', 'Two'], ['0000ff', 'Three']].map(([c, t], i) => `<!-- _backgroundColor: #${c} -->\n<!-- advance: 1s -->\n${i ? '<!-- transition: fade 0.5s -->\n' : ''}\n# ${t}\n`).join('\n---\n\n'));
 fs.writeFileSync(path.join(ws, 'Voice.slides.md'), '---\nmarp: true\n---\n\n<!-- _backgroundColor: #ff0000 -->\n<!-- advance: 1s -->\n\n# Spoken\n\n::: media #narration x=1100 y=600 w=56 h=56 src=tone.wav autoplay=true :::\n\n---\n\n<!-- _backgroundColor: #00ff00 -->\n<!-- advance: 1s -->\n<!-- transition: push-left 0.5s -->\n<!-- animate: body fade-in click -->\n\n# Built\n\nSome text that builds in.\n');
 const go = "document.querySelector('.sl-video [data-go]').click();1";
 // resolves when the sheet is gone (the export ended), and says whether the done toast is up
@@ -37,10 +39,15 @@ const steps = [
   { js: "document.querySelector('.sl-video [data-go]') ? (document.querySelector('.sl-video [data-go]').click(), 1) : 0", wait: 100 },
   { js: finished, log: true, wait: 100 },
   { js: "window.__folioRun('export-webm');1", wait: 600 },
-  { js: go, wait: 400 },
+  { js: go, wait: 50 },
+  { js: "new Promise((res) => { const end = Date.now() + 30000, t = setInterval(() => { if (document.querySelector('#sl-video-status')?.textContent.startsWith('Frame') || Date.now() > end) { clearInterval(t); res(1); } }, 20); })", wait: 0 },
   { js: "document.querySelector('.sl-video [data-cancel]').click();1", wait: 4000 },
   { js: "!!document.querySelector('.sl-video')", log: true, wait: 100 },
   { js: "document.querySelector('[data-file=\"Voice.slides.md\"]').click();1", wait: 2000 },
+  { js: "window.__folioRun('export-webm');1", wait: 600 },
+  { js: go, wait: 100 },
+  { js: finished, log: true, wait: 100 },
+  { js: "document.querySelector('[data-file=\"Three.slides.md\"]').click();1", wait: 2000 },
   { js: "window.__folioRun('export-webm');1", wait: 600 },
   { js: go, wait: 100 },
   { js: finished, log: true, wait: 100 },
@@ -101,10 +108,10 @@ child.on('close', () => {
   assert.deepEqual(logs[1], [false, true], 'the sheet closes and a toast says the video is done');
   const mp4 = logs[2] === true; if (mp4) assert.deepEqual(logs[3], [false, true]);
   const files = fs.readdirSync(out).sort();
-  assert.deepEqual(files, mp4 ? ['Deck.mp4', 'Deck.webm', 'Voice.webm'] : ['Deck.webm', 'Voice.webm'], `a canceled export leaves nothing; files: ${files} ${log.slice(-2500)}`);
-  assert.equal(logs[4], false, 'canceling closes the sheet'); assert.deepEqual(logs[5], [false, true]);
-  assert.equal(logs[6][0], 'refused', 'a path outside the open folder is refused'); assert(logs[6][1] === 'refused' || path.dirname(logs[6][1].slice(3)) === out);
-  assert.match(logs[7], /no shown slides/); assert.match(logs[8], /Choose MP4 or WebM/);
+  assert.deepEqual(files, mp4 ? ['Deck.mp4', 'Deck.webm', 'Three.webm', 'Voice.webm'] : ['Deck.webm', 'Three.webm', 'Voice.webm'], `a canceled export leaves nothing; files: ${files} ${log.slice(-2500)}`);
+  assert.equal(logs[4], false, 'canceling closes the sheet'); assert.deepEqual(logs[5], [false, true]); assert.deepEqual(logs[6], [false, true]);
+  assert.equal(logs[7][0], 'refused', 'a path outside the open folder is refused'); assert(logs[7][1] === 'refused' || path.dirname(logs[7][1].slice(3)) === out);
+  assert.match(logs[8], /no shown slides/); assert.match(logs[9], /Choose MP4 or WebM/);
   const menu = logs.at(-3), palette = logs.at(-2);
   const item = menu.find(([t]) => /Video \(MP4\)/.test(t)); assert(item, `the menu offers MP4: ${JSON.stringify(menu)}`);
   assert.equal(menu.find(([t]) => /Video \(WebM\)/.test(t))?.[1], false, 'WebM is always offered');
@@ -145,6 +152,13 @@ child.on('close', () => {
     const before = frameAt(path.join(out, 'Voice.webm'), 3.4), after = frameAt(path.join(out, 'Voice.webm'), 4.8);
     assert.equal(ink(before), 0, 'the text of slide 2 is hidden until its build'); assert(ink(after) > 1000, 'and shown once the build has played');
     console.log('  ✓ the build: the slide\'s text appears only after its step, as in the live show');
+  }
+
+  if (ff) {
+    const f = frameAt(path.join(out, 'Three.webm'), 1.07); const c = px(f, 5, 5);
+    assert(c[0] > 30 && c[1] > 30, `the middle slide fades in too (red going, green coming): ${c}`);
+    assert(near(px(frameAt(path.join(out, 'Three.webm'), 1.8), 5, 5), [0, 255, 0]), 'then it is green until its own fade');
+    console.log('  ✓ three slides: the middle one fades in as well as out');
   }
 
   if (!mp4) console.log('  - MP4 not checked: this computer cannot encode H.264 (the menu offers it only where it can)');

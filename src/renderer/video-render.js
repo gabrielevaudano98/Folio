@@ -40,8 +40,14 @@ async function run(job) {
   // narration: decoded here, so the length of each clip can set how long its slide stays
   const decoder = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const clips = []; // { slide, buffer }
+  let spoken = 0;
   for (const c of job.narration || []) {
-    try { clips.push({ slide: c.slide, buffer: await decoder.decodeAudioData(c.bytes.slice(0).buffer) }); } catch { /* a clip that does not decode is skipped: the slide keeps its own time */ }
+    let buffer = null;
+    try { buffer = await decoder.decodeAudioData(c.bytes.slice(0).buffer); } catch { /* a clip that does not decode is skipped: the slide keeps its own time */ }
+    if (!buffer) continue;
+    spoken += buffer.duration;
+    if (spoken > MAX_SECONDS) throw new Error(`The narration alone is over ${MAX_SECONDS / 60} minutes, longer than a video Folio makes.`); // stop before decoding the rest
+    clips.push({ slide: c.slide, buffer });
   }
 
   // builds: every animated element gets its Web Animations, paused; the timetable needs only their times
@@ -55,8 +61,9 @@ async function run(job) {
         const els = targetsOf(sec, slide, anim); const picked = anim.part != null ? [els[anim.part]].filter(Boolean) : els;
         for (const el of picked) {
           const box = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, W, H };
-          // an entrance is held at its first picture until it starts and stays at its last (that is how the element looks anyway)
-          const a = el.animate(keyframes(anim, box), { duration: anim.duration * 1000, delay: start * 1000, iterations: anim.repeat, easing: anim.kind === 'emphasis' ? 'ease-in-out' : EASE, fill: anim.kind === 'entrance' ? 'both' : anim.kind === 'path' || anim.kind === 'exit' ? 'forwards' : 'backwards' });
+          // every step's animations exist from the start (the live show makes them at the click), so they must not show before their time:
+          // an entrance is held at its first picture until it starts and stays at its last (that is how the element looks anyway); an emphasis applies only while it runs
+          const a = el.animate(keyframes(anim, box), { duration: anim.duration * 1000, delay: start * 1000, iterations: anim.repeat, easing: anim.kind === 'emphasis' ? 'ease-in-out' : EASE, fill: anim.kind === 'entrance' ? 'both' : anim.kind === 'path' || anim.kind === 'exit' ? 'forwards' : 'none' });
           a.pause(); list.push(a);
         }
       }
@@ -71,7 +78,8 @@ async function run(job) {
     const [outF, inF] = transitionFrames(slide.transition.name, W, H); const ms = slide.transition.duration * 1000;
     const out = sections[j - 1].animate(outF, { duration: ms, easing: EASE, fill: 'forwards' });
     const inn = sections[j].animate(inF, { duration: ms, easing: EASE, fill: 'backwards' });
-    out.pause(); inn.pause(); out.currentTime = 0; inn.currentTime = ms; return { out, inn, ms };
+    // the leaving slide's animation is idle (before its start) until its own transition, or it would sit above this slide's own arrival
+    out.pause(); inn.pause(); out.currentTime = -1; inn.currentTime = ms; return { out, inn, ms };
   });
 
   const tl = buildTimeline(job.slides.map((s, j) => ({ transition: s.transition, advance: s.advance, narration: clips.find((c) => c.slide === j)?.buffer.duration ?? null, steps: motion[j].spans })), { fps: job.fps });
@@ -109,7 +117,7 @@ async function run(job) {
     layers.forEach((l, j) => { const on = shown.has(j); l.style.visibility = on ? 'visible' : 'hidden'; l.style.zIndex = on ? String((j === st.slide) !== outOnTop ? 2 : 1) : ''; });
     for (const j of shown) tl.slides[j].steps.forEach((step, k) => { for (const p of motion[j].players[k]) p.currentTime = (st.t - step.start) * 1000; });
     const m = moves[st.slide];
-    if (m) { const e = st.transition ? Math.min(st.transition.elapsed * 1000, m.ms) : m.ms; m.inn.currentTime = e; m.out.currentTime = st.transition ? e : 0; }
+    if (m) { const e = st.transition ? Math.min(st.transition.elapsed * 1000, m.ms) : m.ms; m.inn.currentTime = e; m.out.currentTime = st.transition ? e : -1; }
   };
 
   let last = null; // { key, img }

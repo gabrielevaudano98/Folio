@@ -21,12 +21,15 @@ export const NARRATION_TAIL = 0.3;  // seconds of silence after a narration clip
 export const MAX_SECONDS = 30 * 60; // a longer deck is refused: the file would be too big to be useful
 export const MAX_SLIDES = 500;
 export const MAX_NARRATION_BYTES = 512 * 1024 * 1024; // all narration clips together
+const MAX_SIDE = 4096, MAX_PIXELS = 1920 * 1080;
 const BITS_PER_PIXEL = 0.12;        // slides are flat colour and sharp text: a modest rate keeps the edges clean
 
 /** output size: the short side is 720 or 1080 pixels, the long side follows the deck's shape; both even, as H.264 needs */
 export function videoSize(deckW, deckH, p = 720) {
-  const k = (p === 1080 ? 1080 : 720) / Math.min(deckW, deckH);
-  const even = (v) => Math.max(2, 2 * Math.round(v / 2));
+  let k = (p === 1080 ? 1080 : 720) / Math.min(deckW, deckH);
+  // a very long, thin deck is scaled down: no side over 4096 pixels and no more pixels than a 1920 × 1080 picture
+  k = Math.min(k, MAX_SIDE / Math.max(deckW, deckH), Math.sqrt(MAX_PIXELS / (deckW * deckH)));
+  const even = (v) => Math.max(2, 2 * Math.floor(v / 2 + 0.5));
   return { width: even(deckW * k), height: even(deckH * k) };
 }
 export const videoBitrate = (w, h, fps = FPS) => Math.round(w * h * fps * BITS_PER_PIXEL);

@@ -765,7 +765,7 @@ h('export:slides', async (rel, html, opts = {}) => {
 
 /* slides as video: MP4 or WebM, drawn frame by frame and encoded with WebCodecs in a hidden window of its own (video-export.js,
    renderer/video-render.js); nothing is downloaded. The file is written once, at the end, so a canceled export leaves nothing. */
-let videoJob = null;
+let videoJob = null, videoCancelPending = false; // a Cancel that arrives while no job runs yet (the save dialog is open)
 const videoExport = createVideoExport({ BrowserWindow, ipcMain, preloadPath: path.join(__dirname, 'video-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'video-render.html') });
 h('export:video', async (rel, html, opts = {}) => {
   const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
@@ -775,6 +775,7 @@ h('export:video', async (rel, html, opts = {}) => {
   const format = opts.format === 'mp4' ? 'mp4' : opts.format === 'webm' ? 'webm' : null;
   if (!format) throw new Error('Choose MP4 or WebM.');
   if (videoJob || videoExport.busy()) throw new Error('A video is already being made. Wait for it, or cancel it.');
+  videoCancelPending = false;
   const stem = path.basename(notes.resolve(String(rel ?? ''))).replace(/(\.slides)?\.\w+$/, '') || 'Slides'; // checked against the open folder, as for pictures
   const dev = !app.isPackaged && process.env.FOLIO_EXPORT_DIR;
   let target;
@@ -783,6 +784,7 @@ h('export:video', async (rel, html, opts = {}) => {
     const r = await dialog.showSaveDialog(win, { defaultPath: path.join(path.dirname(notes.resolve(String(rel ?? ''))), `${stem}.${format}`), filters: [{ name: tl('dlg', 'Video'), extensions: [format] }] });
     if (r.canceled || !r.filePath) return null; target = r.filePath;
   }
+  if (videoCancelPending) { videoCancelPending = false; return null; } // Cancel was pressed while the dialog was open
   const size = videoSize(W, H, opts.quality === 1080 ? 1080 : 720);
   const bytes = (v) => (v instanceof Uint8Array && v.length && v.length <= 64 * 1024 * 1024 ? v : null);
   const clips = (Array.isArray(opts.narration) ? opts.narration : []).flatMap((c) => (Number.isInteger(c?.slide) && c.slide >= 0 && c.slide < count && bytes(c.bytes) ? [{ slide: c.slide, bytes: c.bytes }] : []));
@@ -810,11 +812,11 @@ h('export:video', async (rel, html, opts = {}) => {
       await fs.rm(tmp, { force: true });
     } else await fs.rename(tmp, target); // the save dialog already asked before replacing a file
   } catch (e) { if (tmp) await fs.rm(tmp, { force: true }).catch(() => {}); if (e.code === 'CANCELED' || job.canceled) return null; throw e; }
-  finally { host?.removeListener('closed', hostGone); if (videoJob === job) videoJob = null; }
+  finally { host?.removeListener('closed', hostGone); if (videoJob === job) videoJob = null; videoCancelPending = false; }
   if (!dev) shell.showItemInFolder(target);
   return target;
 });
-h('export:video-cancel', () => { if (videoJob) videoJob.canceled = true; videoExport.cancel(); return true; });
+h('export:video-cancel', () => { if (videoJob) videoJob.canceled = true; else videoCancelPending = true; videoExport.cancel(); return true; });
 
 /* ---------------- renderer round-trips for app-only tools ---------------- */
 const pending = new Map();

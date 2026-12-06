@@ -66,6 +66,7 @@ console.log('\nvideo timeline');
   assert.deepEqual(videoSize(1280, 720, 1080), { width: 1920, height: 1080 });
   assert.deepEqual(videoSize(960, 720, 720), { width: 960, height: 720 }, '4:3 keeps its shape');
   assert.deepEqual(videoSize(720, 1280, 720), { width: 720, height: 1280 }, 'a vertical deck: the short side is 720');
+  const thin = videoSize(4096, 64, 1080); assert(thin.width <= 4096 && thin.height >= 2 && thin.width * thin.height <= 1920 * 1080 + 4096 * 2, `a very long deck is clamped: ${JSON.stringify(thin)}`);
   const odd = videoSize(1123, 794, 720); assert(odd.width % 2 === 0 && odd.height % 2 === 0, 'sizes are even');
   assert(videoBitrate(1920, 1080) > videoBitrate(1280, 720));
   console.log('  ✓ 720p and 1080p follow the deck\'s shape with even sizes');
