@@ -568,6 +568,7 @@ export default {
   'cmd.board-changes-commit': 'Mostra le modifiche alla lavagna dall’ultimo commit',
   'board.expand': 'Espandi',
   'board.layout-elk': 'A livelli (ELK)',
+  'board.layout-stale': 'La lavagna è cambiata mentre il layout si caricava; sceglilo di nuovo.',
   'board.layout-tree': 'Albero',
   'board.layout-radial': 'Radiale',
   'board.layout-circle': 'Cerchio',

@@ -1093,10 +1093,18 @@ export function mountBoard(host, ctx) {
     commit();
   }
   function layoutAll(dir, engine) { if (run([{ op: 'layout', dir, ...(engine ? { engine } : {}) }])) fit(); }
-  // ELK is loaded on first use; the board is laid out only if it is the one shown, unchanged, when it was asked for
+  // ELK is loaded on first use. A gesture under way finishes first, and code-pane text not yet handed over goes in; the
+  // board is then laid out only if it is the one shown, unchanged, when the layout was asked for
   function layoutElk(dir) {
     const tab = tabKey, at = model;
-    loadEngine('elk').then(() => { if (tab === tabKey && at === model) layoutAll(dir, 'elk'); }, (e) => ctx.toast(e.message, { kind: 'error' }));
+    const go = () => {
+      if (drag) { setTimeout(go, 100); return; }
+      ctx.flushCode?.();
+      if (tab !== tabKey) return;
+      if (at !== model) { ctx.toast(tr('board.layout-stale')); return; }
+      layoutAll(dir, 'elk');
+    };
+    loadEngine('elk').then(go, (e) => ctx.toast(e.message, { kind: 'error' }));
   }
   function separate() {
     const next = separateLayout(text);
