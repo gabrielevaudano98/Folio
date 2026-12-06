@@ -71,6 +71,11 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
       if (!st.available) { set('off'); return say(st.reason === 'unsupported' ? tr('captions.unsupported') : st.reason === 'meeting' ? tr('captions.err-meeting') : tr('captions.not-installed', { size: `${Math.round(st.bytes / 2 ** 20)} MB` }), { settings: st.reason === 'not-installed' }); }
       try { held = await micSource.acquire(); } catch (e) { set('off'); return say(tr('captions.mic-unavailable', { err: e.message })); }
       if (stale()) { held.release(); held = null; return; }
+      let gone = false; // the worker ended after it was ready but before the audio was connected
+      off = [ // listening before the worker starts, so an early end is never missed
+        api.onText(({ text }) => { buffer.push(text, now()); paintAll(); }),
+        api.onState((s) => { if (s.error) say(s.error); if (s.phase === 'off') { if (phase === 'on') stop({ remote: true }); else gone = true; } }),
+      ];
       await api.start(); // the speech model loads here (seconds)
       if (stale()) { api.stop().catch(() => {}); held?.release(); held = null; return; }
       ctx = new AudioContext({ sampleRate: 16000 });
@@ -80,10 +85,7 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
       node = new AudioWorkletNode(ctx, 'folio-pcm16');
       node.port.onmessage = (e) => api.push(e.data);
       ctx.createMediaStreamSource(held.stream).connect(node); node.connect(sink);
-      off = [
-        api.onText(({ text }) => { buffer.push(text, now()); paintAll(); }),
-        api.onState((s) => { if (s.error) say(s.error); if (s.phase === 'off' && phase !== 'off') stop({ remote: true }); }),
-      ];
+      if (gone) throw new Error(tr('captions.err-died'));
       set('on');
     } catch (e) {
       if (stale()) return;
