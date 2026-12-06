@@ -46,7 +46,7 @@ export function createMeeting(ui) {
     const req = partState('required');
     const unsaved = f.unsaved.map((u) => `<div class="row"><div class="row-main"><span class="row-title">${tr('mtg.unsaved', { title: esc(u.title) })}</span><span class="row-sub">${tr('mtg.unsaved-sub', { n: u.segments, when: esc(new Date(u.started).toLocaleString()) })}</span></div>
       <button class="btn" type="button" data-feat="discard" data-work="${esc(u.id)}">${tr('mtg.discard')}</button><button class="btn btn-primary" type="button" data-feat="recover" data-work="${esc(u.id)}">${tr('mtg.save-transcript')}</button></div>`).join('');
-    const lic = [...f.required.components, ...f.notes.components].map((c) => `<li><strong>${esc(c.name)}</strong> · ${esc(c.license)} · ${esc(c.attribution)} <button class="btn btn-quiet" type="button" data-open-url="${esc(c.licenseUrl)}">${tr('mtg.license')}</button></li>`).join('');
+    const lic = [...new Map([...f.required.components, ...f.captions.components, ...f.notes.components].map((c) => [c.id, c])).values()].map((c) => `<li><strong>${esc(c.name)}</strong> · ${esc(c.license)} · ${esc(c.attribution)} <button class="btn btn-quiet" type="button" data-open-url="${esc(c.licenseUrl)}">${tr('mtg.license')}</button></li>`).join('');
     return `<h3>${tr('app.optional-features')}</h3>
       <p class="group-note">${tr('mtg.group-note')}</p>
       <div class="rows">

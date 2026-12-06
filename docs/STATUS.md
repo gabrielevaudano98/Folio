@@ -70,6 +70,8 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
 
 Work that exists in code but is not on `main`. Nothing here ships until it is merged.
 
+- Slides: live captions while presenting ([#96](https://github.com/gabrielevaudano98/folio/issues/96), PR #338, `feat/slides-live-captions`): C in a show, a Captions button in the presenter view, the Parakeet model in a captions mode of the meeting worker; tested with a fake worker only (real-model check: see Waiting on a person).
+
 ### Pages: the Notion gap
 
 The plan lives in the Folio project notes (`NOTION-GAP-PLAN.md`, `NOTION-EXECUTION-PLAN.md`). The stack is **merged**:
@@ -156,7 +158,7 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   Left for a person: trying it with NVDA, JAWS and VoiceOver.
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
-- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)); live captions are done ([#96](https://github.com/gabrielevaudano98/folio/issues/96), `feat/slides-live-captions`: C in a show, a Captions button in the presenter view, the meeting recorder's speech worker in its captions mode with the Parakeet model; tested with a fake worker only),
+- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94))
   video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97); PNG per slide and animated GIF are done; MP4/WebM with
   transitions waits for the consented video tools).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).

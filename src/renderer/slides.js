@@ -1384,7 +1384,7 @@ export function mountSlides(host, ctx) {
     const clips = []; let rec = null, slide = null, chunksA = [];
     const begin = () => { slide = slideNow(); chunksA = []; rec = new MediaRecorder(stream); rec.ondataavailable = (e) => chunksA.push(e.data); rec.start(); };
     const finish = () => new Promise((res) => { if (!rec) return res(); const s = slide; rec.onstop = () => { clips.push({ slide: s, blob: new Blob(chunksA, { type: rec.mimeType || 'audio/webm' }) }); res(); }; rec.stop(); });
-    begin();
+    try { begin(); } catch (e) { held.release(); throw e; } // the microphone is let go when the recorder cannot start
     const watch = setInterval(async () => { if (slideNow() !== slide) { await finish(); begin(); } }, 300);
     return { stop: async () => {
       clearInterval(watch); await finish(); held.release();

@@ -26,7 +26,7 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
     const ov = show.overlay, doc = ov.ownerDocument;
     const el = doc.createElement('div');
     el.className = 'pr-captions'; el.dataset.show = 'false'; el.setAttribute('role', 'region'); el.setAttribute('aria-label', tr('captions.label'));
-    el.innerHTML = '<p class="pr-cap-text"></p><p class="pr-cap-note"></p>';
+    el.innerHTML = '<p class="pr-cap-text" aria-live="polite"></p><p class="pr-cap-note" role="status"></p>';
     el.addEventListener('click', (e) => { if (e.target.closest('[data-cap=settings]')) { e.stopPropagation(); openSettings?.(); } });
     ov.appendChild(el);
     const bar = { el, ov, operator }; bars.add(bar); paint(bar);

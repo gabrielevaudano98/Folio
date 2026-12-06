@@ -59,14 +59,16 @@ console.log('  ✓ availability reasons, two threads at most, short segments and
 
 {
   let opened = 0, stopped = 0, fail = false;
-  const fakeStream = () => ({ getTracks: () => [{ stop: () => stopped++ }] });
+  const track = { readyState: 'live', stop: () => stopped++ };
+  const fakeStream = () => ({ getTracks: () => [track], getAudioTracks: () => [track] });
   const m = createSharedMic(async () => { opened++; if (fail) throw new Error('denied'); await new Promise((r) => setTimeout(r, 5)); return fakeStream(); });
   const [a, b] = await Promise.all([m.acquire(), m.acquire()]);
   assert.equal(opened, 1, 'narration and captions open the microphone once'); assert.equal(a.stream, b.stream); assert.equal(m.users(), 2);
   a.release(); a.release(); assert.equal(stopped, 0, 'the device stays open while one of them listens'); assert.equal(m.users(), 1);
   b.release(); assert.equal(stopped, 1, 'the last one to let go closes it'); assert.equal(m.users(), 0);
   const c = await m.acquire(); assert.equal(opened, 2, 'a later user opens it again'); c.release();
+  { const d = await m.acquire(); track.readyState = 'ended'; const e = await m.acquire(); assert.equal(opened, 4, 'a stream whose device is gone is opened again'); track.readyState = 'live'; d.release(); e.release(); }
   fail = true; await assert.rejects(m.acquire(), /denied/); assert.equal(m.users(), 0);
-  fail = false; (await m.acquire()).release(); assert.equal(opened, 4, 'a refused open does not poison the next');
+  fail = false; (await m.acquire()).release(); assert.equal(opened, 6, 'a refused open does not poison the next');
 }
 console.log('  ✓ narration and captions share one microphone stream; the last to leave closes it');

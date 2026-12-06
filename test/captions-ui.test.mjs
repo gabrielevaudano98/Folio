@@ -20,6 +20,9 @@ const SHOW = 'window.__folioShow.overlay', PV = 'window.__folioPresenter.overlay
 const text = (root) => `[...document.querySelectorAll('${root} .pr-captions .pr-cap-line')].map(x=>x.textContent).join(' | ')`;
 
 const w = workspace('captions', 47631);
+const w2 = workspace('captions-none', 47632);
+const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-nocomp-'));
+process.on('exit', () => { for (const d of [fakeDir, empty, w.tmp, w2.tmp]) fs.rmSync(d, { recursive: true, force: true }); });
 const r = await runApp(w, [
   { size: [1500, 950], wait: 1200 }, open('Pitch.slides.md'),
   // 1. the single-screen show: C turns captions on
@@ -80,14 +83,11 @@ inits.forEach((init, n) => {
 console.log('  ✓ the worker starts in captions mode (two threads, short segments) and ends when captions go off or the show ends');
 
 // 3. without the worker: the explanation, and the way to Settings → Optional features
-const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-nocomp-'));
-const w2 = workspace('captions-none', 47632);
 const r2 = await runApp(w2, [
   { size: [1500, 950], wait: 1200 }, open('Pitch.slides.md'),
   ...menu('/Presenter view/'),
   step("document.querySelector('[data-pv=captions]').click()", 1500),
   lab('note', "document.querySelector('.pv-cur .pr-cap-note').textContent"),
-  lab('audience-note', "!!document.querySelector('.pr-cap-note') && [...document.querySelectorAll('.pr-captions')].length"),
   lab('state', "[document.querySelector('[data-pv=captions]').getAttribute('aria-pressed'), window.__folioCaptions.phase]"),
   step("document.querySelector('.pv-cur .pr-cap-btn').click()", 1500),
   lab('after', "[!document.querySelector('.pv'), !!document.querySelector('#set-features')]"),

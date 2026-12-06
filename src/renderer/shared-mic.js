@@ -9,6 +9,7 @@ export function createSharedMic(open = () => navigator.mediaDevices.getUserMedia
   return {
     async acquire() {
       users++;
+      if (stream?.getAudioTracks?.().length && stream.getAudioTracks().every((t) => t.readyState === 'ended')) close(); // a device that was unplugged: open it again
       try {
         opening ||= open().then((s) => { stream = s; return s; }, (e) => { opening = null; throw e; });
         await opening;

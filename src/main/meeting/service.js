@@ -198,8 +198,6 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     const d = await describe();
     if (!d[0].supported) throw new Error(t('mtg.err-unavailable'));
     if (!d[0].required.ready) throw new Error(t('mtg.err-download'));
-    if (session) throw new Error(t('mtg.err-running')); // describe() above yielded: another start may have come in
-    if (speechConflict('meeting', { captions: !!captions })) throw new Error(t('captions.err-running'));
     const id = `${Date.now().toString(36)}-${crypto.randomBytes(3).toString('hex')}`;
     const started = new Date();
     const asrId = FEATURES[FEATURE].required.find((c) => COMPONENTS[c].kind === 'asr');
@@ -208,6 +206,8 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
     const workFile = path.join(workDir, `${id}.jsonl`);
     const clean = String(title || '').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Meeting'; // the file name already carries the date and time
     await fs.writeFile(workFile, JSON.stringify({ type: 'meta', id, title: clean, started: started.toISOString(), asr: asrId }) + '\n');
+    // no await between this check and the assignment below: captions and a recording cannot both pass it
+    if (session || speechConflict('meeting', { captions: !!captions })) { await fs.rm(workFile, { force: true }); throw new Error(t(session ? 'mtg.err-running' : 'captions.err-running')); }
     session = { id, title: clean, started, workFile, asrId, segments: [], phase: 'starting', peak: { worker: 0, app: 0 }, ready: null };
     sendState(publicSession());
     const worker = utilityProcess.fork(workerPath, [], { serviceName: 'Folio meeting transcription', stdio: 'pipe' });
@@ -384,9 +384,9 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
         });
         worker.on('exit', (code) => {
           clearTimeout(timer);
+          reject(new Error(t('mtg.err-engine-died', { code, detail: stderr.trim().split('\n').pop() || '' }).trim())); // also when captions were stopped meanwhile: the start must not wait for ever
           if (captions !== mine) return;
           captions = null;
-          reject(new Error(t('mtg.err-engine-died', { code, detail: stderr.trim().split('\n').pop() || '' }).trim()));
           captionsSend({ error: t('captions.err-died') });
         });
       });

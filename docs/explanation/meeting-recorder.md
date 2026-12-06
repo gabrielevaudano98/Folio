@@ -77,8 +77,8 @@ caption control says so and opens that row.
 The window sends microphone audio only; the worker starts in `mode: 'captions'` (segments cut at about 2.5 s, a pause of
 0.3 s ends one, at most two segments waiting, two threads). Parakeet v3 understands Italian, English and 23 other European
 languages by itself, so the meeting recorder's language setting is not passed on and does not apply. The text appears in a
-bar at the bottom of the show, the audience window and the presenter view (last two lines, gone after five seconds of
-silence). Captions are not saved and nothing leaves the computer. Only one speech job runs at a time, so Parakeet and
+bar at the bottom of the show, the audience window and the presenter view (last two lines, each gone five seconds after it
+arrived). Captions are not saved and nothing leaves the computer. Only one speech job runs at a time, so Parakeet and
 Whisper are never loaded together: captions refuse while a meeting records (or writes its notes), the recorder refuses while
 captions run, and the worker is ended, not asked to finish, when captions go off or the show ends. The same memory guard
 (3 GB for the worker) applies. Narration recording and captions share one microphone stream (`shared-mic.js`).

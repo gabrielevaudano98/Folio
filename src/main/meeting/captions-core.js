@@ -1,8 +1,10 @@
 // Folio — live captions while presenting: the rules that do not need Electron. Captions reuse the meeting recorder's speech
 // worker (one microphone track, short segments) and share its memory budget, so only one speech job runs at a time.
 
+import { COMPONENTS, FEATURES } from '../features/catalog.js';
+
 /** captions use Parakeet, never Whisper: Whisper pads every segment to 30 s (26 s of audio took 28 s to decode), Parakeet does not */
-export const CAPTION_ASR = 'parakeet-tdt-0.6b-v3-int8';
+export const CAPTION_ASR = FEATURES['meeting-recorder'].captions.find((id) => COMPONENTS[id].kind === 'asr');
 /** a caption appears a few seconds after the words: segments are cut at most this long (the meeting recorder's are up to 28 s); Parakeet has no padding, so short pieces cost little */
 export const CAPTION_SEGMENT_SEC = 2.5;
 /** a short pause already ends a caption segment (the meeting recorder waits 0.5 s) */

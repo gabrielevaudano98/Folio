@@ -180,7 +180,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-anim-pane.js` | surface | The Animations pane. |
 | `slides-merge.js` | surface helper | Merge shapes (union, intersect, subtract) with polygon-clipping. |
 | `slides-present.js` | surface | The slide show: build steps, transitions, Morph. |
-| `captions-core.js` | core | Live captions: wraps text into lines and keeps the last two, each fading out after five seconds of silence. |
+| `captions-core.js` | core | Live captions: wraps text into lines and keeps the last two, each fading out five seconds after it arrived. |
 | `slides-captions.js` | surface helper | Live captions while presenting: opens the shared microphone, feeds the captions worker, draws the caption bar in the show, the audience window and the presenter view. |
 | `slides-presenter.js` | surface | Presenter view and audience window; pen, laser, Q&A, timer. |
 | `slides-handouts.js` | surface helper | Handouts and notes pages as one HTML document for PDF. |
