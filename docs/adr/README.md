@@ -17,4 +17,5 @@ Decisions in the [MADR](https://adr.github.io/madr/) format, one per file, numbe
 | 0011 | [Detect calls from Windows' microphone consent store](0011-detect-calls-from-the-microphone-consent-store.md) | Accepted |
 | 0012 | [Sheets on Univer, with a separate data engine process](0012-sheets-on-univer-with-a-data-engine.md) | Accepted |
 | 0013 | [Chat mode runs in the main process on the person's own API key](0013-chat-mode-byok.md) | Accepted |
-| 0014 | [Boards keep meaning in the block and layout under it; ELK allowed later, no PlantUML](0014-board-meaning-and-layout.md) | Accepted |
+| 0014 | [Boards keep meaning in the block and layout under it; ELK allowed later, no PlantUML](0014-board-meaning-and-layout.md) | Accepted (D3 superseded by 0015) |
+| 0015 | [ELK ships in 1.8 as an optional board layout engine](0015-elk-layout-engine.md) | Accepted |

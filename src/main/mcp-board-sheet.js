@@ -7,6 +7,7 @@ import { createPatch } from 'diff';
 import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLayout } from '../renderer/board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest } from '../renderer/board-doc.js';
 import { applyOps, summarize, makeId, BoardOpError, OP_NAMES, LIMITS } from '../renderer/board-ops.js';
+import { loadEnginesFor } from '../renderer/board-layout.js';
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
 import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
@@ -65,7 +66,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"collapse","id":"g","collapsed":true}
   {"op":"align","ids":["a","b"],"to":"left"} (left center right top middle bottom)  {"op":"distribute","ids":["a","b","c"],"axis":"horizontal","gap":40} (no gap: even, inside their span)
   {"op":"tidy"} snaps placed shapes to the 10 px grid and lines up the ones that nearly line up ("ids" limits it)
-  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, tree, radial, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
+  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, elk, tree, radial, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
   drawings (view only; nothing connects to them): {"op":"draw","kind":"pen","x":0,"y":0,"src":"M0,0 l10,4 8,-2","style":{"stroke":"#d33","width":2}}
   {"op":"draw","kind":"image","x":0,"y":0,"w":200,"h":120,"src":".asset/shot.png"}  {"op":"update_drawing","id":"pen","dx":10}  {"op":"erase","ids":["pen"]}
   notes (## Notes under the board, numbered from 1): {"op":"add_note","on":["pay"],"text":"Retry?","kind":"question"} (kind: note question task decision open; "owner":"ada" adds @ada)
@@ -177,8 +178,8 @@ export const BOARD_TOOLS = [
     description: 'Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it.',
     input: { path: bpath, ids: z.array(z.string()).max(1000).optional(), base_revision: baseRev } },
   { name: 'layout_board', title: 'Lay out board', write: true, annotations: rw,
-    description: 'Lay the whole board out with an engine (dagre, tree, radial, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position.',
-    input: { path: bpath, engine: z.enum(['dagre', 'tree', 'radial', 'circle', 'grid']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), base_revision: baseRev, force } },
+    description: 'Lay the whole board out with an engine (dagre, elk, tree, radial, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position.',
+    input: { path: bpath, engine: z.enum(['dagre', 'elk', 'tree', 'radial', 'circle', 'grid']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), base_revision: baseRev, force } },
   { name: 'get_frames', title: 'Get frames', write: false, annotations: ro,
     description: 'List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each.',
     input: { path: bpath } },
@@ -256,7 +257,7 @@ async function boardWriteNow(notes, a, wrote, verb, make, { create = false, titl
   if (doc.bo >= 0 && !doc.hasBlock) throw new Error(`${a.path} has a board block without its closing \`\`\`; fix it with edit_note first.`);
   const before = boardModel(doc);
   let res;
-  try { res = applyOps(before, await make(before, doc), { force: forceOps || !!a.force }); }
+  try { const ops = await make(before, doc); await loadEnginesFor(ops); res = applyOps(before, ops, { force: forceOps || !!a.force }); }
   catch (e) { if (e instanceof BoardOpError) throw new Error(e.message); throw e; }
   const out = writeBoardDoc(doc, res.model);
   const afterDoc = parseBoardDoc(out), after = boardModel(afterDoc);

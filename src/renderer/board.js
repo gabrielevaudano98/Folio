@@ -2,6 +2,7 @@
 // (board-doc.js) and the line-preserving writer saves only what changed: moving a shape touches its view line, renaming
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
+import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
@@ -1092,6 +1093,19 @@ export function mountBoard(host, ctx) {
     commit();
   }
   function layoutAll(dir, engine) { if (run([{ op: 'layout', dir, ...(engine ? { engine } : {}) }])) fit(); }
+  // ELK is loaded on first use. One guard when it is ready: the same document is active and its text (code-pane typing
+  // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
+  // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
+  function layoutElk(dir) {
+    const key = ctx.docKey?.(), docText = () => ctx.docText?.() ?? text, before = docText();
+    const go = () => {
+      if (drag) { setTimeout(go, 100); return; }
+      if (ctx.docKey?.() === key) flushPending();
+      if (ctx.docKey?.() !== key || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
+      layoutAll(dir, 'elk');
+    };
+    loadEngine('elk').then(go, (e) => ctx.toast(e.message, { kind: 'error' }));
+  }
   function separate() {
     const next = separateLayout(text);
     if (next === text) return;
@@ -1134,7 +1148,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
-  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
+  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-elk'), run: () => layoutElk(model.settings?.direction || 'LR') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
   host.querySelector('[data-b="pen"]').onclick = () => setPen(!penOn);
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;

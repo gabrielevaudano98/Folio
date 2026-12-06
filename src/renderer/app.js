@@ -100,6 +100,7 @@ function surfaceCtx(type) {
     readNote: readRelative,
     getPath: () => S.active,
     docKey: () => activeTab(),
+    docText: () => activeTab()?.text, // the active tab's text, code-pane typing included
     copy: (t) => folio.copy(t),
     revealLine: (n) => { if (app.dataset.modeView === 'split') editor.scrollToLine(n); },
     exportPdf: (html, o = {}) => folio.exportPdf(S.active, html, { cssPage: true, ...o }),

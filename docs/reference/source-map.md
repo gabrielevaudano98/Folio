@@ -202,7 +202,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | File | Kind | Responsibility |
 |---|---|---|
 | `board-core.js` | core | board-md: shapes, connectors, library, auto-layout (engines in board-layout.js), collapsed containers, orthogonal routing around shapes, SVG of each shape. |
-| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), tree, radial, circle and grid; each returns a centre per shape. |
+| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), elk (ELK layered from elkjs, loaded on first use by `loadEngine`, then run synchronously), tree, radial, circle and grid; each returns a centre per shape. |
 | `board-diff.js` | core | What changed between two versions of a board (shapes, connectors, notes, statuses) and a one-line summary; feeds the canvas overlay and `diff_board_versions`. |
 | `board-formats.js` | core | D2, Graphviz DOT and JSON Canvas in and out of board-md (readers in the Mermaid import shape, writers with warnings), format detection, a new board from an import. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |

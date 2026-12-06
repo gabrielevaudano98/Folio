@@ -181,7 +181,8 @@ export function containerMap(nodes) {
  * auto (they are drawn there, never written): adding a shape moves no other. all: true lays out everything and pins the
  * result. Shapes `in` a container are laid out inside it (dagre), at any depth. A placed container whose size is not
  * stored grows to hold what is laid out in it; one with a stored size keeps it (get_board_issues reports what falls
- * outside). engine (board-layout.js) other than dagre then places the top-level blocks.
+ * outside). An engine that nests (dagre, elk) does all of this itself; another (board-layout.js) then places the
+ * top-level blocks.
  */
 export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', keep = null } = {}) {
   // keep: ids that do not move or resize (locked shapes); what is in a kept container is laid out inside it
@@ -192,7 +193,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   const parentOf = containerMap(model.nodes);
   const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
   const lay = (list, ox, oy) => {
-    const pos = ENGINES.dagre.layout({ nodes: list, edges: model.edges }, { dir, parentOf });
+    const pos = (ENGINES[engine]?.nests ? ENGINES[engine] : ENGINES.dagre).layout({ nodes: list, edges: model.edges }, { dir, parentOf });
     for (const n of list) {
       const q = pos.get(n.id);
       if (!q) continue;
@@ -226,19 +227,20 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
     for (const n of lifeFree.sort((a, b) => rank(a) - rank(b))) { set(n, x, y); x += n.w + 50; free.delete(n.id); }
     lifeRight = x + 30;
   }
-  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
+  // an empty container is laid out with its connectors by an engine that routes edges to containers (elk); dagre cannot
+  const rest = need.filter((n) => free.has(n.id) && (!CONTAINERS.includes(n.shape) || engine === 'elk' || model.nodes.some((c) => parentOf.get(c.id) === n.id && free.has(c.id))));
   const lone = need.filter((n) => free.has(n.id) && !rest.includes(n));
   let ox = 0;
   if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
   ox = Math.max(ox, lifeRight); // never on top of the lifeline row just placed
   lay(rest, ox, 0);
-  // empty containers (and anything dagre did not place) go in a row below
+  // empty containers (and anything the engine did not place) go in a row below
   let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));
   for (const n of lone) { set(n, lx, ly); lx += n.w + 40; }
   // another engine places the top-level shapes it was given (a container with what is in it moves as one block); the
   // connectors between blocks count, those inside one do not
   const eng = ENGINES[engine];
-  if (engine !== 'dagre' && eng) {
+  if (eng && !eng.nests) {
     const top = need.filter((n) => !parentOf.get(n.id) && n.x != null && n.shape !== 'lifeline');
     if (top.length > 1) {
       const topOf = (id) => { let t = id; for (let p = parentOf.get(t); p; p = parentOf.get(p)) t = p; return t; };
