@@ -91,6 +91,8 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`const rl = document.querySelector('${B} .bd-ruler-x').getBoundingClientRect(); document.querySelector('${B} .bd-ruler-x').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: rl.left + 5, clientY: rl.top + 5, pointerId: 1, button: 0 }))`, 200),
   open('Draw.board.md'), { js: '1', wait: 800 }, open('Big.board.md'), { js: '1', wait: 800 },
   step(`const svg = document.querySelector('${B} .bd-canvas svg.bd-svg'), r = svg.getBoundingClientRect(); for (const t of ['pointermove', 'pointerup']) svg.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: r.left + 350, clientY: r.top + 250, pointerId: 1, button: 0 })); __g.push(document.querySelectorAll('${B} .bd-guide').length)`, 500),
+  // a guide press disarms on a press elsewhere: a double-click on empty canvas then adds a shape and keeps the guide
+  step(`const svg = document.querySelector('${B} .bd-canvas svg.bd-svg'), r = svg.getBoundingClientRect(), h = document.querySelector('${B} .bd-guide-hit'), hr = h.getBoundingClientRect(), ev = (t, el, x, y) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, button: 0 })); ev('pointerdown', h, hr.left + 40, hr.top + hr.height / 2); ev('pointerup', svg, hr.left + 40, hr.top + hr.height / 2); const px = r.left + r.width - 60, py = r.top + r.height - 60; for (let i = 0; i < 2; i++) { ev('pointerdown', svg, px, py); ev('pointerup', svg, px, py); } svg.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: px, clientY: py })); __g.push(document.querySelectorAll('${B} .bd-guide').length)`, 500),
   step(`document.querySelector('${B} [data-b="rulers"]').click()`, 200),
   log(`[...__g,document.querySelectorAll('${B} .bd-guide').length, document.querySelector('${B} .bd-ruler-x').hasAttribute('hidden')]`), // 11
   errors]);
@@ -127,7 +129,7 @@ assert.ok(views.includes('b: rect "Bee"') && !views.includes('a: rect "Aye"') &&
 console.log('  ✓ with a named view, a marquee over everything and Delete remove only the shapes shown; find skips the others');
 assert.deepEqual(j[10], [true, false, 1, 2, true, true, 'false'], 'minimap: hidden when all fits, shown when zoomed in, moves the view, turned off by its button');
 console.log('  ✓ the minimap shows while part of the board is off screen, a click on it moves the view, and its button turns it off');
-assert.deepEqual(j[11], [true, 2, 1, 1, true], 'rulers: two guides made by dragging, one removed by a double-click, a drag begun before A→B→A not committed, rulers turned off');
+assert.deepEqual(j[11], [true, 2, 1, 1, 1, true], 'rulers: two guides made by dragging, one removed by a double-click, a drag begun before A→B→A not committed, a double-click elsewhere after a guide press keeps the guide, rulers turned off');
 assert.match(w.read('Big.board.md'), /\nguides y -?\d+\n/, 'the horizontal guide is kept in the view section, and the stale drag added nothing');
 assert.ok(!/\nguides /.test(w.read('Draw.board.md')), 'the stale guide drag never lands on the other document');
 console.log('  ✓ dragging from a ruler makes a guide kept in the file; a double-click removes one');

@@ -615,6 +615,7 @@ export function mountBoard(host, ctx) {
   }
   const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
   svg.addEventListener('pointerdown', (ev) => {
+    if (!ev.target.classList.contains('bd-guide-hit')) guidePress = null; // a press elsewhere disarms the guide double-click
     if (linking) stopLink();
     canvas.focus();
     if (!editorEl.hidden) return;
@@ -1456,6 +1457,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
+      if (moved || t !== text) guidePress = null;
       if (guideDrag && (moved || t !== text)) { if (drag === guideDrag) drag = null; guideDrag = null; drawGuides(); } // a guide drag begun on another document never lands (A→B→A included)
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();
