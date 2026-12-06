@@ -255,7 +255,7 @@ function parseViewLine(raw, codeIds) {
   if ((m = raw.match(/^\s*layer\s+([\w-]+)((?:\s+(?:hidden|locked))*)\s*(\/\/.*)?$/))) return { type: 'layer', name: m[1], hidden: /hidden/.test(m[2]), locked: /locked/.test(m[2]) };
   if ((m = raw.match(/^\s*layout\s+([a-z][\w-]*)(?:\s+([\w.+-]+))?(?:\s+(LR|RL|TB|BT))?\s*(\/\/.*)?$/)) && !codeIds.has('layout')) return { type: 'layout', engine: m[1], version: m[2] || null, dir: m[3] || null };
   // guides: `guides x 240 480 y 120`, lines across the board at those coordinates that shapes snap to
-  if ((m = raw.match(/^\s*guides((?:\s+[xy](?:\s+-?\d+)+)+)\s*(\/\/.*)?$/)) && !codeIds.has('guides')) return { type: 'guides', guides: readGuides(m[1]) };
+  if ((m = raw.match(/^\s*guides((?:\s+[xy](?:\s+-?\d+)+)+)\s*(\/\/.*)?$/))) return { type: 'guides', guides: readGuides(m[1]) }; // a shape named guides has `guides @x,y`, never this
   if ((m = raw.match(/^\s*(image|pen)\s+([A-Za-z_][\w-]*)(?=\s+@)/))) return parseDrawing(raw, m);
   if (!(m = raw.match(/^(\s*)([A-Za-z_][\w-]*)(?=\s|$)/))) return { type: 'unknown', msg: 'Not a view line', fix: 'A view line starts with a shape or connector id' };
   const lx = lex(raw, m[0].length);
@@ -810,14 +810,15 @@ function writeCore(doc, model) {
       const line = model.layout ? T(`layout ${model.layout.engine}${model.layout.version ? ' ' + model.layout.version : ''}${model.layout.dir ? ' ' + model.layout.dir : ''}`) : null;
       const at = view.findIndex((x) => x.layout);
       if (at >= 0) { if (line) view[at] = { lines: [{ ...line, e: view[at].lines[0].e || eol }], layout: true }; else view.splice(at, 1); }
-      else if (line) view.splice(firstSlot(view), 0, { lines: [line], layout: true });
+      else if (line) view.splice(firstSlot(view, false), 0, { lines: [line], layout: true });
     }
     // the guides: one line, after the layout record; a second guides line goes once they change
     if (J(normGuides(model.guides)) !== J(doc.guides || null)) {
       const g = normGuides(model.guides), line = g ? T(guidesLine(g)) : null;
       const at = view.findIndex((x) => x.guides);
       for (let i = view.length - 1; i > at; i--) if (view[i].guides) view.splice(i, 1);
-      if (at >= 0) { if (line) view[at] = { lines: [{ ...line, e: view[at].lines[0].e || eol }], guides: true }; else view.splice(at, 1); }
+      const note = at >= 0 ? (view[at].lines[0].t.match(/\s+\/\/.*$/) || [''])[0] : '';
+      if (at >= 0) { if (line) view[at] = { lines: [{ ...line, t: line.t + note, e: view[at].lines[0].e || eol }], guides: true }; else view.splice(at, 1); }
       else if (line) view.splice(firstSlot(view), 0, { lines: [line], guides: true });
     }
   }
@@ -862,7 +863,7 @@ function writeCore(doc, model) {
 }
 const findLast = (arr, f) => { for (let i = arr.length - 1; i >= 0; i--) if (f(arr[i])) return i; return -1; };
 function contentEnd(items) { let i = items.length; while (i > 0 && items[i - 1].lines.every((l) => !l.t.trim())) i--; return i; }
-function firstSlot(view) { let i = 0; while (i < view.length && (view[i].layout || view[i].guides || view[i].lines.every((l) => /^\s*(\/\/|%%)/.test(l.t)))) i++; return i; }
+function firstSlot(view, pastGuides = true) { let i = 0; while (i < view.length && (view[i].layout || (pastGuides && view[i].guides) || view[i].lines.every((l) => /^\s*(\/\/|%%)/.test(l.t)))) i++; return i; }
 // Move as few entries as possible so that the entries with an id follow `want`: the longest run of untouched entries
 // already in order stays, the others (and every touched entry) move next to their new neighbour.
 function reorder(list, want, idOf, touched) {

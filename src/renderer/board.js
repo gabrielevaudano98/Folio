@@ -406,12 +406,14 @@ export function mountBoard(host, ctx) {
   function startGuide(ev, axis, from) {
     if (doc.readOnly || ev.button !== 0) return;
     ev.preventDefault(); ev.stopPropagation();
-    guideDrag = drag = { type: 'guide', axis, from, v: from }; capture(ev);
+    guideDrag = drag = { type: 'guide', axis, from, v: from, tab: tabKey }; capture(ev);
   }
   // the top ruler gives a horizontal guide (a y), the left one a vertical guide (an x)
   rulerX.addEventListener('pointerdown', (ev) => startGuide(ev, 'y', null));
   rulerY.addEventListener('pointerdown', (ev) => startGuide(ev, 'x', null));
   function endGuide(d, ev) {
+    // another board was opened while the guide was dragged: nothing is written to it
+    if (d.tab !== tabKey) { drawGuides(); return; }
     const r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
     // dropped on a ruler, or off the canvas: the guide goes (a new one is not made)
     const away = sx < 0 || sy < 0 || sx > r.width || sy > r.height || (rulersOn && (d.axis === 'x' ? sx < RULER : sy < RULER));
@@ -662,13 +664,16 @@ export function mountBoard(host, ctx) {
     if (drag.type === 'pan') { view.x = drag.vx + ev.clientX - drag.sx; view.y = drag.vy + ev.clientY - drag.sy; applyView(); drawOverlay(); }
     if (drag.type === 'guide') { drag.v = snap(drag.axis === 'x' ? mx : my); drawGuides(); return; }
     if (drag.type === 'move') {
-      let dx = snap(mx - drag.mx), dy = snap(my - drag.my);
-      // an edge or the centre of what moves sits on a guide when it comes within a few pixels of one
+      const rx = mx - drag.mx, ry = my - drag.my;
+      let dx = snap(rx), dy = snap(ry);
+      // an edge or the centre of what moves sits on a guide when it comes within a few pixels of one (measured where the
+      // pointer puts it, before the grid, so a guide off the grid is reachable at any zoom); elsewhere the grid holds
       if (model.guides && drag.start.length) {
-        const xs = drag.start.map(([n, x]) => [x + dx, x + dx + n.w]), ys = drag.start.map(([n, , y]) => [y + dy, y + dy + n.h]);
+        const xs = drag.start.map(([n, x]) => [x + rx, x + rx + n.w]), ys = drag.start.map(([n, , y]) => [y + ry, y + ry + n.h]);
         const x0 = Math.min(...xs.map((p) => p[0])), y0 = Math.min(...ys.map((p) => p[0]));
         const s = snapToGuides({ x: x0, y: y0, w: Math.max(...xs.map((p) => p[1])) - x0, h: Math.max(...ys.map((p) => p[1])) - y0 }, model.guides, 6 / view.k);
-        dx += s.dx; dy += s.dy;
+        if (s.x != null) dx = rx + s.dx;
+        if (s.y != null) dy = ry + s.dy;
       }
       if ((dx || dy) && !drag.moved) { drag.moved = true; if (drag.locked) lockedToast(drag.locked); }
       for (const [n, x, y] of drag.start) { n.x = x + dx; n.y = y + dy; }
@@ -1436,7 +1441,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   }
 
   // the first size the canvas gets fits the board; any later size keeps the view and redraws the minimap for it
-  new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } else drawMinimap(); }).observe(canvas);
+  new ResizeObserver(() => { if (!fitted && model.nodes.length && canvas.clientWidth) { fitted = true; fit(); } else { drawMinimap(); drawRulers(); drawGuides(); } }).observe(canvas);
   renderLib();
 
   return {

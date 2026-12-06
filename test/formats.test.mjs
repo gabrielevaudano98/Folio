@@ -1765,9 +1765,14 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(loadBoard(g0.replace('a @0,0', 'guides x 10\na @0,0')).model.guides, { x: [10, 240, 480], y: [120] });
     assert.deepEqual(normGuides({ x: [3, 1.6, 1, 3], y: [] }), { x: [1, 2, 3], y: [] }); assert.equal(normGuides({ x: [], y: [] }), null);
     // a merge keeps a guide added on each side and drops one removed on one side
-    const mine = edit(g0, [{ op: 'guides', x: [240, 480, 600] }]), theirs = edit(g0, [{ op: 'guides', y: [] }]);
+    const mine = edit(g0, [{ op: 'guides', x: [240, 480, 600] }]), theirs = edit(g0, [{ op: 'guides', y: [50] }]);
     const mg = mergeBoards(g0, mine, theirs);
-    assert.deepEqual(loadBoard(mg.text).model.guides, { x: [240, 480, 600], y: [] });
+    assert.deepEqual(loadBoard(mg.text).model.guides, { x: [240, 480, 600], y: [50] });
+    // a shape may be named guides; a changed guides line keeps its comment; a new layout line goes before the guides
+    const named = '# N\n\n```board\nguides: rect "G"\n```\n';
+    const nw = edit(named, [{ op: 'guides', x: [30] }]); assert.deepEqual(loadBoard(nw).model.guides, { x: [30], y: [] }); assert.equal(loadBoard(nw).model.nodes[0].id, 'guides');
+    assert.match(edit(g0.replace('guides x 240 480 y 120', 'guides x 240 480 y 120  // grid'), [{ op: 'guides', x: [1] }]), /\nguides x 1 y 120 {2}\/\/ grid\n/);
+    assert.match(edit(code.replace('```\n', '```\n\n<!-- board-view\nguides x 5\n-->\n').replace('```board\na: rect "A"\n```\n\n', '```board\na: rect "A"\n```\n\n'), [{ op: 'layout', engine: 'grid' }]), /<!-- board-view\nlayout grid [^\n]*\nguides x 5\n/);
     // rulers: major ticks at least 60px apart, labelled in board units; snapping takes the nearest edge or centre
     const tk = rulerTicks({ x: 0, y: 0, k: 1 }, 'x', 300).filter((t) => t.major);
     assert.deepEqual(tk.map((t) => t.value), [0, 100, 200, 300]);
