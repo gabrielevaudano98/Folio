@@ -13,6 +13,7 @@ import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidra
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql } from './board-data.js';
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
+import { rulerTicks, snapToGuides } from './board-guides.js';
 const FORMAT_READERS = { csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
 
@@ -59,6 +60,7 @@ export function mountBoard(host, ctx) {
       <button class="btn bd-zoom" type="button" data-b="fit" data-tip="${tr('board.fit-to-screen')}">100%</button>
       <button class="rb" type="button" data-b="zoom-in" aria-label="${tr('board.zoom-in')}">${icons.plus}</button>
       <button class="btn" type="button" data-b="minimap" aria-pressed="true" data-tip="${tr('board.minimap-tip')}">${tr('board.minimap')}</button>
+      <button class="btn" type="button" data-b="rulers" aria-pressed="false" data-tip="${tr('board.rulers-tip')}">${tr('board.rulers')}</button>
       <div class="sf-spacer"></div>
       <span class="bd-errors" hidden></span>
       <button class="btn" type="button" data-b="export" aria-haspopup="menu">${icons.export} Export</button>
@@ -79,8 +81,11 @@ export function mountBoard(host, ctx) {
           </defs>
           <rect class="bd-bg" width="100%" height="100%" fill="url(#bd-grid)"/>
           <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
+          <g class="bd-guides"></g>
           <rect class="bd-marquee" hidden/>
         </svg>
+        <svg class="bd-ruler bd-ruler-x" xmlns="${NS}" aria-hidden="true" hidden></svg>
+        <svg class="bd-ruler bd-ruler-y" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <svg class="bd-minimap" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
@@ -364,7 +369,56 @@ export function mountBoard(host, ctx) {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
     host.querySelector('#bd-grid')?.setAttribute('patternTransform', `translate(${view.x},${view.y}) scale(${view.k})`);
     host.querySelector('.bd-zoom').textContent = `${Math.round(view.k * 100)}%`;
-    drawMinimap();
+    drawMinimap(); drawRulers(); drawGuides();
+  }
+  // rulers along the top and left of the canvas (a per-viewer choice), and the board's guides: lines across the board,
+  // kept in the file, that moving shapes snap to. Drag from a ruler to add a guide, drag a guide to move it, drag it
+  // back onto a ruler (or double-click it) to remove it. In text, a guides line in the view does the same
+  const RULERS_KEY = 'folio.board.rulers', RULER = 18;
+  let guideDrag = null; // the guide being dragged (also the canvas drag), drawn where the pointer is
+  let rulersOn = (() => { try { return localStorage.getItem(RULERS_KEY) === 'on'; } catch { return false; } })();
+  const rulerX = host.querySelector('.bd-ruler-x'), rulerY = host.querySelector('.bd-ruler-y'), guidesG = host.querySelector('.bd-guides');
+  function drawRulers() {
+    host.querySelector('[data-b="rulers"]').setAttribute('aria-pressed', String(rulersOn));
+    const r = canvas.getBoundingClientRect();
+    for (const [el, axis] of [[rulerX, 'x'], [rulerY, 'y']]) {
+      el.toggleAttribute('hidden', !rulersOn || !r.width);
+      if (!rulersOn || !r.width) continue;
+      const len = axis === 'x' ? r.width : r.height;
+      el.innerHTML = rulerTicks(view, axis, len).map((t) => {
+        const p = Math.round(t.px) + 0.5, h = t.major ? RULER : RULER / 3;
+        return (axis === 'x' ? `<path class="bd-tick" d="M${p},${RULER} v-${h}"/>` : `<path class="bd-tick" d="M${RULER},${p} h-${h}"/>`)
+          + (t.major ? (axis === 'x' ? `<text class="bd-tick-n" x="${p + 3}" y="9">${t.value}</text>` : `<text class="bd-tick-n" transform="translate(9,${p - 3}) rotate(-90)">${t.value}</text>`) : '');
+      }).join('');
+    }
+  }
+  function drawGuides() {
+    const r = canvas.getBoundingClientRect(), g = model.guides || { x: [], y: [] }, moving = guideDrag;
+    const list = (a) => [...(g[a] || []).filter((v) => !(moving && moving.axis === a && moving.from === v)), ...(moving && moving.axis === a && moving.v != null ? [moving.v] : [])];
+    let h = '';
+    for (const a of ['x', 'y']) for (const v of list(a)) {
+      const p = Math.round(v * view.k + (a === 'x' ? view.x : view.y)) + 0.5;
+      const d = a === 'x' ? `M${p},0 V${r.height}` : `M0,${p} H${r.width}`;
+      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
+    }
+    guidesG.innerHTML = h;
+  }
+  function startGuide(ev, axis, from) {
+    if (doc.readOnly || ev.button !== 0) return;
+    ev.preventDefault(); ev.stopPropagation();
+    guideDrag = drag = { type: 'guide', axis, from, v: from }; capture(ev);
+  }
+  // the top ruler gives a horizontal guide (a y), the left one a vertical guide (an x)
+  rulerX.addEventListener('pointerdown', (ev) => startGuide(ev, 'y', null));
+  rulerY.addEventListener('pointerdown', (ev) => startGuide(ev, 'x', null));
+  function endGuide(d, ev) {
+    const r = canvas.getBoundingClientRect(), sx = ev.clientX - r.left, sy = ev.clientY - r.top;
+    // dropped on a ruler, or off the canvas: the guide goes (a new one is not made)
+    const away = sx < 0 || sy < 0 || sx > r.width || sy > r.height || (rulersOn && (d.axis === 'x' ? sx < RULER : sy < RULER));
+    const now = (model.guides?.[d.axis] || []).filter((v) => v !== d.from);
+    if (away || d.v == null) { if (d.from != null) run([{ op: 'guides', [d.axis]: now }]); else drawGuides(); return; }
+    if (d.v === d.from) { drawGuides(); return; }
+    run([{ op: 'guides', [d.axis]: [...now, d.v] }]);
   }
   // the minimap: the whole board small in a corner, the part on screen framed; a click or drag there moves the view.
   // Shown while some of the board is off screen (and the person has not turned it off); the canvas keys stay the way
@@ -564,6 +618,7 @@ export function mountBoard(host, ctx) {
     const t = ev.target;
     if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if (doc.readOnly && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
     const selE = () => edge([...sel][0]?.slice(2));
     if (t.classList.contains('bd-wp') || t.classList.contains('bd-wpadd')) {
@@ -605,8 +660,16 @@ export function mountBoard(host, ctx) {
     const [mx, my] = toModel(ev);
     if (!drag) { const g = ev.target.closest('.b-node'); const id = g?.dataset.id || (ev.target.classList.contains('bd-port') ? ev.target.dataset.node : null); if (id !== svg.__hover) { svg.__hover = id; drawOverlay(id); } return; }
     if (drag.type === 'pan') { view.x = drag.vx + ev.clientX - drag.sx; view.y = drag.vy + ev.clientY - drag.sy; applyView(); drawOverlay(); }
+    if (drag.type === 'guide') { drag.v = snap(drag.axis === 'x' ? mx : my); drawGuides(); return; }
     if (drag.type === 'move') {
-      const dx = snap(mx - drag.mx), dy = snap(my - drag.my);
+      let dx = snap(mx - drag.mx), dy = snap(my - drag.my);
+      // an edge or the centre of what moves sits on a guide when it comes within a few pixels of one
+      if (model.guides && drag.start.length) {
+        const xs = drag.start.map(([n, x]) => [x + dx, x + dx + n.w]), ys = drag.start.map(([n, , y]) => [y + dy, y + dy + n.h]);
+        const x0 = Math.min(...xs.map((p) => p[0])), y0 = Math.min(...ys.map((p) => p[0]));
+        const s = snapToGuides({ x: x0, y: y0, w: Math.max(...xs.map((p) => p[1])) - x0, h: Math.max(...ys.map((p) => p[1])) - y0 }, model.guides, 6 / view.k);
+        dx += s.dx; dy += s.dy;
+      }
       if ((dx || dy) && !drag.moved) { drag.moved = true; if (drag.locked) lockedToast(drag.locked); }
       for (const [n, x, y] of drag.start) { n.x = x + dx; n.y = y + dy; }
       render();
@@ -671,6 +734,7 @@ export function mountBoard(host, ctx) {
     if (d.type === 'move' && d.moved) { for (const [n, x, y] of d.start) if (n.x !== x || n.y !== y) pin(n); commit(); }
     if (d.type === 'resize' && d.moved) { if (d.n.x !== d.o.x || d.n.y !== d.o.y) pin(d.n); commit(); }
     if (d.type === 'marquee') render();
+    if (d.type === 'guide') { guideDrag = null; endGuide(d, ev); }
     if (d.type === 'pen') {
       overG.querySelector('.bd-tmp-pen')?.remove();
       const p = d.pts.length > 1 && penFromTrace(d.pts);
@@ -708,6 +772,7 @@ export function mountBoard(host, ctx) {
     if (!drag) return;
     const d = drag; drag = null;
     if (d.type === 'wp') d.e.via = d.before;
+    if (d.type === 'guide') { guideDrag = null; drawGuides(); }
     if (d.type === 'dmove') { d.d.x = d.x; d.d.y = d.y; }
     if (d.type === 'move') for (const [n, x, y] of d.start) { n.x = x; n.y = y; }
     if (d.type === 'resize') Object.assign(d.n, { x: d.o.x, y: d.o.y, w: d.o.w, h: d.o.h, sized: d.o.sized });
@@ -718,6 +783,7 @@ export function mountBoard(host, ctx) {
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
+    if (ev.target.classList.contains('bd-guide-hit')) { const a = ev.target.dataset.axis, v = Number(ev.target.dataset.v); run([{ op: 'guides', [a]: (model.guides?.[a] || []).filter((x) => x !== v) }]); return; }
     if (ev.target.classList.contains('bd-wp')) { const e = edge([...sel][0]?.slice(2)); if (e?.via) { const i = Number(ev.target.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
     const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
     if (g) editLabel(g.dataset.id);
@@ -1053,6 +1119,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="undo"]').onclick = doUndo;
   host.querySelector('[data-b="redo"]').onclick = doRedo;
   host.querySelector('[data-b="fit"]').onclick = fit;
+  host.querySelector('[data-b="rulers"]').onclick = () => { rulersOn = !rulersOn; try { localStorage.setItem(RULERS_KEY, rulersOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawRulers(); };
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
