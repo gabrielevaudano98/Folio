@@ -92,11 +92,16 @@ if (process.platform !== 'win32') await t('replaceWith (video export): keeps the
   const part = path.join(path.dirname(target), '.clip.webm.folio-part'); fs.writeFileSync(part, 'new');
   await replaceWith(target, part);
   assert.equal(fs.readFileSync(link, 'utf8'), 'new'); assert(fs.lstatSync(link).isSymbolicLink(), 'the link is kept');
-  assert.equal(fs.statSync(real).mode & 0o777, 0o640); assert(!present(part));
-  fs.chmodSync(real, 0o444);
-  await assert.rejects(replaceableTarget(real), /read-only/);
-  const part2 = path.join(dir, '.clip.webm.2.folio-part'); fs.writeFileSync(part2, 'newer');
-  await assert.rejects(replaceWith(real, part2), /read-only/); assert.equal(fs.readFileSync(real, 'utf8'), 'new'); assert(!present(part2));
+  assert(!present(part));
+  const fd = fs.openSync(real, 'r'); // one handle for the mode, the change to read-only and the text read later
+  try {
+    assert.equal(fs.fstatSync(fd).mode & 0o777, 0o640);
+    fs.fchmodSync(fd, 0o444);
+    await assert.rejects(replaceableTarget(real), /read-only/);
+    const part2 = path.join(dir, '.clip.webm.2.folio-part'); fs.writeFileSync(part2, 'newer');
+    await assert.rejects(replaceWith(real, part2), /read-only/); assert(!present(part2));
+    assert.equal(fs.readFileSync(fd, 'utf8'), 'new');
+  } finally { fs.closeSync(fd); }
 });
 await t('replaceWith: a cancel before the rename leaves the old file and no temporary file', async () => {
   const f = path.join(dir, 'keep.webm'); fs.writeFileSync(f, 'old');
