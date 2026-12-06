@@ -80,14 +80,27 @@ export function createAgent(d) {
           if (!r.toolCalls.length) { if (r.stop === 'length') d.emit({ type: 'notice', message: 'The answer was cut because it reached the length limit. Ask it to continue.' }); d.emit({ type: 'done', usage }); return; }
           const results = [];
           if (r.toolCalls.length > 1) for (const c of r.toolCalls) d.emit({ type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args), status: 'queued' }); // so each can be skipped before it starts
+          const planCall = r.toolCalls.find((x) => x.name === 'propose_plan'); // a plan goes first and alone: the rest of its batch is not run
           for (const c of r.toolCalls) {
             const res = (text, isError = false) => ({ id: c.id, name: c.name, text: clip(text), isError });
             const base = { type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args) };
             const tool = byName.get(c.name);
             if (signal?.aborted) { d.emit({ ...base, status: 'denied', detail: 'Stopped' }); results.push(res('Stopped by the person.', true)); continue; } // a queued step must not keep a live Skip button
             if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
+            if (planCall && c !== planCall) { d.emit({ ...base, status: 'denied', detail: 'Waiting for the plan' }); results.push(res('Not run: a plan was proposed in the same turn. Wait for the answer, then call the tools for the approved steps in your next turn.', true)); continue; }
             if (!tool) { d.emit({ ...base, status: 'error', detail: 'Unknown tool' }); results.push(res(`Unknown tool ${c.name}.`, true)); continue; }
             if (c.args?._unparsed) { d.emit({ ...base, status: 'error', detail: 'Bad arguments' }); results.push(res('The arguments were not valid JSON. Call the tool again.', true)); continue; }
+            if (c.name === 'propose_plan') { // not a file change: the person ticks the steps they approve, and the model is told which
+              const steps = Array.isArray(c.args?.steps) ? c.args.steps.slice(0, 20).map((x) => ({ title: String(x?.title ?? '').slice(0, 200), detail: x?.detail ? String(x.detail).slice(0, 400) : undefined })).filter((x) => x.title) : [];
+              if (!steps.length) { d.emit({ ...base, status: 'error', detail: 'No steps' }); results.push(res('The plan had no steps. Call propose_plan again with a list of steps.', true)); continue; }
+              d.emit({ ...base, status: 'waiting', detail: 'Review the plan' });
+              const answer = await Promise.race([d.ask({ id: c.id, name: c.name, args: { steps }, reason: 'Review the plan', remember: false, plan: true }), aborted]);
+              if (answer === 'abort') { results.push(res('Stopped by the person.', true)); continue; }
+              const picked = Array.isArray(answer) ? [...new Set(answer.filter((i) => Number.isInteger(i) && i >= 0 && i < steps.length))].sort((a, b) => a - b) : [];
+              if (!picked.length) { d.emit({ ...base, status: 'denied', detail: 'You declined' }); results.push(res('The person declined the plan. Do nothing from it; ask what they want instead.', true)); continue; }
+              const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${picked.length < steps.length ? ` Not approved, so leave alone: ${steps.map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`)).filter(Boolean).join('; ')}.` : ''} Do only the approved steps.`;
+              d.emit({ ...base, status: 'done', detail: `${picked.length} of ${steps.length} steps approved` }); results.push(res(out)); continue;
+            }
             const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites });
             if (verdict.decision === 'deny') { d.emit({ ...base, status: 'denied', detail: verdict.reason }); results.push(res(`Not allowed: ${verdict.reason}`, true)); continue; }
             if (verdict.decision === 'ask') {

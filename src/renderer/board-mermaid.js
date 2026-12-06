@@ -189,7 +189,19 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
     else if (n.implicit) continue;
     // member lines too, when the import has them (a class or ER diagram, a board)
-    else { const body = n.body && JSON.stringify(n.body) !== JSON.stringify(h.body || []); if (body || h.shape !== n.shape || h.label !== n.label || (h.parent || null) !== (n.parent || null)) ops.push({ op: 'update', id: n.id, ...(h.shape !== n.shape ? { kind: n.shape } : {}), ...(h.label !== n.label ? { label: n.label } : {}), ...((h.parent || null) !== (n.parent || null) ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}) }); }
+    else {
+      const body = n.body && JSON.stringify(n.body) !== JSON.stringify(h.body || []);
+      // data the import carries (a CSV row's columns): changed keys are set; a column it owns (dataKeys) left empty is
+      // cleared, and data it knows nothing about (a status set on the board) stays
+      const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : null);
+      const dk = n.data ? [...new Set([...Object.keys(n.data), ...Object.keys(h.data || {})])].filter((k) => own(n.data, k) !== own(h.data, k) && (Object.hasOwn(n.data, k) || n.dataKeys?.includes(k))) : [];
+      const data = dk.length ? Object.fromEntries(dk.map((k) => [k, own(n.data, k)])) : null;
+      // fields an import says it does not have (a CSV with no kind, label, in or tags column) keep the board's
+      const has = (f) => !n.absent?.includes(f);
+      const tags = has('tags') && n.tags && JSON.stringify(n.tags) !== JSON.stringify(h.tags || []);
+      const shape = has('shape') && h.shape !== n.shape, label = has('label') && h.label !== n.label, parent = has('parent') && (h.parent || null) !== (n.parent || null);
+      if (body || data || tags || shape || label || parent) ops.push({ op: 'update', id: n.id, ...(shape ? { kind: n.shape } : {}), ...(label ? { label: n.label } : {}), ...(parent ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}), ...(data ? { data } : {}), ...(tags ? { tags: n.tags } : {}) });
+    }
   }
   const sig = (e) => `${e.from} ${e.to}`;
   const pool = new Map(); for (const e of model.edges) (pool.get(sig(e)) || pool.set(sig(e), []).get(sig(e))).push(e);
@@ -201,7 +213,17 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     else { const hit = pool.get(sig(e))?.find((x) => !x.id || !parsed.edges.some((p) => p.id === x.id)); if (hit) ex = take(hit); }
     if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}), ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(e.style ? { style: e.style } : {}), ...(e.tags ? { tags: e.tags } : {}), ...(e.data ? { data: e.data } : {}) });
     // matched by =id, the import may also have moved its ends
-    else if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}) });
+    else if (!e.soft && (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to)) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}) });
+  }
+  // a shape whose import names its one parent (a CSV parent column, empty for none): when the board has exactly one
+  // plain arrow into it and that arrow comes from another shape, it is the old parent's and goes. With several, which
+  // one was the parent is not known, so all stay
+  for (const n of parsed.nodes) {
+    if (!Object.hasOwn(n, 'treeParent')) continue;
+    const plain = model.edges.filter((e) => e.to === n.id && e.op === '->' && !e.label);
+    if (plain.length !== 1 || plain[0].from === n.treeParent) continue;
+    const list = pool.get(sig(plain[0])), i = list ? list.indexOf(plain[0]) : -1;
+    if (i >= 0) { ops.push({ op: 'disconnect', id: plain[0].id || plain[0].key }); list.splice(i, 1); }
   }
   // drawings (Excalidraw freehand, a board's pen strokes and pictures): added once, by id; an id a shape or connector
   // already uses is left to the board
@@ -219,7 +241,7 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   // a board that was empty takes the flowchart's direction: its shapes are laid out that way (and pinned) in the same
   // batch, since the board's own direction is a front-matter setting the canvas does not rewrite. On a board that has
   // shapes, new ones are placed by the board's own direction.
-  if (!model.nodes.length && ops.length && parsed.direction && parsed.nodes.every((n) => n.x == null)) ops.push({ op: 'layout', dir: parsed.direction });
+  if (!model.nodes.length && ops.length && parsed.direction && parsed.nodes.every((n) => n.x == null)) ops.push({ op: 'layout', dir: parsed.direction, ...(parsed.engine ? { engine: parsed.engine } : {}) });
   return ops;
 }
 

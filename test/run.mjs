@@ -54,6 +54,7 @@ const RAW = [
   ['test/threads.test.mjs'],
   ['test/chat.test.mjs'],
   ['test/chat-context.test.mjs'],
+  ['test/chat-plan.test.mjs'],
   ['test/chat-local.test.mjs'],
   ['test/matting.test.mjs'],
   ['test/meeting.test.mjs'],

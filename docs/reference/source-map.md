@@ -57,9 +57,10 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/providers.js` | core | Chat providers: Anthropic, OpenAI (and compatible) and Google over streaming `fetch`, one neutral message format. |
 | `chat/policy.js` | core | What the chat may do alone, what needs approval, what is denied. |
 | `chat/agent.js` | core | The chat's tool loop: step cap, context trimming, approvals, stop. |
-| `chat/chat-tools.js` | core | The two chat-only tools, `create_folder` and `delete_path`. |
+| `chat/chat-tools.js` | core | The chat-only tools: `create_folder`, `delete_path`, `remember` and `propose_plan`. |
 | `chat/prompt.js` | core | The chat's system prompt (folder tree, standing instructions, rules). |
 | `chat/keystore.js` | main | API keys encrypted with Electron `safeStorage`; refuses plain text. |
+| `chat/openai-plan.js` | main | Sign in with ChatGPT for open-source apps: PKCE sign-in on a loopback callback, token refresh and the encrypted token store, so the chat can use a Plus or Pro plan. |
 | `chat/context.js` | core | What the chat knows beyond the note list: `@` mentions, relevant-note selection, the instructions and memory note names, the fenced context block. |
 | `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits. |
 | `chat/usage.js` | core | The token and cost meter: adding usage, cost from a price the person entered. |
@@ -210,6 +211,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
+| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back. |
+| `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |

@@ -1544,6 +1544,112 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     for (const part of ['a_b = softwareSystem "A"', 'a_b_2 = softwareSystem "B"', 'a_b -> a_b_2', 'c = softwareSystem "C"', 'app = softwareSystem "App"', 'u -> app', 'k = container "K"', 'kk = component "KK"', 'kkk = softwareSystem "KKK"']) assert.ok(sz.text.includes(part), `${part} in\n${sz.text}`);
     assert.ok(!/[\w]-[\w]* = /.test(sz.text)); assert.equal(sz.warnings.filter((w) => /top level|no container around|no software system/.test(w)).length, 3, sz.warnings.join('\n'));
   }
+  {
+    // CSV/TSV: one row per shape, re-imported by id (no duplicates; a changed row touches only its line); SQL DDL ⇄ ER
+    const { parseCsv, boardToCsv, parseSql, boardToSql, parseCsvRows } = await import('../src/renderer/board-data.js');
+    const { boardFromImport, detectDiagram } = await import('../src/renderer/board-formats.js');
+    const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+    const { applyOps } = await import('../src/renderer/board-ops.js');
+    assert.deepEqual(parseCsvRows('a,b\n"x, ""y""",2\r\n"multi\nline",3\n').rows, [['a', 'b'], ['x, "y"', '2'], ['multi\nline', '3']]);
+    const csv = 'id,name,parent,team,kind\nceo,Ada,,Board,\ncto,Bob,ceo,Tech,\ndev1,Cy,cto,Tech,ellipse\ndev2,Di,cto,Tech,blob\n';
+    const p1 = parseCsv(csv);
+    assert.deepEqual(p1.nodes.map((n) => [n.id, n.label, n.shape, n.data.team]), [['ceo', 'Ada', 'rect', 'Board'], ['cto', 'Bob', 'rect', 'Tech'], ['dev1', 'Cy', 'ellipse', 'Tech'], ['dev2', 'Di', 'rect', 'Tech']]);
+    assert.deepEqual(p1.edges.map((e) => [e.from, e.to]), [['ceo', 'cto'], ['cto', 'dev1'], ['cto', 'dev2']]); assert.equal(p1.engine, 'tree');
+    assert.ok(p1.report.some((r) => /blob/.test(r.text)));
+    const b1 = boardFromImport(p1, { title: 'Org' }).text, m1 = loadBoard(b1).model;
+    assert.ok(m1.nodes.every((n) => n.x != null), 'laid out as a tree');
+    // the same CSV again: nothing to do; one changed cell: one line changes
+    assert.deepEqual(mergeOpsFromMermaid(m1, parseCsv(csv)), []);
+    const ops = mergeOpsFromMermaid(m1, parseCsv(csv.replace('dev2,Di,cto,Tech', 'dev2,Di,cto,Ops')));
+    assert.deepEqual(ops, [{ op: 'update', id: 'dev2', data: { team: 'Ops' } }]);
+    const d1 = parseBoardDoc(b1), b2 = writeBoardDoc(d1, applyOps(boardModel(d1), ops).model);
+    const changed = b2.split('\n').filter((l, i) => l !== b1.split('\n')[i]); assert.equal(changed.length, 1, changed.join('\n')); assert.match(changed[0], /^dev2: .*team: Ops/);
+    // CSV out and back: same shapes, data and tree
+    const back = parseCsv(boardToCsv(m1).text);
+    assert.deepEqual(back.nodes.map((n) => [n.id, n.label, n.shape, n.data.team]), p1.nodes.map((n) => [n.id, n.label, n.shape, n.data.team])); assert.deepEqual(back.edges.map((e) => [e.from, e.to]), p1.edges.map((e) => [e.from, e.to]));
+    assert.equal(parseCsv('name\tteam\nAda\tX\n').nodes[0].data.team, 'X', 'TSV, and the first column is the identity');
+    // the separator is counted outside quotes; quoted cells keep their spaces; unquoted cells and ids are trimmed
+    assert.equal(parseCsvRows('"a;b;c",d\n1,2\n').sep, ',');
+    const sp = parseCsv('id , label,note\n a ,"  Spaced  ","  kept "\n').nodes[0];
+    assert.deepEqual([sp.id, sp.label, sp.data.note], ['a', '  Spaced  ', '  kept ']);
+    // values a data field cannot hold are written another way and reported; the import goes on
+    const odd = parseCsv('id,note,label\na,"x; {y}\nz","Two\r\nlines"\nb,ok,B\n');
+    assert.deepEqual([odd.nodes[0].data.note, odd.nodes[0].label, odd.nodes.length], ['x, (y) z', 'Two\nlines', 2]);
+    assert.ok(odd.report.some((r) => r.line === 2 && /line break/.test(r.reason)));
+    assert.equal(loadBoard(boardFromImport(odd, { title: 'Odd' }).text).model.nodes.length, 2);
+    // a column the file does not have keeps the board's kind, label, container and tags; own data keys only
+    assert.deepEqual(mergeOpsFromMermaid(m1, parseCsv('id,team\ndev1,Tech\n')), []);
+    assert.deepEqual(mergeOpsFromMermaid(m1, parseCsv('id,constructor,toString\nceo,,\n')), []);
+    // a changed parent replaces the old arrow; a cleared one removes it
+    const reparent = mergeOpsFromMermaid(m1, parseCsv('id,parent\ndev2,ceo\ndev1,\n'));
+    const m3 = applyOps(m1, reparent).model;
+    assert.deepEqual(m3.edges.map((e) => [e.from, e.to]).sort(), [['ceo', 'cto'], ['ceo', 'dev2']]);
+    // with two plain arrows into a shape, which one was the parent is not known: none is removed
+    const m4 = applyOps(m1, [{ op: 'connect', from: 'ceo', to: 'dev1', arrow: '->' }]).model;
+    assert.deepEqual(mergeOpsFromMermaid(m4, parseCsv('id,parent\ndev1,\n')).filter((o) => o.op === 'disconnect'), []);
+    // SQL DDL → ER and back
+    const ddl = '-- shop\nCREATE TABLE customer (\n  id uuid PRIMARY KEY,\n  email text NOT NULL UNIQUE\n);\nCREATE TABLE "order" (\n  id serial,\n  customer_id uuid NOT NULL REFERENCES customer(id),\n  total numeric(10, 2),\n  PRIMARY KEY (id),\n  CHECK (total >= 0)\n);\nCREATE TABLE line (order_id int, sku text);\nALTER TABLE line ADD CONSTRAINT fk FOREIGN KEY (order_id) REFERENCES "order" (id);\n';
+    assert.equal(detectDiagram(ddl), 'sql');
+    const sq = parseSql(ddl);
+    assert.deepEqual(sq.nodes.map((n) => [n.id, n.body]), [['customer', ['id: uuid PK', 'email: text UK']], ['order', ['id: serial PK', 'customer_id: uuid FK', 'total: numeric(10, 2)']], ['line', ['order_id: int FK', 'sku: text']]]);
+    assert.deepEqual(sq.edges.map((e) => [e.from, e.to, e.label]), [['order', 'customer', 'customer_id → id'], ['line', 'order', 'order_id → id']]);
+    assert.ok(sq.report.some((r) => /constraint other than a key/.test(r.reason)));
+    const er = loadBoard(boardFromImport(sq, { title: 'Shop' }).text).model;
+    const out = boardToSql(er).text;
+    for (const part of ['CREATE TABLE customer (\n  id uuid,\n  email text UNIQUE,\n  PRIMARY KEY (id)\n);', 'FOREIGN KEY (customer_id) REFERENCES customer (id)', 'CREATE TABLE "order"', 'FOREIGN KEY (order_id) REFERENCES "order" (id)']) assert.ok(out.includes(part), `${part} in\n${out}`);
+    const again = parseSql(out);
+    const byId = (xs) => [...xs].sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+    assert.deepEqual(byId(again.nodes.map((n) => [n.id, n.body])), byId(sq.nodes.map((n) => [n.id, n.body])), 'DDL out and back');
+    assert.deepEqual(byId(again.edges.map((e) => [e.from, e.to])), byId(sq.edges.map((e) => [e.from, e.to])));
+    // quoted names with spaces and dashes, strings with parentheses, an ALTER TABLE alone, a composite UNIQUE
+    const qd = parseSql('CREATE TABLE "my table" ("first name" text PRIMARY KEY, "x-y" int REFERENCES "other-t"("k k"), note text DEFAULT \')(\', UNIQUE (note, "x-y"));\n');
+    const mt = qd.nodes.find((n) => n.label === 'my table');
+    assert.deepEqual(mt.body, ['"first name": text PK', '"x-y": int FK', 'note: text']);
+    assert.deepEqual(qd.edges.map((e) => [e.from, e.label]), [[mt.id, 'x-y → k k']]);
+    assert.ok(qd.nodes.some((n) => n.label === 'other-t' && n.implicit));
+    assert.ok(qd.report.some((r) => /several columns/.test(r.reason)));
+    const qOut = boardToSql(loadBoard(boardFromImport(qd, { title: 'Q' }).text).model).text;
+    assert.ok(qOut.includes('CREATE TABLE "my table" (\n  "first name" text,'), qOut);
+    assert.deepEqual(parseSql(qOut).nodes.find((n) => n.label === 'my table').body, mt.body, 'quoted names out and back');
+    assert.ok(parseSql('CREATE TABLE app.users (id int);').report.some((r) => /schema dropped/.test(r.reason) && r.text === 'app.users'));
+    // -- inside a string is not a comment
+    assert.deepEqual(parseSql("CREATE TABLE s (a text DEFAULT 'a--b', b int, c text DEFAULT '/*', d int); -- end").nodes[0].body, ['a: text', 'b: int', 'c: text', 'd: int']);
+    // a member type that is not a plain SQL type, or a label with a line break, never becomes raw SQL
+    const inj = boardToSql({ nodes: [{ id: 'a', label: 'a', shape: 'table', body: ['id: int); DROP TABLE x; -- PK'] }, { id: 'b', label: 'b', shape: 'table', body: ['n: numeric(10, 2)'] }], edges: [{ from: 'a', to: 'b', op: '->', label: 'x\nDROP TABLE y' }] });
+    assert.ok(!/DROP/.test(inj.text.replace(/^--.*$/gm, '')) && inj.text.includes('n numeric(10, 2)') && inj.warnings.some((w) => /not a plain SQL type/.test(w)), inj.text);
+    const alt = parseSql('ALTER TABLE a ADD FOREIGN KEY (b_id) REFERENCES b (id);');
+    assert.deepEqual([alt.nodes.map((n) => n.id).sort(), alt.edges.map((e) => [e.from, e.to])], [['a', 'b'], [['a', 'b']]]);
+    assert.ok(boardToSql({ nodes: [{ id: 'g', shape: 'group' }, { id: 't', shape: 'table', body: ['id: int PK'] }], edges: [] }).warnings.some((w) => /containers/.test(w)));
+    // a foreign key to columns other than the primary key keeps them; `between` is quoted
+    const uk = boardToSql({ nodes: [{ id: 'a', label: 'a', shape: 'table', body: ['id: int PK', 'code: text UK'] }, { id: 'b', label: 'between', shape: 'table', body: ['a_code: text'] }], edges: [{ from: 'b', to: 'a', op: '->', label: 'a_code → code' }] }).text;
+    assert.ok(uk.includes('FOREIGN KEY (a_code) REFERENCES a (code)') && uk.includes('CREATE TABLE "between"'), uk);
+    // data headers named like style keys, columns Folio reads or starting with a digit stay data under another name
+    const dk = parseCsv('id,label,fill,Name,2024\na,A,red,x,y\n');
+    assert.deepEqual([dk.nodes[0].data, dk.nodes[0].dataKeys], [{ data_fill: 'red', data_Name: 'x', _2024: 'y' }, ['data_fill', 'data_Name', '_2024']]);
+    assert.deepEqual(loadBoard(boardFromImport(dk, { title: 'K' }).text).model.nodes[0].data, { data_fill: 'red', data_Name: 'x', _2024: 'y' });
+    const cl = boardToCsv({ nodes: [{ id: 'a', label: 'A', shape: 'rect', tags: [], data: { type: 'svc' } }], edges: [] });
+    assert.ok(cl.text.startsWith('id,label,kind,in,tags,data_type\n') && cl.warnings.some((w) => /data_type/.test(w)), cl.text);
+    // headers that come out as one data name are told apart, on import and on export
+    const dup = parseCsv('id,fill,data_fill\na,1,2\n');
+    assert.deepEqual([dup.nodes[0].data, dup.report.some((r) => /same data name/.test(r.reason))], [{ data_fill: '1', data_fill_2: '2' }, true]);
+    const dupOut = boardToCsv({ nodes: [{ id: 'a', label: 'A', shape: 'rect', tags: [], data: { type: 's', data_type: 'd' } }], edges: [] });
+    assert.ok(dupOut.text.startsWith('id,label,kind,in,tags,data_type,data_type_2\n') && dupOut.warnings.some((w) => /data_type_2/.test(w)), dupOut.text);
+    // spaces at either end of a value are quoted, so they come back
+    assert.equal(parseCsv(boardToCsv({ nodes: [{ id: 'a', label: ' A ', shape: 'rect', tags: [], data: {} }], edges: [] }).text).nodes[0].label, ' A ');
+    // a labelled connector the board drew between a row and its parent is left as it is
+    const m5 = applyOps(m1, [{ op: 'update_connector', id: m1.edges.find((e) => e.to === 'dev1').key, label: 'leads' }]).model;
+    assert.deepEqual(mergeOpsFromMermaid(m5, parseCsv('id,parent\ndev1,cto\n')), []);
+    // cells a spreadsheet would run as formulas get a leading ' on export, taken off on import
+    const fx = boardToCsv({ nodes: [{ id: 'a', label: '=HYPERLINK("x")', shape: 'rect', tags: [], data: { n: '-5', at: '@me' } }], edges: [] }).text;
+    assert.ok(fx.includes(`"'=HYPERLINK(""x"")"`) && fx.includes("'-5") && fx.includes("'@me"), fx);
+    const fxBack = parseCsv(fx).nodes[0]; assert.deepEqual([fxBack.label, fxBack.data.n, fxBack.data.at], ['=HYPERLINK("x")', '-5', '@me']);
+    // arrows in a loop are not a parent column, and the export says so
+    const lp = boardToCsv({ nodes: [{ id: 'a', label: 'a', shape: 'rect' }, { id: 'b', label: 'b', shape: 'rect' }], edges: [{ from: 'a', to: 'b', op: '->' }, { from: 'b', to: 'a', op: '->' }] });
+    assert.ok(!lp.text.includes('parent') && lp.warnings.some((w) => /loop/.test(w)));
+    // SQL detection is a linear scan: a long run of dashes answers at once
+    const t0 = Date.now(); assert.equal(detectDiagram('-'.repeat(50000) + '\nx'), null); assert.equal(detectDiagram('--' + '-'.repeat(50000) + '\n/* c */ create table t (a int);'), 'sql'); assert.ok(Date.now() - t0 < 1000);
+  }
+  ok('board-md v1: CSV/TSV import by identity column (re-import updates one line, a parent column is a tree) and export; SQL DDL to ER tables and back');
   ok('board-md v1: named views in the front matter (by tag, container, kind or id, with exclusions) round-trip and filter the board');
   ok('board-md v1: Mermaid class, ER, state and sequence diagrams import as board code (members, attributes, start and end states, lifelines and messages) and round-trip');
   // images carry their board
@@ -1861,6 +1967,30 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.match(ex, /collapsed with 1 shape inside/); assert.match(ex, /\+1/);
     }
     ok('board layout: engines (dagre, tree, radial, circle, grid), pinned shapes stay, collapse round-trips, 200 connectors routed around shapes');
+  }
+  {
+    // the minimap: the board and the visible frame fit in the map; a click centres the view there at the same zoom
+    const { minimapGeometry, viewAtMinimap } = await import('../src/renderer/board-minimap.js');
+    const boxes = [{ x: 0, y: 0, w: 100, h: 50 }, { x: 900, y: 450, w: 100, h: 50, container: true }, { x: NaN, y: 0 }];
+    const canvas = { w: 400, h: 300 }, map = { w: 180, h: 120 };
+    const all = minimapGeometry(boxes, { x: 0, y: 0, k: 0.3 }, canvas, map);
+    assert.equal(all.fits, true, 'the whole board on screen');
+    const g = minimapGeometry(boxes, { x: 0, y: 0, k: 1 }, canvas, map);
+    assert.equal(g.fits, false); assert.equal(g.rects.length, 2); assert.equal(g.rects[1].container, true);
+    for (const b of [...g.rects, g.frame]) assert.ok(b.x >= 0 && b.y >= 0 && b.x + b.w <= map.w + 1e-9 && b.y + b.h <= map.h + 1e-9, JSON.stringify(b));
+    // the frame is the canvas at board 0,0 to 400,300
+    assert.ok(Math.abs(g.frame.w / g.frame.h - 400 / 300) < 1e-9);
+    // a click on the far shape's centre puts that board point in the middle of the canvas
+    const c = g.rects[1], v = viewAtMinimap(g, c.x + c.w / 2, c.y + c.h / 2, { x: 0, y: 0, k: 2 }, canvas);
+    assert.equal(v.k, 2); assert.ok(Math.abs(950 * 2 + v.x - 200) < 1e-6 && Math.abs(475 * 2 + v.y - 150) < 1e-6, JSON.stringify(v));
+    // a view far from every shape still shows its frame inside the map
+    const off = minimapGeometry(boxes, { x: 5000, y: 5000, k: 1 }, canvas, map);
+    assert.ok(off.frame.x >= 0 && off.frame.x + off.frame.w <= map.w + 1e-9 && off.frame.y >= 0 && off.frame.y + off.frame.h <= map.h + 1e-9);
+    // a shape far smaller than a map pixel: its marker grows around its centre, so a click there centres the shape
+    const tiny = minimapGeometry([{ x: 0, y: 0, w: 100, h: 100 }, { x: 1e6, y: 0, w: 100, h: 100 }], { x: 0, y: 0, k: 1 }, canvas, map);
+    const tm = tiny.rects[1], tv = viewAtMinimap(tiny, tm.x + tm.w / 2, tm.y + tm.h / 2, { x: 0, y: 0, k: 1 }, canvas);
+    assert.ok(Math.abs(1e6 + 50 + tv.x - 200) < 1, JSON.stringify(tv));
+    ok('board minimap: shapes and the visible frame fit the map, a whole board on screen needs none, a click centres the view there');
   }
   // #109 notes, status and the diff between versions
   {

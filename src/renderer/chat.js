@@ -82,8 +82,23 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const skip = ev.status === 'queued' ? `<button class="chat-link" type="button" data-skip="${esc(ev.id)}">${esc(tr('chat.skip'))}</button>` : '';
     el.innerHTML = `<span class="chat-step-dot" aria-hidden="true"></span><span class="chat-step-line"><span class="sr-only">${esc(tr(STEP[ev.status] || 'chat.step-error'))}: </span>${esc(stepLabel(ev.name, ev.args))}${detail}</span>${open}${skip}${keepTok}`;
   }
+  function planCard(ev, el) {
+    const steps = ev.args?.steps || [];
+    const card = document.createElement('div'); card.className = 'chat-approve chat-plan'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', tr('chat.plan'));
+    card.innerHTML = `<p class="chat-approve-title">${esc(tr('chat.plan'))}</p><ol class="chat-plan-steps">${steps.map((x, i) => `<li><label><input type="checkbox" data-step="${i}" checked> <span>${esc(x.title)}</span></label>${x.detail ? `<p class="chat-approve-why">${esc(x.detail)}</p>` : ''}</li>`).join('')}</ol>
+      <div class="chat-approve-btns"><button class="btn" type="button" data-plan="go">${esc(tr('chat.plan-go'))}</button><button class="btn btn-quiet" type="button" data-plan="no">${esc(tr('chat.deny'))}</button></div>`;
+    el.after(card); card.querySelector('[data-plan="no"]').focus({ preventScroll: false });
+    card.onclick = async (e) => {
+      const b = e.target.closest('[data-plan]'); if (!b) return;
+      const picked = b.dataset.plan === 'go' ? [...card.querySelectorAll('[data-step]')].filter((c) => c.checked).map((c) => Number(c.dataset.step)) : [];
+      card.remove(); input.focus();
+      try { await folio.chat.approve(ev.id, picked.length ? picked : 'deny'); } catch (er) { toast(er.message, { kind: 'error' }); }
+    };
+    scroll.scrollTop = scroll.scrollHeight;
+  }
   function approval(ev) {
     const el = stepEl(ev.id) || (step({ ...ev, status: 'waiting' }), stepEl(ev.id));
+    if (ev.plan) return planCard(ev, el);
     const card = document.createElement('div'); card.className = 'chat-approve'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', tr('chat.approval'));
     const target = [ev.args?.path, ev.args?.from && `${ev.args.from} → ${ev.args.to}`].filter(Boolean).join(', ');
     card.innerHTML = `<p class="chat-approve-title">${esc(ev.reason || '')}</p><p class="chat-approve-target">${esc(target)}</p>${ev.args?.reason ? `<p class="chat-approve-why">${esc(ev.args.reason)}</p>` : ''}
@@ -106,7 +121,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -127,12 +142,12 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     bubble = null; turnActions(); scroll.scrollTop = scroll.scrollHeight;
   }
   function empty() {
-    const ok = ready();
+    const ok = ready(); const planSetup = !!st?.providers?.[st.config.provider]?.plan;
     log.innerHTML = ok ? `<div class="chat-empty"><h2>${esc(tr('chat.empty-title'))}</h2><p>${esc(tr('chat.empty-body'))}</p>
       <ul class="chat-ideas">${['chat.idea-1', 'chat.idea-2', 'chat.idea-3'].map((k) => `<li><button type="button" class="chat-idea" data-idea="${esc(tr(k))}">${esc(tr(k))}</button></li>`).join('')}</ul></div>`
-      : `<div class="chat-empty"><h2>${esc(tr('chat.setup-title'))}</h2><p>${esc(tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
+      : `<div class="chat-empty"><h2>${esc(planSetup ? tr('chat.setup-title-plan') : tr('chat.setup-title'))}</h2><p>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.setup-plan-model') : tr('chat.setup-plan')) : tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.plan-model') : tr('chat.plan-open')) : tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
   }
-  const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.providers[st.config.provider]?.local || st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
+  const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.providers[st.config.provider]?.local || (st.providers[st.config.provider]?.plan && st.plan?.signedIn) || st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
 
   /* ---------- state ---------- */
   function paintLayoutBtn() {
@@ -290,11 +305,40 @@ async function renderLocal(el, { folio, st, confirm, reload }) {
   if (busy && el.isConnected) setTimeout(() => { if (el.isConnected && el.querySelector('[data-cancel]')) reload(); }, 1500); // progress while a download runs
 }
 
+/* ---------- Settings → AI chat: the ChatGPT plan ---------- */
+async function renderPlan(el, { folio, st, reload }) {
+  const c = st.config, p = c.provider, signed = st.plan?.signedIn;
+  el.innerHTML = `<h3>${esc(tr('chat.settings-title'))}</h3><p class="group-note">${esc(tr('chat.settings-note'))}</p><div class="rows">
+    <div class="row"><div class="row-main"><label class="row-title" for="cs-provider">${esc(tr('chat.provider'))}</label></div>
+      <select class="select" id="cs-provider">${Object.entries(st.providers).map(([id, v]) => `<option value="${id}" ${id === p ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
+    <div class="row"><div class="row-main"><span class="row-title">${esc(tr('chatplan.account'))}</span><span class="row-sub" id="cs-plan-sub">${esc(signed ? tr('chatplan.signed-in') : st.plan?.secure ? tr('chatplan.signed-out') : tr('chat.no-keychain'))}</span></div>
+      ${signed ? `<button class="btn" type="button" id="cs-plan-out">${esc(tr('chatplan.sign-out'))}</button>` : `<button class="btn btn-primary" type="button" id="cs-plan-in" ${st.plan?.secure ? '' : 'disabled'}>${esc(tr('chatplan.sign-in'))}</button>`}</div>
+    ${signed ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-model">${esc(tr('chat.model'))}</label><span class="row-sub">${esc(tr('chatplan.model-help'))}</span></div>
+      <input class="input" id="cs-model" list="cs-models" value="${esc(c.models[p])}" autocomplete="off" spellcheck="false" style="width:14rem"><datalist id="cs-models"></datalist></div>` : ''}
+    <div class="row"><div class="row-main"><span class="row-sub" id="cs-status" role="status" aria-live="polite"></span></div>${signed ? `<button class="btn" type="button" id="cs-test">${esc(tr('chat.test'))}</button>` : ''}</div></div>
+    <p class="group-note">${esc(tr('chatplan.terms'))}</p><p class="group-note">${esc(tr('chat.privacy'))}</p>`;
+  const say = (m, bad) => { const s = el.querySelector('#cs-status'); s.textContent = m; s.dataset.bad = String(!!bad); };
+  const guard = async (fn) => { try { await fn(); } catch (e) { say(e.message, true); } };
+  el.querySelector('#cs-provider').onchange = (e) => guard(async () => { await folio.chat.config({ provider: e.target.value }); await reload(); });
+  el.querySelector('#cs-plan-in')?.addEventListener('click', (e) => { // only the person's click starts a sign-in; while it waits the same button cancels it
+    const b = e.currentTarget;
+    if (b.dataset.waiting) { folio.chat.planCancel().catch(() => {}); return; }
+    b.dataset.waiting = '1'; b.textContent = tr('chatplan.cancel'); say(tr('chatplan.waiting'));
+    guard(async () => { try { await folio.chat.planSignIn(); } finally { delete b.dataset.waiting; } await reload(); }).then(() => { if (b.isConnected && !b.dataset.waiting) b.textContent = tr('chatplan.sign-in'); });
+  });
+  el.querySelector('#cs-plan-out')?.addEventListener('click', () => guard(async () => { await folio.chat.planSignOut(); await reload(); }));
+  el.querySelector('#cs-model')?.addEventListener('change', (e) => guard(async () => { await folio.chat.config({ model: e.target.value }); say(tr('chat.saved')); }));
+  el.querySelector('#cs-test')?.addEventListener('click', () => guard(async () => { say(tr('chat.testing')); await folio.chat.test(); say(tr('chat.test-ok')); }));
+  const dl0 = el.querySelector('#cs-models'); // the list belongs to this panel: a slow answer after a provider switch is dropped
+  if (signed) folio.chat.planModels().then((list) => { const dl = el.querySelector('#cs-models'); if (dl && dl === dl0 && dl.isConnected) dl.innerHTML = list.map((m) => `<option value="${esc(m)}">`).join(''); }, (e) => say(e.message, true));
+}
+
 /* ---------- Settings → AI chat ---------- */
 export async function renderSettings(el, { folio, toast, confirm }) {
   const load = async () => {
     const st = await folio.chat.state(); const c = st.config; const p = c.provider; const prov = st.providers[p]; const key = st.keys[p];
     if (prov.local) return renderLocal(el, { folio, st, confirm, reload: load });
+    if (prov.plan) return renderPlan(el, { folio, st, reload: load });
     el.innerHTML = `<h3>${esc(tr('chat.settings-title'))}</h3><p class="group-note">${esc(tr('chat.settings-note'))}</p><div class="rows">
       <div class="row"><div class="row-main"><label class="row-title" for="cs-provider">${esc(tr('chat.provider'))}</label></div>
         <select class="select" id="cs-provider">${Object.entries(st.providers).map(([id, v]) => `<option value="${id}" ${id === p ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
