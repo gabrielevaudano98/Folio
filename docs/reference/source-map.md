@@ -41,6 +41,9 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `matting-worker.js` | main | The background removal engine (utilityProcess): ONNX Runtime Web (WASM) running U2-Netp; receives numbers, returns numbers. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `gif.js` | core | Animated GIF writer with no dependencies (a 256-colour palette per frame, LZW, per-frame delay); used by Export → Animated GIF for slides. |
+| `export-path.js` | core | Where an export may be written: only the save-dialog path, only with the export's own file type (a missing extension is added unless that file exists; any other is refused). Used by every export handler. |
+| `video-export.js` | core (injected Electron) | Slides → Export → Video: starts the hidden video window, hands it the deck, takes a snapshot of that window when asked, writes the pieces it streams into a hidden temporary file next to the target (exclusive, bounded chunks, deleted on cancel or failure) and returns its path. Only that page's `video:*` IPC is accepted; a session of its own, no network, an idle watchdog and cancel. The frames are drawn and encoded in the window's process, not here. |
+| `video-preload.cjs` | bridge | The video window's only door: `window.folioVideo` (`job`, `capture`, `progress`, `write`, `done`, `fail`). |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
 | `importers.js` | core | Other apps' exports as pages, read locally: OPML (WorkFlowy), Evernote .enex, Notion Markdown zip (ids dropped, links to [[wiki links]]). |
 | `background.js` | core | Reminders while the window is closed: optional Keep running (tray icon) and Start at sign-in. |
@@ -179,6 +182,11 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-anim-pane.js` | surface | The Animations pane. |
 | `slides-merge.js` | surface helper | Merge shapes (union, intersect, subtract) with polygon-clipping. |
 | `slides-present.js` | surface | The slide show: build steps, transitions, Morph. |
+| `slides-targets.js` | surface helper | Which elements of a rendered slide an animation moves (`targetsOf`, `fragmentsIn`, `enteringIds`). It queries the rendered slide's DOM and is kept small so the live show, the engine and the video window share it without the Markdown engine. |
+| `slides-video-timeline.js` | core | The timetable of a deck as video, with no DOM: slide lengths (advance, narration, builds), transitions, which frames can reuse the last picture, output size and bitrate. Unit tested. |
+| `slides-video.js` | surface | Export → Video: the resolution sheet and progress with Cancel, what the deck sends (slides' timing, builds, narration clips), the MP4 support probe. Loaded only when a video is exported. |
+| `video-render.js` | surface (own window) | The video window's page: lays the deck out once, sets every paused animation to the clock of frame n, asks for a snapshot, encodes with WebCodecs and muxes MP4 or WebM through mediabunny, streaming the file in pieces to the main process, which writes it (the page never touches the disk). Bundled alone (about 290 KB, never loaded by the app window). |
+| `video-render.html` | page | The video window's page, strict CSP (no network, no inline scripts), copied into `dist/renderer/`. |
 | `slides-presenter.js` | surface | Presenter view and audience window; pen, laser, Q&A, timer. |
 | `slides-handouts.js` | surface helper | Handouts and notes pages as one HTML document for PDF. |
 | `slides-pptx.js` | surface helper | PowerPoint export at 1:1 (measures the rendered slide, pptxgenjs). |
