@@ -1093,15 +1093,15 @@ export function mountBoard(host, ctx) {
     commit();
   }
   function layoutAll(dir, engine) { if (run([{ op: 'layout', dir, ...(engine ? { engine } : {}) }])) fit(); }
-  // ELK is loaded on first use. A gesture under way finishes first, and code-pane text not yet handed over goes in; the
-  // board is then laid out only if it is the one shown, unchanged, when the layout was asked for
+  // ELK is loaded on first use. One guard when it is ready: the same document is active and its text (code-pane typing
+  // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
+  // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
   function layoutElk(dir) {
-    const tab = tabKey, at = model;
+    const key = ctx.docKey?.(), docText = () => ctx.docText?.() ?? text, before = docText();
     const go = () => {
       if (drag) { setTimeout(go, 100); return; }
-      ctx.flushCode?.(); if (tab === tabKey) flushPending(); // a label or field being edited is committed first
-      if (tab !== tabKey) return;
-      if (at !== model) { ctx.toast(tr('board.layout-stale')); return; }
+      if (ctx.docKey?.() === key) flushPending();
+      if (ctx.docKey?.() !== key || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
       layoutAll(dir, 'elk');
     };
     loadEngine('elk').then(go, (e) => ctx.toast(e.message, { kind: 'error' }));
