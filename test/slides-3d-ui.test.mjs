@@ -10,7 +10,7 @@ import { cubeGlb, cubeGltfExternal } from './glb-fixture.mjs';
 
 console.log('\nslides: insert a 3D model');
 const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click();1`;
-const deck = '---\nmarp: true\n---\n\n# Model\n\nText.\n';
+const deck = '---\nmarp: true\n---\n\n# Model\n\nText.\n\n---\n\n# Two\n';
 const w = workspace('model', 47694); fs.writeFileSync(path.join(w.ws, 'Model.slides.md'), deck);
 const glb = path.join(w.tmp, 'Cube.glb'); fs.writeFileSync(glb, cubeGlb());
 const open = { js: "document.querySelector('[data-file=\"Model.slides.md\"]').click();1", wait: 2200 };
@@ -28,10 +28,15 @@ const r1 = await runApp(w, [
   log("document.querySelector('.sl-frame .sl-model')?.dataset.orbit || null", 100),
   { js: "window.__folioRun('export-pptx');1", wait: 7000 },
   { js: "window.__folioRun('export-png');1", wait: 6000 },
+  // presenting: the viewer is draggable, a click on it does not change slide, Reset view returns to the saved view
+  { js: "window.__folioRun('present');1", wait: 3500 },
+  log("(() => { const m = document.querySelector('.presenter .sl-model'); return [m?.classList.contains('is-live'), m?.classList.contains('is-interactive'), !!m?.querySelector('[data-mv=reset]'), document.querySelector('.pr-bar').textContent]; })()", 100),
+  { js: "(() => { const m = document.querySelector('.presenter .sl-model'); m.__model.setOrbit({ az: -50, el: 5, dist: 2 }); const c = m.querySelector('canvas'); c.dispatchEvent(new MouseEvent('click', { bubbles: true })); c.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 100 })); return 1; })()", wait: 400 },
+  log("(() => { const m = document.querySelector('.presenter .sl-model'); const before = m.__model.getOrbit(); m.querySelector('[data-mv=reset]').click(); const after = m.__model.getOrbit(); return [document.querySelector('.pr-bar').textContent, before.az.toFixed(0), after.az.toFixed(0), after.el.toFixed(0), after.dist.toFixed(1)]; })()", 300),
   errors,
 ], { FOLIO_PICK_MODEL: glb, FOLIO_SOFT_GL: '1' });
 
-const [state, orbiting, orbitAttr, errs] = r1.js;
+const [state, orbiting, orbitAttr, shown, presented, errs] = r1.js;
 assert.deepEqual(errs, [], r1.log.slice(-3000));
 const text = w.read('Model.slides.md');
 const m = text.match(/^::: model #model-1 src=(\.asset\/[0-9a-f]{8}-Cube\.glb) poster=(\.asset\/[0-9a-f]{8}-Cube-view\.png) x=\d+ y=\d+ w=640 h=420 orbit=100,30,1 :::$/m);
@@ -53,6 +58,8 @@ if (webgl) {
   console.log('  ✓ a PNG poster of the default view is written to .asset when the model is inserted, and another for the saved view');
   assert.deepEqual(state, [true, false, ''], 'the viewer draws the model on the slide'); assert.equal(orbiting, true); assert.equal(orbitAttr, '100,30,1');
   console.log('  ✓ the live viewer shows over the poster; double-click opens "Use this view / Reset view"');
+  assert.deepEqual(shown, [true, true, true, '1 / 2']); assert.deepEqual(presented, ['1 / 2', '-50', '100', '30', '1.0']);
+  console.log('  ✓ presenting: drag and wheel belong to the model, a click does not change slide, Reset view returns to the saved view');
 } else console.log('  - WebGL is not available here: ' + JSON.stringify(state));
 
 const pptx = await JSZip.loadAsync(fs.readFileSync(path.join(w.out, 'Model.pptx')));

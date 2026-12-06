@@ -306,7 +306,8 @@ Optional label
 - Text effects and columns (boxes and shape labels): the same `outline=`, `glow=`, `text-shadow=` and `gradient=` keys on the opener apply to the whole text (WordArt), and `columns=2..6 gap=px` (default gap 32) flows the text into columns. PowerPoint export carries each one natively: run colour and size, `<a:ln>` outline, glow, outer shadow and gradient fill on the runs, and `numCol`/`spcCol` columns on the text body.
 - Lines and connectors: `::: line #id x=100 y=100 w=300 h=0 head=arrow :::` draws from (x, y) to (x+w, y+h); `w` and `h` may be negative. `from=` and `to=` attach an end to another object by id, optionally with a side (`from=a.right to=b.left`); without a side Folio picks the facing sides, and the line follows when the objects move. Options: `head=arrow`, `tail=arrow`, `stroke=#111`, `width=3`, `dash=true`, `route=elbow`.
 - Icons: `::: icon #id name=rocket x= y= w= h= color=#111 weight=2 :::` (any [Lucide](https://lucide.dev) icon name).
-- Video and audio: `::: media #id src=assets/clip.mp4 x= y= w= h= poster=assets/still.jpg loop=true muted=true :::`.
+- Video and audio: `::: media #id src=assets/clip.mp4 x= y= w= h= poster=assets/still.jpg loop=true muted=true :::`. Insert → Screen recording saves a WebM into `.asset/` and writes this line with `poster=` set to its first frame; Insert → Screenshot is an ordinary picture.
+- 3D models: `::: model #id src=.asset/1a2b3c4d-robot.glb poster=.asset/5e6f7a8b-robot-poster.png orbit=30,15,1 autorotate=true alt="A small robot" x= y= w= h= :::` (see [3D models](#3d-models)).
 - Diagrams (SmartArt): `::: smartart #id type=process x= y= w= h= fill=#0a5c36` with a Markdown list as the body; indented items are sub-items (children in a hierarchy, details elsewhere). Types: `process`, `chevron`, `cycle`, `timeline` (items like `2026: Launch`), `hierarchy`, `pyramid`, `funnel`, `matrix`, `venn`, `list`, `stack`. Screen readers get the list.
 - Tables, charts, equations and code are boxes with a Markdown table, a ` ```chart ` block, `$$ … $$` or a code block inside.
 - Format attributes (any placed object): `fill=#f2f2f2`, `fill=none`, `fill=linear(#111,#888,90)` (angle in degrees, as in CSS), `fill=radial(#fff,#ccc)`; `stroke=#333 border=2 dash=true` (boxes, shapes, pictures, free shapes); `shadow=soft|medium|hard|glow`; `opacity=0.6`; `flip=h|v|hv`.
@@ -318,6 +319,21 @@ Optional label
 - Place as free box (Arrange menu, or right-click a block of the slide text; with nothing picked the Arrange menu lists the slide's blocks): any block of the slide text, in a layout placeholder too, a code block included; the block's lines move unchanged into a new `::: box #box-N x= y= w= h=` at the end of the slide, sized and positioned where the block was drawn (`align=` is added when the text was centred, right-aligned or justified). Nothing else in the slide changes. The slide's line endings are kept (CRLF stays CRLF). A block that shares its lines with a placed object, or with an unterminated comment, is not moved.
 - Rulers and guides are view state: guides dragged out of the rulers (or added with Enter on a ruler, moved with the arrow keys, removed with Delete) snap objects while they move, are kept per open deck for the session, and are never written to the file.
 - Marp shows boxes as ordinary content in reading order, without positioning.
+
+### 3D models
+
+`::: model` places a glTF model on a slide. It is a self-closing object like `::: media`; every edit rewrites only its own line.
+
+| Attribute | Meaning |
+|---|---|
+| `src` | A `.glb`, or a `.gltf` with its data inside (`data:` addresses), copied into the note's `.asset/` folder. A `.gltf` that points at other files (a `.bin`, textures, a web address) and compressed models (Draco, Meshopt, KTX2) are refused when inserted. |
+| `poster` | A PNG of the saved view, in `.asset/`. PowerPoint, PDF, PNG and GIF export, thumbnails and any computer without WebGL show this picture. Without it the object draws a neutral box with the file name. |
+| `orbit=az,el,dist` | The saved camera: `az` degrees around the model (0 looks at its front), `el` degrees above the horizon (-89 to 89), `dist` as a multiple of the distance that frames the whole model (1 = framed, 0.5 = twice as close). Missing or malformed means `30,15,1`. |
+| `autorotate=true` | Turns slowly while presenting until the viewer drags; never when the system asks for less motion. |
+| `alt` | Description for screen readers; the file name is the default. |
+| `x y w h rotate z opacity lock link` | As for every placed object. |
+
+Folio writes `orbit=` and a new `poster=` when the person chooses *Use this view* (double-click the model, or Enter); the poster is drawn at twice the box size (at most 1920 px on the long side) with a transparent background. While editing or presenting the model is drawn live and can be turned with the mouse (wheel to zoom, Reset view); nothing is loaded from outside the note's `.asset/` folder.
 
 ## board-md
 
