@@ -26,7 +26,8 @@ export function boardLegend(model) {
     const tag = sharedTag(g);
     return { label: tag ? `#${tag}` : g[0].shape, ...nlook(g[0]), count: g.length, ids: g.map((n) => n.id) };
   });
-  const elook = (e) => { const s = effectiveStyle(model, e); return { stroke: s.stroke || null, line: e.line || 'solid', start: e.start || null, end: e.end || null }; };
+  // a line set by style (its own or a rule by tag) wins over the operator's
+  const elook = (e) => { const s = effectiveStyle(model, e); return { stroke: s.stroke || null, line: s.line || s.dashed ? lineOf(s) : e.line || 'solid', start: e.start || null, end: e.end || null }; };
   const connectors = groups(model.edges, (e) => JSON.stringify(elook(e))).map((g) => {
     const tag = sharedTag(g), lab = g[0].label && g.every((e) => e.label === g[0].label) ? g[0].label : null;
     return { label: tag ? `#${tag}` : lab || g[0].op || '->', op: g[0].op || null, ...elook(g[0]), count: g.length };

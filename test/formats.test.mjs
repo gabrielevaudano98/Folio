@@ -2056,6 +2056,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual(L.shapes.map((s) => [s.label, s.shape, s.fill, s.count]), [['#svc', 'rect', '#dbeafe', 2], ['#store', 'cylinder', null, 2], ['rect', 'rect', '#fee2e2', 1]], JSON.stringify(L.shapes));
       assert.deepEqual(L.connectors.map((c) => [c.label, c.line, c.count]), [['reads', 'solid', 2], ['-->', 'dashed', 1]], JSON.stringify(L.connectors));
       assert.deepEqual(boardLegend(loadBoard('```board\na: rect\nb: rect\n```\n').model), { shapes: [], connectors: [] }, 'one look: no legend');
+      const er = boardLegend(loadBoard('```board\na: rect\nb: rect\nc: rect\na -> b #async\nb -> c\n```\n\n<!-- board-view\n#async {line: dashed}\n-->\n').model).connectors;
+      assert.deepEqual(er.map((c) => [c.label, c.line]), [['#async', 'dashed'], ['->', 'solid']], 'a rule by tag that dashes connectors is its own look: ' + JSON.stringify(er));
       assert.equal(edit(lsrc, []), lsrc, 'the legend is derived: opening the board writes nothing');
     }
     // a group moves with what is in it under another engine
