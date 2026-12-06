@@ -2060,6 +2060,23 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual(er.map((c) => [c.label, c.line]), [['#async', 'dashed'], ['->', 'solid']], 'a rule by tag that dashes connectors is its own look: ' + JSON.stringify(er));
       assert.equal(edit(lsrc, []), lsrc, 'the legend is derived: opening the board writes nothing');
     }
+    // BPMN: task, events and gateways are kinds of their own, in the library, drawn with their markers, labelled below
+    // the small ones, round-tripping through the file and through draw.io
+    {
+      const { SHAPES, LIBRARY, shapeSvg, labelBox, defaultSize } = await import('../src/renderer/board-core.js');
+      const { boardToDrawio, readDrawio } = await import('../src/renderer/board-interop.js');
+      const kinds = ['task', 'event-start', 'event-intermediate', 'event-end', 'gateway', 'gateway-parallel', 'gateway-inclusive'];
+      assert.ok(kinds.every((k) => SHAPES.includes(k)) && LIBRARY.find(([s]) => s === 'BPMN')[1].map(([k]) => k).join() === [...kinds, 'document', 'cylinder', 'note', 'swimlane'].join());
+      const svg = (k) => { const [w, h] = defaultSize(k); return shapeSvg({ shape: k, w, h, style: {}, body: [] }); };
+      assert.equal((svg('event-intermediate').match(/<circle/g) || []).length, 2); assert.match(svg('event-end'), /stroke-width:3\.5/);
+      assert.match(svg('gateway'), /M\S+ L\S+ M/); assert.match(svg('gateway-parallel'), / V\S+ M\S+ H/); assert.match(svg('gateway-inclusive'), /<circle/);
+      for (const k of kinds.slice(1)) assert.ok(labelBox({ shape: k, w: 40, h: 40, body: [] }).y >= 40, `${k}: label below`);
+      const bsrc = '```board\ns: event-start "Order in"\nt: task "Check stock"\ng: gateway "In stock?"\np: gateway-parallel\ni: event-intermediate "Wait"\ne: event-end "Done"\ns -> t\nt -> g\ng -> p "yes"\np -> i\ni -> e\n```\n';
+      assert.equal(edit(bsrc, []), bsrc, 'BPMN kinds parse and write back unchanged');
+      const bm = loadBoard(edit(bsrc, [{ op: 'layout' }])).model;
+      const back = await readDrawio(boardToDrawio(bm).text);
+      assert.deepEqual(back.nodes.map((n) => n.shape).sort(), ['event-end', 'event-intermediate', 'event-start', 'gateway', 'gateway-parallel', 'task'], 'draw.io out and back keeps the BPMN kinds');
+    }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
     const gg = grp.find((n) => n.id === 'g');
