@@ -272,6 +272,15 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   const back = JSON.parse((await run('export_board', { path: 'canvas.board.md', format: 'canvas' })).text);
   assert.deepEqual(back.nodes.map((n) => [n.id, n.type, n.x, n.y, n.width, n.height]), [['x', 'text', 10, 20, 180, 60], ['y', 'file', 300, 20, 180, 60]]);
   assert.deepEqual(back.edges, [{ id: 'e', fromNode: 'x', toNode: 'y', fromSide: 'right', toSide: 'left' }]);
+  // CSV: re-imported by its id column without duplicates; SQL DDL detected and written back
+  const csv = 'id,name,parent,team\nceo,Ada,,Board\ncto,Bob,ceo,Tech\n';
+  await run('import_diagram', { path: 'org.board.md', source: csv, format: 'csv', mode: 'new' });
+  await run('import_diagram', { path: 'org.board.md', source: csv.replace('Tech', 'Ops') + 'dev,Cy,cto,Ops\n', format: 'csv', mode: 'merge' });
+  const org = await run('get_board', { path: 'org.board.md' });
+  assert.deepEqual(org.shapes.map((s) => s.id).sort(), ['ceo', 'cto', 'dev']);
+  assert.deepEqual((await run('export_board', { path: 'org.board.md', format: 'csv' })).text.split('\n').sort(), ['', 'ceo,Ada,rect,,,,Board', 'cto,Bob,rect,,ceo,,Ops', 'dev,Cy,rect,,cto,,Ops', 'id,label,kind,in,parent,tags,team']);
+  await run('import_diagram', { path: 'er.board.md', source: 'CREATE TABLE a (id int PRIMARY KEY);\nCREATE TABLE b (id int, a_id int REFERENCES a(id));\n', mode: 'new' });
+  assert.match((await run('export_board', { path: 'er.board.md', format: 'sql' })).text, /CREATE TABLE b \([\s\S]*FOREIGN KEY \(a_id\) REFERENCES a \(id\)/);
   // draw.io and Excalidraw: detected, imported with places kept, exported (also as a .drawio.svg) and read back
   const dx = (await run('export_board', { path: 'canvas.board.md', format: 'drawio' })).text;
   await run('import_diagram', { path: 'dx.board.md', source: dx, mode: 'new' });
