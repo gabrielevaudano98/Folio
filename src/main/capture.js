@@ -3,7 +3,6 @@
 // arms ONE grant for that one source, for a few seconds. The display-media handler in main.js asks `take()`: it answers with the armed
 // source once and forgets it, and every other request (no pick, a second request, a late one, another window of the app) is refused,
 // exactly as before. The meeting recorder's loopback path in main.js is separate and untouched.
-import crypto from 'node:crypto';
 import { t } from '../renderer/i18n.js';
 
 export const ARM_MS = 15000;        // how long a pick stays valid for the request that follows it
@@ -53,7 +52,8 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
   /** the person picked `id` in the picker: the next display-media request (one) may have exactly that source */
   function arm(id) {
     if (!known(id)) throw new Error(t('capture.pick-again'));
-    armed = { id, until: now() + ARM_MS, token: crypto.randomBytes(8).toString('hex') };
+    if (fake) return { fake }; // tests: the recorder draws a canvas instead of asking for the screen, so nothing is armed
+    armed = { id, until: now() + ARM_MS };
     return { fake };
   }
   const live = () => armed && armed.until > now();

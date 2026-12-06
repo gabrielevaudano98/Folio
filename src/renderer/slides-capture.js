@@ -63,6 +63,7 @@ export function pickSource(capture, { mode }) {
     groups.addEventListener('click', (e) => { const b = e.target.closest('.cap-tile'); if (b) choose(b.dataset.id, true); });
     groups.addEventListener('dblclick', (e) => { const b = e.target.closest('.cap-tile'); if (b) { choose(b.dataset.id); go.click(); } });
     d.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); return finish(null); }
       const b = e.target.closest?.('.cap-tile');
       if (b && ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
         e.preventDefault(); const all = tiles(); const i = all.indexOf(b);
