@@ -30,9 +30,11 @@ export const LIBRARY = [
   ]],
   // BPMN 2.0: flow objects as their own kinds; a sequence flow is ->, a message flow ..>, an association ..
   ['BPMN', [
-    ['task', 'Task'], ['event-start', 'Start event'], ['event-intermediate', 'Intermediate event'], ['event-end', 'End event'],
-    ['gateway', 'Exclusive gateway'], ['gateway-parallel', 'Parallel gateway'], ['gateway-inclusive', 'Inclusive gateway'],
-    ['document', 'Data object'], ['cylinder', 'Data store'], ['note', 'Annotation'], ['swimlane', 'Swimlane'],
+    // a third item is the name's i18n key (the surface shows it translated; the English name is the fallback)
+    ['task', 'Task', 'board.bpmn-task'], ['event-start', 'Start event', 'board.bpmn-event-start'], ['event-intermediate', 'Intermediate event', 'board.bpmn-event-intermediate'],
+    ['event-end', 'End event', 'board.bpmn-event-end'], ['gateway', 'Exclusive gateway', 'board.bpmn-gateway'], ['gateway-parallel', 'Parallel gateway', 'board.bpmn-gateway-parallel'],
+    ['gateway-inclusive', 'Inclusive gateway', 'board.bpmn-gateway-inclusive'], ['document', 'Data object', 'board.bpmn-data-object'], ['cylinder', 'Data store', 'board.bpmn-data-store'],
+    ['note', 'Annotation', 'board.bpmn-annotation'], ['swimlane', 'Swimlane'],
   ]],
   ['Entity relation', [['table', 'Entity'], ['diamond', 'Relationship'], ['ellipse', 'Attribute']]],
   ['Architecture', [
@@ -273,8 +275,9 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
 /* ---------- geometry ---------- */
 export function ports(n) {
   const cx = n.x + n.w / 2, cy = n.y + n.h / 2;
-  const h = n.shape === 'actor' ? n.h : n.h;
-  return { top: [cx, n.y], right: [n.x + n.w, cy], bottom: [cx, n.y + h], left: [n.x, cy] };
+  // a BPMN event is a circle in the middle of its box: its ports are on the circle, whatever the box's proportions
+  if (n.shape?.startsWith('event-')) { const r = Math.min(n.w, n.h) / 2; return { top: [cx, cy - r], right: [cx + r, cy], bottom: [cx, cy + r], left: [cx - r, cy] }; }
+  return { top: [cx, n.y], right: [n.x + n.w, cy], bottom: [cx, n.y + n.h], left: [n.x, cy] };
 }
 function pickPorts(a, b, e) {
   const pa = ports(a), pb = ports(b);

@@ -2072,6 +2072,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.match(svg('gateway'), /M\S+ L\S+ M/); assert.match(svg('gateway-parallel'), / V\S+ M\S+ H/); assert.match(svg('gateway-inclusive'), /<circle/);
       for (const k of kinds.slice(1)) assert.ok(labelBox({ shape: k, w: 40, h: 40, body: [] }).y >= 40, `${k}: label below`);
       assert.equal(LIBRARY.find(([s]) => s === 'Containers')[1].find(([k]) => k === 'swimlane')[1], 'Swimlane');
+      // the BPMN names are translated: each carries a key that both locales have
+      const en = (await import('../src/renderer/locales/en.js')).default, it = (await import('../src/renderer/locales/it.js')).default;
+      for (const [, , key] of LIBRARY.find(([s]) => s === 'BPMN')[1]) if (key) assert.ok(en[key] && it[key], key);
+      // an event's ports are on its circle, also in a box wider than tall
+      const { ports } = await import('../src/renderer/board-core.js');
+      assert.deepEqual(ports({ shape: 'event-start', x: 0, y: 0, w: 120, h: 40 }).right, [80, 20]);
       // a label below is checked against the canvas, not the shape's own fill, and does not count as overflowing
       const { boardIssues } = await import('../src/renderer/board-lint.js');
       const ld = parseBoardDoc('```board\ne: event-end "A rather long caption under it"\nf: rect\ne -> f\n```\n\n<!-- board-view\ne {fill: #111111}\n-->\n');
