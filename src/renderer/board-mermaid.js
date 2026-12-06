@@ -159,7 +159,7 @@ export function parseMermaid(text) {
 export function mermaidToModel(parsed) {
   const nodes = parsed.nodes.map((n) => ({ id: n.id, kind: n.shape, shape: n.shape, label: n.label, parent: n.parent, tags: [], data: {}, body: n.body || [], x: null, y: null, w: 0, h: 0, sized: false, auto: true, style: {}, locked: false, codeStyle: {}, src: { code: null, view: null } }));
   let k = 0;
-  const edges = parsed.edges.map((e) => { const kind = ARROWS[e.op]; return { key: `#mm${++k}`, id: null, from: e.from, fromPort: null, to: e.to, toPort: null, op: e.op, label: e.label || '', tags: [], data: {}, line: kind.line, start: kind.start || null, end: e.end || kind.end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } }; });
+  const edges = parsed.edges.map((e) => { const kind = ARROWS[e.op]; return { key: `#mm${++k}`, id: null, from: e.from, fromPort: null, to: e.to, toPort: null, op: e.op, label: e.label || '', tags: [], data: {}, line: kind.line, start: e.start || kind.start || null, end: e.end || kind.end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } }; });
   return { nodes, edges };
 }
 

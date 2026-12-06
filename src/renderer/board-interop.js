@@ -113,6 +113,9 @@ export function htmlText(s) {
 }
 const SIDE_OF = (x, y) => (x === '0' ? 'left' : x === '1' ? 'right' : y === '0' ? 'top' : y === '1' ? 'bottom' : null);
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
+/** the crow's-foot ends, both ways: board end name ⇄ draw.io arrow name */
+const ER_OUT = { one: 'ERone', onlyOne: 'ERmandOne', zeroOne: 'ERzeroToOne', many: 'ERmany', oneMany: 'ERoneToMany', zeroMany: 'ERzeroToMany' };
+const ER_IN = Object.fromEntries(Object.entries(ER_OUT).map(([k, v]) => [v, k]));
 
 /** base64 of raw-deflated, URI-encoded XML (how draw.io compresses a page) back to the XML */
 // a compressed page is read up to this many bytes: a few kilobytes of deflate can expand to gigabytes
@@ -214,15 +217,18 @@ function parseDrawioModel(gm, report) {
     const st = drawioStyle(c.style);
     const dashed = st.dashed === '1';
     const endA = st.endArrow ?? 'classic', startA = st.startArrow ?? 'none';
-    let op;
+    let op, er = null;
+    // a crow's-foot end on either side: a plain line with the board's ER ends (another head beside it, an arrow)
+    if (ER_IN[endA] || ER_IN[startA]) { op = dashed ? '..' : '--'; er = {}; for (const [k, h] of [['start', startA], ['end', endA]]) if (h !== 'none') er[k] = ER_IN[h] || 'arrow'; }
     // a diamond start is aggregation or composition; a board connector of that kind has no end head, so one is reported
-    if (/^diamond/.test(startA)) { op = st.startFill === '0' ? 'o--' : '*--'; if (endA !== 'none') report.push({ line: 0, text: c.id, reason: 'the end arrow of an aggregation or composition is not imported' }); }
+    else if (/^diamond/.test(startA)) { op = st.startFill === '0' ? 'o--' : '*--'; if (endA !== 'none') report.push({ line: 0, text: c.id, reason: 'the end arrow of an aggregation or composition is not imported' }); }
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
     else op = opFor({ line: dashed ? 'dashed' : 'solid', start: startA !== 'none' && endA !== 'none', end: endA !== 'none' });
     let a = from, b = to, fp = SIDE_OF(st.exitX, st.exitY), tp = SIDE_OF(st.entryX, st.entryY);
-    if (startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
+    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
+    if (er) Object.assign(out, er);
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;
@@ -269,7 +275,7 @@ export function boardToDrawio(model) {
   m.edges.forEach((e, i) => {
     const s = [];
     if (e.style?.route === 'orthogonal') s.push('edgeStyle=orthogonalEdgeStyle'); else if (e.style?.route === 'curved') s.push('curved=1');
-    const head = (h, side) => (h === 'triangle' ? `${side}Arrow=block;${side}Fill=0` : h === 'diamond' ? `${side}Arrow=diamondThin;${side}Fill=1` : h === 'diamondOpen' ? `${side}Arrow=diamondThin;${side}Fill=0` : h === 'open' ? `${side}Arrow=open` : h ? `${side}Arrow=classic` : `${side}Arrow=none`);
+    const head = (h, side) => (h === 'triangle' ? `${side}Arrow=block;${side}Fill=0` : h === 'diamond' ? `${side}Arrow=diamondThin;${side}Fill=1` : h === 'diamondOpen' ? `${side}Arrow=diamondThin;${side}Fill=0` : h === 'open' ? `${side}Arrow=open` : ER_OUT[h] ? `${side}Arrow=${ER_OUT[h]};${side}Fill=0` : h ? `${side}Arrow=classic` : `${side}Arrow=none`);
     s.push(head(e.end, 'end'));
     if (e.start) s.push(head(e.start, 'start'));
     if (e.line === 'dashed' || e.line === 'dotted') s.push('dashed=1');

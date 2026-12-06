@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -25,7 +25,8 @@ const GRID = 10;
 const snap = (v) => Math.round(v / GRID) * GRID;
 const FILLS = ['', '#ffffff', '#f2f2f2', '#e3e3e3', '#cfcfcf', '#a8a8a8', '#6e6e6e', '#3a3a3a', '#1c1c1c'];
 const STROKES = ['', '#1c1c1c', '#5c5c5c', '#9a9a9a', '#d0d0d0', '#ffffff'];
-const MARKERS = [['', tl('board', 'None')], ['arrow', tl('board', 'Arrow')], ['open', tl('board', 'Open arrow')], ['triangle', tl('board', 'Hollow triangle')], ['diamond', tl('board', 'Filled diamond')], ['diamondOpen', tl('board', 'Hollow diamond')], ['circle', tl('board', 'Circle')]];
+const MARKER_NAMES = { arrow: tl('board', 'Arrow'), open: tl('board', 'Open arrow'), triangle: tl('board', 'Hollow triangle'), diamond: tl('board', 'Filled diamond'), diamondOpen: tl('board', 'Hollow diamond'), circle: tl('board', 'Circle'), one: tl('board', 'One'), onlyOne: tl('board', 'Only one'), zeroOne: tl('board', 'Zero or one'), many: tl('board', 'Many'), oneMany: tl('board', 'One or many'), zeroMany: tl('board', 'Zero or many') };
+const MARKERS = [['', tl('board', 'None')], ...MARKER_LIST.map((k) => [k, MARKER_NAMES[k]])];
 const HISTORY = 200;
 
 let measureCtx, boards = 0;
