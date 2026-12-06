@@ -2077,6 +2077,9 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const ld = parseBoardDoc('```board\ne: event-end "A rather long caption under it"\nf: rect\ne -> f\n```\n\n<!-- board-view\ne {fill: #111111}\n-->\n');
       const codes = boardIssues(ld, boardModel(ld)).filter((x) => (x.ids || [x.id]).includes('e')).map((x) => x.code);
       assert.ok(!codes.includes('low-contrast-text') && !codes.includes('label-overflow'), JSON.stringify(codes));
+      // an export reserves room for a label below at its size
+      const vh = (size) => Number(/viewBox="[-\d.]+ [-\d.]+ [\d.]+ ([\d.]+)"/.exec(renderBoardSvg(loadBoard(`\`\`\`board\ne: event-end "Done here"\n\`\`\`\n\n<!-- board-view\ne @0,0 {size: ${size}}\n-->\n`).model))[1]);
+      assert.ok(vh(80) >= vh(13) + 80, `a big caption below fits the export: ${vh(13)} → ${vh(80)}`);
       const bsrc = '```board\ns: event-start "Order in"\nt: task "Check stock"\ng: gateway "In stock?"\np: gateway-parallel\no: gateway-inclusive "Any"\ni: event-intermediate "Wait"\ne: event-end "Done"\ns -> t\nt -> g\ng -> p "yes"\np -> o\no -> i\ni -> e\n```\n';
       assert.equal(edit(bsrc, []), bsrc, 'BPMN kinds parse and write back unchanged');
       const bm = loadBoard(edit(bsrc, [{ op: 'layout' }])).model;

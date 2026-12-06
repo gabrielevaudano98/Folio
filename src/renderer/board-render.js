@@ -164,6 +164,14 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
   for (const n of nodes) {
     if (!n.label || n.x == null || ['class', 'interface', 'table'].includes(n.shape)) continue;
     const s = effectiveStyle(m, n), fs = Number(s.size) || 13;
+    // a label below the shape (LABEL_BELOW): its lines at its size, under the shape, as labelBox places them
+    if (LABEL_BELOW.has(n.shape)) {
+      if (['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id) continue;
+      const lb = labelBox(n), lines = wrapText(n.label, Math.max(20, lb.w), fs, !!s.bold, measure);
+      const w2 = Math.max(...lines.map((l) => measure(l, fs, !!s.bold))) / 2, cx = n.x + n.w / 2;
+      grow(cx - w2, n.y, cx + w2, n.y + lb.y + lines.length * fs * 1.3);
+      continue;
+    }
     const wide = Math.max(...wrapText(n.label, Math.max(20, n.w - 12), fs, !!s.bold, measure).map((l) => measure(l, fs, !!s.bold)));
     if (wide > n.w) grow(n.x + n.w / 2 - wide / 2, n.y, n.x + n.w / 2 + wide / 2, n.y + n.h);
   }
