@@ -106,10 +106,12 @@ function flushSettingsSync() {
   try { fss.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true }); writeAtomicSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2), { mode: 0o600 }); writeBridge(); }
   catch (e) { console.error('[folio] settings not saved:', e.message); }
 }
+const bridgeText = () => JSON.stringify({ port: mcpServerPort, token: settings.token, workspace: settings.workspace, allowWrite: settings.allowWrite, pid: process.pid }, null, 2);
 function writeBridge() {
-  const b = { port: mcpServerPort, token: settings.token, workspace: settings.workspace, allowWrite: settings.allowWrite, pid: process.pid };
-  try { writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch {} // owner-only: it holds the token (an older, wider file is replaced with 0600)
+  try { writeAtomicSync(BRIDGE_FILE(), bridgeText(), { mode: 0o600 }); } catch {} // owner-only: it holds the token (an older, wider file is replaced with 0600)
 }
+/** the bridge at once (not after the batched settings save): the stdio relay reads the AI's write permission from it */
+const writeBridgeNow = () => writeAtomic(BRIDGE_FILE(), bridgeText(), { mode: 0o600 }).catch((e) => console.error('[folio] bridge not written:', e.message));
 
 const notes = createNotes(() => settings.workspace);
 const history = createHistory(() => settings.workspace);
@@ -313,6 +315,7 @@ h('settings:set', async (patch) => {
   // only a change of the AI connection itself restarts its server (a missing mcpPort is not a change: locking a page or
   // any other setting used to restart it, dropping the AI's connection mid-call)
   if ((patch.mcpEnabled !== undefined && patch.mcpEnabled !== before.mcpEnabled) || ('mcpPort' in patch && patch.mcpPort !== before.mcpPort)) await restartMcp();
+  else if ('allowWrite' in patch || 'workspace' in patch) await writeBridgeNow(); // turning AI edits off holds for the stdio relay before this returns
   return { ...settings, token: undefined };
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
