@@ -2602,6 +2602,7 @@ async function askAi() {
     catch (e) { toast(tr('app.could-not-undo-message', { message: e.message }), { kind: 'error' }); }
     return;
   }
+  if (S.workspace !== ws || t.dead) return; // the folder was left while the dialog was open: nothing is saved or sent
   flushSurface({ keepEditing: true }); await saveTab(t); // the agent edits the file on disk: what is still being typed reaches it first
   if (t.text !== t.saved || S.workspace !== ws) return;
   if (appMode() !== 'chat') await setAppMode('chat');
