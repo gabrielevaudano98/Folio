@@ -388,6 +388,8 @@ export function applySequence(model) {
     ys[n] = y;
     y += SEQ.step + (e.from === e.to ? SEQ.self : 0) + cnt(closes, n) * FRAME.bottom;
   }
+  ys[N + 1] = y + cnt(branchAt, N + 1) * FRAME.branch + cnt(opens, N + 1) * FRAME.top; // a branch or an empty fragment after the last message
+  y = ys[N + 1] + ((closes.get(N) || []).some((f) => f.to < f.from) ? SEQ.step : 0);
   const open = new Map(), bars = [];
   const lastY = ys[N] + (msgs[N - 1].from === msgs[N - 1].to ? SEQ.self : 0);
   const end = Math.max(y - SEQ.step + 16, lastY + 16);
@@ -415,7 +417,8 @@ export function applySequence(model) {
     const k = (opens.get(f.from) || []).indexOf(f), n0 = cnt(opens, f.from);
     const k2 = (closes.get(f.to) || []).indexOf(f);
     const empty = f.to < f.from;
-    const y0 = (ys[f.from] ?? y) - (n0 - k) * FRAME.top + 6, y1 = empty ? y0 + SEQ.step : ys[f.to] + SEQ.step / 2 - 6 + (k2 < 0 ? 0 : k2) * FRAME.bottom;
+    const y0 = ys[f.from] - (n0 - k) * FRAME.top + 6, lastB = f.branches.length ? ys[Math.max(...f.branches.map((b) => b.at))] : 0;
+    const y1 = empty ? y0 + SEQ.step : Math.max(ys[f.to] + SEQ.step / 2 - 6 + (k2 < 0 ? 0 : k2) * FRAME.bottom, lastB + SEQ.step / 2);
     const inset = f.depth * 6;
     frames.push({ kind: f.kind, label: f.label, x: Math.min(...cx) - FRAME.pad * 2 + inset, y: y0, w: Math.max(...cx) - Math.min(...cx) + FRAME.pad * 4 + self - inset * 2, h: Math.max(20, y1 - y0), branches: f.branches.map((b) => ({ word: b.word, label: b.label, y: ys[b.at] - FRAME.branch + 6 })) });
   }
@@ -425,7 +428,7 @@ export function applySequence(model) {
 }
 /** the frames and message numbers applySequence worked out, as SVG: `under` goes behind the connectors, `over` on top */
 export function seqSvg(model) {
-  const s = model.seq; if (!s) return { under: '', over: '' };
+  const s = model.seq; if (!s) return { under: '', over: '', boxes: [] };
   const r = (v) => Math.round(v * 10) / 10, esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   const under = s.frames.map((f) => {
     const head = f.kind, tw = head.length * 7 + 14;
@@ -437,7 +440,9 @@ export function seqSvg(model) {
       + '</g>';
   }).join('');
   const over = s.marks.map((m) => `<g class="b-seq-n"><circle class="b-shape" cx="${r(m.x)}" cy="${r(m.y)}" r="8"/><text class="b-text" x="${r(m.x)}" y="${r(m.y + 3.5)}" text-anchor="middle" font-size="10">${m.n}</text></g>`).join('');
-  return { under, over };
+  // what the text of a long label needs, so an export or embed does not cut it
+  const boxes = s.frames.map((f) => ({ x: f.x, y: f.y, w: Math.max(f.w, f.kind.length * 7 + 22 + (f.label ? f.label.length * 6.5 + 12 : 0), ...f.branches.map((b) => b.label.length * 6.5 + 22)), h: f.h + 16 }));
+  return { under, over, boxes };
 }
 /* ---------- obstacle-aware orthogonal routing: a sparse grid from the shapes' sides, A* with a cost per bend ---------- */
 const inside = (p, q) => p.x >= q.x && p.y >= q.y && p.x + p.w <= q.x + q.w && p.y + p.h <= q.y + q.h;

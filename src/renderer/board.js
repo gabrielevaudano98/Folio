@@ -15,6 +15,7 @@ import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from './board-data.js';
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 import { boardLegend } from './board-legend.js';
+import { reanchor } from './board-sequence.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
@@ -328,7 +329,7 @@ export function mountBoard(host, ctx) {
     // a named view shows only its shapes (with their containers) and the connectors between them
     const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
     const shown = activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model;
-    const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown.directives };
+    const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges) };
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
     // shapes outside the view count as hidden: Select all, keyboard moves, find and the panel skip them
     viewHidden = new Set(); if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) { hiddenIds.add(n.id); viewHidden.add(n.id); } }

@@ -60,7 +60,7 @@ export function boardSvg(text, part = '') {
   const bars = applySequence(model), sq = seqSvg(model); // messages between lifelines, top to bottom, and their activation bars (the model is this function's own copy)
   let nodes = model.nodes, edges = model.edges;
   const by = Object.fromEntries(nodes.map((n) => [n.id, n]));
-  const boxes = [...nodes, ...model.drawings.map(drawingBox)];
+  const boxes = [...nodes, ...model.drawings.map(drawingBox), ...sq.boxes];
   const x0 = Math.min(...boxes.map((n) => n.x)) - 20, y0 = Math.min(...boxes.map((n) => n.y)) - 20;
   const x1 = Math.max(...boxes.map((n) => n.x + n.w)) + 20, y1 = Math.max(...boxes.map((n) => n.y + n.h)) + 40;
   const acts = bars.map((b) => `<rect class="ref-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');

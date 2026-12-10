@@ -243,7 +243,7 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   // when the board had no messages of its own to be merged with
   if (parsed.seq && !messagesOf(model).length && (parsed.seq.fragments.length || parsed.seq.activations.length || parsed.seq.autonumber)) {
     const q = parsed.seq;
-    ops.push({ op: 'sequence', ...(q.autonumber ? { autonumber: q.autonumber.start, from: q.autonumber.from } : {}), fragments: q.fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: Math.max(f.to ?? f.from, f.from), branches: f.branches.map((b) => ({ label: b.label, at: b.at })) })), activations: q.activations.map((a) => ({ id: a.id, from: a.from, to: a.to })) });
+    ops.push({ op: 'sequence', ...(q.autonumber ? { autonumber: q.autonumber.start, from: q.autonumber.from } : {}), fragments: q.fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: f.to ?? f.from - 1, branches: f.branches.map((b) => ({ label: b.label, at: b.at })) })), activations: q.activations.map((a) => ({ id: a.id, from: a.from, to: a.to })) });
   }
   if (replace) {
     for (const list of pool.values()) for (const e of list) ops.push({ op: 'disconnect', id: e.id || e.key });
@@ -319,8 +319,9 @@ export function boardToMermaid(model, { direction } = {}) {
 /** a board of lifelines and messages as a Mermaid sequence diagram, with its fragments, activations and autonumber */
 function sequenceToMermaid(model) {
   const warnings = [], lines = ['sequenceDiagram'];
-  const one = (t) => String(t ?? '').replace(/\n/g, '<br/>').replace(/[;#]/g, (c) => (c === ';' ? '#59;' : '#35;'));
+  const one = (t) => String(t ?? '').replace(/[#;]/g, (c) => (c === '#' ? '#35;' : '#59;')).replace(/\n/g, '<br/>');
   if (model.title) lines.push(`  title ${one(model.title)}`);
+  if (model.description) lines.push(`  accDescr: ${one(model.description)}`);
   const ids = new Map(model.nodes.map((n) => [n.id, /^\w+(?:-\w+)*$/.test(n.id) ? n.id : n.id.replace(/[^\w-]+/g, '_')]));
   for (const n of model.nodes) lines.push(`  participant ${ids.get(n.id)}${n.label && n.label !== n.id ? ` as ${one(n.label)}` : ''}`);
   const by = new Map(); for (const d of model.directives || []) (by.get(d.after) || by.set(d.after, []).get(d.after)).push(d);
@@ -339,6 +340,6 @@ function sequenceToMermaid(model) {
     lines.push(`${'  '.repeat(1 + depth)}${ids.get(e.from)}${arrow}${ids.get(e.to)}:${e.label ? ' ' + one(e.label) : ''}`);
     dirLines(e.key);
   }
-  if (model.nodes.some((n) => !n.auto)) warnings.unshift('positions and styles (the view) are not part of Mermaid and were dropped');
+  if (model.nodes.some((n) => !n.auto || Object.keys(n.style || {}).length) || model.edges.some((e) => Object.keys(e.style || {}).length) || (model.rules || []).length) warnings.unshift('positions and styles (the view) are not part of Mermaid and were dropped');
   return { text: lines.join('\n') + '\n', warnings };
 }

@@ -745,7 +745,8 @@ function writeCore(doc, model) {
       const d = (model.directives || []).find((x) => x.src === it.start);
       if (!d) continue;
       const o = (doc.directives || []).find((x) => x.src === it.start);
-      code.push({ lines: o && seqText(o) === seqText(d) ? keep(it) : [{ t: L[it.start].t.match(/^\s*/)[0] + seqText(d), e: L[it.start].e || eol }], seq: true });
+      const raw = L[it.start].t, cut = raw.lastIndexOf('"') + 1, tail = (/\s+\/\/.*$/.exec(raw.slice(cut)) || [''])[0]; // an edited line keeps its indent and its trailing comment
+      code.push({ lines: o && seqText(o) === seqText(d) ? keep(it) : [{ t: raw.match(/^\s*/)[0] + seqText(d) + tail, e: L[it.start].e || eol }], seq: true });
     } else code.push({ lines: keep(it) });
   }
   // z-order of an inline board is the order of its shape lines

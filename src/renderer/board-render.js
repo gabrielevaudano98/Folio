@@ -204,7 +204,7 @@ export function renderBoardSvg(model, opts = {}) {
   if (m.nodes.some((n) => n.x == null || n.y == null)) autoLayout(m);
   const parentOf = new Map(m.nodes.map((n) => [n.id, n.parent]));
   const hidden = applyCollapse(m); // collapsed containers: drawn small, what is in them left out
-  const bars = applySequence(m), sq = seqSvg(m); // messages between lifelines, their activation bars, fragment frames and numbers
+  const bars = applySequence(m), sq = opts.ids?.length ? { under: '', over: '', boxes: [] } : seqSvg(m); // messages between lifelines, their activation bars, fragment frames and numbers
   let nodes = m.nodes, edges = m.edges;
   const drawings = opts.ids?.length ? [] : m.drawings || []; // images and pen strokes, on top (not part of a selection by ids)
   // a hidden shape stands for its collapsed container
@@ -212,7 +212,7 @@ export function renderBoardSvg(model, opts = {}) {
   const theme = THEMES[opts.theme] || THEMES.light;
   const by = new Map(nodes.map((n) => [n.id, n]));
   const measure = opts.measure || charWidth;
-  const b = opts.region || labelBounds(boardBounds({ nodes, edges, drawings }), nodes, edges, by, m, measure);
+  const b = opts.region || labelBounds(boardBounds({ nodes, edges, drawings: [...drawings, ...sq.boxes.map((x) => ({ ...x, kind: 'image' }))] }), nodes, edges, by, m, measure);
   const scale = opts.scale || 1;
   let W = b.w * scale, H = b.h * scale;
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }

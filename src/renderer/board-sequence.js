@@ -35,7 +35,7 @@ const qt = (s) => `"${String(s).replace(/\\/g, '\\\\').replace(/"/g, '\\"').repl
 export function parseSeqLine(raw) {
   let m;
   if ((m = OPEN_RE.exec(raw)) || (m = BRANCH_RE.exec(raw))) return { w: m[1], label: m[2] == null ? null : unq(m[2]), id: null, start: null };
-  if ((m = END_RE.exec(raw))) return { w: 'end', label: null, id: null, start: null };
+  if (END_RE.test(raw)) return { w: 'end', label: null, id: null, start: null };
   if ((m = ACT_RE.exec(raw))) return { w: m[1], label: null, id: m[2], start: null };
   if ((m = AUTO_RE.exec(raw))) return { w: 'autonumber', label: null, id: null, start: m[1] == null ? null : Number(m[1]) };
   return null;
@@ -118,11 +118,25 @@ export function directivesFor(st, model) {
 /** the lines a list of directives would be in code order: the same line, or one moved, keeps the old `src` */
 export function keepSources(next, old) {
   const pool = (old || []).map((d) => ({ d, used: false }));
-  return next.map((d) => {
+  const out = next.map((d) => {
     const hit = pool.find((p) => !p.used && p.d.after === d.after && seqText(p.d) === seqText(d));
     if (hit) { hit.used = true; return { ...d, src: hit.d.src ?? null }; }
-    return { ...d, src: null };
+    return { ...d, src: undefined };
   });
+  // a line of the same kind at the same place with another label is edited in place (its comment stays)
+  out.forEach((d, i) => {
+    if (d.src !== undefined) return;
+    const hit = pool.find((p) => !p.used && p.d.after === d.after && p.d.w === d.w && p.d.id === d.id);
+    if (hit) { hit.used = true; out[i] = { ...d, src: hit.d.src ?? null }; } else out[i] = { ...d, src: null };
+  });
+  // lines that were already there keep the order they had inside one slot (an activate before an end stays so)
+  for (let i = 0; i < out.length;) {
+    let j = i; while (j < out.length && out[j].after === out[i].after) j++;
+    const kept = out.slice(i, j).filter((d) => d.src != null).sort((x, y) => x.src - y.src);
+    for (let k = i, n = 0; k < j; k++) if (out[k].src != null) out[k] = kept[n++];
+    i = j;
+  }
+  return out;
 }
 /** directives whose anchor connector is gone move to the nearest earlier connector that is still there */
 export function reanchor(directives, before, edges) {

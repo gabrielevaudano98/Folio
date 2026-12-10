@@ -1935,7 +1935,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(writeBoardDoc(doc0, applyOps(r.model, r.inverse).model), plain, 'undo gives the exact bytes back');
     assert.equal(edit(out, [{ op: 'sequence', autonumber: false, fragments: [], activations: [] }]), plain, 'clearing removes the lines');
     assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 2 }, { kind: 'opt', from: 2, to: 3 }] }]), /nest but not overlap/);
-    assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 9 }] }]), /message number from 1 to 3/);
+    assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 9 }] }]), /message number from 0 to 3/);
     assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'opt', from: 1, to: 2, branches: [{ at: 2 }] }] }]), /one part/);
     assert.deepEqual(edit(out, [{ op: 'disconnect', from: 'a', to: 'a' }]).split('\n').filter((l) => /^(par|opt|end|and)/.test(l)), ['par "both"', 'opt', 'end', 'and "other"', 'end'], 'removing a message keeps the lines');
     assert.ok(!boardIssues(loadBoard(out).doc, loadBoard(out).model).some((i) => /not closed/.test(i.message || '')));
@@ -1948,6 +1948,29 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const exp = boardToMermaid(back.model).text;
     assert.ok(/^sequenceDiagram\n  title M\n  participant A\n  participant B\n  autonumber\n  A->>B: hi\n  activate B\n  loop every minute\n    B->>B: tick\n  end\n  alt ok\n    B-->>A: yes\n    deactivate B\n  else no\n    B-->>A: no\n  end\n$/.test(exp), exp);
     assert.equal(boardFromMermaid(exp).text.replace(/^[\s\S]*?```board/, ''), imp.text.replace(/^[\s\S]*?```board/, ''), 'export then import gives the same board');
+    // review: break and critical/option, an empty fragment, a branch after the last message, edits keep comments, undo of a removed message
+    const crit = '```board\nu: lifeline\ns: lifeline\ncritical "connect"\nu ->> s "open"\noption "timeout"\ns -->> u "late"\nend\nbreak "stop"\nu ->> s "x"\nend\nopt "none yet"\nend\n```\n';
+    const C = loadBoard(crit); assert.equal(writeBoardDoc(C.doc, C.model), crit); assert.equal(C.model.errors.length, 0);
+    const cs = structureOf(C.model);
+    assert.deepEqual(cs.fragments.map((f) => [f.kind, f.from, f.to]), [['critical', 1, 2], ['break', 3, 3], ['opt', 4, 3]]);
+    assert.deepEqual(cs.fragments[0].branches.map((b) => [b.word, b.label, b.at]), [['option', 'timeout', 2]]);
+    const cm = { ...C.model, nodes: C.model.nodes.map((n) => ({ ...n })), edges: C.model.edges.map((e) => ({ ...e })) }; autoLayout(cm); applySequence(cm);
+    assert.equal(cm.seq.frames.length, 3); assert.ok(cm.seq.frames.every((f) => [f.x, f.y, f.w, f.h].every(Number.isFinite)), JSON.stringify(cm.seq.frames));
+    assert.ok(seqSvg(cm).under.includes('>critical<') && !seqSvg(cm).under.includes('NaN'));
+    const late = loadBoard('```board\na: lifeline\nb: lifeline\nalt\na ->> b\nelse "after"\nend\n```\n').model;
+    const lm = { ...late, nodes: late.nodes.map((n) => ({ ...n })), edges: late.edges.map((e) => ({ ...e })) }; autoLayout(lm); applySequence(lm);
+    assert.ok(!JSON.stringify(lm.seq).includes('null') && !seqSvg(lm).under.includes('NaN'), 'a branch past the last message is drawn');
+    assert.equal(edit(crit, [{ op: 'sequence', fragments: structureOf(C.model).fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: f.to, branches: f.branches })) }]), crit, 'the same structure through the op changes no byte');
+    assert.equal(edit('```board\na: lifeline\nb: lifeline\nloop "x"  // keep\na ->> b\nend\n```\n', [{ op: 'sequence', fragments: [{ kind: 'loop', label: 'y', from: 1, to: 1 }] }]), '```board\na: lifeline\nb: lifeline\nloop "y"  // keep\na ->> b\nend\n```\n', 'an edited line keeps its comment');
+    assert.throws(() => edit(crit, [{ op: 'sequence', fragments: [{ kind: 'alt', from: 1, to: 2, branches: 'x' }] }]), /branches is a list/);
+    assert.throws(() => edit(crit, [{ op: 'sequence', fragments: [{ kind: 'alt', from: 1, to: 2, branches: [null] }] }]), /a branch is/);
+    const un = edit(crit, []); { const d0 = parseBoardDoc(crit), r2 = applyOps(boardModel(d0), [{ op: 'disconnect', from: 'u', to: 's', index: 0 }]); const back2 = writeBoardDoc(d0, applyOps(r2.model, r2.inverse).model); assert.equal(back2, crit, 'undo of a removed message restores its fragments too'); assert.equal(un, crit); }
+    assert.ok(!renderBoardSvg(C.model, { ids: ['u'] }).includes('b-seq-frame'), 'a render of chosen shapes has no frames');
+    // Mermaid: odd characters in labels, an empty fragment, an unmatched deactivate
+    const odd = boardFromMermaid('sequenceDiagram\n  A->>B: a #59; b #35;1\n  opt empty\n  end\n  deactivate A\n', {});
+    assert.ok(odd.text.includes('"a ; b #1"') && odd.report.some((r) => /deactivate/.test(r.reason)), odd.text + JSON.stringify(odd.report));
+    assert.equal(structureOf(loadBoard(odd.text).model).fragments[0].to, 1 - 0, 'the empty fragment stays empty (after message 1)');
+    assert.ok(boardToMermaid(loadBoard(odd.text).model).text.includes('a #59; b #35;1'), 'export encodes ; and #');
     ok('board-md v1: sequence fragments (loop, alt/else, opt, par/and, break, critical), activate/deactivate and autonumber round-trip, draw as frames, go through the sequence op and Mermaid');
   }
   // #13 images and pen strokes: view-only lines, through draw / update_drawing / erase, round-trip byte for byte

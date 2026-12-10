@@ -423,7 +423,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
           : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
         connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
           : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}) }),
-        ...(concise ? {} : { rules: model.rules, notes: model.notes, legend: boardLegend(model), ...(model.drawings.length ? { drawings: model.drawings } : {}), ...(model.directives?.length ? { sequence: (({ problems, ...q }) => q)(structureOf(model)) } : {}) }),
+        ...(concise ? {} : { rules: model.rules, notes: model.notes, legend: boardLegend(model), ...(model.drawings.length ? { drawings: model.drawings } : {}), ...(model.directives?.length ? { sequence: structureOf(model) } : {}) }),
         unreadable: doc.errors, warnings: doc.warnings,
       };
     }

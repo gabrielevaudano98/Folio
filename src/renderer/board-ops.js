@@ -423,12 +423,13 @@ export function applyOps(model, ops, opts = {}) {
           if (!Array.isArray(op.fragments) || op.fragments.length > 100) fail('fragments is a list of at most 100');
           st.fragments = op.fragments.map((f, i) => {
             if (!f || !FRAGMENTS.includes(f.kind)) fail(`fragment ${i + 1}: kind is one of ${FRAGMENTS.join(', ')}`, nearest(String(f?.kind || ''), FRAGMENTS));
-            const from = num(f.from, `fragment ${i + 1}: from`), to = num(f.to ?? from, `fragment ${i + 1}: to`);
-            if (to < from) fail(`fragment ${i + 1}: to is not before from`);
-            const bs = (f.branches || []).map((b) => { if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`); if (at <= from || at > to) fail(`fragment ${i + 1}: a branch starts after the first message and not past the last`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
+            const from = num(f.from, `fragment ${i + 1}: from`, 1, N + 1), to = num(f.to ?? from, `fragment ${i + 1}: to`, from - 1, N);
+            if (f.branches != null && !Array.isArray(f.branches)) fail(`fragment ${i + 1}: branches is a list of { label, at }`);
+            const bs = (f.branches || []).map((b) => { if (!b || typeof b !== 'object') fail(`fragment ${i + 1}: a branch is { label, at }`); if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`); if (at <= from || at > to) fail(`fragment ${i + 1}: a branch starts after the first message and not past the last`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
             return { kind: f.kind, label: line(f.label, 'a fragment label'), from, to, depth: 0, branches: bs };
           });
           for (const a of st.fragments) for (const b of st.fragments) if (a !== b && a.from < b.from && b.from <= a.to && b.to > a.to) fail('fragments may nest but not overlap');
+          for (const f of st.fragments) if (f.to < f.from && f.branches.length) fail('an empty fragment has no branches');
         }
         if (op.activations !== undefined) {
           if (!Array.isArray(op.activations) || op.activations.length > 200) fail('activations is a list of at most 200');
@@ -462,7 +463,7 @@ export function applyOps(model, ops, opts = {}) {
       }
     }
   });
-  m.directives = reanchor(m.directives, model.edges, m.edges);
+  { const re = reanchor(m.directives, model.edges, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}) }];
   return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined } };
 }
