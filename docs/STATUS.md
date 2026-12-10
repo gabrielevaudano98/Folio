@@ -1,6 +1,6 @@
 # Project status
 
-**As of 5 December 2026 · `main` at 1.7.0 (pre-alpha) · maintainer: Gabriele Vaudano.**
+**As of 10 December 2026 · `main` at 1.7.0 (pre-alpha) · maintainer: Gabriele Vaudano.**
 
 This is the page to read first when you pick Folio up: what ships, what is half-built and where, what is broken, what
 comes next, and what only a person can do. It is written by hand; update it in the same pull request that changes the
@@ -70,7 +70,6 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
 
 Work that exists in code but is not on `main`. Nothing here ships until it is merged.
 
-- Slides: live captions while presenting ([#96](https://github.com/gabrielevaudano98/folio/issues/96), PR #338, `feat/slides-live-captions`): C in a show, a Captions button in the presenter view, the Parakeet model in a captions mode of the meeting worker; merged; checked with the real model by the maintainer (10 Dec).
 
 ### Pages: the Notion gap
 
