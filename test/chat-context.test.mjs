@@ -199,7 +199,23 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     await w('made.md', 'y'); await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw new Error('locked'); } }).then(() => assert.fail('a failed write must throw'), (e) => assert.match(e.message, /locked/));
     assert.deepEqual(await log.counts(id), { 20: 2 }, 'a write that failed changed nothing'); assert.equal((await log.review(id, 20)).files[0].path, 'made.md', 'the journal was put back: the change can still be settled');
     assert.equal((await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async (p, t, was) => { assert.equal(was, 'y', 'the write carries the text the review was computed from'); await w(p, t); }, check() { throw new Error('moved'); } }).catch((e) => e.message)), 'moved', 'a workspace or conversation switch refuses before anything is written'); assert.equal(await read('made.md'), 'y');
-    { const sv = path.join(root, '.folio/chat/undo'); await fs.chmod(sv, 0o500).catch(() => {}); const ro = process.platform !== 'win32' && process.getuid?.() !== 0; if (ro) { await assert.rejects(log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => assert.fail('the note must not be written when the journal cannot be saved') }), /./); assert.equal(await read('made.md'), 'y'); } await fs.chmod(sv, 0o700).catch(() => {}); }
+    { const sv = path.join(root, '.folio/chat/undo'); await fs.chmod(sv, 0o500).catch(() => {}); const ro = process.platform !== 'win32' && process.getuid?.() !== 0;
+      if (ro) { let called = false; await assert.rejects(log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { called = true; } }), /EACCES|EPERM|permission/i); assert.equal(called, false, 'the note is not written when the record cannot be saved'); assert.equal(await read('made.md'), 'y'); }
+      await fs.chmod(sv, 0o700).catch(() => {}); }
+    { let seen; // a separate call whose check passes: the write carries the text the review was computed from
+      const put = async (p, t, was) => { seen = was; await w(p, t); };
+      const ok = await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put, check() {} }); assert.equal(seen, 'y'); assert.equal(ok.done, true); assert.equal(await read('made.md'), 'x');
+      await w('made.md', 'y'); }
+    { // the write fails after the note was replaced (a hook after it threw): counted as done; the record agrees with the note
+      await w('c.md', 'a\nsame\nb\n'); const t7 = log.begin(id, 30); await t7.capture(['c.md']); await w('c.md', 'k1\nsame\nk2\n'); await t7.commit();
+      const r7 = await log.review(id, 30); const h7 = splitHunks(r7.files[0].before, r7.files[0].after).items.filter((i) => i.type === 'hunk');
+      const r = await log.settle(id, 30, 'c.md', 0, 'reject', { expect: { old: h7[0].old, new: h7[0].new } }, { put: async (p, t) => { await w(p, t); throw new Error('late hook failure'); } });
+      assert.equal(r.done, false); assert.equal((await log.review(id, 30)).files.length, 1, 'the other change can still be settled');
+      // a crash between saving the pending mark and writing: the note still holds the old text, the old baseline comes back
+      const before = (await log.review(id, 30)).files[0]; const jf = path.join(root, '.folio/chat/undo', id + '.json'); const jj = JSON.parse(await fs.readFile(jf, 'utf8')); const e7 = jj.turns[30].find((e) => e.path === 'c.md');
+      e7.pend = { to: 'f'.repeat(64), base: e7.base ?? null }; e7.base = 'garbage'; await fs.writeFile(jf, JSON.stringify(jj));
+      assert.equal((await log.review(id, 30)).files[0].before, before.before, 'a pending mark the note does not match is reconciled to the old baseline');
+      await log.forget(id, 30); await w('c.md', 'C0'); }
     assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw Object.assign(new Error('CHANGED_ON_DISK: x'), { code: 'CHANGED_ON_DISK' }); } }), { stale: true }, 'a note changed during the write is reported as changed, not overwritten');
     await log.forget(id, 20);
   }

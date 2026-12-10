@@ -225,9 +225,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
     if (action === 'reject' && !settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to reject a change.');
     run = { ctrl: new AbortController(), root: settings.workspace, provider: null, turn: null }; // no answer starts while a change is written
-    const root = settings.workspace, conv = cur, pin = turns.pin(); // a change is settled only in the folder and conversation where the review began
+    const root = settings.workspace, conv = cur; // a change is settled only in the folder and conversation where the review began
     const check = () => { if (settings.workspace !== root || cur !== conv) throw new Error('The folder or conversation changed, so nothing was settled.'); };
     try {
+      const pin = turns.pin(); // inside the try: if it throws, the chat is released again
       notes.resolve(p);
       const r = await turns.settle(conv.id, index, p, id, action, { expect: { old: expect.old, new: expect.new } }, {
         check,

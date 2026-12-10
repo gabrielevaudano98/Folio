@@ -13,6 +13,13 @@ import { settleHunk } from '../../renderer/ai-hunks.js';
 export const MAX = { file: 1_000_000, turn: 8_000_000 };
 const sha = (t) => crypto.createHash('sha256').update(t, 'utf8').digest('hex');
 const ID = /^[a-z0-9-]{8,40}$/;
+/** a record with a pending mark (see settle) is made to agree with the text the note holds: true when `h` is a fingerprint it can stand for */
+function reconcile(x, h) {
+  if (!x.pend) return h === x.after;
+  if (h === x.pend.to) { x.after = h; delete x.pend; return true; } // the note was replaced
+  if (h === x.after) { if (x.pend.base == null) delete x.base; else x.base = x.pend.base; delete x.pend; return true; } // it was not: the old baseline holds
+  return false;
+}
 /** the line diff of two texts is quadratic when they differ everywhere, and runs on the main process: past this size the review is not offered (Undo this step still is) */
 export const DIFF_MAX = { lines: 1500, chars: 100_000 };
 const lineCount = (t) => { let n = 1; for (let i = t.indexOf('\n'); i >= 0; i = t.indexOf('\n', i + 1)) n++; return n; };
@@ -86,7 +93,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
       for (const x of e) {
         if (x.big || x.folder || x.before == null) { left.push(x.path); continue; }
         const now = await read(x.path);
-        if (now == null || sha(now) !== x.after || !diffable(x.base ?? x.before, now)) { left.push(x.path); continue; } // too large to compare quickly: Undo this step
+        if (now == null || !reconcile(x, sha(now)) || !diffable(x.base ?? x.before, now)) { left.push(x.path); continue; } // too large to compare quickly: Undo this step
         if ((x.base ?? x.before) !== now) files.push({ path: x.path, before: x.base ?? x.before, after: now });
       }
       return { files, left };
@@ -96,7 +103,11 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
      * step still goes back to the text before the step, so a step with accepted changes still blocks Retry until it is undone);
      * 'reject' writes the old lines back through `io.put(path, text, expectedText)`. The note must still hold what the step
      * left and the change must read as `expect` ({old, new}), so a button drawn for older text never settles a different change.
-     * The journal is saved before the note is written and put back if the write fails, so the two never disagree.
+     * Order for a write: the record is saved with a pending mark (the fingerprint the note will have, and the old baseline),
+     * then the note is written, then the record is finished and the mark removed. A record that still has its mark (a crash, a
+     * failed save) is reconciled the next time it is read, by looking at which text the note holds. If the write fails and the
+     * note was not replaced, the old baseline is put back; if that save fails too, the error says so. A write that threw after the
+     * note was replaced counts as done. The step stays in the record throughout, so Retry stays blocked.
      * `io.check()` throws when the workspace or conversation changed since the review began.
      * @returns {{stale:true}|{before:string, after:string, done:boolean}} done: nothing is left to review in that note
      */
@@ -104,24 +115,31 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
       const j = await load(convId, pin); const list = j.turns[index] || []; const x = list.find((e) => e.path === p);
       if (!x || x.big || x.folder || x.before == null) return { stale: true };
       const cur = await read(p); io.check?.();
+      if (cur == null || !reconcile(x, sha(cur)) || sha(cur) !== x.after) return { stale: true };
       const base = x.base ?? x.before;
-      if (cur == null || sha(cur) !== x.after || !diffable(base, cur)) return { stale: true };
+      if (!diffable(base, cur)) return { stale: true };
       const next = settleHunk(base, cur, id, action, { expect, text }); if (!next) return { stale: true };
-      const was = { base: x.base, after: x.after }, wrote = next.after !== cur;
-      x.base = next.before; x.after = sha(next.after);
-      if (next.before === x.before && next.after === x.before) list.splice(list.indexOf(x), 1); // every change was rejected: the note is as it was before the step
-      if (!list.length) delete j.turns[index];
-      io.check?.(); await save(convId, j, pin); // a journal that cannot be saved stops here, before the note is touched
-      if (wrote) {
-        try { await io.put(p, next.after, cur); }
-        catch (e) { // the note was not replaced: put the journal back
-          const back = await load(convId, pin); const l2 = back.turns[index] || (back.turns[index] = []); const y = l2.find((r) => r.path === p) || (l2.push(x), x);
-          y.base = was.base; if (was.base === undefined) delete y.base; y.after = was.after;
-          await save(convId, back, pin).catch(() => {}); // if even this fails the saved fingerprint no longer matches the note, so the next step reports it as changed, never overwrites it
+      const wrote = next.after !== cur, old = { base: x.base };
+      const finish = async () => { // the note holds next.after: record that, drop the note from the step when it is back to its original text
+        x.base = next.before; x.after = sha(next.after); delete x.pend;
+        if (next.before === x.before && next.after === x.before) list.splice(list.indexOf(x), 1);
+        if (!list.length) delete j.turns[index];
+        await save(convId, j, pin);
+      };
+      if (!wrote) { io.check?.(); await finish(); return { before: next.before, after: next.after, done: next.before === next.after }; }
+      x.pend = { to: sha(next.after), base: old.base ?? null }; x.base = next.before;
+      io.check?.(); await save(convId, j, pin); // a record that cannot be saved stops here, before the note is touched
+      try { await io.put(p, next.after, cur); }
+      catch (e) {
+        const now = await read(p).catch(() => undefined);
+        if (now == null || sha(now) !== x.pend.to) { // the note was not replaced: put the old baseline back
+          if (old.base === undefined) delete x.base; else x.base = old.base; delete x.pend;
+          try { await save(convId, j, pin); } catch (re) { throw new Error(`${e.message} The record of this step could not be put back either (${re.message}); Folio will sort it out the next time it is read.`); }
           if (e?.code === 'CHANGED_ON_DISK' || /CHANGED_ON_DISK/.test(e?.message || '')) return { stale: true };
           throw e;
-        }
+        } // the note was replaced and something after it failed: finish below
       }
+      try { await finish(); } catch (e) { throw new Error(`The note was changed but the record of this step could not be saved (${e.message}); Folio will sort it out the next time it is read.`); }
       return { before: next.before, after: next.after, done: next.before === next.after };
     },
     /**
@@ -138,7 +156,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
         for (const e of [...entries].reverse()) {
           if (e.big || e.folder) { out.tooBig.push(e.path); left.unshift(e); continue; }
           const now = await read(e.path); const nowHash = now == null ? null : sha(now);
-          if (nowHash !== e.after) { out.conflicts.push(e.path); left.unshift(e); continue; }
+          if (!reconcile(e, nowHash)) { out.conflicts.push(e.path); left.unshift(e); continue; }
           try {
             if (e.before == null) { if (now != null) { await io.drop(e.path); out.removed.push(e.path); } }
             else { await io.put(e.path, e.before, now != null); out.restored.push(e.path); }
