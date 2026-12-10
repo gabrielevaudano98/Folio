@@ -2590,7 +2590,7 @@ const historySoon = debounce(() => updateHistoryButtons(), 60);
  *  normal chat edit: reviewable per change, undoable with Undo this step). Without it the request is queued for an outside assistant, which fetches it with get_ai_requests. */
 async function askAi() {
   const t = activeTab(); if (!t) return;
-  const line = S.cursor.line; // read before the prompt: the user may switch notes while it is open
+  const line = S.cursor.line, ws = S.workspace; // read before the prompt: the user may switch notes (or folders) while it is open
   const selection = (S.cursor.selection || window.getSelection()?.toString() || '').trim();
   const st = await folio.chat.state().catch(() => null);
   const viaChat = askRoute(st) === 'chat';
@@ -2603,10 +2603,10 @@ async function askAi() {
     return;
   }
   flushSurface({ keepEditing: true }); await saveTab(t); // the agent edits the file on disk: what is still being typed reaches it first
-  if (t.text !== t.saved) return;
+  if (t.text !== t.saved || S.workspace !== ws) return;
   if (appMode() !== 'chat') await setAppMode('chat');
   if (chatLayout() === 'full') await setChatLayout('dock'); // the note stays beside the chat, so the change shows where it was asked
-  try { const { view } = await chatMod(); await view.ask({ path: t.path, instruction: text, selection, line, fresh: fresh.value }); }
+  try { const { view } = await chatMod(); if (S.workspace !== ws) return; await view.ask({ path: t.path, instruction: text, selection, line, fresh: fresh.value, workspace: ws }); }
   catch (e) { toast(e.message, { kind: 'error' }); }
 }
 

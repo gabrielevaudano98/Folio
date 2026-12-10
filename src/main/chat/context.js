@@ -82,7 +82,7 @@ export function askMessage({ path, instruction, selection = '', line = null }) {
   const ask = String(instruction || '').trim().slice(0, ASK_LIMITS.instruction);
   const sel = String(selection || '').trim(); const cut = sel.length > ASK_LIMITS.selection;
   const quote = cut ? sel.slice(0, ASK_LIMITS.selection) : sel;
-  const at = /\s/.test(path) ? `@"${path}"` : `@${path}`;
+  const at = `@"${path}"`; // always quoted: a name with spaces, brackets, commas or an @ still round-trips through parseMentions
   const where = Number.isInteger(line) && line > 0 ? ` (the cursor was at line ${line})` : '';
   if (!quote) return `${ask}\n\nThis is about the note ${at}${where}.`;
   const fence = '`'.repeat(Math.max(3, ...(quote.match(/`+/g) || []).map((r) => r.length + 1)));

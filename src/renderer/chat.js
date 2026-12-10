@@ -37,7 +37,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     </form>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
-  let st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
+  let showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
   const stick = () => { const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; return () => { if (near) scroll.scrollTop = scroll.scrollHeight; }; };
@@ -330,17 +330,19 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   });
 
   return {
-    async show() { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); },
+    show() { return (showing = showing.catch(() => {}).then(async () => { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); })); },
     refresh, paintLayoutBtn,
     /** Ask AI on a selection: the chat agent works on it in the current conversation (or a new one). Resolves true when the turn started. */
     async ask(p) {
+      await showing.catch(() => {}); // a conversation still being loaded by the switch to Chat finishes first, so it cannot replace this one
       await refresh();
       if (busy) { toast(tr('chat.ask-busy'), { kind: 'error' }); return false; }
       try {
         if (p.fresh) { await folio.chat.newChat(); await showConversation(null); } else await showConversation(await folio.chat.current().catch(() => null));
-        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh });
+        setBusy(true); // the stop button is there while the provider starts and the context is prepared
+        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace });
         return true;
-      } catch (e) { toast(e.message, { kind: 'error' }); refresh().catch(() => {}); return false; }
+      } catch (e) { toast(e.message, { kind: 'error' }); setBusy(false); refresh().then(() => setBusy(!!st?.busy)).catch(() => {}); return false; }
     },
     reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };

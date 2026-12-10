@@ -165,7 +165,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false } = {}) {
+  async function startTurn(text, { before, announce = false, also = [] } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
@@ -176,12 +176,14 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       cur = cur || store.create(); index = cur.messages.length;
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(text, list)]);
-      items = att.items; unresolved = att.unresolved; skipped = att.skipped; context = contextBlock(items);
+      items = att.items; for (const p of also) if (!items.some((i) => i.path === p)) { const t = await readOrNull(p); if (t != null) items.unshift({ path: p, text: t, how: 'mention' }); } // a note named by the app is attached whatever the size of the folder
+      unresolved = att.unresolved; skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
         instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
         files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
       });
     } catch (e) { run = null; throw e; }
+    if (run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); }
     const conv = cur; run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
@@ -201,11 +203,12 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     const instruction = String(p.instruction || '').trim(); if (!instruction) throw new Error('Write a request first.');
     if (typeof p.path !== 'string' || !p.path) throw new Error('Open a note first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
-    let rel; try { rel = notes.relOf(notes.resolve(p.path)); } catch (e) { throw new Error(`That note cannot be used: ${e.message}`); }
+    if (typeof p.workspace === 'string' && p.workspace !== settings.workspace) throw new Error('The folder changed, so the request was not sent.');
+    let rel; try { rel = notes.relOf(notes.resolve(p.path, { mustBeNote: true, notRoot: true })); } catch (e) { throw new Error(`That note cannot be used: ${e.message}`); }
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     const hit = lockedTarget(settings.lockedPages, settings.workspace, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it from the page menu to let the chat edit it.`);
     const text = askMessage({ path: rel, instruction, selection: typeof p.selection === 'string' ? p.selection : '', line: Number.isInteger(p.line) ? p.line : null });
-    return startTurn(text, { announce: true, before: async () => { if (p.fresh) cur = null; } });
+    return startTurn(text, { announce: true, also: [rel], before: async () => { if (p.fresh) cur = null; } });
   });
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */

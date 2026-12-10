@@ -25,8 +25,9 @@ const ORIGINAL = '# Plan\n\nStart here, with a long wordy sentence.\n\nSecond pa
 
 const w = workspace('chat-ask', 47711);
 fs.writeFileSync(`${w.ws}/Plan.md`, ORIGINAL);
-const selectPara = (text) => `(()=>{const p=[...document.querySelectorAll('.rich-prose p')].find((x)=>x.textContent.startsWith(${JSON.stringify(text)}));document.querySelector('.rich-prose').focus();const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1})()`;
-const dlg = (instruction, fresh) => step(`const i=document.querySelector('#prompt-input');i.value=${JSON.stringify(instruction)};${fresh ? "document.querySelector('#prompt-check').click();" : ''}document.querySelector('.prompt-form').requestSubmit()`, 3000);
+const stringifyForJsCode = (value) => JSON.stringify(value).replace(/[<>/\u2028\u2029]/g, (ch) => ({ '<': '\\u003C', '>': '\\u003E', '/': '\\u002F', '\u2028': '\\u2028', '\u2029': '\\u2029' }[ch]));
+const selectPara = (text) => `(()=>{const p=[...document.querySelectorAll('.rich-prose p')].find((x)=>x.textContent.startsWith(${stringifyForJsCode(text)}));document.querySelector('.rich-prose').focus();const r=document.createRange();r.selectNodeContents(p);const s=getSelection();s.removeAllRanges();s.addRange(r);return 1})()`;
+const dlg = (instruction, fresh) => step(`const i=document.querySelector('#prompt-input');i.value=${stringifyForJsCode(instruction)};${fresh ? "document.querySelector('#prompt-check').click();" : ''}document.querySelector('.prompt-form').requestSubmit()`, 3000);
 const r = await runApp(w, [
   { size: [1300, 860], wait: 1200 },
   { js: `folio.chat.config({provider:'openai',model:'fake',openaiBase:'http://127.0.0.1:${port}/v1'}).then(()=>1)`, wait: 300 },
@@ -55,7 +56,7 @@ const j = r.js;
 assert.deepEqual(j[0], { open: true, label: 'What should your assistant do with the selected text?', hint: j[0].hint, check: false });
 assert.match(j[0].hint, /chat assistant edits the note/i, 'the chat variant of the hint is shown');
 assert.equal(j[1].mode, 'chat'); assert.equal(j[1].layout, 'dock', 'the note stays beside the chat');
-assert.match(j[1].user, /^please shorten this\n\nThis is about the text I selected in @Plan\.md/); assert.match(j[1].user, /```\nStart here, with a long wordy sentence\.\n```$/, 'the selection is quoted as data');
+assert.match(j[1].user, /^please shorten this\n\nThis is about the text I selected in @"Plan\.md"/); assert.match(j[1].user, /```\nStart here, with a long wordy sentence\.\n```$/, 'the selection is quoted as data');
 assert.deepEqual(j[1].steps, ['done']); assert.equal(j[1].ai, 'Shortened.'); assert.equal(j[1].busy, 'false'); assert.equal(j[1].rows, 1, 'the step shows its changed-notes row');
 assert.match(seen[0], /Start here, with a long wordy sentence\./);
 assert.equal(j[2], '# Plan\n\nStart here.\n\nSecond paragraph stays.\n', 'the edit landed as a normal chat edit');
@@ -64,6 +65,7 @@ assert.equal(j[4], ORIGINAL, 'rejecting the change in the review put the old sen
 assert.deepEqual(j[5], { check: true }, 'a conversation is open, so a new one can be asked for');
 assert.equal(j[6].convs, 2, 'the second request went to a new conversation');
 assert.deepEqual(j[7].users.length, 1, 'only the new conversation is shown');
+assert.equal(seen.length, 2, 'the second request reached the model'); assert.match(seen[1], /just note it\n\nThis is about the text I selected/); assert.match(seen[1], /```\nSecond paragraph stays\.\n```$/);
 assert.deepEqual(j[8], [], 'no errors in the window');
 console.log('  ✓ chat set up: the selection goes to the chat agent, the edit lands and one change is rejected in the review, a new conversation on request');
 
