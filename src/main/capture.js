@@ -1,6 +1,6 @@
 // Folio — screen and window capture for Insert → Screen recording and Insert → Screenshot (slides).
-// The app never hands out screen capture on request. The person picks a screen or a window in Folio's own picker; that pick
-// arms ONE grant for that one source, for a few seconds. The display-media handler in main.js asks `take()`: it answers with the armed
+// The app page never lists sources and never takes a picture of one: only the main process calls list() (for the picker window,
+// capture-picker.js), and arm() / still() only for what the person chose there. The pick arms ONE grant for that one source, for a few seconds. The display-media handler in main.js asks `take()`: it answers with the armed
 // source once and forgets it, and every other request (no pick, a second request, a late one, another window of the app) is refused,
 // exactly as before. The meeting recorder's loopback path in main.js is separate and untouched.
 import { t } from '../renderer/i18n.js';
@@ -11,7 +11,7 @@ const MAX_STILL = { width: 7680, height: 4320 };
 
 /** @param {{ desktopCapturer: any, screen?: any, systemPreferences?: any, getWin: () => any, platform?: string, now?: () => number, fake?: boolean, nativeImage?: any }} d */
 export function createCapture({ desktopCapturer, screen, systemPreferences, getWin, platform = process.platform, now = Date.now, fake = false, nativeImage }) {
-  let listed = new Map(); let listedAt = 0; let displayOf = new Map();  // id → kind, from the last list the picker was given
+  let listed = new Map(); let listedAt = 0; let displayOf = new Map();  // id → { kind, name }, from the last list the picker was given
   let armed = null;                          // { id, until }
 
   const fakeSources = () => [
@@ -45,10 +45,12 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
       out = src.map((s) => ({ id: s.id, name: String(s.name || '').slice(0, 120), kind: s.id.startsWith('screen:') ? 'screen' : 'window', own: !!own && s.id === own, thumb: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '' }));
     }
     if (hideOwn) out = out.filter((s) => !s.own);
-    listed = new Map(out.map((s) => [s.id, s.kind])); listedAt = now();
+    listed = new Map(out.map((s) => [s.id, { kind: s.kind, name: s.name }])); listedAt = now();
     return { permission: perm, sources: out };
   }
   const known = (id) => typeof id === 'string' && listed.has(id) && now() - listedAt < LISTED_MS;
+  /** a source of the list the picker was last given (still fresh), or null */
+  const find = (id) => (known(id) ? { id, ...listed.get(id) } : null);
 
   /** the person picked `id` in the picker: the next display-media request (one) may have exactly that source */
   function arm(id) {
@@ -83,5 +85,5 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
     if (!src || !src.thumbnail || src.thumbnail.isEmpty()) throw new Error(t('capture.still-failed'));
     return src.thumbnail.toPNG();
   }
-  return { list, arm, take, isArmed, disarm, still, permission, fake };
+  return { list, find, arm, take, isArmed, disarm, still, permission, fake };
 }

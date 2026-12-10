@@ -1240,9 +1240,9 @@ export function mountSlides(host, ctx) {
   const stillThere = (at) => ctx.getPath?.() === at.path && cur === at.cur && (at.i == null || objsNow()[at.i]?.attrs?.src === at.src);
   async function insertScreenshot() {
     try {
-      const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'shot' }); if (!pick) return;
-      await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
-      const note = ctx.notePath(); const at = origin(); const src = await ctx.capture.still(note, pick.id);
+      // main opens the picker, takes the picture of what was chosen and saves it into the note's .asset folder: all this page gets is the saved file
+      const note = ctx.notePath(); const at = origin(); const shot = await ctx.capture.pick('shot', note); if (!shot) return;
+      const src = shot.src;
       if (!stillThere(at)) return ctx.toast(tr('capture.shot-saved-elsewhere', { src }));
       await insertImageAt(src, at);
     } catch (e) { fail(e); }
@@ -1251,8 +1251,9 @@ export function mountSlides(host, ctx) {
   async function insertRecording() {
     if (recording) return ctx.toast(tr('capture.already-recording'));
     try {
-      const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'record' }); if (!pick) return;
-      const note = ctx.notePath(); const at = origin(); const ws = ctx.workspace?.(); recording = true;
+      const note = ctx.notePath(); const pick = await ctx.capture.pick('record', note); if (!pick) return; // main's picker; the grant for the chosen source is made there
+      const C = await import('./slides-capture.js');
+      const at = origin(); const ws = ctx.workspace?.(); recording = true;
       const place = (r) => {
         if (!r) return ctx.toast(tr('capture.nothing-recorded'));
         if (r.limited) ctx.toast(tr('capture.too-long'));

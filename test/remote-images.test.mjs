@@ -7,8 +7,9 @@ import { workspace, runApp, open, step, log, errors } from './harness.mjs';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64');
 const hits = new Map(); const hit = (k) => hits.get(k) || 0;
 const server = http.createServer((q, s) => {
-  const route = ['/pixel.png', '/big.png', '/edit.png'].includes(q.url) ? q.url : 'other';
+  const route = ['/pixel.png', '/big.png', '/edit.png', '/m.glb', '/m.bin'].includes(q.url) ? q.url : 'other';
   hits.set(route, hit(route) + 1);
+  if (route === '/m.glb' || route === '/m.bin') { s.writeHead(200, { 'content-type': route === '/m.glb' ? 'model/gltf-binary' : 'application/octet-stream' }); s.end(Buffer.from('glTF-test-bytes')); return; }
   if (route === '/big.png') {
     s.writeHead(200, { 'content-type': 'image/png' }); // no content-length: chunked
     const chunk = Buffer.alloc(1024 * 1024); let sent = 0;
@@ -64,13 +65,16 @@ console.log('\nremote images');
     log("[!!document.querySelector('#remote-edit-bar'), document.querySelector('.rich-img-wrap img')?.hasAttribute('src'), !document.querySelector('#remote-edit-bar')?.closest('.rich-main'), document.querySelector('#remote-edit-bar')?.nextElementSibling?.matches('.rich-main, .rich-scroll')]", 300),
     step("document.querySelector('#remote-edit-bar button').click()", 2000),
     log("[!!document.querySelector('#remote-edit-bar'), (document.querySelector('.rich-img-wrap img')?.getAttribute('src') || '').slice(0, 15)]", 300),
+    // a glTF model by web address (slides, 3D model): allowed with its model type, refused as a generic binary
+    log(`Promise.all([folio.dataUrl('${base}/m.glb', null).then((u) => u.slice(0, 30), (e) => e.message), folio.dataUrl('${base}/m.bin', null).then((u) => u.slice(0, 30), (e) => e.message)])`, 1500),
     errors,
   ], { FOLIO_TEST_LOOPBACK: '1' });
-  const [imgs, editBefore, editAfter, errs] = r.js.slice(-4);
+  const [imgs, editBefore, editAfter, glb, errs] = r.js.slice(-5);
   assert.deepEqual(imgs, [['data:image/png;', false], ['data:image/png;', false], ['', true]], JSON.stringify(imgs)); console.log('  ✓ allowed images arrive as data: URLs; one that streams past 30 MB without a length is refused');
   assert.equal(hit('/pixel.png'), 1, JSON.stringify([...hits])); console.log('  ✓ the same address shown twice is downloaded once');
   assert.deepEqual(editBefore, [true, false, true, true]); console.log('  ✓ the visual editor shows the same notice above the editor column (not beside it) and holds the image back');
   assert.deepEqual(editAfter, [false, 'data:image/png;']); console.log('  ✓ allowing from the editor loads its images without reopening the note');
+  assert.deepEqual(glb, ['data:model/gltf-binary;base64,', 'That address is not an image or media file.']); console.log('  ✓ a glTF model by web address goes through the same guard (its own type allowed, any other binary still refused)');
   assert.equal(hit('/edit.png'), 1, JSON.stringify([...hits]));
   assert.deepEqual(errs, [], JSON.stringify(errs));
 }

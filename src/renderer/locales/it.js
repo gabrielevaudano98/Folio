@@ -2597,6 +2597,7 @@ export default {
   'capture.no-microphone': 'Il microfono non è disponibile, quindi la registrazione non ha audio.',
   'capture.nothing-recorded': 'Non è stato registrato nulla.',
   'capture.workspace-changed': 'La cartella è cambiata durante la registrazione, quindi non è stato salvato nulla.',
+  'capture.save-held': 'La registrazione non è stata salvata ({message}). Folio la tiene in memoria: risolvi il problema e chiudi la finestra per riprovare.',
   'capture.too-long': 'La registrazione ha raggiunto il limite di dimensione ed è stata fermata. Quanto registrato finora è salvato.',
   'capture.saved-elsewhere': 'La registrazione è stata salvata come {src}. Apri la sua nota e usa Inserisci, Video per aggiungerla.',
   'capture.pick-again': 'Scegli di nuovo lo schermo o la finestra.',

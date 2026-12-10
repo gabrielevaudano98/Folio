@@ -2601,6 +2601,7 @@ export default {
   'capture.no-microphone': 'The microphone is not available, so the recording has no sound.',
   'capture.nothing-recorded': 'Nothing was recorded.',
   'capture.workspace-changed': 'The folder was changed while this was recording, so nothing was saved.',
+  'capture.save-held': 'The recording could not be saved ({message}). Folio keeps it in memory: fix the problem and close the window to try again.',
   'capture.too-long': 'The recording reached the size limit and was stopped. What was recorded so far is saved.',
   'capture.saved-elsewhere': 'The recording was saved as {src}. Open its note and use Insert, Video to add it.',
   'capture.pick-again': 'Pick the screen or window again.',

@@ -36,6 +36,7 @@ const RAW = [
   ['test/gif.test.mjs'],
   ['test/gltf-check.test.mjs'],
   ['test/capture.test.mjs'],
+  ['test/capture-picker.test.mjs'],
   ['test/video-timeline.test.mjs'],
   ['test/importers.test.mjs'],
   ['test/background.test.mjs'],

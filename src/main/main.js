@@ -43,6 +43,7 @@ import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
 import { createCapture } from './capture.js';
+import { createPicker } from './capture-picker.js';
 import { MAX_MODEL_BYTES } from './gltf-check.js';
 import { createVideoExport } from './video-export.js';
 import { exportPath } from './export-path.js';
@@ -123,6 +124,9 @@ const gitLog = createGitLog(() => settings.workspace);
 const assets = createAssets(notes);
 // screen and window capture for slides (Insert → Screen recording, Screenshot): a pick in Folio's own picker arms one grant (capture.js). FOLIO_FAKE_CAPTURE: tests only
 const capture = createCapture({ desktopCapturer, screen, systemPreferences, getWin: () => win, nativeImage, fake: !app.isPackaged && process.env.FOLIO_FAKE_CAPTURE === '1' });
+// the picker is Folio's own small window, owned by main (capture-picker.js): the app page can only ask for it to open
+const picker = createPicker({ BrowserWindow, ipcMain, nativeTheme, getWin: () => (liveWin() ? win : null), capture, settings,
+  preloadPath: path.join(__dirname, 'capture-picker-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'capture-picker.html') });
 const guardAsset = (rel) => { if (isAssetPath(rel)) throw new Error('The .asset folder belongs to Folio. Remove files from a page, or use Clean up unused files.'); };
 /* history must never get in the way of saving */
 const keep = async (rel, text, o) => { try { if (settings.workspace && !/(^|\/)\.folio\//.test(rel)) return await history.snapshot(rel, text, o); } catch (e) { console.error('history', e.message); return false; } return null; }; // false: it could not be stored (null: nothing new to store)
@@ -561,12 +565,22 @@ h('fs:pick-model', async (noteRel) => {
   if (!bytes.length) throw new Error(t('model.err-empty'));
   return { name: path.basename(file), bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
 });
-/* screen and window capture: the picker's list, one armed grant for the pick, a still saved into the note's .asset folder */
-h('capture:sources', (o) => capture.list({ hideOwn: !!o?.hideOwn }));
-h('capture:arm', (id) => capture.arm(String(id)));
+/* screen and window capture. The app page can only ask main to open the picker; main lists the sources for the picker window alone,
+   records the choice, and answers: for a screenshot the saved asset, for a recording a one-shot grant for the chosen source (capture.js) */
+h('capture:pick', async (mode, noteRel) => {
+  if (mode !== 'shot' && mode !== 'record') throw new Error('Unknown capture mode.');
+  const note = mode === 'shot' ? String(noteRel) : null;
+  if (note) notes.resolve(note); // the note must be a real path inside the folder, before anything is shown
+  const pick = await picker.open({ mode });
+  if (!pick) return null;
+  if (mode === 'shot') {
+    await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
+    return { src: await assets.save(note, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, await capture.still(pick.id)) };
+  }
+  const armed = capture.arm(pick.id); // the next display-media request from the app window gets exactly this source, once
+  return { name: pick.name, mic: pick.mic, fake: !!armed.fake };
+});
 h('capture:disarm', () => capture.disarm());
-h('capture:still', async (noteRel, id) => assets.save(noteRel, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, await capture.still(String(id))));
-h('capture:permission', () => ({ status: capture.permission(), platform: process.platform }));
 /* assets: files a page lost, files a page needs, unused and missing files, migration from assets/ */
 /* property types chosen per name, kept beside the history: <workspace>/.folio/property-types.json */
 const typesFile = () => path.join(notes.root(), '.folio', 'property-types.json');
@@ -701,7 +715,7 @@ async function readCapped(res, max) {
 h('fs:data-url', async (src, noteRel) => {
   if (/^data:/i.test(src)) return 'data:' + src.slice(5); // schemes are case-insensitive; hand back one spelling
   if (/^https?:\/\//i.test(src)) {
-    // a note can name any address: no private network (checked by name and by what it resolves to), only images, audio, video and fonts, bounded in size and time
+    // a note can name any address: no private network (checked by name and by what it resolves to), only images, audio, video, fonts and glTF models, bounded in size and time
     const { net } = await import('electron');
     // follow redirects by hand so every hop is checked before it is requested
     let url = src, res; const signal = AbortSignal.timeout(20000); // one deadline for the whole download, redirects included
@@ -716,8 +730,9 @@ h('fs:data-url', async (src, noteRel) => {
     }
     if (!res.ok) throw new Error(`Image download failed (${res.status})`);
     const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!/^(image|audio|video|font)\//.test(type)) throw new Error('That address is not an image or media file.');
-    if (Number(res.headers.get('content-length')) > MAX_REMOTE) throw new Error('That file is too large to embed.');
+    const isModel = /^model\/gltf(-binary|\+json)$/.test(type); // a 3D model in a slide (Insert → 3D model's `src`): the same guard and size limit
+    if (!isModel && !/^(image|audio|video|font)\//.test(type)) throw new Error('That address is not an image or media file.');
+    if (Number(res.headers.get('content-length')) > MAX_REMOTE) throw new Error('That file is too large to embed.'); // the same 30 MB limit for models (below the 60 MB of a local one)
     const buf = await readCapped(res, MAX_REMOTE); // read in pieces: a server that sends no length cannot make Folio hold more than the limit
     return `data:${type};base64,${buf.toString('base64')}`;
   }
@@ -1209,11 +1224,13 @@ async function devShot(w) {
       if (s.notifications) console.log('js', JSON.stringify(shotNotes.map((n) => n.opts))); // the notifications shown (FOLIO_NO_OS_NOTIFY)
       if ('notifyClick' in s) { if (s.blur) { w.blur(); w.minimize(); } shotNotes.at(s.notifyClick)?.emit('click'); }
       if (s.dark !== undefined) nativeTheme.themeSource = s.dark ? 'dark' : 'light';
+      if (s.picker) { const pc = picker.contents(); try { const v = pc ? await pc.executeJavaScript(s.picker) : null; if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { if (/disposed|destroyed/i.test(e.message)) { if (s.log) console.log('js', 'null'); } else console.error('[folio-error] shot picker js', e.message); } } // (a choice closes the window under the script) drives the capture picker's own page (dev tests only); logs null when no picker is open
       if (s.js) { try { const v = await w.webContents.executeJavaScript(s.js); if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { console.error('[folio-error] shot js', e.message); } }
       if (s.metrics) { // memory of every process, in MB (private bytes on Windows and macOS, working set on Linux)
         const m = app.getAppMetrics().map((x) => ({ type: x.type, mb: Math.round((x.memory.privateBytes ?? x.memory.workingSetSize) / 1024), cpu: Math.round(x.cpu.percentCPUUsage) }));
         console.log('js', JSON.stringify({ metrics: m, totalMB: m.reduce((n, x) => n + x.mb, 0) }));
       }
+      if (s.diskRemove) fss.rmSync(s.diskRemove, { recursive: true, force: true }); // (tests)
       if (s.diskWrite) fss.writeFileSync(s.diskWrite.path, s.diskWrite.text); // another program writes a file (tests)
       // wait, in the main process, for a file the test writes: the steps never run ahead of the test, even when a script
       // in the page fails or the page reloads (a wait inside executeJavaScript would end with the page)

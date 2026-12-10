@@ -45,11 +45,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `pickImage` | request | `fs:pick-image` | `src/main/main.js` |
 | `pickMedia` | request | `fs:pick-media` | `src/main/main.js` |
 | `pickModel` | request | `fs:pick-model` | `src/main/main.js` |
-| `capture.sources` | request | `capture:sources` | `src/main/main.js` |
-| `capture.arm` | request | `capture:arm` | `src/main/main.js` |
-| `capture.disarm` | request | `capture:disarm` | `src/main/main.js` |
-| `capture.still` | request | `capture:still` | `src/main/main.js` |
-| `capture.permission` | request | `capture:permission` | `src/main/main.js` |
+| `capture` | request | `capture:pick` | `src/main/main.js` |
 | `assetsSync` | request | `assets:sync` | `src/main/main.js` |
 | `propTypes` | request | `props:types` | `src/main/main.js` |
 | `setPropType` | request | `props:set-type` | `src/main/main.js` |
@@ -180,4 +176,4 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `meeting.onCommand` | event | `meeting:command` | — |
 | `meeting.onAssistant` | event | `meeting:assistant` | — |
 
-Handled but not exposed by name in the preload (used through a generic helper or by the menu): `app:close-ready`, `history:usage`, `assets:reveal`.
+Handled but not exposed by name in the preload (used through a generic helper or by the menu): `app:close-ready`, `history:usage`, `capture:disarm`, `assets:reveal`.
