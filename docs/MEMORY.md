@@ -261,3 +261,4 @@ the PR description what you changed and what is left.
 
 ## Change log of this file
 - 2026-11-29: created. The "Current focus" list is generated (memory-sync workflow); decisions stay by hand.
+- 2026-12-10: chat per-change review (#106) recorded under Decisions.
