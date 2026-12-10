@@ -38,10 +38,15 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
     const lines = buffer.lines(now());
     const text = el.querySelector('.pr-cap-text'), note = el.querySelector('.pr-cap-note');
     text.replaceChildren(...lines.map((l) => { const s = el.ownerDocument.createElement('span'); s.className = 'pr-cap-line'; s.textContent = l; return s; }));
-    note.replaceChildren();
-    if (operator && notice) { // only the person presenting sees messages, never the audience
-      note.append(notice.text);
-      if (notice.settings) { const b = el.ownerDocument.createElement('button'); b.type = 'button'; b.className = 'pr-cap-btn'; b.dataset.cap = 'settings'; b.textContent = tr('captions.open-settings'); note.append(' ', b); }
+    const key = operator && notice ? `${notice.settings ? 1 : 0}|${notice.text}` : ''; // only the person presenting sees messages, never the audience
+    if (bar.noteKey !== key) { // rebuilt only when the message changes, so a focused button keeps its focus while the lines move
+      const doc = el.ownerDocument, hadFocus = note.contains(doc.activeElement);
+      note.replaceChildren(); bar.noteKey = key;
+      if (key) {
+        note.append(notice.text);
+        if (notice.settings) { const b = doc.createElement('button'); b.type = 'button'; b.className = 'pr-cap-btn'; b.dataset.cap = 'settings'; b.textContent = tr('captions.open-settings'); note.append(' ', b); }
+      }
+      if (hadFocus) (note.querySelector('button') || ov).focus({ preventScroll: true }); // the show's keys keep working when the message goes
     }
     const w = ov.clientWidth || 1280; // the font size follows the window, so LINE_CHARS characters fit
     el.style.fontSize = `${Math.max(12, Math.min(64, Math.round(w * 0.9 / (LINE_CHARS * 0.52))))}px`;

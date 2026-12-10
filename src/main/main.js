@@ -192,7 +192,7 @@ function createWindow() {
   widget?.watch(win);
   // the window owns a recording's sound: closing it (Keep running keeps the app alive) saves the recording
   win.on('closed', () => { if (features.active()) features.stop(); features.captions.stop(); }); // captions stop with the window: the speech models leave memory
-  win.webContents.on('did-start-navigation', (d) => { if (d.isMainFrame && !d.isSameDocument) features.captions.stop(); }); // a reload ends the page that showed them
+  win.webContents.on('did-navigate', () => features.captions.stop()); // a reload ends the page that showed them; a navigation the lock cancels (a link opened in the browser) never commits, so captions keep running
   // mouse and trackpad back/forward: Windows app commands, macOS swipes
   win.on('app-command', (_e, c) => { if (c === 'browser-backward') win.webContents.send('menu:command', 'nav-back'); else if (c === 'browser-forward') win.webContents.send('menu:command', 'nav-forward'); });
   win.on('swipe', (_e, dir) => { if (dir === 'left') win.webContents.send('menu:command', 'nav-back'); else if (dir === 'right') win.webContents.send('menu:command', 'nav-forward'); });

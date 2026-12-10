@@ -13,7 +13,8 @@ const write = (name, text) => { if (dir) try { fs.writeFileSync(path.join(dir, n
 port.on('message', (e) => {
   const m = e.data || {};
   if (m.type === 'init') {
-    write(`init-${process.pid}.json`, JSON.stringify({ startedAt: Date.now(), mode: m.mode, threads: m.threads, maxSegmentSec: m.maxSegmentSec, minSilence: m.minSilence, maxQueue: m.maxQueue, language: m.language, asr: m.asr, vad: m.vad, sherpaDir: m.sherpaDir }));
+    const id = `${process.pid}-${Date.now()}`; // unique per start: a process id can be reused by a later worker
+    write(`init-${id}.json`, JSON.stringify({ startedAt: Date.now(), mode: m.mode, threads: m.threads, maxSegmentSec: m.maxSegmentSec, minSilence: m.minSilence, maxQueue: m.maxQueue, language: m.language, asr: m.asr, vad: m.vad, sherpaDir: m.sherpaDir }));
     let samples = 0, n = 0;
     const audio = e.ports && e.ports[0];
     if (audio) {
@@ -25,7 +26,8 @@ port.on('message', (e) => {
       });
       audio.start();
     }
-    setInterval(() => write(`beat-${process.pid}.txt`, String(Date.now())), 100);
+    const beat = () => write(`beat-${id}.txt`, String(Date.now()));
+    setTimeout(beat, 5); setInterval(beat, 100); // a first beat at once, so a worker ended quickly still shows it ran
     port.postMessage({ type: 'ready', loadMs: 1, rssMB: 1 });
   } else if (m.type === 'stop') process.exit(0);
 });
