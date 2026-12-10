@@ -1,26 +1,9 @@
 // Folio — the slide show: build steps, transitions, Morph, and the controls around them.
-import { enteringIds } from './slides-core.js';
 import { buildSteps, hiddenAtStart, keyframes, transitionFrames, parseTransition, withFragments, FRAGMENTS } from './slides-motion.js';
+import { fragmentsIn, targetsOf } from './slides-targets.js';
+export { targetsOf };
 
 const EASE = 'cubic-bezier(.2,.7,.2,1)';
-
-/** the elements an animation moves on a rendered slide */
-// items inside an object that enters by animation appear with it (enteringIds), not one per click
-const fragmentsIn = (sec, slide) => { const enters = enteringIds(slide?.animations); return [...sec.querySelectorAll('[data-fragment]')].filter((el) => !el.closest('.sl-master, .sl-zoom-view') && !enters.has(el.closest('.sl-obj[data-id]')?.dataset.id) && !(enters.has('body') && el.closest('.sl-body, .sl-phs'))); };
-export function targetsOf(sec, slide, a) {
-  if (a.target === FRAGMENTS) return fragmentsIn(sec, slide);
-  if (a.target === 'body') {
-    const body = sec.querySelector('.sl-body, .sl-phs .sl-ph-body'); if (!body) return [];
-    if (a.by !== 'paragraph') return [body];
-    return [...body.querySelectorAll(':scope > p, :scope > ul > li, :scope > ol > li, :scope > blockquote, :scope > h2, :scope > h3, :scope > pre, :scope > table, :scope > div')];
-  }
-  const n = (slide.objects || []).findIndex((o) => o.id === a.target);
-  const el = n >= 0 ? sec.querySelector(`.sl-placed > [data-obj="${n}"]`) : null;
-  if (!el) return [];
-  if (a.by !== 'paragraph') return [el];
-  const parts = [...el.querySelectorAll(':scope > p, :scope > ul > li, :scope > ol > li, :scope > .sl-obj-text > p, :scope > .sl-obj-text > ul > li')];
-  return parts.length ? parts : [el];
-}
 
 /** a rendered slide made ready to build: entrance targets hidden, steps computed */
 /** the system or Settings → Appearance asks for less motion: builds and zooms land at once */

@@ -33,3 +33,10 @@ assert.deepEqual(Object.values(orbitOffset({ az: 0, el: 0, dist: 1 })).map((v) =
 console.log('  ✓ orbit=az,el,dist reads, writes and converts to a camera position and back');
 assert.equal(modelName('.asset/1a2b3c4d-Robot%20Arm.glb'), 'Robot Arm');
 console.log('  ✓ the placeholder name drops the hash and the extension');
+
+{ // fields that must be lists are checked before anything is spread, so a hostile file cannot make the main process allocate or throw
+  const bad = (field, value) => { const j = JSON.parse(cubeGltf().toString()); j[field] = value; return checkModel('x.gltf', Buffer.from(JSON.stringify(j))); };
+  for (const f of ['buffers', 'images', 'extensionsUsed', 'extensionsRequired']) { assert.deepEqual(bad(f, 'x'), { ok: false, code: 'not-gltf' }); assert.deepEqual(bad(f, { a: 1 }), { ok: false, code: 'not-gltf' }); }
+  console.log('  ✓ a glTF whose buffers, images or extension lists are not arrays is refused');
+}
+assert.equal(modelName('.asset/bad%E0%A4%A.glb'), 'bad%E0%A4%A'); console.log('  ✓ a stray % in a model name does not break drawing the slide');

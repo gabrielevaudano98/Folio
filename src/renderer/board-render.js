@@ -2,7 +2,7 @@
 // in, byte-identical SVG out (text is measured with a fixed character-width table unless the caller passes a measure).
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
-import { CONTAINERS, shapeSvg, labelBox, edgePath, autoLayout, applySequence, applyCollapse, drawingBox } from './board-core.js';
+import { CONTAINERS, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, applyCollapse, drawingBox } from './board-core.js';
 import { statusOf } from './board-doc.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -84,7 +84,7 @@ export function describeForReaders(model) {
   return `${model.nodes.length} shape${model.nodes.length === 1 ? '' : 's'}: ${shapes.join('; ') || 'none'}. ${model.edges.length} connector${model.edges.length === 1 ? '' : 's'}: ${edges.join('; ') || 'none'}.`;
 }
 
-const THEMES = {
+export const THEMES = {
   light: { bg: '#ffffff', ink: '#1c1c1c', muted: '#6e6e6e', fill: '#ffffff', container: 'rgba(0,0,0,.025)', cstroke: '#9a9a9a', labelBg: '#ffffff' },
   dark: { bg: '#161616', ink: '#e8e8e8', muted: '#9a9a9a', fill: '#232323', container: 'rgba(255,255,255,.04)', cstroke: '#6e6e6e', labelBg: '#161616' },
 };
@@ -150,7 +150,7 @@ export function boardBounds(model, pad = 50) {
   const ns = model.nodes.filter((n) => n.x != null), ds = model.drawings || [];
   if (!ns.length && !ds.length) return { x: 0, y: 0, w: 200, h: 100 };
   const xs = [], ys = [];
-  for (const n of ns) { xs.push(n.x, n.x + n.w); ys.push(n.y, n.y + n.h + (['actor', 'server', 'mobile', 'initial', 'final', 'fork'].includes(n.shape) ? 44 : 0)); }
+  for (const n of ns) { xs.push(n.x, n.x + n.w); ys.push(n.y, n.y + n.h + (LABEL_BELOW.has(n.shape) ? 44 : 0)); }
   for (const e of model.edges) for (const [x, y] of e.via || []) { xs.push(x); ys.push(y); }
   for (const d of ds) { const b = drawingBox(d); xs.push(b.x, b.x + b.w); ys.push(b.y, b.y + b.h); }
   const x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad;
@@ -164,6 +164,14 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
   for (const n of nodes) {
     if (!n.label || n.x == null || ['class', 'interface', 'table'].includes(n.shape)) continue;
     const s = effectiveStyle(m, n), fs = Number(s.size) || 13;
+    // a label below the shape (LABEL_BELOW): its lines at its size, under the shape, as labelBox places them
+    if (LABEL_BELOW.has(n.shape)) {
+      if (['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id) continue;
+      const lb = labelBox(n), lines = wrapText(n.label, Math.max(20, lb.w), fs, !!s.bold, measure);
+      const w2 = Math.max(...lines.map((l) => measure(l, fs, !!s.bold))) / 2, cx = n.x + n.w / 2;
+      grow(cx - w2, n.y, cx + w2, n.y + lb.y + lines.length * fs * 1.3);
+      continue;
+    }
     const wide = Math.max(...wrapText(n.label, Math.max(20, n.w - 12), fs, !!s.bold, measure).map((l) => measure(l, fs, !!s.bold)));
     if (wide > n.w) grow(n.x + n.w / 2 - wide / 2, n.y, n.x + n.w / 2 + wide / 2, n.y + n.h);
   }

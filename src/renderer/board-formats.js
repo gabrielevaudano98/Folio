@@ -6,6 +6,7 @@ import { CONTAINERS, containerMap, autoLayout } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { applyOps } from './board-ops.js';
 import { mergeOpsFromMermaid } from './board-mermaid.js';
+import { isOutline } from './board-data.js';
 
 const ID_OK = /^[A-Za-z_][\w-]*$/;
 /** a board id for a foreign name: kept when it is one, else made from it; never one already taken */
@@ -435,7 +436,7 @@ function skipSqlComments(t) {
     else return i;
   }
 }
-/** which format a pasted or given text is in: excalidraw, canvas, drawio, svg, mermaid, dot, sql, d2 (or null for plain prose) */
+/** which format a pasted or given text is in: excalidraw, canvas, drawio, svg, mermaid, dot, sql, outline, d2 (or null for plain prose) */
 export function detectDiagram(text) {
   const t = String(text || '').trim();
   if (!t) return null;
@@ -451,6 +452,8 @@ export function detectDiagram(text) {
   if (/^(strict\s+)?(di)?graph\b[^{\n]*\{/i.test(t.slice(skipDotComments(t)))) return 'dot';
   // SQL DDL: a CREATE TABLE statement, after any comments
   if (/^create\s+(or\s+replace\s+)?(temp(orary)?\s+)?table\s/i.test(t.slice(skipSqlComments(t)))) return 'sql';
+  // an outline: a Mermaid mindmap, or an indented Markdown list (one item under another at least)
+  if (isOutline(text)) return 'outline';
   // D2: a connection between names, or a key with a block, on a line of its own
   if (/^\s*[^\s#{}:][^\n:{}]*\s(<->|->|<-|--)\s[^\n]+$/m.test(t) || /^\s*direction:\s*(right|down|left|up)\s*$/m.test(t)) return 'd2';
   return null;

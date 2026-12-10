@@ -39,7 +39,11 @@ Context Protocol SDK; Folio Sheets adds Univer (Apache-2.0), Apache ECharts
 (Apache-2.0), Arquero (BSD-3-Clause), SheetJS Community Edition (Apache-2.0),
 xlsx-kit (MIT), quickjs-emscripten (MIT), node-forge (BSD-3-Clause, chosen from
 its BSD-3-Clause or GPL-2.0 dual license), PivotTable.js (MIT), React (MIT),
-RxJS (Apache-2.0) and json-diff-ts (MIT). Their notices are kept in
+RxJS (Apache-2.0) and json-diff-ts (MIT). Slides' video export bundles mediabunny
+(MPL-2.0, https://github.com/Vanilagy/mediabunny); its source is unmodified and
+available at that address, and the MPL-2.0 allows combining it with the AGPL-3.0. Boards' ELK layout bundles
+elkjs 0.12.2 (https://github.com/kieler/elkjs), used under the GPL-3.0-or-later
+secondary license its EPL-2.0 notice names; it is unmodified. Their notices are kept in
 node_modules and in the built application's license files.
 
 OPTIONAL COMPONENTS (downloaded only when the person turns on a feature)

@@ -72,7 +72,7 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
     if (fake) return fakePng(640, 400, id.startsWith('screen:') ? 0 : 1);
     let size = { ...MAX_STILL };
     if (id.startsWith('screen:') && screen) {
-      const did = id.split(':')[2]; const d = screen.getAllDisplays().find((x) => String(x.id) === did) || screen.getPrimaryDisplay();
+      const did = id.split(':')[1]; /* screen:<display id>:<index> */ const d = screen.getAllDisplays().find((x) => String(x.id) === did) || screen.getPrimaryDisplay();
       size = { width: Math.min(MAX_STILL.width, Math.round(d.size.width * d.scaleFactor)), height: Math.min(MAX_STILL.height, Math.round(d.size.height * d.scaleFactor)) };
     } else if (screen) {
       const w = Math.max(...screen.getAllDisplays().map((d) => d.size.width * d.scaleFactor)), h = Math.max(...screen.getAllDisplays().map((d) => d.size.height * d.scaleFactor));

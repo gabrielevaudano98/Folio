@@ -43,6 +43,9 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `gif.js` | core | Animated GIF writer with no dependencies (a 256-colour palette per frame, LZW, per-frame delay); used by Export → Animated GIF for slides. |
 | `gltf-check.js` | core | What a 3D model file must be before it is copied into a deck: a `.glb`, or a `.gltf` with its data inside; refuses files that need other files or use compression the viewer cannot read. |
 | `capture.js` | main | Screen and window capture for slides (Insert, Screen recording and Screenshot): lists sources with thumbnails, arms one display-media grant for the one source a person picked, takes full-size stills. |
+| `export-path.js` | core | Where an export may be written: only the save-dialog path, only with the export's own file type (a missing extension is added unless that file exists; any other is refused). Used by every export handler. |
+| `video-export.js` | core (injected Electron) | Slides → Export → Video: starts the hidden video window, hands it the deck, takes a snapshot of that window when asked, writes the pieces it streams into a hidden temporary file next to the target (exclusive, bounded chunks, deleted on cancel or failure) and returns its path. Only that page's `video:*` IPC is accepted; a session of its own, no network, an idle watchdog and cancel. The frames are drawn and encoded in the window's process, not here. |
+| `video-preload.cjs` | bridge | The video window's only door: `window.folioVideo` (`job`, `capture`, `progress`, `write`, `done`, `fail`). |
 | `folder-export.js` | core | A folder and its sub-pages as plain Markdown with an index.md; [[links]] inside the export become relative links. |
 | `importers.js` | core | Other apps' exports as pages, read locally: OPML (WorkFlowy), Evernote .enex, Notion Markdown zip (ids dropped, links to [[wiki links]]). |
 | `background.js` | core | Reminders while the window is closed: optional Keep running (tray icon) and Start at sign-in. |
@@ -181,6 +184,11 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-anim-pane.js` | surface | The Animations pane. |
 | `slides-merge.js` | surface helper | Merge shapes (union, intersect, subtract) with polygon-clipping. |
 | `slides-present.js` | surface | The slide show: build steps, transitions, Morph. |
+| `slides-targets.js` | surface helper | Which elements of a rendered slide an animation moves (`targetsOf`, `fragmentsIn`, `enteringIds`). It queries the rendered slide's DOM and is kept small so the live show, the engine and the video window share it without the Markdown engine. |
+| `slides-video-timeline.js` | core | The timetable of a deck as video, with no DOM: slide lengths (advance, narration, builds), transitions, which frames can reuse the last picture, output size and bitrate. Unit tested. |
+| `slides-video.js` | surface | Export → Video: the resolution sheet and progress with Cancel, what the deck sends (slides' timing, builds, narration clips), the MP4 support probe. Loaded only when a video is exported. |
+| `video-render.js` | surface (own window) | The video window's page: lays the deck out once, sets every paused animation to the clock of frame n, asks for a snapshot, encodes with WebCodecs and muxes MP4 or WebM through mediabunny, streaming the file in pieces to the main process, which writes it (the page never touches the disk). Bundled alone (about 290 KB, never loaded by the app window). |
+| `video-render.html` | page | The video window's page, strict CSP (no network, no inline scripts), copied into `dist/renderer/`. |
 | `slides-presenter.js` | surface | Presenter view and audience window; pen, laser, Q&A, timer. |
 | `slides-handouts.js` | surface helper | Handouts and notes pages as one HTML document for PDF. |
 | `slides-pptx.js` | surface helper | PowerPoint export at 1:1 (measures the rendered slide, pptxgenjs). |
@@ -200,7 +208,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | File | Kind | Responsibility |
 |---|---|---|
 | `board-core.js` | core | board-md: shapes, connectors, library, auto-layout (engines in board-layout.js), collapsed containers, orthogonal routing around shapes, SVG of each shape. |
-| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), tree, radial, circle and grid; each returns a centre per shape. |
+| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), elk (ELK layered from elkjs, loaded on first use by `loadEngine`, then run synchronously), tree, radial, mindmap, circle and grid; each returns a centre per shape. |
 | `board-diff.js` | core | What changed between two versions of a board (shapes, connectors, notes, statuses) and a one-line summary; feeds the canvas overlay and `diff_board_versions`. |
 | `board-formats.js` | core | D2, Graphviz DOT and JSON Canvas in and out of board-md (readers in the Mermaid import shape, writers with warnings), format detection, a new board from an import. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
@@ -209,8 +217,11 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
-| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back. |
+| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
+| `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |
+| `board-legend.js` | core | The board's legend, derived and never stored: one entry per look (shape kind with fill, stroke and line; connector style), named by a shared tag, else the label or kind. |
 | `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
+| `contrast.js` | core | WCAG contrast of two plain colours, shared by the slide and board accessibility checks. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |

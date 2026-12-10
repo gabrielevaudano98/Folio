@@ -704,13 +704,13 @@ async function chart(ctx, el, out) {
 }
 
 /** a picture where the page shows it, honouring object-fit and the frame it sits in */
-async function picture(ctx, img, out, { rotate = 0, transparency = 0, flipH = false, flipV = false, shadow } = {}) {
+async function picture(ctx, img, out, { rotate = 0, transparency = 0, flipH = false, flipV = false, shadow, hyperlink } = {}) {
   const frame = img.closest('.sl-obj') || img; const fr = frame.getBoundingClientRect(); const ir = img.getBoundingClientRect();
   if (fr.width < 1 || fr.height < 1) return;
   let data; try { data = await canvasData(img); } catch { return; }
   const o = ctx.origin; const nw = img.naturalWidth || ir.width, nh = img.naturalHeight || ir.height;
   const cs = getComputedStyle(img); const fit = cs.objectFit;
-  const extra = { ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(rotate ? { rotate } : {}), ...(transparency ? { transparency } : {}), ...(flipH ? { flipH } : {}), ...(flipV ? { flipV } : {}), ...(shadow ? { shadow } : {}) };
+  const extra = { ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(rotate ? { rotate } : {}), ...(transparency ? { transparency } : {}), ...(flipH ? { flipH } : {}), ...(flipV ? { flipV } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) };
   // the visible window: the frame when the image overflows it (crop), else the image box
   const vis = { left: Math.max(fr.left, ir.left), top: Math.max(fr.top, ir.top), right: Math.min(fr.right, ir.right), bottom: Math.min(fr.bottom, ir.bottom) };
   if (fit === 'cover' || fit === 'contain' || fit === 'none' || fit === 'scale-down') {
@@ -778,7 +778,7 @@ async function placed(ctx, el, out) {
   if (kind === 'icon') { const svg = el.querySelector('svg'); if (svg) out.image({ data: svgData(svg), ...base, ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}) }); return; }
   if (kind === 'model') {
     // PowerPoint's own 3D models need a format it makes itself: the poster picture (the view saved with the model) stands in, or a labelled box
-    const img = el.querySelector('img'); if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow }); return; }
+    const img = el.querySelector('img'); if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow, hyperlink }); return; }
     out.text(el.querySelector('.sl-model-ph')?.textContent || '3D model', { ...base, shape: 'roundRect', rectRadius: 0.06, fill: { color: 'F4F4F4' }, line: { color: '8A8A8A', width: 0.75, dashType: 'dash' }, align: 'center', valign: 'middle', fontSize: 14, color: '555555' });
     return;
   }

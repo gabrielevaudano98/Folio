@@ -7,11 +7,13 @@ import { createPatch } from 'diff';
 import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLayout } from '../renderer/board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest } from '../renderer/board-doc.js';
 import { applyOps, summarize, makeId, BoardOpError, OP_NAMES, LIMITS } from '../renderer/board-ops.js';
+import { loadEnginesFor } from '../renderer/board-layout.js';
+import { boardLegend } from '../renderer/board-legend.js';
 import { boardIssues, describeBoard, findShapes } from '../renderer/board-lint.js';
 import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
-import { parseCsv, boardToCsv, parseSql, boardToSql } from '../renderer/board-data.js';
+import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from '../renderer/board-data.js';
 import { boardConsistency } from './board-consistency.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
@@ -65,15 +67,16 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"collapse","id":"g","collapsed":true}
   {"op":"align","ids":["a","b"],"to":"left"} (left center right top middle bottom)  {"op":"distribute","ids":["a","b","c"],"axis":"horizontal","gap":40} (no gap: even, inside their span)
   {"op":"tidy"} snaps placed shapes to the 10 px grid and lines up the ones that nearly line up ("ids" limits it)
-  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, tree, radial, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
+  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, elk, tree, radial, mindmap, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
   drawings (view only; nothing connects to them): {"op":"draw","kind":"pen","x":0,"y":0,"src":"M0,0 l10,4 8,-2","style":{"stroke":"#d33","width":2}}
   {"op":"draw","kind":"image","x":0,"y":0,"w":200,"h":120,"src":".asset/shot.png"}  {"op":"update_drawing","id":"pen","dx":10}  {"op":"erase","ids":["pen"]}
   notes (## Notes under the board, numbered from 1): {"op":"add_note","on":["pay"],"text":"Retry?","kind":"question"} (kind: note question task decision open; "owner":"ada" adds @ada)
   {"op":"resolve_note","note":1}  {"op":"remove_note","note":1}   status: {"op":"set_status","id":"pay","status":"In review"} (no id: the board; Draft, In review, Approved, Blocked; null clears)
+  guides (lines across the board that shapes snap to): {"op":"guides","x":[240,480],"y":[120]} (each side given replaces it; [] clears)
 add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
 align_shapes, distribute_shapes, tidy_board, layout_board: the same as the ops.  check_board_consistency: links in and out, and shapes' src paths, against the folder.  get_frames: frames and what is in them.  set_frames {frames:[{id,label?,ids}]}: puts shapes into frames, making the frames that are missing.
 create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
-find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, Excalidraw, CSV/TSV, SQL DDL, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, excalidraw, structurizr, csv, sql, svg; or one named view).
+find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, Excalidraw, CSV/TSV, SQL DDL, outline/mind map, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, excalidraw, structurizr, csv, sql, outline, svg; or one named view).
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
 
 EXAMPLE 1, a flowchart in one call
@@ -107,7 +110,7 @@ export const BOARD_TOOLS = [
     description: 'The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards.',
     input: {} },
   { name: 'get_board', title: 'Get board', write: false, annotations: ro,
-    description: 'Read a .board.md note. detail "full" (default): shapes with id, kind, label, container, tags, data, position, size, style, lock; connectors with id, ends, operator, label, style; plus unreadable lines, warnings and the revision. detail "concise": the same without positions and styles. Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
+    description: 'Read a .board.md note. detail "full" (default): shapes with id, shape (the kind), label, in (the container), tags, data, x, y, w, h, auto, style, locked and body; connectors with id, from, fromPort, to, toPort, op, label, style, data and via; plus rules, notes, the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": id, shape, label, in, tags and data for shapes, from, to, op, label and id for connectors (no positions, styles, rules, notes or legend). Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
     input: { path: bpath, detail: z.enum(['concise', 'full']).optional(), ids: z.array(z.string()).optional(), tag: z.string().optional(), around: z.string().optional(), depth: z.number().int().min(1).max(5).optional() } },
   { name: 'describe_board', title: 'Describe board', write: false, annotations: ro,
     description: 'A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.',
@@ -119,23 +122,23 @@ export const BOARD_TOOLS = [
     description: 'The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name.',
     input: { query: z.string().optional() } },
   { name: 'get_board_issues', title: 'Board issues', write: false, annotations: ro,
-    description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors).',
+    description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors); accessibility (a label below 4.5:1 against what it is drawn on, 3:1 when large; a shape whose outline and fill are both below 3:1 against what is around it; a connector below 3:1 against the board), in the light and the dark theme, with the shape id; only plain colours are measured.',
     input: { path: bpath, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
   { name: 'render_board', title: 'Render board', write: false, annotations: ro,
     description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
     input: { path: bpath, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'export_board', title: 'Export board', write: false, annotations: ro,
-    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); "csv" (one row per shape: id, label, kind, in, tags, data columns; a tree of arrows as a parent column); "sql" (CREATE TABLE for each table shape, foreign keys from connectors labelled with a column); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
-    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'structurizr', 'csv', 'sql', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
+    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); "csv" (one row per shape: id, label, kind, in, tags, data columns; a tree of arrows as a parent column); "sql" (CREATE TABLE for each table shape, foreign keys from connectors labelled with a column); "outline" (an indented Markdown list: each shape under its first parent by arrows); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
+    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'structurizr', 'csv', 'sql', 'outline', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
-    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
+    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status, guides); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
     input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
     input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
   { name: 'import_diagram', title: 'Import diagram', write: true, annotations: rw,
-    description: 'Import a diagram into a board: Mermaid (a flowchart, or a class, ER, state or sequence diagram), D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), CSV/TSV (format "csv": one row per shape; an id column is the identity, so a re-import updates rows and never duplicates them; a parent column draws a tree; other columns are data), SQL DDL (CREATE TABLE and foreign keys become ER tables and connectors), or an SVG exported by Folio (which carries its board); format is detected when left out, except CSV and TSV, which need format "csv". Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
-    input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'excalidraw', 'csv', 'sql', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
+    description: 'Import a diagram into a board: Mermaid (a flowchart, or a class, ER, state or sequence diagram), D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), CSV/TSV (format "csv": one row per shape; an id column is the identity, so a re-import updates rows and never duplicates them; a parent column draws a tree; other columns are data), SQL DDL (CREATE TABLE and foreign keys become ER tables and connectors), an outline (format "outline": an indented Markdown list or a Mermaid mindmap; each item a shape, an arrow from its parent, laid out as a mind map), or an SVG exported by Folio (which carries its board); format is detected when left out, except CSV and TSV, which need format "csv". Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
+    input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'excalidraw', 'csv', 'sql', 'outline', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
   { name: 'add_shape', title: 'Add board shape', write: true, annotations: rw,
     description: `Add a shape to a board. shape: ${SHAPES.join(', ')}. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container.`,
     input: { path: bpath, id: sid, shape: z.string().optional().describe('Defaults to rect'), label: z.string().optional(), in: z.string().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string().max(500)).max(200).optional(), base_revision: baseRev } },
@@ -176,8 +179,8 @@ export const BOARD_TOOLS = [
     description: 'Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it.',
     input: { path: bpath, ids: z.array(z.string()).max(1000).optional(), base_revision: baseRev } },
   { name: 'layout_board', title: 'Lay out board', write: true, annotations: rw,
-    description: 'Lay the whole board out with an engine (dagre, tree, radial, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position.',
-    input: { path: bpath, engine: z.enum(['dagre', 'tree', 'radial', 'circle', 'grid']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), base_revision: baseRev, force } },
+    description: 'Lay the whole board out with an engine (dagre, elk, tree, radial, mindmap, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position.',
+    input: { path: bpath, engine: z.enum(['dagre', 'elk', 'tree', 'radial', 'mindmap', 'circle', 'grid']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), base_revision: baseRev, force } },
   { name: 'get_frames', title: 'Get frames', write: false, annotations: ro,
     description: 'List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each.',
     input: { path: bpath } },
@@ -255,7 +258,7 @@ async function boardWriteNow(notes, a, wrote, verb, make, { create = false, titl
   if (doc.bo >= 0 && !doc.hasBlock) throw new Error(`${a.path} has a board block without its closing \`\`\`; fix it with edit_note first.`);
   const before = boardModel(doc);
   let res;
-  try { res = applyOps(before, await make(before, doc), { force: forceOps || !!a.force }); }
+  try { const ops = await make(before, doc); await loadEnginesFor(ops); res = applyOps(before, ops, { force: forceOps || !!a.force }); }
   catch (e) { if (e instanceof BoardOpError) throw new Error(e.message); throw e; }
   const out = writeBoardDoc(doc, res.model);
   const afterDoc = parseBoardDoc(out), after = boardModel(afterDoc);
@@ -399,7 +402,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
       if (name === 'export_board') {
         if (a.format === 'structurizr') { const r = boardToStructurizr(model, { title: doc.title, views: a.view != null ? {} : doc.settings.views || {} }); return { format: a.format, text: r.text, warnings: r.warnings }; }
-        const writer = { csv: boardToCsv, sql: boardToSql, mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, excalidraw: boardToExcalidraw }[a.format];
+        const writer = { outline: boardToOutline, csv: boardToCsv, sql: boardToSql, mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, excalidraw: boardToExcalidraw }[a.format];
         if (writer) { const r = writer(model); return { format: a.format, text: r.text, warnings: r.warnings }; }
         if (a.format === 'drawio_svg') { const r = boardToDrawio(model); return { format: a.format, svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: embedded, title: doc.title }), r.text), warnings: r.warnings }; }
         return { format: 'svg', svg: renderBoardSvg(model, { theme: a.theme, source: embedded, title: doc.title }) };
@@ -417,7 +420,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
           : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
         connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
           : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}) }),
-        ...(concise ? {} : { rules: model.rules, notes: model.notes, ...(model.drawings.length ? { drawings: model.drawings } : {}) }),
+        ...(concise ? {} : { rules: model.rules, notes: model.notes, legend: boardLegend(model), ...(model.drawings.length ? { drawings: model.drawings } : {}) }),
         unreadable: doc.errors, warnings: doc.warnings,
       };
     }
@@ -446,7 +449,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       // key: label lines that Mermaid cannot read are D2
       const fmt = a.format || detectDiagram(src) || (/<svg[\s>]/.test(src) ? 'svg' : (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
       if (fmt === 'svg') { const s = sourceFromSvg(src); if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).'); src = s; }
-      const reader = { csv: parseCsv, sql: parseSql, d2: parseD2, dot: parseDot, canvas: parseCanvas, drawio: readDrawio, excalidraw: parseExcalidraw }[fmt];
+      const reader = { outline: parseOutline, csv: parseCsv, sql: parseSql, d2: parseD2, dot: parseDot, canvas: parseCanvas, drawio: readDrawio, excalidraw: parseExcalidraw }[fmt];
       let exists = true; try { await notes.read(a.path); } catch { exists = false; }
       const mode = a.mode || (exists ? 'merge' : 'new');
       if (mode === 'new') {

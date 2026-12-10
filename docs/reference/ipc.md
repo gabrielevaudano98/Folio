@@ -83,6 +83,9 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `exportHtml` | request | `export:html` | `src/main/main.js` |
 | `exportPdf` | request | `export:pdf` | `src/main/main.js` |
 | `exportSlides` | request | `export:slides` | `src/main/main.js` |
+| `exportVideo` | request | `export:video` | `src/main/main.js` |
+| `exportVideoCancel` | request | `export:video-cancel` | `src/main/main.js` |
+| `onExportVideoProgress` | event | `export:video-progress` | — |
 | `exportBinary` | request | `export:binary` | `src/main/main.js` |
 | `dataUrl` | request | `fs:data-url` | `src/main/main.js` |
 | `mcpStatus` | request | `mcp:status` | `src/main/main.js` |

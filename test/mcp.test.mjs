@@ -93,8 +93,10 @@ async function suite(client, root, label) {
   await scall('set_speaker_notes', { slide: 2, notes: 'Pause here.' });
   assert.match(await scall('rewrite_links', { from: 'next', to: 'slide:2' }), /Changed 1 link/);
   await scall('remove_object', { slide: 1, id: 'b' });
+  await scall('add_object', { slide: 1, kind: 'model', x: 10, y: 20, w: 300, h: 200, attrs: { src: '.asset/1a2b3c4d-robot.glb', orbit: '30,15,1' } });
   const deck = fs.readFileSync(path.join(root, deckPath), 'utf8');
   assert.match(deck, /::: shape #shape-1 x=920 y=200 w=200 h=200 type=ellipse fill=#0a5c36 link=slide:2 rotate=15\nGo\n:::/); assert.match(deck, /::: box #a x=100 y=200 w=300 h=120 fill=#ffeeaa\nFirst, restyled\n:::/);
+  assert.match(deck, /::: model #model-1 x=10 y=20 w=300 h=200 src=\.asset\/1a2b3c4d-robot\.glb orbit=30,15,1 :::/); // a model keeps its src
   assert.match(deck, /<!-- transition: cube 1s -->/); assert.match(deck, /animate: #shape-1 zoom-in\nanimate: #a fade-in after\n-->/); assert(!deck.includes('#b ')); assert.match(deck, /Pause here\./);
   ok('add, move, restyle, remove objects; animations, transition, links and notes are written into the deck');
   const badId = await client.callTool({ name: 'set_animations', arguments: { path: deckPath, slide: 1, animations: ['#ghost fade-in'] } }); assert(badId.isError && /No object #ghost/.test(text(badId))); ok('slide tools explain a wrong id');

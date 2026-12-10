@@ -38,6 +38,7 @@ export function pickSource(capture, { mode }) {
     const choose = (id, focus = false) => {
       chosen = id; go.disabled = !id;
       for (const b of tiles()) { const on = b.dataset.id === id; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
+      if (!id && tiles()[0]) tiles()[0].tabIndex = 0; // with nothing chosen, Tab must still reach the group
     };
     const render = () => {
       const part = (kind, title) => {
@@ -84,14 +85,18 @@ export function pickSource(capture, { mode }) {
 const once = (fn) => { let n = false; return (...a) => { if (n) return; n = true; return fn(...a); }; };
 /** one frame of a stream as a PNG blob (the poster of a recording) */
 async function firstFrame(stream) {
-  try {
-    const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.srcObject = new MediaStream(stream.getVideoTracks());
+  const v = document.createElement('video'); v.muted = true; v.playsInline = true;
+  const work = (async () => {
+    v.srcObject = new MediaStream(stream.getVideoTracks());
     await v.play(); await new Promise((r) => (v.readyState >= 2 && v.videoWidth ? r() : v.addEventListener('loadeddata', r, { once: true })));
     await new Promise((r) => setTimeout(r, 120));
     const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
-    v.srcObject = null; return await new Promise((res) => c.toBlob(res, 'image/png'));
-  } catch { return null; }
+    return await new Promise((res) => c.toBlob(res, 'image/png'));
+  })();
+  // a source that ends before its first frame must not hold the recording back: the poster is best-effort, so give up after a few seconds
+  try { return await Promise.race([work, new Promise((r) => setTimeout(() => r(null), 4000))]); } catch { return null; } finally { v.srcObject = null; }
 }
+export const MAX_RECORDING_BYTES = 240 * 1024 * 1024; // the asset folder takes 250 MB a file; stop a little before that, with what was recorded kept
 /** the stand-in stream of the tests (FOLIO_FAKE_CAPTURE): a moving canvas */
 function fakeStream() {
   const c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d'); let n = 0;
@@ -113,29 +118,32 @@ export async function record(capture, save, { id, mic }, { onStart } = {}) {
   const tracks = [...screen.getVideoTracks(), ...(micStream ? micStream.getAudioTracks() : [])];
   const stream = new MediaStream(tracks);
   const type = (micStream ? ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'] : ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']).find((m) => MediaRecorder.isTypeSupported(m)) || '';
-  const rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 4_000_000 });
-  const chunks = []; rec.ondataavailable = (e) => { if (e.data?.size) chunks.push(e.data); };
-  const settings = screen.getVideoTracks()[0].getSettings?.() || {};
-  const posterBlob = await firstFrame(screen);
+  let bar = null, clock = 0, rec = null; const chunks = []; let bytes = 0, limited = false;
+  const cleanup = () => { clearInterval(clock); bar?.remove(); for (const s of [screen, micStream]) s?.getTracks().forEach((x) => x.stop()); };
+  let posterBlob, settings, stopped, stop;
+  try {
+  rec = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 4_000_000 });
+  rec.ondataavailable = (e) => { if (e.data?.size) { chunks.push(e.data); bytes += e.data.size; if (bytes >= MAX_RECORDING_BYTES && !limited) { limited = true; stop(); } } };
+  settings = screen.getVideoTracks()[0].getSettings?.() || {};
+  posterBlob = await firstFrame(screen);
 
-  const bar = document.createElement('div'); bar.className = 'cap-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', tr('capture.recording'));
+  bar = document.createElement('div'); bar.className = 'cap-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', tr('capture.recording'));
   bar.innerHTML = `<span class="cap-dot" aria-hidden="true"></span><span class="cap-label">${esc(tr('capture.recording'))}</span><span class="cap-time" aria-hidden="true">00:00</span><button type="button" class="btn btn-primary" data-stop>${esc(tr('capture.stop'))}</button>`;
   document.body.appendChild(bar);
-  const t0 = Date.now(); const clock = setInterval(() => { bar.querySelector('.cap-time').textContent = mmss(Date.now() - t0); }, 500);
-  const stopped = new Promise((res) => { rec.onstop = res; });
-  const stop = once(() => { try { if (rec.state !== 'inactive') rec.stop(); } catch { /* already stopped */ } });
+  const t0 = Date.now(); clock = setInterval(() => { bar.querySelector('.cap-time').textContent = mmss(Date.now() - t0); }, 500);
+  stopped = new Promise((res) => { rec.onstop = res; });
+  stop = once(() => { try { if (rec.state !== 'inactive') rec.stop(); } catch { /* already stopped */ } });
   bar.querySelector('[data-stop]').onclick = stop;
   screen.getVideoTracks()[0].addEventListener('ended', stop); // the system's own "stop sharing"
   bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); stop(); } });
   rec.start(1000); bar.querySelector('[data-stop]').focus();
   onStart?.({ micMissing, stop });
   await stopped;
-  clearInterval(clock); bar.remove();
-  for (const s of [screen, micStream]) s?.getTracks().forEach((x) => x.stop());
+  } finally { cleanup(); } // also when the recorder could not start: the screen and microphone are released, the bar and clock removed
   const blob = new Blob(chunks, { type: 'video/webm' });
   if (!blob.size) return null;
   const name = `screen-recording-${stamp()}`;
   const src = await save(`${name}.webm`, new Uint8Array(await blob.arrayBuffer()));
   const poster = posterBlob ? await save(`${name}.png`, new Uint8Array(await posterBlob.arrayBuffer())).catch(() => null) : null;
-  return { src, poster, width: settings.width || 16, height: settings.height || 9, micMissing };
+  return { src, poster, width: settings.width || 16, height: settings.height || 9, micMissing, limited };
 }

@@ -80,7 +80,7 @@ export async function runSlideTool(notes, name, a, wrote) {
       const r = await edit(a.slide, (c) => {
         newId = newId || nextId(c, a.kind === 'image' ? 'image' : a.kind);
         if (scanObjects(c).some((o) => o.id === newId)) throw new Error(`#${newId} is already used on this slide.`);
-        const at = { ...(a.attrs || {}) }; const src = at.src; delete at.src;
+        const at = { ...(a.attrs || {}) }; const src = at.src; if (a.kind === 'image') delete at.src; // only the picture syntax carries its address outside the attributes; a model or media object keeps `src=`
         const q = (v) => (/[\s"{}]/.test(String(v)) ? `"${String(v).replace(/"/g, "'")}"` : String(v));
         const attrs = Object.entries(at).map(([k, v]) => `${k}=${q(v)}`).join(' ');
         const geo = `x=${num(a.x)} y=${num(a.y)} w=${num(a.w)} h=${num(a.h)}`;

@@ -7,9 +7,13 @@ import { PNG } from 'pngjs';
 import { workspace, runApp, errors, log } from './harness.mjs';
 
 console.log('\nslides: screenshot and screen recording');
-const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click();1`;
+const menu = (label) => {
+  if (!/^[\w .…]+$/.test(label)) throw new Error('Unexpected menu label: ' + label); // only plain words go into the page script
+  return `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === '${label}').click();1`;
+};
 const deck = '---\nmarp: true\n---\n\n# Capture\n\nText.\n';
-const w = workspace('capture', 47696); fs.writeFileSync(path.join(w.ws, 'Capture.slides.md'), deck);
+const w = workspace('capture', 47696); const w2 = workspace('capture2', 47698); // removed when the process ends, pass or fail
+process.on('exit', () => { for (const x of [w, w2]) fs.rmSync(x.tmp, { recursive: true, force: true }); }); fs.writeFileSync(path.join(w.ws, 'Capture.slides.md'), deck);
 const open = { js: "document.querySelector('[data-file=\"Capture.slides.md\"]').click();1", wait: 2200 };
 const ins = (label) => [{ js: "document.querySelector('[data-sl=insert]').click();1", wait: 300 }, { js: menu(label), wait: 900 }];
 const key = (k, sel = '.cap-dlg') => ({ js: `(document.activeElement.closest('${sel}') ? document.activeElement : document.querySelector('${sel}')).dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }));1`, wait: 250 });
@@ -58,7 +62,6 @@ const webm = fs.readFileSync(path.join(w.ws, rec[1])); assert(webm.length > 1000
 PNG.sync.read(fs.readFileSync(path.join(w.ws, rec[2]))); console.log('  ✓ Stop saves a WebM in .asset and inserts a media object with a poster picture; the bar goes away');
 
 // the display-media handler: no pick, no capture (no fake sources and no fake media switch here, so the real handler answers)
-const w2 = workspace('capture2', 47698);
 const dm = "navigator.mediaDevices.getDisplayMedia({ video: true }).then((s) => 'granted', (e) => e.name)";
 const r2 = await runApp(w2, [
   { size: [1200, 800], wait: 1500 },
@@ -66,9 +69,16 @@ const r2 = await runApp(w2, [
   log("folio.capture.arm('screen:1:0').then(() => 'armed', (e) => e.message)", 200),
   log(dm, 1200),
   log("folio.capture.arm('window:1:0').then(() => 'armed', (e) => e.message).then(() => " + dm + ")", 1200),
+  // the real grant path: list what the picker would list, arm one listed source, the first request gets it and the second is refused
+  log("folio.capture.sources({}).then((r) => r.sources.filter((s) => s.kind === 'screen').map((s) => s.id))", 1500),
+  log("folio.capture.sources({}).then((r) => { const s = r.sources.find((x) => x.kind === 'screen'); return s ? folio.capture.arm(s.id).then(() => " + dm + ".then((a) => " + dm + ".then((b) => [a, b]))) : 'no-screen'; })", 3000),
   errors,
 ], {});
-assert.deepEqual(r2.js, ['NotAllowedError', 'Pick the screen or window again.', 'NotAllowedError', 'NotAllowedError', []], r2.log.slice(-2500));
+const [d1, armedMsg, d2, d3, screens, oneShot, errs2] = r2.js;
+assert.deepEqual([d1, armedMsg, d2, d3, errs2], ['NotAllowedError', 'Pick the screen or window again.', 'NotAllowedError', 'NotAllowedError', []], r2.log.slice(-2500));
+if (screens.length && oneShot !== 'no-screen') {
+  assert.equal(oneShot[0], 'granted', 'the armed source is granted to the first request: ' + JSON.stringify(oneShot)); assert.equal(oneShot[1], 'NotAllowedError', 'and only to the first');
+  console.log('  ✓ an armed, listed source is granted once; the next request is refused');
+} else console.log('  - this display offers no screen source: the one-shot grant is covered by test/capture.test.mjs only');
 console.log('  ✓ getDisplayMedia without a fresh pick is refused, and a source the picker never listed cannot be armed');
-fs.rmSync(w2.tmp, { recursive: true, force: true });
-fs.rmSync(w.tmp, { recursive: true, force: true });
+

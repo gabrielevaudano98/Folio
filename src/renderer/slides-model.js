@@ -4,14 +4,14 @@
 //     the loading manager refuses every address that is not data: or blob: (the pieces of the model itself)
 //   - orbit by dragging, zoom with the wheel, reset view; no turning by itself when the person asks the system for less motion
 //   - renders a PNG poster of the current view for the exports (PowerPoint, PDF, PNG and GIF show the poster)
-import { WebGLRenderer, Scene, PerspectiveCamera, Box3, Vector3, Sphere, LoadingManager, PMREMGenerator, DirectionalLight, SRGBColorSpace, ACESFilmicToneMapping, Mesh } from 'three';
+import { WebGLRenderer, Scene, PerspectiveCamera, Box3, Sphere, LoadingManager, PMREMGenerator, DirectionalLight, SRGBColorSpace, ACESFilmicToneMapping, Mesh } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { DEFAULT_ORBIT, orbitOffset, offsetOrbit } from './slides-model-core.js';
 
 const FOV = 40;
-const reduced = () => !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const reduced = () => document.documentElement.dataset.motion === 'reduce' || !!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches; // the system setting or Settings → Appearance
 
 /** the bytes behind a `data:` URL (what the app's file reader returns), as an ArrayBuffer */
 export function bytesOfDataUrl(url) {
@@ -93,7 +93,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   place(camera, controls, model, start);
   const spin = !!autorotate && !reduced(); controls.autoRotate = spin; controls.autoRotateSpeed = 1.6;
   el.append(canvas);
-  let dead = false, raf = 0, moved = false;
+  let dead = false, raf = 0, moved = false, ticking = false;
   const size = () => {
     const w = el.clientWidth || 1, h = el.clientHeight || 1; const k = (el.getBoundingClientRect().width / w) || 1;
     renderer.setPixelRatio(Math.min(2, (globalThis.devicePixelRatio || 1) * k)); renderer.setSize(w, h, false);
@@ -103,11 +103,11 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   const tick = () => {
     raf = 0; if (dead) return;
     if (!el.isConnected) return api.dispose(); // the slide went away (another slide, the show ended): free the graphics memory
-    if (controls.autoRotate) { controls.update(); draw(); raf = requestAnimationFrame(tick); } else draw();
+    if (controls.autoRotate) { ticking = true; try { controls.update(); } finally { ticking = false; } draw(); raf = requestAnimationFrame(tick); } else draw(); // update() fires `change`; `ticking` keeps that from starting a second loop
   };
   const wake = () => { if (!raf && !dead) raf = requestAnimationFrame(tick); };
   controls.addEventListener('start', () => { controls.autoRotate = false; moved = true; });
-  controls.addEventListener('change', () => { wake(); });
+  controls.addEventListener('change', () => { if (!ticking) wake(); });
   controls.addEventListener('end', () => onChange?.(api.getOrbit()));
   const ro = new ResizeObserver(size); ro.observe(el);
   // when a slide is removed without a resize, a slow check frees it
@@ -117,6 +117,8 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
     /** the view now, as written in `orbit=` */
     getOrbit() { const d = fitDistance(model.radius); const o = offsetOrbit({ x: camera.position.x - model.center.x, y: camera.position.y - model.center.y, z: camera.position.z - model.center.z }); return { az: o.az, el: o.el, dist: o.dist / d }; },
     setOrbit(o) { place(camera, controls, model, o); wake(); },
+    /** keyboard turning: degrees around and up, and a distance factor (below 1 is closer) */
+    nudge(dAz = 0, dEl = 0, zoom = 1) { controls.autoRotate = false; moved = true; const o = api.getOrbit(); api.setOrbit({ az: o.az + dAz, el: Math.max(-85, Math.min(85, o.el + dEl)), dist: o.dist * zoom }); onChange?.(api.getOrbit()); },
     reset(o = start) { controls.autoRotate = spin; api.setOrbit(o); if (spin) wake(); },
     /** a PNG of what the camera sees now */
     poster({ width = 1280, height = 720 } = {}) {

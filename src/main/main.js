@@ -41,9 +41,12 @@ import { createChat } from './chat/service.js';
 import { createLocal } from './chat/local/service.js';
 import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
-import { writeAtomic, writeAtomicSync, writeNew } from './atomic.js';
+import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
 import { createCapture } from './capture.js';
 import { checkModel, MAX_MODEL_BYTES } from './gltf-check.js';
+import { createVideoExport } from './video-export.js';
+import { exportPath } from './export-path.js';
+import { videoSize, videoBitrate, FPS, MAX_CLIP_BYTES, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
 if (!app.isPackaged && process.env.FOLIO_SOFT_GL) for (const [k, v] of [['ignore-gpu-blocklist'], ['use-angle', 'swiftshader'], ['enable-unsafe-swiftshader']]) app.commandLine.appendSwitch(k, v); // tests: WebGL by software on a machine without a graphics card (the 3D viewer of slides)
@@ -536,12 +539,17 @@ h('fs:pick-model', async (noteRel) => {
   const dev = !app.isPackaged && process.env.FOLIO_PICK_MODEL;
   const r = dev ? { filePaths: [process.env.FOLIO_PICK_MODEL] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Insert a 3D model'), properties: ['openFile'], filters: [{ name: tl('dlg', '3D models'), extensions: ['glb', 'gltf'] }] });
   if (r.canceled || !r.filePaths?.[0]) return null;
-  const file = r.filePaths[0]; const st = await fs.stat(file);
-  if (!st.isFile()) throw new Error(t('model.not-a-file'));
-  if (st.size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big'));
-  const c = checkModel(path.basename(file), await fs.readFile(file));
+  // one open handle: the size, the bytes that are checked and the bytes that are saved are the same file (no check-then-use gap)
+  const file = r.filePaths[0]; const fh = await fs.open(file, 'r'); let bytes;
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) throw new Error(t('model.not-a-file'));
+    if (st.size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big'));
+    bytes = await fh.readFile();
+  } finally { await fh.close(); }
+  const c = checkModel(path.basename(file), bytes);
   if (!c.ok) throw new Error(t(`model.err-${c.code}`));
-  return assets.importFile(noteRel, file);
+  return assets.save(noteRel, path.basename(file), bytes);
 });
 /* screen and window capture: the picker's list, one armed grant for the pick, a still saved into the note's .asset folder */
 h('capture:sources', (o) => capture.list({ hideOwn: !!o?.hideOwn }));
@@ -607,7 +615,8 @@ h('fs:save-copy', async (rel) => {
   const name = path.basename(abs).replace(/^[0-9a-f]{8}-(?=.)/, '');
   const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, name) } : await dialog.showSaveDialog(win, { defaultPath: name });
   if (r.canceled || !r.filePath) return null;
-  await fs.copyFile(abs, r.filePath); return r.filePath;
+  const out = path.extname(name) ? await exportPath(r.filePath, path.extname(name).slice(1)) : !path.extname(r.filePath) ? r.filePath : (() => { throw new Error('This file has no extension; save the copy without one.'); })();
+  await fs.copyFile(abs, out); return out;
 });
 h('shell:open-file', async (rel) => { const abs = notes.resolve(rel, { allowAsset: true }); if (!mayOpenWithSystem(abs)) throw new Error('Folio opens documents and media only, not programs or scripts.'); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.'); const err = await shell.openPath(abs); if (err) throw new Error(err); return true; });
 h('clipboard:write', (text) => clipboard.writeText(text));
@@ -652,16 +661,18 @@ h('export:folder', async (rel) => {
 });
 h('export:html', async (rel, html) => {
   const r = await dialog.showSaveDialog(win, { defaultPath: rel.replace(/\.\w+$/, '.html').split('/').pop(), filters: [{ name: 'HTML', extensions: ['html'] }] });
-  if (r.canceled) return null;
-  await fs.writeFile(r.filePath, html, 'utf8'); shell.showItemInFolder(r.filePath); return r.filePath;
+  if (r.canceled || !r.filePath) return null;
+  const out = await exportPath(r.filePath, 'html');
+  await fs.writeFile(out, html, 'utf8'); shell.showItemInFolder(out); return out;
 });
 h('export:binary', async (rel, ext, bytes) => {
   // one extension (excalidraw) or a double one whose last part the save dialog filters by (drawio.svg)
   if (!/^[a-z0-9]{1,10}(\.[a-z0-9]{1,4})?$/i.test(ext || '')) throw new Error('Unsupported file type.');
   const base = rel.split('/').pop().replace(/(\.(slides|board|sheet))?\.\w+$/, '');
   const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, `${base}.${ext}`) } : await dialog.showSaveDialog(win, { defaultPath: `${base}.${ext}`, filters: [{ name: ext.toUpperCase(), extensions: [ext.split('.').pop()] }] });
-  if (r.canceled) return null;
-  await fs.writeFile(r.filePath, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
+  if (r.canceled || !r.filePath) return null;
+  const out = await exportPath(r.filePath, ext);
+  await fs.writeFile(out, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 const MAX_REMOTE = 30 * 1024 * 1024;
@@ -705,6 +716,7 @@ h('fs:data-url', async (src, noteRel) => {
   const abs = src.startsWith('file://') ? notes.contain(fileURLToPath(src), { allowAsset: true }) : notes.resolve(path.posix.join(path.posix.dirname(noteRel || ''), rel), { allowAsset: true });
   const mime = MIME[path.extname(abs).toLowerCase()];
   if (!mime) throw new Error('Only images, audio, video and fonts can be embedded.');
+  if (/^model\//.test(mime) && (await fs.stat(abs)).size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big')); // a deck cannot make the window hold a huge model
   const buf = await fs.readFile(abs);
   return `data:${mime};base64,${buf.toString('base64')}`;
 });
@@ -712,7 +724,8 @@ h('export:pdf', async (rel, html, opts = {}) => {
   const suffix = /^[a-z-]{1,20}$/.test(opts.suffix || '') ? ` ${opts.suffix}` : '';
   const pdfName = rel.replace(/(\.(slides|board|sheet))?\.\w+$/, `${suffix}.pdf`).split('/').pop();
   const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, pdfName) } : await dialog.showSaveDialog(win, { defaultPath: pdfName, filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-  if (r.canceled) return null;
+  if (r.canceled || !r.filePath) return null;
+  const out = await exportPath(r.filePath, 'pdf');
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-export-')); // owner-only, so nobody can plant a link where the file goes
   const tmp = path.join(tmpDir, 'export.html');
   await fs.writeFile(tmp, html, 'utf8');
@@ -722,11 +735,11 @@ h('export:pdf', async (rel, html, opts = {}) => {
     await pw.loadFile(tmp);
     pdf = await pw.webContents.printToPDF(opts.print ? opts.print : opts.cssPage ? { printBackground: true, preferCSSPageSize: true, margins: { marginType: 'none' } } : { printBackground: true, pageSize: 'A4', margins: { marginType: 'default' } });
   } finally { pw.destroy(); if (!process.env.FOLIO_KEEP_HTML) fs.rm(tmpDir, { recursive: true, force: true }).catch(() => {}); }
-  await fs.writeFile(r.filePath, pdf); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(r.filePath); return r.filePath;
+  await fs.writeFile(out, pdf); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
 
 /* slides as pictures: one PNG per slide in a new folder, or an animated GIF. The deck is drawn off screen at its own size
-   with scripts off, one slide shown at a time; nothing is downloaded (MP4 and WebM come with the consented video tools). */
+   with scripts off, one slide shown at a time; nothing is downloaded. Video is the next handler. */
 h('export:slides', async (rel, html, opts = {}) => {
   const MAX = 500, int = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d);
   const W = int(opts.width, 64, 4096, 1280), H = int(opts.height, 64, 4096, 720), count = int(opts.count, 0, Infinity, 0);
@@ -739,7 +752,7 @@ h('export:slides', async (rel, html, opts = {}) => {
   let target;
   if (gif) {
     const r = dev ? { filePath: path.join(dev, `${stem}.gif`) } : await dialog.showSaveDialog(win, { defaultPath: `${stem}.gif`, filters: [{ name: 'GIF', extensions: ['gif'] }] });
-    if (r.canceled || !r.filePath) return null; target = r.filePath;
+    if (r.canceled || !r.filePath) return null; target = await exportPath(r.filePath, 'gif');
   } else {
     const r = dev ? { filePaths: [dev] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Export pictures'), properties: ['openDirectory', 'createDirectory'] });
     if (r.canceled || !r.filePaths?.[0]) return null;
@@ -783,6 +796,61 @@ h('export:slides', async (rel, html, opts = {}) => {
   if (!dev) shell.showItemInFolder(target);
   return target;
 });
+
+/* slides as video: MP4 or WebM, drawn frame by frame and encoded with WebCodecs in a hidden window of its own (video-export.js,
+   renderer/video-render.js); nothing is downloaded. The file is written once, at the end, so a canceled export leaves nothing. */
+let videoJob = null, videoCancelPending = false; // a Cancel that arrives while no job runs yet (the save dialog is open)
+const videoExport = createVideoExport({ BrowserWindow, ipcMain, preloadPath: path.join(__dirname, 'video-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'video-render.html') });
+h('export:video', async (rel, html, opts = {}) => {
+  const num = (v, lo, hi, d) => (Number.isFinite(+v) ? Math.min(hi, Math.max(lo, +v)) : d);
+  const W = Math.round(num(opts.width, 64, 4096, 1280)), H = Math.round(num(opts.height, 64, 4096, 720)), count = Math.round(num(opts.count, 0, Infinity, 0));
+  if (!count || !Array.isArray(opts.slides) || opts.slides.length !== count) throw new Error('This deck has no shown slides to export.');
+  if (count > MAX_SLIDES) throw new Error(`This deck shows ${count} slides; video exports at most ${MAX_SLIDES}. Hide some slides or export to PDF.`);
+  const format = opts.format === 'mp4' ? 'mp4' : opts.format === 'webm' ? 'webm' : null;
+  if (!format) throw new Error('Choose MP4 or WebM.');
+  if (videoJob || videoExport.busy()) throw new Error('A video is already being made. Wait for it, or cancel it.');
+  videoCancelPending = false;
+  const stem = path.basename(notes.resolve(String(rel ?? ''))).replace(/(\.slides)?\.\w+$/, '') || 'Slides'; // checked against the open folder, as for pictures
+  const dev = !app.isPackaged && process.env.FOLIO_EXPORT_DIR;
+  let target;
+  if (dev) target = path.join(dev, `${stem}.${format}`);
+  else {
+    const r = await dialog.showSaveDialog(win, { defaultPath: path.join(path.dirname(notes.resolve(String(rel ?? ''))), `${stem}.${format}`), filters: [{ name: tl('dlg', 'Video'), extensions: [format] }] });
+    if (r.canceled || !r.filePath) return null; target = await replaceableTarget(await exportPath(r.filePath, format)); // a link writes to its target; read-only is refused before any work
+  }
+  if (videoCancelPending) { videoCancelPending = false; return null; } // Cancel was pressed while the dialog was open
+  const size = videoSize(W, H, opts.quality === 1080 ? 1080 : 720);
+  const bytes = (v) => (v instanceof Uint8Array && v.length && v.length <= MAX_CLIP_BYTES ? v : null); // the window already refuses bigger clips with a message
+  const clips = (Array.isArray(opts.narration) ? opts.narration : []).flatMap((c) => (Number.isInteger(c?.slide) && c.slide >= 0 && c.slide < count && bytes(c.bytes) ? [{ slide: c.slide, bytes: c.bytes }] : []));
+  if (clips.reduce((n, c) => n + c.bytes.length, 0) > MAX_NARRATION_BYTES) throw new Error(`The narration is over ${MAX_NARRATION_BYTES / 2 ** 20} MB in all, too much to put in a video.`);
+  const payload = {
+    html: String(html), width: W, height: H, size, outWidth: size.width, outHeight: size.height, fps: FPS, format, bitrate: videoBitrate(size.width, size.height),
+    slides: opts.slides.map((s) => ({ animations: Array.isArray(s?.animations) ? s.animations : [], objects: (Array.isArray(s?.objects) ? s.objects : []).map((o) => ({ id: String(o?.id ?? '') })), transition: { name: String(s?.transition?.name || 'none'), duration: num(s?.transition?.duration, 0, 10, 0.5) }, advance: s?.advance == null ? null : num(s.advance, 0, 3600, 3) })),
+    narration: clips,
+  };
+  const job = { canceled: false }; videoJob = job; // active until the file is in place, so Cancel works up to the last step
+  const host = win; const hostGone = () => { job.canceled = true; videoExport.cancel(); };
+  host?.once('closed', hostGone); // the window that asked is gone: nobody wants the video
+  let tmp;
+  try {
+    tmp = await videoExport.run(payload, {
+      target,
+      onProgress: (n, total) => { if (win && !win.isDestroyed() && !win.webContents.isDestroyed()) { try { win.webContents.send('export:video-progress', { n, total }); } catch { /* closing */ } } },
+    });
+    if (job.canceled) { await fs.rm(tmp, { force: true }).catch(() => {}); return null; }
+    if (dev) { // a test run never replaces a file: the next free name
+      for (let n = 1; ; n++) {
+        const file = n === 1 ? target : target.replace(/(\.\w+)$/, ` ${n}$1`);
+        try { await fs.link(tmp, file); target = file; break; } catch (e) { if (e.code !== 'EEXIST' || n > 999) throw e; }
+      }
+      await fs.rm(tmp, { force: true });
+    } else await replaceWith(target, tmp, { canceled: () => job.canceled }); // the save dialog already asked before replacing a file; mode kept, read-only refused
+  } catch (e) { if (tmp) await fs.rm(tmp, { force: true }).catch(() => {}); if (e.code === 'CANCELED' || job.canceled) return null; throw e; }
+  finally { host?.removeListener('closed', hostGone); if (videoJob === job) videoJob = null; videoCancelPending = false; }
+  if (!dev) shell.showItemInFolder(target);
+  return target;
+});
+h('export:video-cancel', () => { if (videoJob) videoJob.canceled = true; else videoCancelPending = true; videoExport.cancel(); return true; });
 
 /* ---------------- renderer round-trips for app-only tools ---------------- */
 const pending = new Map();
@@ -1069,11 +1137,13 @@ function lockDownSession() {
   app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (e) => e.preventDefault()));
   // screen capture is granted only to the meeting recorder (the computer's sound, Windows loopback, while it records) and to the one source a person picked for a slide recording (capture.js)
   session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
-    if (!features.allowLoopback(request.frame)) {
-      // not the meeting recorder: only the one source the person just picked in Folio's picker (Insert → Screen recording), once; no sound, nothing else
+    // a pick made in Folio's picker (Insert → Screen recording) comes first, even while a meeting is recording: it gets exactly the source the person chose, once, and no system sound
+    if (capture.isArmed(request.frame)) {
       const id = capture.take(request.frame); if (!id) return cb({});
       return desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then((s) => { const src = s.find((x) => x.id === id); cb(src ? { video: src } : {}); }, () => cb({}));
     }
+    // otherwise only the meeting recorder may capture (its loopback path is unchanged); anything else is refused
+    if (!features.allowLoopback(request.frame)) return cb({});
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((s) => cb(s[0] ? { video: s[0], audio: 'loopback' } : {}), () => cb({}));
   });
 }

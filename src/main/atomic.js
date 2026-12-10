@@ -45,10 +45,7 @@ export async function writeAtomic(file, data, opts = {}) {
   return serial(path.resolve(file), () => writeResolved(file, data, opts));
 }
 async function writeResolved(file, data, { mode, expect }) {
-  const target = await fs.realpath(file).catch(async () => { // a link whose target does not exist yet still writes through to it
-    const l = await fs.lstat(file).catch(() => null);
-    return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
-  });
+  const target = await realTarget(file);
   return serial('real:' + target, async () => {
     const m = modeFor((await current(target))?.stat ?? null, mode);
     if (m.readOnly) throw readOnly(target);
@@ -65,14 +62,44 @@ async function writeResolved(file, data, { mode, expect }) {
         throw Object.assign(new Error('CHANGED_ON_DISK: the file changed since it was read'), { code: 'CHANGED_ON_DISK' });
       }
     }
-    for (let i = 0; ; i++) {
-      try { await fs.rename(tmp, target); return; }
-      catch (e) {
-        if (BUSY.has(e.code) && i < 6) { await sleep(25 * 2 ** i); continue; } // about 1.6 s in all
-        await fs.rm(tmp, { force: true });
-        throw BUSY.has(e.code) ? busyError(target, e) : e;
-      }
+    await renameInto(tmp, target);
+  });
+}
+/** the file a path really names: a link (even one whose target does not exist yet) writes through to its target */
+async function realTarget(file) {
+  return fs.realpath(file).catch(async () => {
+    const l = await fs.lstat(file).catch(() => null);
+    return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
+  });
+}
+/** rename with retries while another program holds the file; on failure the temporary file is removed */
+async function renameInto(tmp, target) {
+  for (let i = 0; ; i++) {
+    try { await fs.rename(tmp, target); return; }
+    catch (e) {
+      if (BUSY.has(e.code) && i < 6) { await sleep(25 * 2 ** i); continue; } // about 1.6 s in all
+      await fs.rm(tmp, { force: true });
+      throw BUSY.has(e.code) ? busyError(target, e) : e;
     }
+  }
+}
+
+/** for a big file written elsewhere first (video export): the real path to write next to and finally replace, checked
+ *  up front so a read-only target is refused before any work. Call replaceWith(sameTarget, tmp) at the end. */
+export async function replaceableTarget(file) {
+  const target = await realTarget(file);
+  if (modeFor((await current(target))?.stat ?? null).readOnly) throw readOnly(target);
+  return target;
+}
+/** moves a finished, synced temporary file (in the same folder) onto target with writeAtomic's rules: the replaced file's
+ *  mode is kept, a read-only file is refused, a busy file is retried. The temporary file is removed on failure. */
+export async function replaceWith(target, tmp, { canceled = () => false } = {}) {
+  return serial('real:' + target, async () => {
+    const m = modeFor((await current(target))?.stat ?? null);
+    if (m.readOnly) { await fs.rm(tmp, { force: true }); throw readOnly(target); }
+    if (m.mode !== undefined) await fs.chmod(tmp, m.mode).catch(() => {});
+    if (canceled()) { await fs.rm(tmp, { force: true }); throw Object.assign(new Error('Canceled.'), { code: 'CANCELED' }); } // the last moment Cancel can still count
+    await renameInto(tmp, target);
   });
 }
 

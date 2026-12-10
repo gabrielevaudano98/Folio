@@ -24,6 +24,7 @@ export function checkModel(name, buf) {
   if (buf.length > MAX_MODEL_BYTES) return { ok: false, code: 'too-big' };
   const { json, error } = jsonOf(String(name), buf); if (error) return { ok: false, code: error };
   if (!json || typeof json !== 'object' || !json.asset || String(json.asset.version || '')[0] !== '2') return { ok: false, code: /\.glb$/i.test(name) ? 'not-glb' : 'not-gltf' };
+  for (const k of ['buffers', 'images', 'extensionsRequired', 'extensionsUsed']) if (json[k] != null && !Array.isArray(json[k])) return { ok: false, code: /\.glb$/i.test(name) ? 'not-glb' : 'not-gltf' };
   for (const x of [...(json.buffers || []), ...(json.images || [])]) if (x && x.uri != null && !/^data:/i.test(String(x.uri))) return { ok: false, code: 'external' };
   const needs = [...(json.extensionsRequired || []), ...(json.extensionsUsed || [])];
   if (needs.some((e) => UNSUPPORTED.includes(e))) return { ok: false, code: 'compressed' };

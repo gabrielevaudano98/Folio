@@ -123,13 +123,13 @@ export function mountSlides(host, ctx) {
   }
   /** fonts: assets/Brand-Regular.woff2, assets/Brand-Bold.woff2 → @font-face rules (family from the file name) */
   let fontKey = '';
-  async function fontFaces({ inline = false } = {}) {
-    const list = String(deck?.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
+  async function fontFaces({ inline = false, d = deck, at } = {}) { // d and at: the deck and note an export started on, not whatever is open when the fonts arrive
+    const list = String(d?.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
     const W = { thin: 100, extralight: 200, light: 300, regular: 400, book: 400, medium: 500, semibold: 600, bold: 700, extrabold: 800, black: 900 };
     const rules = await Promise.all(list.map(async (f) => {
       const base = f.split('/').pop().replace(/\.\w+$/, ''); const [fam, ...rest] = base.split(/[-_]/); const tag = rest.join('').toLowerCase();
       const weight = Object.entries(W).find(([k]) => tag.includes(k))?.[1] || 400; const style = tag.includes('italic') ? 'italic' : 'normal';
-      const url = inline ? await ctx.dataUrl(f).catch(() => null) : await ctx.resolveImage(f);
+      const url = inline ? await ctx.dataUrl(f, at).catch(() => null) : await ctx.resolveImage(f);
       return url ? `@font-face{font-family:"${fam.replace(/"/g, '')}";src:url("${url}");font-weight:${weight};font-style:${style};font-display:block}` : '';
     }));
     return rules.join('');
@@ -169,9 +169,10 @@ export function mountSlides(host, ctx) {
   /** the bytes of a model file for the viewer; the last few are kept so a redraw of the slide does not read the file again */
   const modelCache = new Map();
   async function modelBytes(src) {
-    if (modelCache.has(src)) return modelCache.get(src);
+    const key = `${String(ctx.getPath?.() || '').replace(/[^/]*$/, '')}\0${src}`; // a relative address means a different file in another folder
+    if (modelCache.has(key)) return modelCache.get(key);
     const M = await import('./slides-model.js'); const bytes = M.modelInput(await ctx.dataUrl(src), src);
-    modelCache.set(src, bytes); if (modelCache.size > 2) modelCache.delete(modelCache.keys().next().value);
+    modelCache.set(key, bytes); if (modelCache.size > 2) modelCache.delete(modelCache.keys().next().value);
     return bytes;
   }
   function hydrate(root) {
@@ -912,7 +913,7 @@ export function mountSlides(host, ctx) {
     }
     if (only('path') && a.points) h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}</h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
     if (only('icon')) h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}</h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
-    if (only('model')) h += `<section class="fp-sec"><h3>${tr('slides.3d-model-title')}</h3>${fRow(tr('model.auto-rotate'), `<input type="checkbox" data-fk="autorotate"${isTrueAttr(a.autorotate) ? ' checked' : ''}>`)}<p class="fp-note">${tr('model.pane-note')}</p><div class="fp-btns"><button class="btn" type="button" data-fa="model-reset">${tr('model.default-view')}</button></div></section>`;
+    if (only('model')) h += `<section class="fp-sec"><h3>${tr('slides.3d-model-title')}</h3><label class="fp-row fp-wide"><span>${tr('slides.alt-text')}</span><input class="input" type="text" data-fk="alt" value="${esc(a.alt ?? o.alt ?? '')}" placeholder="${tr('slides.describe-the-picture-for-screen-reader')}"></label>${fRow(tr('model.auto-rotate'), `<input type="checkbox" data-fk="autorotate"${isTrueAttr(a.autorotate) ? ' checked' : ''}>`)}<p class="fp-note">${tr('model.pane-note')}</p><div class="fp-btns"><button class="btn" type="button" data-fa="model-reset">${tr('model.default-view')}</button></div></section>`;
     if (only('smartart')) h += `<section class="fp-sec"><h3>Diagram</h3>${fRow(tl('slides', 'Type'), sel('type', a.type || 'process', SMART_TYPES))}${fRow(tl('slides', 'Colour'), col('fill', a.fill, '#1f1f1f'))}<p class="fp-note">Double-click the diagram to edit its list. Indent an item to make a sub-item.</p><div class="fp-btns"><button class="btn" type="button" data-fa="explode">Convert to shapes</button><button class="btn" type="button" data-fa="sm-box">Convert to text box</button></div></section>`;
     if (only('box') && /^\s*[-*+]\s/m.test(o.body || '')) h += `<section class="fp-sec"><h3>List</h3><div class="fp-btns"><button class="btn" type="button" data-fa="to-smartart">Convert to diagram…</button></div></section>`;
     { // link: where a click goes when presenting
@@ -995,11 +996,12 @@ export function mountSlides(host, ctx) {
     const i = selected[0]; const o = objs[i];
     if (act === 'replace') { const src = await ctx.pickImage?.(); if (src) editChunk2((c) => replaceImageSrc(c, i, src)); }
     if (act === 'model-reset') {
-      b.disabled = true;
+      b.disabled = true; const at = origin(i);
       try {
         const g = geometry(o); const k = Math.min(1, 1920 / Math.max(g.w, g.h) / 2); const M = await import('./slides-model.js');
         const blob = await M.renderPoster(await modelBytes(o.attrs.src), { width: Math.round(g.w * 2 * k), height: Math.round(g.h * 2 * k) });
-        const rel = await ctx.saveAsset(`${modelName(o.attrs.src)}-poster.png`, new Uint8Array(await blob.arrayBuffer()));
+        const rel = await ctx.saveAssetFor(at.path, `${modelName(o.attrs.src)}-poster.png`, new Uint8Array(await blob.arrayBuffer()));
+        if (!stillThere(at)) return ctx.toast(tr('model.moved'));
         editChunk2((c) => setObjectAttrs(c, i, { orbit: null, poster: rel }));
       } catch (e) { fail(e); } finally { b.disabled = false; }
     }
@@ -1212,8 +1214,9 @@ export function mountSlides(host, ctx) {
     };
   }
   async function insertImage() { const src = await ctx.pickImage?.(); if (src) return insertImageAt(src); }
-  async function insertImageAt(src) {
+  async function insertImageAt(src, at = null) {
     const url = await ctx.resolveImage(src);
+    if (at && !stillThere(at)) return ctx.toast(tr('capture.shot-saved-elsewhere', { src }));
     const dim = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([800, 600]); im.src = url; });
     const k2 = Math.min(1, 640 / dim[0], 420 / dim[1]); const w = Math.round(dim[0] * k2), h = Math.round(dim[1] * k2);
     placeBlock(({ x, y }) => `![${src.split('/').pop().replace(/^[a-z0-9]+-/, '').replace(/\.\w+$/, '')}](${src}){x=${x} y=${y} w=${w} h=${h}}`, w, h);
@@ -1226,13 +1229,16 @@ export function mountSlides(host, ctx) {
   }
   /* Insert → Screen recording, Screenshot, 3D model */
   const fail = (e) => ctx.toast(String(e?.message || e), { kind: 'error' });
+  /** where an asynchronous change started (note, slide and, for an object, its address): the result applies only if the person is still there */
+  const origin = (i) => ({ path: ctx.getPath?.(), cur, i, src: i == null ? null : objsNow()[i]?.attrs?.src });
+  const stillThere = (at) => ctx.getPath?.() === at.path && cur === at.cur && (at.i == null || objsNow()[at.i]?.attrs?.src === at.src);
   async function insertScreenshot() {
     try {
       const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'shot' }); if (!pick) return;
       await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
-      const note = ctx.notePath(); const src = await ctx.capture.still(note, pick.id);
-      if (ctx.notePath() !== note) return ctx.toast(tr('capture.shot-saved-elsewhere', { src }));
-      await insertImageAt(src);
+      const note = ctx.notePath(); const at = origin(); const src = await ctx.capture.still(note, pick.id);
+      if (!stillThere(at)) return ctx.toast(tr('capture.shot-saved-elsewhere', { src }));
+      await insertImageAt(src, at);
     } catch (e) { fail(e); }
   }
   let recording = false;
@@ -1240,26 +1246,28 @@ export function mountSlides(host, ctx) {
     if (recording) return ctx.toast(tr('capture.already-recording'));
     try {
       const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'record' }); if (!pick) return;
-      const note = ctx.notePath(); recording = true;
-      const r = await C.record(ctx.capture, (name, bytes) => ctx.saveAssetFor(note, name, bytes), pick, { onStart: ({ micMissing }) => { if (micMissing) ctx.toast(tr('capture.no-microphone')); } }).finally(() => { recording = false; });
+      const note = ctx.notePath(); const at = origin(); const ws = ctx.workspace?.(); recording = true;
+      const r = await C.record(ctx.capture, (name, bytes) => ctx.saveAssetFor(note, name, bytes, ws), pick, { onStart: ({ micMissing }) => { if (micMissing) ctx.toast(tr('capture.no-microphone')); } }).finally(() => { recording = false; });
       if (!r) return ctx.toast(tr('capture.nothing-recorded'));
-      if (ctx.notePath() !== note) return ctx.toast(tr('capture.saved-elsewhere', { src: r.src }));
+      if (r.limited) ctx.toast(tr('capture.too-long'));
+      if (!stillThere(at)) return ctx.toast(tr('capture.saved-elsewhere', { src: r.src }));
       const w = 640, h = Math.max(120, Math.round((w * r.height) / r.width));
       placeBlock(({ x, y, id }) => `::: media #${id('media')} src=${r.src} ${r.poster ? `poster=${r.poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
     } catch (e) { recording = false; fail(e); }
   }
   async function insertModel() {
-    let src; try { src = await ctx.pickModel?.(); } catch (e) { return fail(e); }
+    const at = origin(); let src; try { src = await ctx.pickModel?.(); } catch (e) { return fail(e); }
     if (!src) return;
     const w = 640, h = 420; let poster = null;
     try {
       const M = await import('./slides-model.js');
       const blob = await M.renderPoster(M.modelInput(await ctx.dataUrl(src), src), { width: w * 2, height: h * 2 });
-      poster = await ctx.saveAsset(`${modelName(src)}-poster.png`, new Uint8Array(await blob.arrayBuffer()));
+      poster = await ctx.saveAssetFor(at.path, `${modelName(src)}-poster.png`, new Uint8Array(await blob.arrayBuffer()));
     } catch (e) {
       if (e.code !== 'webgl') return ctx.toast(tr('model.cannot-use', { message: String(e.message || e).slice(0, 160) }), { kind: 'error' }); // a file the viewer cannot read is not put in the deck
       ctx.toast(tr('model.no-poster')); // no 3D on this computer: the model goes in without a poster picture
     }
+    if (!stillThere(at)) return ctx.toast(tr('model.moved'));
     placeBlock(({ x, y, id }) => `::: model #${id('model')} src=${src} ${poster ? `poster=${poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
   }
   /** edit mode: turn the model of object i with the mouse; "Use this view" saves the view and a new poster picture */
@@ -1269,13 +1277,16 @@ export function mountSlides(host, ctx) {
     if (!el.__model) { ctx.toast(tr('model.not-ready')); return true; }
     selected = [i]; canvas?.select([], { notify: false }); editing = i; renderLayers();
     const end = () => { editing = -1; selected = [i]; render({ keepEditor: false }); stage.focus(); };
+    const at = origin(i);
     orbitEdit(el, {
       onEnd: () => { if (editing === i) end(); },
       onSave: async ({ orbit, poster }) => {
         try {
-          const blob = await poster(); const rel = await ctx.saveAsset(`${modelName(o.attrs.src)}-view.png`, new Uint8Array(await blob.arrayBuffer()));
+          const blob = await poster(); const rel = await ctx.saveAssetFor(at.path, `${modelName(o.attrs.src)}-view.png`, new Uint8Array(await blob.arrayBuffer()), ctx.workspace?.());
+          if (!stillThere(at)) { ctx.toast(tr('model.moved')); return true; }
           editing = -1; editChunk2((c) => setObjectAttrs(c, i, { orbit: sameOrbit(orbit, DEFAULT_ORBIT) ? null : formatOrbit(orbit), poster: rel }));
-        } catch (e) { fail(e); }
+          return true;
+        } catch (e) { fail(e); return false; } // false keeps the orbit editor open, so the view is not lost
       },
     });
     return true;
@@ -1490,12 +1501,18 @@ export function mountSlides(host, ctx) {
       commit(joinDeck(fm, list)); ctx.toast(`Narration recorded for ${clips.filter((c) => c.blob.size >= 2000).length} slides.`);
     } };
   }
-  host.querySelector('[data-sl="export"]').addEventListener('click', (e) => ctx.showMenu(e.currentTarget, [
-    { label: tr('slides.powerpoint-pptx'), run: () => exportPptx() },
-    { label: tr('slides.pdf'), run: () => exportPdf() },
-    { label: tr('slides.export-png'), run: () => exportImages('png') },
-    { label: tr('slides.export-gif'), run: () => exportImages('gif') },
-  ]));
+  host.querySelector('[data-sl="export"]').addEventListener('click', async (e) => {
+    const anchor = e.currentTarget;
+    const mp4 = await import('./slides-video.js').then((m) => m.canMakeMp4(deck), () => false); // MP4 needs an H.264 encoder, which not every computer has
+    ctx.showMenu(anchor, [
+      { label: tr('slides.powerpoint-pptx'), run: () => exportPptx() },
+      { label: tr('slides.pdf'), run: () => exportPdf() },
+      { label: tr('slides.export-png'), run: () => exportImages('png') },
+      { label: tr('slides.export-gif'), run: () => exportImages('gif') },
+      { label: tr(mp4 ? 'slides.export-mp4' : 'slides.export-mp4-unavailable'), disabled: !mp4, run: () => exportVideo('mp4') },
+      { label: tr('slides.export-webm'), run: () => exportVideo('webm') },
+    ]);
+  });
 
   /* animations */
   const apane = host.querySelector('.sl-anim');
@@ -1535,7 +1552,7 @@ export function mountSlides(host, ctx) {
     return (await resolvedBox(deck.shown.map((s) => renderSlide(deck, s)).join(''))).innerHTML;
   }
   /** slides as a detached element with charts, icons, live values and pictures resolved */
-  async function resolvedBox(html) {
+  async function resolvedBox(html, at) { // at: the note whose folder relative pictures are read from (default: the open one)
     const box = document.createElement('div');
     box.innerHTML = html;
     await hydrateCharts(box, ctx.readNote);
@@ -1543,7 +1560,7 @@ export function mountSlides(host, ctx) {
     if (ctx.refEnv) { const { hydrateRefs } = await import('./refs.js'); await hydrateRefs(box, ctx.refEnv()); }
     await Promise.all([...box.querySelectorAll('img')].map(async (img) => {
       const src = img.dataset.src || img.getAttribute('src') || '';
-      try { img.src = await ctx.dataUrl(src); } catch { img.remove(); }
+      try { img.src = await ctx.dataUrl(src, at); } catch { img.remove(); }
     }));
     return box;
   }
@@ -1555,6 +1572,34 @@ export function mountSlides(host, ctx) {
       if (out) ctx.toast(tr('slides.slides-exported-to-pdf'));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
+  /** every shown slide in one page at its own size, with pictures, charts and fonts inside it: what the picture and video exports draw */
+  async function slidesPage(d, at) {
+    const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''), at)).innerHTML;
+    return `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true, d, at })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
+  }
+  /** the deck as an MP4 or WebM video: each slide with its transition and builds, narration as the sound (see slides-video-timeline.js) */
+  async function exportVideo(format) {
+    const d = deck, at = ctx.getPath?.(); // what is exported is fixed now, as for pictures
+    try {
+      const V = await import('./slides-video.js');
+      const support = format === 'mp4' ? await V.mp4Support(d) : undefined;
+      if (support && !support[720] && !support[1080]) return ctx.toast(tr('slides.mp4-unavailable-reason'), { kind: 'error' });
+      const out = await V.videoSheet({
+        format, deck: d, tr, support,
+        cancel: () => ctx.exportVideoCancel(),
+        run: async ({ quality, onProgress, isCanceled }) => {
+          const off = ctx.onVideoProgress?.(onProgress);
+          try {
+            const html = await slidesPage(d, at); const slides = V.slideInfo(d); const { clips: narration, skipped } = await V.narrationClips(d, ctx, at);
+            if (skipped) ctx.toast(tr('slides.video-narration-skipped', { n: skipped }), { kind: 'error' });
+            if (isCanceled()) return null;
+            return await ctx.exportVideo(html, { format, quality, width: d.width, height: d.height, count: d.shown.length, slides, narration }, at);
+          } finally { off?.(); }
+        },
+      });
+      if (out) ctx.toast(tr('slides.exported-video'));
+    } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
+  }
   /** every shown slide as a PNG in a new folder, or an animated GIF that waits each slide's `advance:` (3 s by default) */
   async function exportImages(format) {
     // what is exported is fixed now: another deck may open while the pictures are resolved
@@ -1562,8 +1607,7 @@ export function mountSlides(host, ctx) {
     const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
     const opts = { format, width: d.width, height: d.height, count: d.shown.length, delays: d.shown.map((s) => secs(s.advance ?? d.global.advance) ?? 3) };
     try {
-      const body = (await resolvedBox(d.shown.map((s) => renderSlide(d, s)).join(''))).innerHTML;
-      const html = `<!doctype html><html><head><meta charset="utf-8"><style>${await fontFaces({ inline: true })}html,body{margin:0}${tokensCss}${slidesCss}</style></head><body>${body}</body></html>`;
+      const html = await slidesPage(d, at);
       const out = await ctx.exportSlides(html, opts, at);
       if (out) ctx.toast(tr(format === 'gif' ? 'slides.exported-gif' : 'slides.exported-png', { n: opts.count }));
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
@@ -1645,7 +1689,7 @@ export function mountSlides(host, ctx) {
     insertText(t) { flushNotes(); const { fm, list } = chunks(); list[cur] = addObject(list[cur], t); commit(joinDeck(fm, list)); },
     gotoSlide(i) { if (deck && i >= 0) select(i, { reveal: false }); },
     refresh() { if (deck) { render({ keepEditor: true }); checkSync(); } },
-    exportPdf, exportPptx, exportHandouts, exportImages,
+    exportPdf, exportPptx, exportHandouts, exportImages, exportVideo,
     focus() { thumbs.querySelector('[aria-current="true"]')?.focus(); },
   };
 }

@@ -254,6 +254,8 @@ function parseViewLine(raw, codeIds) {
   if ((m = raw.match(/^\s*#([\w-]+)\s*(\{[^}]*\})\s*(\/\/.*)?$/))) return { type: 'rule', match: '#' + m[1], style: parseAttrs(m[2].slice(1, -1)) };
   if ((m = raw.match(/^\s*layer\s+([\w-]+)((?:\s+(?:hidden|locked))*)\s*(\/\/.*)?$/))) return { type: 'layer', name: m[1], hidden: /hidden/.test(m[2]), locked: /locked/.test(m[2]) };
   if ((m = raw.match(/^\s*layout\s+([a-z][\w-]*)(?:\s+([\w.+-]+))?(?:\s+(LR|RL|TB|BT))?\s*(\/\/.*)?$/)) && !codeIds.has('layout')) return { type: 'layout', engine: m[1], version: m[2] || null, dir: m[3] || null };
+  // guides: `guides x 240 480 y 120`, lines across the board at those coordinates that shapes snap to
+  if ((m = raw.match(/^\s*guides((?:\s+[xy](?:\s+-?\d+)+)+)\s*(\/\/.*)?$/))) return { type: 'guides', guides: readGuides(m[1]) }; // a shape named guides has `guides @x,y`, never this
   if ((m = raw.match(/^\s*(image|pen)\s+([A-Za-z_][\w-]*)(?=\s+@)/))) return parseDrawing(raw, m);
   if (!(m = raw.match(/^(\s*)([A-Za-z_][\w-]*)(?=\s|$)/))) return { type: 'unknown', msg: 'Not a view line', fix: 'A view line starts with a shape or connector id' };
   const lx = lex(raw, m[0].length);
@@ -395,7 +397,7 @@ export function parseBoardDoc(text) {
   }
   for (const n of nodes.values()) if (n.parent && !nodes.has(n.parent)) warnings.push({ line: n.src.code?.[0] ?? 1, msg: `${n.id} is in “${n.parent}”, which is not a shape`, kind: 'parent' });
   // view
-  const rules = [], layers = {}; let layout = null; const viewOrder = [], drawings = new Map();
+  const rules = [], layers = {}; let layout = null, guides = null; const viewOrder = [], drawings = new Map();
   if (vo >= 0) {
     const codeIds = new Set([...nodes.keys(), ...edgeIds]);
     const edgeById = new Map([...edges.values()].filter((e) => e.id).map((e) => [e.id, e]));
@@ -421,6 +423,7 @@ export function parseBoardDoc(text) {
       } else if (st.type === 'rule') rules.push({ match: st.match, style: st.style });
       else if (st.type === 'layer') layers[st.name] = { hidden: st.hidden, locked: st.locked };
       else if (st.type === 'layout') layout = { engine: st.engine, version: st.version, dir: st.dir };
+      else if (st.type === 'guides') guides = normGuides({ x: [...(guides?.x || []), ...st.guides.x], y: [...(guides?.y || []), ...st.guides.y] }); // two guides lines read as one
       else if (st.type === 'unknown') warnings.push({ line: i + 1, msg: `${st.msg}; kept as it is`, fix: st.fix, kind: 'view' });
       doc.viewItems.push(item);
     }
@@ -436,7 +439,7 @@ export function parseBoardDoc(text) {
   // z-order: shapes without a view line first (code order), then view lines in their order
   const zOrder = [...order.filter((id) => !nodes.get(id).src.view), ...viewOrder];
   doc.mode = vo >= 0 ? 'split' : inlineGeometry ? 'inline' : 'split';
-  doc.nodes = nodes; doc.edges = edges; doc.zOrder = zOrder; doc.rules = rules; doc.layers = layers; doc.layout = layout; doc.drawings = drawings;
+  doc.nodes = nodes; doc.edges = edges; doc.zOrder = zOrder; doc.rules = rules; doc.layers = layers; doc.layout = layout; doc.guides = guides; doc.drawings = drawings;
   doc.title = settings.title || (lines.slice(fm.end + 1, hasBlock ? bo : lines.length).find((l) => /^#\s+\S/.test(l.t))?.t.replace(/^#\s+/, '').trim()) || '';
   doc.description = settings.description || '';
   return doc;
@@ -448,7 +451,7 @@ export function boardModel(doc) {
     mode: doc.mode, readOnly: doc.readOnly, settings: { ...doc.settings }, title: doc.title, description: doc.description,
     nodes: doc.zOrder.map((id) => clone(doc.nodes.get(id))),
     edges: [...doc.edges.values()].map(clone),
-    rules: clone(doc.rules), layers: clone(doc.layers), layout: clone(doc.layout), notes: clone(doc.notes),
+    rules: clone(doc.rules), layers: clone(doc.layers), layout: clone(doc.layout), guides: clone(doc.guides), notes: clone(doc.notes),
     drawings: [...doc.drawings.values()].map(({ line, ...d }) => clone(d)),
     errors: doc.errors, warnings: doc.warnings, zTouched: [],
   };
@@ -667,8 +670,8 @@ function writeNotesAndStatus(out, doc, model) {
 function writeCore(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
-  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed))) {
-    // a code line has no place for waypoints, drawings or a collapsed container: the layout moves to a view section, as "Separate layout" does
+  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides))) {
+    // a code line has no place for waypoints, drawings, guides or a collapsed container: the layout moves to a view section, as "Separate layout" does
     return writeCore(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
   }
   const mode = model.mode || doc.mode, converting = mode !== doc.mode;
@@ -766,6 +769,7 @@ function writeCore(doc, model) {
         if (!d) continue;
         view.push({ lines: [J(drawingFields(d)) === J(drawingFields(o)) ? L[it.start] : { t: drawingLine(d), e: L[it.start].e || eol }], drawing: d.id });
       } else if (it.type === 'layout') view.push({ lines: [L[it.start]], layout: true });
+      else if (it.type === 'guides') view.push({ lines: [L[it.start]], guides: true });
       else view.push({ lines: [L[it.start]] });
     }
     if (!converting) reorder(view, nodesIn.map((n) => n.id), (x) => x.node, zt);
@@ -806,7 +810,16 @@ function writeCore(doc, model) {
       const line = model.layout ? T(`layout ${model.layout.engine}${model.layout.version ? ' ' + model.layout.version : ''}${model.layout.dir ? ' ' + model.layout.dir : ''}`) : null;
       const at = view.findIndex((x) => x.layout);
       if (at >= 0) { if (line) view[at] = { lines: [{ ...line, e: view[at].lines[0].e || eol }], layout: true }; else view.splice(at, 1); }
-      else if (line) view.splice(firstSlot(view), 0, { lines: [line], layout: true });
+      else if (line) view.splice(firstSlot(view, false), 0, { lines: [line], layout: true });
+    }
+    // the guides: one line, after the layout record; a second guides line goes once they change
+    if (J(normGuides(model.guides)) !== J(doc.guides || null)) {
+      const g = normGuides(model.guides), line = g ? T(guidesLine(g)) : null;
+      const at = view.findIndex((x) => x.guides);
+      for (let i = view.length - 1; i > at; i--) if (view[i].guides) view.splice(i, 1);
+      const note = at >= 0 ? (view[at].lines[0].t.match(/\s+\/\/.*$/) || [''])[0] : '';
+      if (at >= 0) { if (line) view[at] = { lines: [{ ...line, t: line.t + note, e: view[at].lines[0].e || eol }], guides: true }; else view.splice(at, 1); }
+      else if (line) view.splice(firstSlot(view), 0, { lines: [line], guides: true });
     }
   }
   /* --- assemble --- */
@@ -850,7 +863,7 @@ function writeCore(doc, model) {
 }
 const findLast = (arr, f) => { for (let i = arr.length - 1; i >= 0; i--) if (f(arr[i])) return i; return -1; };
 function contentEnd(items) { let i = items.length; while (i > 0 && items[i - 1].lines.every((l) => !l.t.trim())) i--; return i; }
-function firstSlot(view) { let i = 0; while (i < view.length && (view[i].layout || view[i].lines.every((l) => /^\s*(\/\/|%%)/.test(l.t)))) i++; return i; }
+function firstSlot(view, pastGuides = true) { let i = 0; while (i < view.length && (view[i].layout || (pastGuides && view[i].guides) || view[i].lines.every((l) => /^\s*(\/\/|%%)/.test(l.t)))) i++; return i; }
 // Move as few entries as possible so that the entries with an id follow `want`: the longest run of untouched entries
 // already in order stays, the others (and every touched entry) move next to their new neighbour.
 function reorder(list, want, idOf, touched) {
@@ -892,6 +905,15 @@ export function separateLayout(text) {
 const NODE_FIELDS = ['shape', 'label', 'parent', 'tags', 'data', 'body', 'x', 'y', 'w', 'h', 'sized', 'auto', 'style', 'locked', 'collapsed'];
 const EDGE_FIELDS = ['from', 'fromPort', 'to', 'toPort', 'op', 'label', 'tags', 'data', 'line', 'start', 'end', 'style', 'via', 'id'];
 const eq = (a, b) => J(a ?? null) === J(b ?? null);
+/** guides as the format keeps them: whole numbers, sorted, once each, at most 50 a side; null when there are none */
+export function normGuides(g) {
+  if (!g) return null;
+  const side = (v) => [...new Set((Array.isArray(v) ? v : []).map(Number).filter(Number.isFinite).map(Math.round))].sort((a, b) => a - b).slice(0, 50);
+  const out = { x: side(g.x), y: side(g.y) };
+  return out.x.length || out.y.length ? out : null;
+}
+const readGuides = (t) => { const g = { x: [], y: [] }; let a = null; for (const w of t.trim().split(/\s+/)) { if (w === 'x' || w === 'y') a = w; else g[a].push(Number(w)); } return normGuides(g) || g; };
+const guidesLine = (g) => `guides${g.x.length ? ' x ' + g.x.join(' ') : ''}${g.y.length ? ' y ' + g.y.join(' ') : ''}`;
 /** where an HTML comment closes in a line (`-->` or `--!>`), searched from a position; -1 when it does not close there */
 export function commentEnd(t, from = 0) {
   const a = t.indexOf('-->', from), b = t.indexOf('--!>', from);
@@ -904,7 +926,7 @@ function extrasOf(doc) {
     if (it.type === 'other' && L[it.start].trim()) out.push(L[it.start].trim());
     else if (it.type === 'node' || it.type === 'edges') { const c = L[it.start].match(/\s\/\/.*$/); if (c) out.push(c[0].trim()); }
   }
-  for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'blank', 'drawing'].includes(it.type)) out.push(L[it.start].trim()); // drawings merge per id
+  for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'guides', 'blank', 'drawing'].includes(it.type)) out.push(L[it.start].trim()); // drawings merge per id
   return out.sort().join('\n');
 }
 /** the lines outside the board block and its view section (title, prose, notes) */
@@ -972,5 +994,9 @@ export function mergeBoards(base, mine, theirs) {
     if (!td) continue;
     if (eq(td, bd)) { out.drawings = out.drawings.filter((d) => d !== td); applied++; } else conflicts.push({ id, field: 'deleted-locally', mine: null, theirs: td });
   }
+  // guides, per coordinate: what one side added or removed is added or removed on the other
+  const gB = B.model.guides || {}, gM = M.model.guides || {}, gT = out.guides || {};
+  const merged = Object.fromEntries(['x', 'y'].map((a) => { const b = new Set(gB[a] || []), m = new Set(gM[a] || []); return [a, [...new Set([...(gT[a] || []).filter((v) => !(b.has(v) && !m.has(v))), ...[...m].filter((v) => !b.has(v))])]]; }));
+  if (J(normGuides(merged)) !== J(normGuides(out.guides))) { out.guides = normGuides(merged); applied++; }
   return { text: writeBoardDoc(Th.doc, out), conflicts, applied };
 }
