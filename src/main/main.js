@@ -42,11 +42,15 @@ import { createLocal } from './chat/local/service.js';
 import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
+import { createCapture } from './capture.js';
+import { createPicker } from './capture-picker.js';
+import { MAX_MODEL_BYTES } from './gltf-check.js';
 import { createVideoExport } from './video-export.js';
 import { exportPath } from './export-path.js';
 import { videoSize, videoBitrate, FPS, MAX_CLIP_BYTES, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
+if (!app.isPackaged && process.env.FOLIO_SOFT_GL) for (const [k, v] of [['ignore-gpu-blocklist'], ['use-angle', 'swiftshader'], ['enable-unsafe-swiftshader']]) app.commandLine.appendSwitch(k, v); // tests: WebGL by software on a machine without a graphics card (the 3D viewer of slides)
 if (process.env.FOLIO_FAKE_AUDIO_FILE) app.commandLine.appendSwitch('use-file-for-fake-audio-capture', process.env.FOLIO_FAKE_AUDIO_FILE); // tests: the fake microphone speaks this wav
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -106,15 +110,23 @@ function flushSettingsSync() {
   try { fss.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true }); writeAtomicSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2), { mode: 0o600 }); writeBridge(); }
   catch (e) { console.error('[folio] settings not saved:', e.message); }
 }
-function writeBridge() {
-  const b = { port: mcpServerPort, token: settings.token, workspace: settings.workspace, allowWrite: settings.allowWrite, pid: process.pid };
-  try { writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch {} // owner-only: it holds the token (an older, wider file is replaced with 0600)
+const bridgeText = () => JSON.stringify({ port: mcpServerPort, token: settings.token, workspace: settings.workspace, allowWrite: settings.allowWrite, pid: process.pid }, null, 2);
+/** every bridge write is synchronous, so the file always holds the state of the moment of the last call (no older
+ *  snapshot can land after a newer one). strict: throw if it could not be written, for a change the AI must see. */
+function writeBridge({ strict = false } = {}) {
+  try { writeAtomicSync(BRIDGE_FILE(), bridgeText(), { mode: 0o600 }); } // owner-only: it holds the token (an older, wider file is replaced with 0600)
+  catch (e) { if (strict) throw new Error(`The AI connection file could not be updated: ${e.message}`); }
 }
 
 const notes = createNotes(() => settings.workspace);
 const history = createHistory(() => settings.workspace);
 const gitLog = createGitLog(() => settings.workspace);
 const assets = createAssets(notes);
+// screen and window capture for slides (Insert → Screen recording, Screenshot): a pick in Folio's own picker arms one grant (capture.js). FOLIO_FAKE_CAPTURE: tests only
+const capture = createCapture({ desktopCapturer, screen, systemPreferences, getWin: () => win, nativeImage, fake: !app.isPackaged && process.env.FOLIO_FAKE_CAPTURE === '1' });
+// the picker is Folio's own small window, owned by main (capture-picker.js): the app page can only ask for it to open
+const picker = createPicker({ BrowserWindow, ipcMain, nativeTheme, getWin: () => (liveWin() ? win : null), capture, settings,
+  preloadPath: path.join(__dirname, 'capture-picker-preload.cjs'), htmlPath: path.join(__dirname, 'renderer', 'capture-picker.html') });
 const guardAsset = (rel) => { if (isAssetPath(rel)) throw new Error('The .asset folder belongs to Folio. Remove files from a page, or use Clean up unused files.'); };
 /* history must never get in the way of saving */
 const keep = async (rel, text, o) => { try { if (settings.workspace && !/(^|\/)\.folio\//.test(rel)) return await history.snapshot(rel, text, o); } catch (e) { console.error('history', e.message); return false; } return null; }; // false: it could not be stored (null: nothing new to store)
@@ -191,7 +203,8 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   widget?.watch(win);
   // the window owns a recording's sound: closing it (Keep running keeps the app alive) saves the recording
-  win.on('closed', () => { if (features.active()) features.stop(); });
+  win.on('closed', () => { if (features.active()) features.stop(); features.captions.stop(); }); // captions stop with the window: the speech models leave memory
+  win.webContents.on('did-navigate', () => features.captions.stop()); // a reload ends the page that showed them; a navigation the lock cancels (a link opened in the browser) never commits, so captions keep running
   // mouse and trackpad back/forward: Windows app commands, macOS swipes
   win.on('app-command', (_e, c) => { if (c === 'browser-backward') win.webContents.send('menu:command', 'nav-back'); else if (c === 'browser-forward') win.webContents.send('menu:command', 'nav-forward'); });
   win.on('swipe', (_e, dir) => { if (dir === 'left') win.webContents.send('menu:command', 'nav-back'); else if (dir === 'right') win.webContents.send('menu:command', 'nav-forward'); });
@@ -218,6 +231,7 @@ function createWindow() {
     if (d.reason === 'clean-exit' || win.isDestroyed()) return;
     console.error('[folio] window process gone:', d.reason, d.exitCode);
     if (features.active()) features.stop();
+    features.captions.stop();
     const now = Date.now(); crashes.push(now); while (crashes.length && now - crashes[0] > 60000) crashes.shift();
     if (crashes.length <= 3) { win.webContents.reload(); return; }
     dialog.showMessageBox(win, { type: 'error', message: 'Folio’s window keeps closing unexpectedly.', detail: `Reason: ${d.reason}. Your notes are saved on disk, apart from anything typed in the last moment before the crash. Restart Folio, and if it happens again, report it with this reason.`, buttons: ['Quit'] }).then(() => app.quit());
@@ -259,6 +273,7 @@ async function setWorkspace(dir) {
   pendingMissed = []; pendingReminderOpen = null; reminders.reset();
   await clearTrashed();
   settings.workspace = dir;
+  writeBridge(); // the stdio relay must never write into the folder just left, even before the batched settings save
   if (dir) settings.recent = [dir, ...settings.recent.filter((d) => d !== dir)].slice(0, 8);
   saveSettings();
   await watcher?.close();
@@ -310,7 +325,10 @@ h('settings:set', async (patch) => {
   if ('keepRunning' in patch || 'openAtLogin' in patch || 'language' in patch) background.apply(settings);
   if ('uiScale' in patch && liveWin()) win.webContents.setZoomFactor(uiScale());
   saveSettings();
-  if (patch.mcpEnabled !== undefined || patch.mcpPort !== before.mcpPort) await restartMcp();
+  // only a change of the AI connection itself restarts its server (a missing mcpPort is not a change: locking a page or
+  // any other setting used to restart it, dropping the AI's connection mid-call)
+  if ((patch.mcpEnabled !== undefined && patch.mcpEnabled !== before.mcpEnabled) || ('mcpPort' in patch && patch.mcpPort !== before.mcpPort)) await restartMcp();
+  else if ('allowWrite' in patch || 'workspace' in patch) writeBridge({ strict: true }); // turning AI edits off holds for the stdio relay before this returns, or the change reports an error
   return { ...settings, token: undefined };
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
@@ -529,6 +547,44 @@ h('fs:pick-media', async (noteRel, kind) => {
   if (r.canceled || !r.filePaths[0]) return null;
   return assets.importFile(noteRel, r.filePaths[0]);
 });
+h('fs:pick-model', async (noteRel) => {
+  // a .glb, or a .gltf with everything inside it; checked before anything is copied into the asset folder
+  const dev = !app.isPackaged && process.env.FOLIO_PICK_MODEL;
+  const r = dev ? { filePaths: [process.env.FOLIO_PICK_MODEL] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Insert a 3D model'), properties: ['openFile'], filters: [{ name: tl('dlg', '3D models'), extensions: ['glb', 'gltf'] }] });
+  if (r.canceled || !r.filePaths?.[0]) return null;
+  // one open handle: the size, the bytes that are checked and the bytes that are saved are the same file (no check-then-use gap)
+  const file = r.filePaths[0]; const fh = await fs.open(file, 'r'); let bytes;
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) throw new Error(t('model.not-a-file'));
+    if (st.size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big'));
+    bytes = await fh.readFile();
+  } finally { await fh.close(); }
+  // main only checks type, size and path; the content check (JSON of up to 60 MB) runs in the window, which then saves the bytes
+  if (!/\.(glb|gltf)$/i.test(file)) throw new Error(t('model.err-ext'));
+  if (!bytes.length) throw new Error(t('model.err-empty'));
+  return { name: path.basename(file), bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
+});
+/* screen and window capture. The app page can only ask main to open the picker; main lists the sources for the picker window alone,
+   records the choice, and answers: for a screenshot the saved asset, for a recording a one-shot grant for the chosen source (capture.js) */
+h('capture:pick', async (mode, noteRel) => {
+  if (mode !== 'shot' && mode !== 'record') throw new Error('Unknown capture mode.');
+  const note = mode === 'shot' ? String(noteRel) : null;
+  if (note) notes.resolve(note); // the note must be a real path inside the folder, before anything is shown
+  const ws = settings.workspace; // the folder that was open when the picker opened: the picture is saved there or nowhere
+  const pick = await picker.open({ mode });
+  if (!pick) return null;
+  if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed-pick'));
+  if (mode === 'shot') {
+    await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
+    const png = await capture.still(pick.id);
+    if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed-pick')); // another folder was opened meanwhile: nothing is written into it
+    return { src: await assets.save(note, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, png) };
+  }
+  const armed = capture.arm(pick.id); // the next display-media request from the app window gets exactly this source, once
+  return { name: pick.name, mic: pick.mic, fake: !!armed.fake };
+});
+h('capture:disarm', () => capture.disarm());
 /* assets: files a page lost, files a page needs, unused and missing files, migration from assets/ */
 /* property types chosen per name, kept beside the history: <workspace>/.folio/property-types.json */
 const typesFile = () => path.join(notes.root(), '.folio', 'property-types.json');
@@ -646,7 +702,7 @@ h('export:binary', async (rel, ext, bytes) => {
   const out = await exportPath(r.filePath, ext);
   await fs.writeFile(out, Buffer.from(bytes)); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
-const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.avif': 'image/avif', '.bmp': 'image/bmp', '.ico': 'image/x-icon', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.webm': 'video/webm', '.mp3': 'audio/mpeg', '.aac': 'audio/aac', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.wav': 'audio/wav', '.ogg': 'audio/ogg', '.woff2': 'font/woff2', '.woff': 'font/woff', '.ttf': 'font/ttf', '.otf': 'font/otf' };
 const MAX_REMOTE = 30 * 1024 * 1024;
 const TEST_LOOPBACK = !app.isPackaged && process.env.FOLIO_TEST_LOOPBACK === '1'; // tests only: lets the allowed path be checked against a local server; never in a packaged app
 async function readCapped(res, max) {
@@ -663,7 +719,7 @@ async function readCapped(res, max) {
 h('fs:data-url', async (src, noteRel) => {
   if (/^data:/i.test(src)) return 'data:' + src.slice(5); // schemes are case-insensitive; hand back one spelling
   if (/^https?:\/\//i.test(src)) {
-    // a note can name any address: no private network (checked by name and by what it resolves to), only images, audio, video and fonts, bounded in size and time
+    // a note can name any address: no private network (checked by name and by what it resolves to), only images, audio, video, fonts and glTF models, bounded in size and time
     const { net } = await import('electron');
     // follow redirects by hand so every hop is checked before it is requested
     let url = src, res; const signal = AbortSignal.timeout(20000); // one deadline for the whole download, redirects included
@@ -678,8 +734,9 @@ h('fs:data-url', async (src, noteRel) => {
     }
     if (!res.ok) throw new Error(`Image download failed (${res.status})`);
     const type = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!/^(image|audio|video|font)\//.test(type)) throw new Error('That address is not an image or media file.');
-    if (Number(res.headers.get('content-length')) > MAX_REMOTE) throw new Error('That file is too large to embed.');
+    const isModel = /^model\/gltf(-binary|\+json)$/.test(type); // a 3D model in a slide (Insert → 3D model's `src`): the same guard and size limit
+    if (!isModel && !/^(image|audio|video|font)\//.test(type)) throw new Error('That address is not an image or media file.');
+    if (Number(res.headers.get('content-length')) > MAX_REMOTE) throw new Error('That file is too large to embed.'); // the same 30 MB limit for models (below the 60 MB of a local one)
     const buf = await readCapped(res, MAX_REMOTE); // read in pieces: a server that sends no length cannot make Folio hold more than the limit
     return `data:${type};base64,${buf.toString('base64')}`;
   }
@@ -688,6 +745,7 @@ h('fs:data-url', async (src, noteRel) => {
   const abs = src.startsWith('file://') ? notes.contain(fileURLToPath(src), { allowAsset: true }) : notes.resolve(path.posix.join(path.posix.dirname(noteRel || ''), rel), { allowAsset: true });
   const mime = MIME[path.extname(abs).toLowerCase()];
   if (!mime) throw new Error('Only images, audio, video and fonts can be embedded.');
+  if (/^model\//.test(mime) && (await fs.stat(abs)).size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big')); // a deck cannot make the window hold a huge model
   const buf = await fs.readFile(abs);
   return `data:${mime};base64,${buf.toString('base64')}`;
 });
@@ -1102,12 +1160,18 @@ app.on('second-instance', (_e, argv) => {
 });
 /** the app page may use the microphone (narration) and nothing else; no page may attach a webview */
 function lockDownSession() {
-  const ok = (wc, permission, mediaTypes) => (permission === 'display-capture' ? wc === win?.webContents && features.allowLoopback(win.webContents.mainFrame) : mayUse(permission, wc === win?.webContents, mediaTypes));
+  const ok = (wc, permission, mediaTypes) => (permission === 'display-capture' ? wc === win?.webContents && (features.allowLoopback(win.webContents.mainFrame) || capture.isArmed(win.webContents.mainFrame)) : mayUse(permission, wc === win?.webContents, mediaTypes));
   session.defaultSession.setPermissionRequestHandler((wc, permission, cb, details) => cb(ok(wc, permission, details?.mediaTypes)));
   session.defaultSession.setPermissionCheckHandler((wc, permission, _origin, details) => ok(wc, permission, details?.mediaType ? [details.mediaType] : []));
   app.on('web-contents-created', (_e, contents) => contents.on('will-attach-webview', (e) => e.preventDefault()));
-  // screen capture is never granted; the meeting recorder gets the computer's sound (Windows loopback) while it records
+  // screen capture is granted only to the meeting recorder (the computer's sound, Windows loopback, while it records) and to the one source a person picked for a slide recording (capture.js)
   session.defaultSession.setDisplayMediaRequestHandler((request, cb) => {
+    // a pick made in Folio's picker (Insert → Screen recording) comes first, even while a meeting is recording: it gets exactly the source the person chose, once, and no system sound
+    if (capture.isArmed(request.frame)) {
+      const id = capture.take(request.frame); if (!id) return cb({});
+      return desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } }).then((s) => { const src = s.find((x) => x.id === id); cb(src ? { video: src } : {}); }, () => cb({}));
+    }
+    // otherwise only the meeting recorder may capture (its loopback path is unchanged); anything else is refused
     if (!features.allowLoopback(request.frame)) return cb({});
     desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } }).then((s) => cb(s[0] ? { video: s[0], audio: 'loopback' } : {}), () => cb({}));
   });
@@ -1164,11 +1228,13 @@ async function devShot(w) {
       if (s.notifications) console.log('js', JSON.stringify(shotNotes.map((n) => n.opts))); // the notifications shown (FOLIO_NO_OS_NOTIFY)
       if ('notifyClick' in s) { if (s.blur) { w.blur(); w.minimize(); } shotNotes.at(s.notifyClick)?.emit('click'); }
       if (s.dark !== undefined) nativeTheme.themeSource = s.dark ? 'dark' : 'light';
+      if (s.picker) { const pc = picker.contents(); try { const v = pc ? await pc.executeJavaScript(s.picker) : null; if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { if (/disposed|destroyed/i.test(e.message)) { if (s.log) console.log('js', 'null'); } else console.error('[folio-error] shot picker js', e.message); } } // (a choice closes the window under the script) drives the capture picker's own page (dev tests only); logs null when no picker is open
       if (s.js) { try { const v = await w.webContents.executeJavaScript(s.js); if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { console.error('[folio-error] shot js', e.message); } }
       if (s.metrics) { // memory of every process, in MB (private bytes on Windows and macOS, working set on Linux)
         const m = app.getAppMetrics().map((x) => ({ type: x.type, mb: Math.round((x.memory.privateBytes ?? x.memory.workingSetSize) / 1024), cpu: Math.round(x.cpu.percentCPUUsage) }));
         console.log('js', JSON.stringify({ metrics: m, totalMB: m.reduce((n, x) => n + x.mb, 0) }));
       }
+      if (s.diskRemove) fss.rmSync(s.diskRemove, { recursive: true, force: true }); // (tests)
       if (s.diskWrite) fss.writeFileSync(s.diskWrite.path, s.diskWrite.text); // another program writes a file (tests)
       // wait, in the main process, for a file the test writes: the steps never run ahead of the test, even when a script
       // in the page fails or the page reloads (a wait inside executeJavaScript would end with the page)

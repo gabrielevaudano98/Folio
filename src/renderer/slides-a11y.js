@@ -23,6 +23,7 @@ export function checkDeck(deck) {
     for (const m of flowImgs) if (!m[1].trim()) add(s, 'error', 'alt', `${name}: a picture (${m[2].split('/').pop()}) has no alternative text.`);
     (s.objects || []).forEach((o, i) => {
       if (o.kind === 'image' && !String(o.attrs.alt ?? o.alt ?? '').trim()) add(s, 'error', 'alt', `${name}: a picture (${String(o.src).split('/').pop()}) has no alternative text.`, i);
+      if (o.kind === 'model' && !String(o.attrs.alt ?? '').trim()) add(s, 'tip', 'alt', `${name}: a 3D model has no description. Add alt="…" so screen readers can say what it shows.`, i);
       if (o.kind === 'media' && !/\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(o.attrs.src || '') && !o.attrs.captions) add(s, 'tip', 'captions', `${name}: a video has no captions. Add a captions file (captions=assets/clip.vtt) or a transcript in the notes.`, i);
       if (o.kind === 'box' || o.kind === 'shape') {
         const fill = parseFill(o.attrs.fill); const bg = fill?.kind === 'solid' ? fill.color : fill ? null : paper;

@@ -1,6 +1,6 @@
 # Project status
 
-**As of 5 December 2026 · `main` at 1.7.0 (pre-alpha) · maintainer: Gabriele Vaudano.**
+**As of 10 December 2026 · `main` at 1.7.0 (pre-alpha) · maintainer: Gabriele Vaudano.**
 
 This is the page to read first when you pick Folio up: what ships, what is half-built and where, what is broken, what
 comes next, and what only a person can do. It is written by hand; update it in the same pull request that changes the
@@ -21,8 +21,8 @@ picture (merging a branch, closing a milestone, finding a bug). The live list of
 |---|---|---|---|
 | App shell (files, tabs, search, undo, history, i18n) | Shipped, with the search window and page actions (Notion stack, 28 Nov) | — | Linux build is in CI (first AppImage unchecked on a real desktop) |
 | Pages (`.md`) | Pages Studio D0–D16, `.asset/` attachments and Notion gap waves 1–2 shipped (the F1–F6 data and UI fixes of [#81](https://github.com/gabrielevaudano98/folio/issues/81) included) | Wave 3 part F (`feat/notion-wave3-f`): image alignment | #86 |
-| Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0); picture background removal after a consented model download ([#95](https://github.com/gabrielevaudano98/folio/issues/95), [PR #318](https://github.com/gabrielevaudano98/folio/pull/318); tested with fakes only, the real model has never been run) | — (real-model check: see Waiting on a person) | Leftovers: live captions |
 | Boards (`.board.md`) | Canvas, shape libraries, UML, auto-layout | **Board upgrade MVP** ([#108](https://github.com/gabrielevaudano98/folio/issues/108), branch `feat/board-mvp`, milestone 1.8): board-view layout section, line-preserving writer, `apply_board_ops`, Mermaid (flowchart, class, ER, state and sequence import), images that carry their board, D2/DOT/JSON Canvas/draw.io/Excalidraw, `folio check` and the merge driver, named views and Structurizr DSL (C4), align/distribute/tidy/layout and frames tools, `src:` stale checks and `check_board_consistency`, CSV/TSV import (identity column, parent tree), CSV export, and SQL DDL import and export, a minimap, contrast lint (text 4.5:1, shapes and connectors 3:1, per theme), guides kept in the view (rulers a per-viewer choice), ELK layered layout (elkjs 0.12.2, loaded on first use, ADR 0015), mind maps (a `mindmap` layout; an indented list or Mermaid mindmap imports as one and exports back), a derived legend (canvas button, `get_board`), BPMN tasks, events and gateways, ER crow's-foot connector ends | Waypoint editing on the canvas, sequence messages, images and pen |
+| Slides (`.slides.md`) | Slides Studio P0–P15 shipped (1.2.0); Insert → Screen recording, Screenshot and 3D model (glTF, three.js in a lazy chunk; [#94](https://github.com/gabrielevaudano98/folio/issues/94)); picture background removal after a consented model download ([#95](https://github.com/gabrielevaudano98/folio/issues/95), [PR #318](https://github.com/gabrielevaudano98/folio/pull/318); tested with fakes only, the real model has never been run) | — (real-model check: see Waiting on a person) | Live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)), video export ([#97](https://github.com/gabrielevaudano98/folio/issues/97)) and screen capture and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)) checked on real machines by the maintainer (10 Dec) |
 | Sheets (`.sheet.md`) | **Folio Sheets on Univer** (merged for 1.8) | — | Live sync and presence; area 28 (AI) |
 | AI / MCP | 77 tools (board and sheet tools included), HTTP and stdio, one-click connect, per-change review, Ask AI ([#20](https://github.com/gabrielevaudano98/folio/issues/20)); **Chat mode** ([#102](https://github.com/gabrielevaudano98/folio/issues/102)): BYOK providers, approvals, local models ([#115](https://github.com/gabrielevaudano98/folio/issues/115)), and with [#104](https://github.com/gabrielevaudano98/folio/issues/104) project context (`FOLIO.md`, memory, `@` mentions), prompt caching, token and cost meter, retry, edit, skip, turn undo | **Chat phase 4** (#106): plan-then-approve (`propose_plan`, per-step approval) and tasks as ordinary board or markdown notes; **Chat phase 3** ([#105](https://github.com/gabrielevaudano98/folio/issues/105), PR #334): the ChatGPT plan through OpenAI's sign-in for open-source apps, tested with fakes only (Anthropic is unclear, xAI unclear, Google and Mistral not allowed: [chat mode](explanation/chat-mode.md#provider-matrix)) | Chat phase 4 (#106): in-chat review, Ask AI on the chat agent and the Work-mode helper are not built; new pinned local models (#105, hashes needed); `set_cells` to reconcile with Univer |
 | Meeting recorder (optional, Windows) | Shipped (1.5.x): one-click, call detection | — | Real-call measurements on Windows ([#88](https://github.com/gabrielevaudano98/folio/issues/88)) |
@@ -69,6 +69,7 @@ Version history of what landed is in [ROADMAP.md](ROADMAP.md#shipped). By area:
 ## In flight
 
 Work that exists in code but is not on `main`. Nothing here ships until it is merged.
+
 
 ### Pages: the Notion gap
 
@@ -156,7 +157,6 @@ Each is an open issue with its milestone. The ones that matter most for a first 
   Left for a person: trying it with NVDA, JAWS and VoiceOver.
 - Boards: connector waypoints ([#11](https://github.com/gabrielevaudano98/folio/issues/11)), sequence messages
   ([#12](https://github.com/gabrielevaudano98/folio/issues/12)), images and pen ([#13](https://github.com/gabrielevaudano98/folio/issues/13)).
-- Slides leftovers: screen recording, screenshots and 3D ([#94](https://github.com/gabrielevaudano98/folio/issues/94)), live captions ([#96](https://github.com/gabrielevaudano98/folio/issues/96)).
 - Meeting recorder on macOS (system sound capture) ([#89](https://github.com/gabrielevaudano98/folio/issues/89)).
 
 Sheet issues [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14](https://github.com/gabrielevaudano98/folio/issues/14),
@@ -173,7 +173,6 @@ Things an agent cannot do from a cloud machine.
 | Record a real one-hour Teams call on Windows with headphones and read `worker_peak_mb`, `app_peak_mb`, `transcription_speed` from the note | Maintainer | The recorder's go/no-go gates and the Whisper vs Parakeet choice | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Turn on *Offer to record when a call starts* and join a call | Maintainer | Call detection is tested only with sample data | [#88](https://github.com/gabrielevaudano98/folio/issues/88) |
 | Buy or set up signing (Apple Developer ID, a Windows route such as Azure Trusted Signing) and add the secrets | Maintainer | Unsigned builds warn on first open | [#3](https://github.com/gabrielevaudano98/folio/issues/3), [#4](https://github.com/gabrielevaudano98/folio/issues/4) |
-| Play an exported slides video (MP4 and WebM, with and without narration) in the Windows and macOS system players; try MP4 export on both (Opus-in-MP4 where there is no AAC) | Maintainer | Agents checked the files with ffmpeg on Linux only | [#97](https://github.com/gabrielevaudano98/folio/issues/97) |
 | Sign in with a real ChatGPT Plus or Pro plan in Settings → AI, send a chat message, let the token renew, sign out | Maintainer | The sign-in, the token renewal and the Responses API route were written from OpenAI's documentation and tested with fakes only; the feature is a preview on OpenAI's side | [#105](https://github.com/gabrielevaudano98/folio/issues/105) |
 | Pin more local models: read each file's SHA-256, size and revision from Hugging Face's file records (`huggingface.co` is not reachable from the agent environment) | Maintainer | The catalogue never offers an unpinned model, so no model can be added without those hashes | [#105](https://github.com/gabrielevaudano98/folio/issues/105) |
 | Open an `.xlsm` with VBA through Folio Sheets and back in Excel | Maintainer | Last unchecked Excel round trip | [#84](https://github.com/gabrielevaudano98/folio/issues/84) |

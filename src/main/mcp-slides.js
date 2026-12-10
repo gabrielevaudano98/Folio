@@ -80,13 +80,13 @@ export async function runSlideTool(notes, name, a, wrote) {
       const r = await edit(a.slide, (c) => {
         newId = newId || nextId(c, a.kind === 'image' ? 'image' : a.kind);
         if (scanObjects(c).some((o) => o.id === newId)) throw new Error(`#${newId} is already used on this slide.`);
-        const at = { ...(a.attrs || {}) }; const src = at.src; delete at.src;
+        const at = { ...(a.attrs || {}) }; const src = at.src; if (a.kind === 'image') delete at.src; // only the picture syntax carries its address outside the attributes; a model or media object keeps `src=`
         const q = (v) => (/[\s"{}]/.test(String(v)) ? `"${String(v).replace(/"/g, "'")}"` : String(v));
         const attrs = Object.entries(at).map(([k, v]) => `${k}=${q(v)}`).join(' ');
         const geo = `x=${num(a.x)} y=${num(a.y)} w=${num(a.w)} h=${num(a.h)}`;
         if (a.kind === 'image') { if (!src) throw new Error('An image needs attrs.src.'); return addObject(c, `![${(a.text || '').replace(/[[\]]/g, '')}](${src}){#${newId} ${geo}${attrs ? ' ' + attrs : ''}}`); }
         const body = a.text?.trim();
-        return addObject(c, body && !['line', 'icon', 'media', 'path', 'zoom'].includes(a.kind) ? `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''}\n${body}\n:::` : `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''} :::`);
+        return addObject(c, body && !['line', 'icon', 'media', 'model', 'path', 'zoom'].includes(a.kind) ? `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''}\n${body}\n:::` : `::: ${a.kind} #${newId} ${geo}${attrs ? ' ' + attrs : ''} :::`);
       }, 'Added an object to');
       return `${r} (#${newId})`;
     }

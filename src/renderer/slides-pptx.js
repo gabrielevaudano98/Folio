@@ -704,13 +704,13 @@ async function chart(ctx, el, out) {
 }
 
 /** a picture where the page shows it, honouring object-fit and the frame it sits in */
-async function picture(ctx, img, out, { rotate = 0, transparency = 0, flipH = false, flipV = false, shadow } = {}) {
+async function picture(ctx, img, out, { rotate = 0, transparency = 0, flipH = false, flipV = false, shadow, hyperlink } = {}) {
   const frame = img.closest('.sl-obj') || img; const fr = frame.getBoundingClientRect(); const ir = img.getBoundingClientRect();
   if (fr.width < 1 || fr.height < 1) return;
   let data; try { data = await canvasData(img); } catch { return; }
   const o = ctx.origin; const nw = img.naturalWidth || ir.width, nh = img.naturalHeight || ir.height;
   const cs = getComputedStyle(img); const fit = cs.objectFit;
-  const extra = { ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(rotate ? { rotate } : {}), ...(transparency ? { transparency } : {}), ...(flipH ? { flipH } : {}), ...(flipV ? { flipV } : {}), ...(shadow ? { shadow } : {}) };
+  const extra = { ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(rotate ? { rotate } : {}), ...(transparency ? { transparency } : {}), ...(flipH ? { flipH } : {}), ...(flipV ? { flipV } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) };
   // the visible window: the frame when the image overflows it (crop), else the image box
   const vis = { left: Math.max(fr.left, ir.left), top: Math.max(fr.top, ir.top), right: Math.min(fr.right, ir.right), bottom: Math.min(fr.bottom, ir.bottom) };
   if (fit === 'cover' || fit === 'contain' || fit === 'none' || fit === 'scale-down') {
@@ -763,7 +763,7 @@ async function placed(ctx, el, out) {
   const hyperlink = linkFor(ctx, a0(o).link || el.dataset.link);
   const base = { ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(hyperlink ? { hyperlink } : {}), x: inch(g.x), y: inch(g.y), w: inch(g.w), h: inch(g.h), ...(g.rotate ? { rotate: g.rotate } : {}), ...(flip.includes('h') ? { flipH: true } : {}), ...(flip.includes('v') ? { flipV: true } : {}) };
   const shadow = shadowOf(a);
-  const kind = ['line', 'image', 'icon', 'media', 'smartart', 'path', 'shape', 'zoom', 'box'].find((k) => el.classList.contains('sl-' + k)) || 'box';
+  const kind = ['line', 'image', 'icon', 'media', 'model', 'smartart', 'path', 'shape', 'zoom', 'box'].find((k) => el.classList.contains('sl-' + k)) || 'box';
   if (kind === 'zoom') {
     // PowerPoint's own zoom objects need a thumbnail it renders itself: a framed card that jumps to the slide stands in
     const t = ctx.list.find((x) => x.number === +el.dataset.zoom); const to = t ? ctx.list.indexOf(t) + 1 : null;
@@ -776,6 +776,20 @@ async function placed(ctx, el, out) {
   if (kind === 'line') return line(ctx, el, o, scope, out);
   if (kind === 'image') { const img = el.querySelector('img'); if (img) await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, flipH: base.flipH, flipV: base.flipV, shadow }); return; }
   if (kind === 'icon') { const svg = el.querySelector('svg'); if (svg) out.image({ data: svgData(svg), ...base, ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}) }); return; }
+  if (kind === 'model') {
+    // PowerPoint's own 3D models need a format it makes itself: the poster picture (the view saved with the model) stands in, or a labelled box
+    const img = el.querySelector('img');
+    if (img && g.rotate) { // measured boxes of a turned element are its bounding box: place the poster in the model's own (unturned) box and let PowerPoint turn it
+      let data; try { data = await canvasData(img); } catch { return; }
+      const nw = img.naturalWidth, nh = img.naturalHeight, k = nw && nh ? Math.min(g.w / nw, g.h / nh) : 0; // object-fit: contain, centred in the model's box
+      const pw = k ? nw * k : g.w, ph = k ? nh * k : g.h;
+      out.image({ data, x: inch(g.x + (g.w - pw) / 2), y: inch(g.y + (g.h - ph) / 2), w: inch(pw), h: inch(ph), rotate: g.rotate, altText: img.alt || a.alt || '', ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) });
+      return;
+    }
+    if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow, hyperlink }); return; }
+    out.text(el.querySelector('.sl-model-ph')?.textContent || '3D model', { ...base, shape: 'roundRect', rectRadius: 0.06, fill: { color: 'F4F4F4' }, line: { color: '8A8A8A', width: 0.75, dashType: 'dash' }, align: 'center', valign: 'middle', fontSize: 14, color: '555555' });
+    return;
+  }
   if (kind === 'media') {
     const m = el.querySelector('video, audio'); const src = a.src || m?.dataset.src || '';
     if (!src || out.master) return;

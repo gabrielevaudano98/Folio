@@ -29,9 +29,11 @@ Folio Sheets targets: recalculation under 1 s, opening a big workbook under 4 s,
 - **Chat subscriptions (#105, 2026-12-05; the maintainer asked for primary terms to be read and only allowed routes built):** only OpenAI's "Sign in with ChatGPT" for open-source apps is implemented (ChatGPT Plus/Pro, preview, fakes only; doubt: Folio is not on OpenAI's named list of supported tools). Anthropic (Commercial Terms needed to run Claude Code, unclear for Folio), Google (forbidden), Mistral (not offered) and xAI (unclear) stay API-key only. Terms and sources are in `docs/explanation/chat-mode.md`. New local models need a person to read hashes from Hugging Face (blocked for agents); never add an unpinned model.
 - **Chat phase 4 (#106, 2026-12-05):** `propose_plan` is a chat-only tool that is not a file change: the agent asks for the person's ticked steps (answer = list of step numbers) and the result names the approved and skipped steps, so a declined or empty plan does nothing. Tasks, milestones and status stay ordinary `.board.md` / `.md` files (prompt guidance only; no hidden store). Not built, by choice: a second review UI inside the chat (the work surface keeps the Review sheet, #18; the chat has Undo this step), Ask AI on the chat agent (#20 stays the queue an outside assistant reads) and the in-app Work-mode helper; see `docs/explanation/chat-mode.md`.
 - **Background removal in slides** (#95, PR #318) is on `main`: U2-Netp and onnxruntime-web download only after the person confirms, through the shared installer, and run in a utilityProcess. Agents have only tested it with fakes: the issue stays open until a person checks the real model (see STATUS, Waiting on a person).
+- **Slides: screen recording, screenshots and 3D models** (#94). `::: model` is a new object kind (`src`, `poster`, `orbit=az,el,dist`, `autorotate`); the viewer is three.js (MIT, GLTFLoader and OrbitControls) in its own lazy chunk (`slides-model.js`, the only importer of three), not `<model-viewer>`; only a `.glb` or a self-contained `.gltf` is accepted (`gltf-check.js`), checked in the window on bytes (the main process only checks type, size and path), the loader refuses non-`data:`/`blob:` addresses, and the CSP `connect-src` gained `blob:` and `data:` for that. The poster PNG (drawn on insert and when *Use this view* is chosen) is what every export, thumbnail and no-WebGL case shows (a model without `poster` shows a neutral box with its file name instead), so exports never need the viewer. The video export (#97) draws the same poster (it uses the page the PNG export draws); a screen recording is a media object, so the video export removes it like any other video or audio player, and its poster is not drawn either. Screen capture is granted by a **scoped one-shot grant**, and **the screen capture picker is owned by main; the app renderer cannot list sources or grab stills**: main opens the picker as its own modal window (`capture-picker.js`, own preload, strict CSP), sends the sources to that window only, records the choice and either saves the screenshot itself or arms one display-media request for the chosen source for 15 s; the app page only asks to open the picker (`capture:pick`) and receives the result, anything else is refused as before; the meeting recorder's loopback path is untouched. Recordings are WebM from MediaRecorder (no duration header; PowerPoint may not play WebM, the poster stands in). Tests fake the screens (`FOLIO_FAKE_CAPTURE`) and use software WebGL (`FOLIO_SOFT_GL`).
 - **Slides video export** (#97): MP4/WebM by WebCodecs plus the mediabunny muxer (MPL-2.0) in a hidden render window (its own process), frames drawn on a paused animation clock; no ffmpeg, no download. MP4 is offered only where an H.264 encoder exists (Opus-in-MP4 when there is no AAC). Embedded audio/video clips are not part of the video; narration is.
 - **Folio Sheets** runs on Univer; the Excel-style ribbon and Univer UI land in 1.8 (PR #122).
 - **Milestone 1.9 (meeting recorder, set by the maintainer):** floating controller while Folio is in the background (#157) and a live AI assistant on the transcript (#158). The assistant runs only when the person turns it on and an AI provider is ready (own API key, or a subscription once #105 allows it); never a local model during a recording (RAM budget). Nothing is sent to the provider until the person asks.
+- **Live captions while presenting** (#96): captions use **Parakeet TDT 0.6B v3 int8**, meetings stay on Whisper (Whisper pads every segment to 30 s: 26 s of audio took 28 s on the maintainer's CPU). They reuse the meeting recorder's speech worker in a captions mode (microphone only, 2.5 s segments, two threads, short queue; no language is passed, Parakeet detects it); the model is a download row in Settings, Optional features, after the person's confirmation; one speech job at a time (a meeting and captions refuse each other), on-device, not saved, worker ended when captions go off or the show ends. Narration and captions share one microphone stream.
 - **Settings** (#159): a full-window page, not a dialog: categories replace the sidebar, the search is an icon that opens on click, Mod+F or typing, Esc goes back to the notes. Categories (General, Appearance, Pages and writing, Dates and time, AI, Optional features, About), opened from the gear in the sidebar footer, `Mod+,`, the More menu or the palette (one command for each category except About). Every setting the person chooses is listed in `RESETTABLE` in `main.js` and gets a default there, so it shows under *Changed* and can be reset; a new setting must be added to both that list and `settings-view.js`. Optional features (meeting recorder, Sheets components) keep their own controls and are not part of Changed or Reset. Reset all never touches the token, folders, tabs, per-workspace state or the two AI permissions (access, editing), which are reset only row by row.
 
 ## Current focus
@@ -43,25 +45,13 @@ Generated by `scripts/memory-sync.mjs` (workflow `memory-sync.yml`) when a pull 
 
 **Open pull requests**
 
-- #342 Slides: insert screen recording, screenshot and 3D models (glTF) (#94) (`feat/slides-capture-3d`)
-- #338 Slides: live captions while presenting (#96) (`feat/slides-live-captions`)
-- #330 Build(deps-dev): Bump cross-spawn from 7.0.6 to 7.1.2 (`dependabot/npm_and_yarn/cross-spawn-7.1.2`)
-- #328 Build(deps): Bump minimatch from 11.0.9 to 11.0.10 (`dependabot/npm_and_yarn/minimatch-11.0.10`)
-- #156 Build(deps-dev): Bump mermaid from 12.3.0 to 12.4.1 (`dependabot/npm_and_yarn/mermaid-12.4.0`)
-- #155 Build(deps-dev): Bump lucide-static from 1.78.0 to 1.84.0 (`dependabot/npm_and_yarn/lucide-static-1.84.0`)
-- #154 Build(deps-dev): Bump electron from 45.4.1 to 45.5.0 in the build group (`dependabot/npm_and_yarn/build-4bc21d804c`)
-- #153 Build(deps-dev): Bump docx from 9.16.0 to 9.16.2 (`dependabot/npm_and_yarn/docx-9.16.2`)
-- #152 Build(deps-dev): Bump the editor group across 1 directory with 23 updates (`dependabot/npm_and_yarn/editor-ffb5977c4c`)
-- #151 Build(deps): Bump actions/setup-node from 5 to 7 (`dependabot/github_actions/actions/setup-node-7`)
-- #150 Build(deps): Bump actions/download-artifact from 4 to 8 (`dependabot/github_actions/actions/download-artifact-8`)
-- #149 Build(deps): Bump actions/cache from 4 to 6 (`dependabot/github_actions/actions/cache-6`)
+- #354 Slides: build targets in template placeholders and numbered lists; video export captured paths and early cance (`fix/slides-targets-video`)
+- #353 Chat: per-change accept/reject review inside the chat (#106) (`feat/chat-phase4`)
+- #348 feat(board): ER crow's-foot connector ends (`feat/board-crowsfoot`)
 
 **Open issues, milestone 1.8**
 
-- #94 Slides: insert screen recording, screenshots and 3D models
 - #95 Slides: remove a picture's background
-- #96 Slides: live captions while presenting
-- #97 Slides: export a deck as video, GIF or images
 - #102 Major update: Chat mode (AI chat bound to a folder, BYOK)
 - #105 Chat mode, phase 3: use an AI subscription where the provider allows it (needs a person)
 - #106 Chat mode, phase 4: project management and review inside the chat
@@ -69,6 +59,7 @@ Generated by `scripts/memory-sync.mjs` (workflow `memory-sync.yml`) when a pull 
 - #109 Board upgrade V1: layout engines, classes and tags, comments and status, visual diff, walkthrough, more format
 - #110 Board upgrade V2: draw.io and Excalidraw, optional renderers, C4 views, published spec, git merge driver
 - #340 Slides: build targets miss template body placeholders and numbered lists in shapes
+- #351 Slides video export: captured path for charts/references, and cancel during startup
 
 **Open issues, milestone 1.9**
 

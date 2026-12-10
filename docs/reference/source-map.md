@@ -41,6 +41,10 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `matting-worker.js` | main | The background removal engine (utilityProcess): ONNX Runtime Web (WASM) running U2-Netp; receives numbers, returns numbers. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
 | `gif.js` | core | Animated GIF writer with no dependencies (a 256-colour palette per frame, LZW, per-frame delay); used by Export → Animated GIF for slides. |
+| `gltf-check.js` | core | What a 3D model file must be before it is copied into a deck (checked in the window, on bytes; the main process only checks type, size and path): a `.glb`, or a `.gltf` with its data inside; refuses files that need other files or use compression the viewer cannot read. |
+| `capture.js` | main | Screen and window capture for slides (Insert, Screen recording and Screenshot): lists sources with thumbnails (only for the picker window), arms one display-media grant for the one source a person picked, takes full-size stills (only of that source, in main). |
+| `capture-picker.js` | main | The capture picker, owned by main: a small modal window with its own preload and one local page; main sends it the sources (never the picker itself), and returns the choice to the `capture:pick` handler in `main.js`, which saves the screenshot (in the folder that was open when the picker opened) or arms the one-shot recording grant. IPC `cappick:*` only from that page. |
+| `capture-picker-preload.cjs` | bridge | The picker page's only door: `window.folioPicker` (`init`, `list`, `choose`, `cancel`, `onTheme`). |
 | `export-path.js` | core | Where an export may be written: only the save-dialog path, only with the export's own file type (a missing extension is added unless that file exists; any other is refused). Used by every export handler. |
 | `video-export.js` | core (injected Electron) | Slides → Export → Video: starts the hidden video window, hands it the deck, takes a snapshot of that window when asked, writes the pieces it streams into a hidden temporary file next to the target (exclusive, bounded chunks, deleted on cancel or failure) and returns its path. Only that page's `video:*` IPC is accepted; a session of its own, no network, an idle watchdog and cancel. The frames are drawn and encoded in the window's process, not here. |
 | `video-preload.cjs` | bridge | The video window's only door: `window.folioVideo` (`job`, `capture`, `progress`, `write`, `done`, `fail`). |
@@ -70,11 +74,12 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/local/system.js` | main | Reads cores, memory and free disk; decides which local models fit and which to recommend. |
 | `chat/service.js` | main | Chat mode in the main process: settings, keys, runs, IPC. See [chat mode](../explanation/chat-mode.md). |
 | `meeting/service.js` | main | Optional-features service: installs, the meeting session, the memory guard; IPC for Settings. |
-| `meeting/asr-worker.js` | utilityProcess | Voice detection (Silero) and transcription (Whisper via sherpa-onnx) for one recording; bundled as `dist/meeting-asr.cjs`. |
+| `meeting/asr-worker.js` | utilityProcess | Voice detection (Silero) and transcription (Whisper via sherpa-onnx) for one recording, or for live captions (`mode: 'captions'`: microphone only, short segments, bounded queue); bundled as `dist/meeting-asr.cjs`. |
 | `meeting/transcript.js` | core | Segments in, Markdown transcript out; de-duplication of echoed lines. |
 | `meeting/notes-core.js` | core | Builds the prompt and checks the model's notes against the transcript (quote must be on the cited line). |
 | `meeting/notes-engine.js` | main | Starts `llama-server` as a child process for one meeting, asks it for notes, stops it. |
 | `meeting/mic-watch.js` | main (Windows) | Notices when another app holds the microphone (a call) by reading the consent store with `reg query`. |
+| `meeting/captions-core.js` | core | Live captions: the one-speech-job-at-a-time rule, the engine settings (Parakeet, 2.5 s segments, two threads, short queue) and why captions cannot start. |
 | `meeting/threads.js` | core | How many CPU threads the speech model may use (2 to 5). |
 | `meeting/widget.js` | main | The floating meeting controller: a small always-on-top window shown while recording with Folio in the background; created per recording, `widget:*` IPC from its own page only. |
 | `meeting/widget-core.js` | core | Where the controller goes on screen (saved place kept inside a display), how its panel opens, when it shows. |
@@ -122,10 +127,14 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, composer and the Settings → AI group. Loaded on demand. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
+| `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |
 | `meeting-core.js` | core | Recording clock without paused time, the one-line state, and the pause/mute gate on audio blocks; shared by the bar and the controller. |
 | `meeting-widget.js` | surface (own window) | The floating meeting controller's page: clock, mute, pause, stop, open Folio. Bundled alone (about 20 KB); strings come translated from the main process. |
 | `meeting-widget.html` | page | The controller's page, strict CSP, copied into `dist/renderer/`. |
 | `meeting-widget.css` | style | The controller's styles, tokens only. |
+| `capture-picker.js` | surface (own window) | The capture picker's page: tiles of screens and windows, keyboard access, Hide Folio's window, microphone option. Bundled alone, talks only to `window.folioPicker`. |
+| `capture-picker.html` | page | The picker's page, strict CSP, copied into `dist/renderer/`. |
+| `capture-picker.css` | style | The picker's styles, tokens only. |
 | `template-gallery.js` | surface | Template gallery: browse, search, preview, favourites, community templates. |
 | `template-starters.js` | data | The template collection that ships with Folio. |
 
@@ -182,6 +191,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-anim-pane.js` | surface | The Animations pane. |
 | `slides-merge.js` | surface helper | Merge shapes (union, intersect, subtract) with polygon-clipping. |
 | `slides-present.js` | surface | The slide show: build steps, transitions, Morph. |
+| `captions-core.js` | core | Live captions: wraps text into lines and keeps the last two, each fading out five seconds after it arrived. |
+| `slides-captions.js` | surface helper | Live captions while presenting: opens the shared microphone, feeds the captions worker, draws the caption bar in the show, the audience window and the presenter view. |
 | `slides-targets.js` | surface helper | Which elements of a rendered slide an animation moves (`targetsOf`, `fragmentsIn`, `enteringIds`). It queries the rendered slide's DOM and is kept small so the live show, the engine and the video window share it without the Markdown engine. |
 | `slides-video-timeline.js` | core | The timetable of a deck as video, with no DOM: slide lengths (advance, narration, builds), transitions, which frames can reuse the last picture, output size and bitrate. Unit tested. |
 | `slides-video.js` | surface | Export → Video: the resolution sheet and progress with Cancel, what the deck sends (slides' timing, builds, narration clips), the MP4 support probe. Loaded only when a video is exported. |
@@ -193,6 +204,10 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-pptx-motion.js` | core | Transitions and animations as PowerPoint XML, both ways. |
 | `slides-import.js` | surface helper | `.pptx` and `.potx` import (pptxtojson plus the package's own XML). |
 | `slides-matting.js` | surface helper | Remove a picture's background: asks before the first download, runs the engine, saves a new PNG in `.asset/`. |
+| `slides-capture.js` | surface helper | The screen recorder (MediaRecorder, WebM) with its Stop bar, loaded on first use; the picker is main's (`capture-picker.js`). |
+| `slides-model-core.js` | core | The camera of a 3D model object (`orbit=az,el,dist`): read, write and convert to a camera position; names. No three.js. |
+| `slides-model-ui.js` | surface helper | Puts the 3D viewer over a drawn model object (Reset view, orbit mode with Use this view) and falls back to the poster picture when 3D cannot run. |
+| `slides-model.js` | surface helper | The 3D viewer: the only file that imports three.js (a lazy chunk); loads a `.glb` or self-contained `.gltf` from bytes, orbits and zooms, renders PNG posters. Loads nothing from the network. |
 | `matting-core.js` | core | Background removal maths: picture to model input, model output to alpha (pure, tested on a fixture). |
 | `slides-icons.js` | data | Lucide icons for slides, loaded on first use. |
 | `slides.css` | styles | Slide editor and show styles. |

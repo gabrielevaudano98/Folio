@@ -32,8 +32,7 @@ a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14
 
 ## Next: v1.2 Editors (open after 1.5; the name is historical)
 
-- Slides: screen recording,
-  screenshots and 3D [#94](https://github.com/gabrielevaudano98/folio/issues/94), video export [#97](https://github.com/gabrielevaudano98/folio/issues/97) (done: PNG per slide, animated GIF and MP4/WebM video with transitions, animations and narration, drawn by WebCodecs in a hidden window; no ffmpeg, no download).
+- Slides: screen recording, screenshots and 3D models are done ([#94](https://github.com/gabrielevaudano98/folio/issues/94), 1.8; checked on real machines); video export [#97](https://github.com/gabrielevaudano98/folio/issues/97) (done: PNG per slide, animated GIF and MP4/WebM video with transitions, animations and narration, drawn by WebCodecs in a hidden window; no ffmpeg, no download; checked on real machines).
 - Boards: the board upgrade [#107](https://github.com/gabrielevaudano98/folio/issues/107) (MVP [#108](https://github.com/gabrielevaudano98/folio/issues/108) for 1.8: layout section, minimal diffs, op batches for assistants, Mermaid); connector waypoints [#11](https://github.com/gabrielevaudano98/folio/issues/11) (in the format and drawn; dragging them on the canvas comes later), sequence diagrams [#12](https://github.com/gabrielevaudano98/folio/issues/12), images and pen [#13](https://github.com/gabrielevaudano98/folio/issues/13).
 - Charts: more types and axis titles [#17](https://github.com/gabrielevaudano98/folio/issues/17) — done: donut, combo with a secondary axis, axis titles,
   value labels, the same as native PowerPoint charts.
@@ -45,13 +44,14 @@ a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14
 
 ## Later
 
-Linux build [#23](https://github.com/gabrielevaudano98/folio/issues/23), meeting recorder on macOS [#89](https://github.com/gabrielevaudano98/folio/issues/89), live captions [#96](https://github.com/gabrielevaudano98/folio/issues/96),
+Linux build [#23](https://github.com/gabrielevaudano98/folio/issues/23), meeting recorder on macOS [#89](https://github.com/gabrielevaudano98/folio/issues/89),
 branch clean-up [#91](https://github.com/gabrielevaudano98/folio/issues/91).
 
 ## Shipped
 
 Releases are on [GitHub Releases](https://github.com/gabrielevaudano98/folio/releases); all are pre-alpha and unsigned.
 
+- Live captions while presenting ([#96](https://github.com/gabrielevaudano98/folio/issues/96), 1.8): done, on-device with the Parakeet speech model (meetings stay on Whisper), checked with the real model.
 - **On `main`, not yet released**: picture background removal in slides, after a consented model download ([#95](https://github.com/gabrielevaudano98/folio/issues/95), PR #318); tested with fakes only, the real-model check is pending.
 - **1.8.0** (next, milestone 1.8, branch `feat/slides-leftovers`): **slides leftovers**: incremental lists (Marp `*` and `1)` items, built in the show and in PowerPoint) and Marp transition names ([#9](https://github.com/gabrielevaudano98/folio/issues/9)); rulers, guides and Place as free box ([#92](https://github.com/gabrielevaudano98/folio/issues/92)); per-word colour and size, WordArt effects and text columns, all exported to PowerPoint ([#93](https://github.com/gabrielevaudano98/folio/issues/93)); accept, reject or **edit** each AI change in the Review sheet ([#18](https://github.com/gabrielevaudano98/folio/issues/18)).
 - **1.7.0** (28 Nov): no data lost on a fast tab switch for slides, boards and sheets ([#82](https://github.com/gabrielevaudano98/folio/issues/82)); Notion follow-ups: MCP lock, toggle titles, search filters, reminders, appearance ([#86](https://github.com/gabrielevaudano98/folio/issues/86)).

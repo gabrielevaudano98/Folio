@@ -89,6 +89,7 @@ function surfaceFor(type) {
 function surfaceCtx(type) {
   return {
     icons, keyLabel, toast, prompt, confirm: confirmSheet, showMenu,
+    openSettings: (which, o) => { openSettings(typeof which === 'string' ? which : undefined); if (o?.reveal) revealFeaturePart(o.reveal); },
     // every change a surface reports names the tab whose document it holds (the tab object, which a rename keeps; see
     // docKey): a change that lands after the tab changed (notes and labels wait for a pause) goes to its own tab, never
     // into the one now shown
@@ -97,7 +98,7 @@ function surfaceCtx(type) {
     resolveImage: resolveImg,
     matting: folio.matting,
     dataUrl: (src, note = S.active) => folio.dataUrl(src, note),
-    readNote: readRelative,
+    readNote: (src, from) => readRelative(src, from),
     getPath: () => S.active,
     docKey: () => activeTab(),
     docText: () => activeTab()?.text, // the active tab's text, code-pane typing included
@@ -109,6 +110,8 @@ function surfaceCtx(type) {
     exportVideoCancel: () => folio.exportVideoCancel(),
     onVideoProgress: (fn) => folio.onExportVideoProgress(fn),
     saveAsset: (name, bytes) => folio.saveImage(S.active, name, bytes),
+    saveAssetFor: (note, name, bytes, ws) => (ws && ws !== S.workspace ? Promise.reject(new Error(tr('capture.workspace-changed'))) : folio.saveImage(note, name, bytes)), // a folder switched meanwhile would put the file in another folder's note
+    workspace: () => S.workspace,
     qa: folio.qa,
     saveBinary: (ext, bytes) => folio.exportBinary(S.active, ext, bytes),
     isDark: () => S.dark,
@@ -120,6 +123,8 @@ function surfaceCtx(type) {
     userName: () => folio.userName(),
     pickImage: () => folio.pickImage(S.active),
     pickMedia: (kind) => folio.pickMedia(S.active, kind),
+    pickModel: () => folio.pickModel(S.active),
+    capture: folio.capture, notePath: () => S.active,
     createDoc: createDocHere,
     openFile: (p) => openFile(p),
   };
@@ -1005,13 +1010,13 @@ async function insertRef(kind) {
   toast(tr('app.reference-inserted'));
 }
 function copyRef(path, part, kind) { const t = refText(kind, path, part); folio.copy(t); toast(tr('app.copied-t', { t })); }
-function refEnv() {
+function refEnv(from = S.active) { // from: the note relative references resolve against (an export keeps the one it started with)
   return {
-    files: S.files, from: S.active || '',
+    files: S.files, from: from || '',
     read: (p) => (tabOf(p) ? Promise.resolve(tabOf(p).text) : folio.read(p)),
     renderMarkdown: (m) => render(m),
     renderSlideHtml: (deck, s) => renderSlide(deck, s, { number: false }),
-    afterSlide: (el) => { for (const img of el.querySelectorAll('img[data-src]')) Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u) img.src = u; }); },
+    afterSlide: from !== S.active ? undefined : (el) => { for (const img of el.querySelectorAll('img[data-src]')) { if (S.active !== from) return; Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u && S.active === from) img.src = u; }); } }, // pictures only while the note they belong to is still the active one
   };
 }
 async function openRef(path, part = '') {
@@ -1028,7 +1033,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('.ref-value[data-path], .ref-embed[data-path]');
   if (el && (e.ctrlKey || e.metaKey || el.classList.contains('ref-embed') && e.target.closest('.ref-embed-head'))) { e.preventDefault(); e.stopPropagation(); openRef(el.dataset.path, el.dataset.part); }
 }, true);
-function readRelative(src) { if (src.startsWith('/')) return folio.read(normalize(src.slice(1))); const d = dirOf(S.active || ''); return folio.read(normalize(d ? `${d}/${src}` : src)); }
+function readRelative(src, from = S.active) { if (src.startsWith('/')) return folio.read(normalize(src.slice(1))); const d = dirOf(from || ''); return folio.read(normalize(d ? `${d}/${src}` : src)); }
 function normalize(p) {
   const out = [];
   for (const seg of p.split('/')) { if (seg === '..') out.pop(); else if (seg && seg !== '.') out.push(seg); }
@@ -2440,6 +2445,17 @@ async function setAppMode(mode) {
 }
 async function setChatLayout(layout) { await saveSetting({ chatLayout: layout }); applyAppMode(); }
 
+/** Settings → Optional features opened for one download row (live captions' speech model): scrolled to, marked and focused; nothing starts by itself */
+function revealFeaturePart(part) {
+  let tries = 0;
+  const look = () => {
+    const row = document.querySelector(`#set-features [data-part-row="${part}"]`);
+    if (!row) { if (++tries < 40) setTimeout(look, 100); return; }
+    for (const r of document.querySelectorAll('#set-features [data-highlight]')) delete r.dataset.highlight;
+    row.dataset.highlight = 'true'; row.scrollIntoView({ block: 'center' }); row.querySelector('button')?.focus();
+  };
+  look();
+}
 /* ============ meeting recorder (optional feature, loaded on demand) ============ */
 let meetingP = null;
 function meeting() {
@@ -3441,7 +3457,13 @@ function bindChrome() {
     const el = e.target.closest('[data-setting]'); if (!el) return;
     const k = el.dataset.setting; const v = el.type === 'checkbox' ? el.checked : /^(fontSize|lineWidth|uiScale)$/.test(k) ? Number(el.value) : el.value;
     if (k === 'language' && !(await saveAllOrAsk())) { el.value = locale(); return; } // kept the old language: nothing saved, the menu shows it again
-    await saveSetting({ [k]: v });
+    try { await saveSetting({ [k]: v }); }
+    catch (er) { // the change may already hold in main (e.g. the AI connection file could not be updated): show the error, then what is really set
+      toast(er.message, { kind: 'error' });
+      S.settings = (await folio.init()).settings;
+      if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); syncAiToggles(); }
+      return;
+    }
     if (k === 'keepRunning') { const o = $('#set-open-at-login'); if (o) o.disabled = !v; }
     if (k === 'fontSize' || k === 'lineWidth' || k === 'motion') applyLayoutSettings();
     if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') { rich.refreshAppearance?.(); renderPreview(); }
@@ -3544,7 +3566,7 @@ function bindIpc() {
     if (ws !== S.workspace) { S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; renderTabs(); await loadWorkspace(ws); }
     if (file) { await refreshTree(); openFile(file); }
   });
-  folio.onBeforeClose(async () => { if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
+  folio.onBeforeClose(async () => { try { await globalThis.folioRecording?.finish(); } catch { return folio.closeCancel?.(); } /* the recording could not be saved: the window stays open (its error is shown); closing again goes on */ if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
 }
 
 window.__folioErrors = [];
