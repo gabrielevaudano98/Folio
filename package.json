@@ -101,7 +101,7 @@
     "docx": "^9.16.0",
     "dompurify": "^3.5.0",
     "echarts": "^6.1.0",
-    "electron": "^45.4.1",
+    "electron": "^45.6.0",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "elkjs": "0.12.2",

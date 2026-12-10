@@ -15,6 +15,9 @@ const on = (ch) => (fn) => {
 // the meeting recorder's audio goes straight from this page to its worker on a MessagePort the main process hands over
 let meetingPort = null;
 ipcRenderer.on('meeting:port', (e) => { meetingPort?.close(); meetingPort = e.ports[0] || null; });
+// live captions while presenting: the same kind of port, to the same speech worker started in its captions mode
+let captionsPort = null;
+ipcRenderer.on('captions:port', (e) => { captionsPort?.close(); captionsPort = e.ports[0] || null; });
 
 contextBridge.exposeInMainWorld('folio', {
   init: () => call('app:init'),
@@ -162,6 +165,15 @@ contextBridge.exposeInMainWorld('folio', {
     cancel: () => call('features:cancel'),
     uninstall: (id, which) => call('features:uninstall', id, which),
     onProgress: on('features:progress'),
+  },
+  captions: {
+    status: () => call('captions:status'),
+    start: () => call('captions:start'),
+    stop: () => { captionsPort?.close(); captionsPort = null; return call('captions:stop'); },
+    /** one block of 16 kHz mono Int16 samples from the microphone */
+    push: (pcm) => { if (captionsPort && pcm instanceof ArrayBuffer) captionsPort.postMessage({ track: 'me', pcm }); },
+    onText: on('captions:text'),
+    onState: on('captions:state'),
   },
   meeting: {
     start: (o) => call('meeting:start', o),
