@@ -8,7 +8,9 @@ const path = require('node:path');
 
 const port = process.parentPort;
 const dir = process.env.FOLIO_FAKE_WORKER_DIR;
-const write = (name, text) => { if (dir) try { fs.writeFileSync(path.join(dir, name), text); } catch {} };
+// written to a temporary name and renamed: the worker can be killed in the middle of a write, and a half-written (empty)
+// heartbeat read as 0 made 'the worker ran' fail at random
+const write = (name, text) => { if (dir) try { const f = path.join(dir, name), t = `${f}.${process.pid}.tmp`; fs.writeFileSync(t, text); fs.renameSync(t, f); } catch {} };
 
 port.on('message', (e) => {
   const m = e.data || {};
