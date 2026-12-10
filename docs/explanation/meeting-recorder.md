@@ -65,6 +65,24 @@ proposes. Folio keeps an item only when the words it quotes are on the line it c
 that line reads like one; an owner or a date only when it is written on that line. Every point ends with *(line n)* so
 you can check it.
 
+## Live captions while presenting
+
+The same worker program also powers live captions in a slide show (#96): **C** in a show, or the Captions button in the
+presenter view. Captions use **Parakeet TDT 0.6B v3 (int8)**, not Whisper: Whisper pads every segment to 30 seconds, so on a
+laptop CPU 26 s of audio took 28 s to decode, far too slow for captions. Parakeet has no padding. Meetings stay on Whisper.
+Parakeet is its own download in **Settings → Optional features** ("Live captions model", about 670 MB; the runtime and voice
+detector are shared with the recorder). Nothing is downloaded until the person confirms there; when it is missing, the
+caption control says so and opens that row.
+
+The window sends microphone audio only; the worker starts in `mode: 'captions'` (segments cut at about 2.5 s, a pause of
+0.3 s ends one, at most two segments waiting, two threads). Parakeet v3 understands Italian, English and 23 other European
+languages by itself, so the meeting recorder's language setting is not passed on and does not apply. The text appears in a
+bar at the bottom of the show, the audience window and the presenter view (last two lines, each gone five seconds after it
+arrived). Captions are not saved and nothing leaves the computer. Only one speech job runs at a time, so Parakeet and
+Whisper are never loaded together: captions refuse while a meeting records (or writes its notes), the recorder refuses while
+captions run, and the worker is ended, not asked to finish, when captions go off or the show ends. The same memory guard
+(3 GB for the worker) applies. Narration recording and captions share one microphone stream (`shared-mic.js`).
+
 ## Limits
 
 - Use headphones. Without them your microphone also hears the others; Folio drops lines that repeat what the other side

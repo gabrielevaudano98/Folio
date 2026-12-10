@@ -155,6 +155,11 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `features.cancel` | request | `features:cancel` | `src/main/meeting/service.js` |
 | `features.uninstall` | request | `features:uninstall` | `src/main/meeting/service.js` |
 | `features.onProgress` | event | `features:progress` | — |
+| `captions.status` | request | `captions:status` | `src/main/meeting/service.js` |
+| `captions.start` | request | `captions:start` | `src/main/meeting/service.js` |
+| `captions.stop` | request | `captions:stop` | `src/main/meeting/service.js` |
+| `captions.onText` | event | `captions:text` | — |
+| `captions.onState` | event | `captions:state` | — |
 | `meeting.start` | request | `meeting:start` | `src/main/meeting/service.js` |
 | `meeting.stop` | request | `meeting:stop` | `src/main/meeting/service.js` |
 | `meeting.status` | request | `meeting:status` | `src/main/meeting/service.js` |

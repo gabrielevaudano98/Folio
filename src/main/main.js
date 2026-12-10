@@ -194,7 +194,8 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   widget?.watch(win);
   // the window owns a recording's sound: closing it (Keep running keeps the app alive) saves the recording
-  win.on('closed', () => { if (features.active()) features.stop(); });
+  win.on('closed', () => { if (features.active()) features.stop(); features.captions.stop(); }); // captions stop with the window: the speech models leave memory
+  win.webContents.on('did-navigate', () => features.captions.stop()); // a reload ends the page that showed them; a navigation the lock cancels (a link opened in the browser) never commits, so captions keep running
   // mouse and trackpad back/forward: Windows app commands, macOS swipes
   win.on('app-command', (_e, c) => { if (c === 'browser-backward') win.webContents.send('menu:command', 'nav-back'); else if (c === 'browser-forward') win.webContents.send('menu:command', 'nav-forward'); });
   win.on('swipe', (_e, dir) => { if (dir === 'left') win.webContents.send('menu:command', 'nav-back'); else if (dir === 'right') win.webContents.send('menu:command', 'nav-forward'); });
@@ -221,6 +222,7 @@ function createWindow() {
     if (d.reason === 'clean-exit' || win.isDestroyed()) return;
     console.error('[folio] window process gone:', d.reason, d.exitCode);
     if (features.active()) features.stop();
+    features.captions.stop();
     const now = Date.now(); crashes.push(now); while (crashes.length && now - crashes[0] > 60000) crashes.shift();
     if (crashes.length <= 3) { win.webContents.reload(); return; }
     dialog.showMessageBox(win, { type: 'error', message: 'Folio’s window keeps closing unexpectedly.', detail: `Reason: ${d.reason}. Your notes are saved on disk, apart from anything typed in the last moment before the crash. Restart Folio, and if it happens again, report it with this reason.`, buttons: ['Quit'] }).then(() => app.quit());

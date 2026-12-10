@@ -157,6 +157,8 @@ export const FEATURES = {
     required: ['sherpa-runtime', 'silero-vad', 'whisper-large-v3-turbo-int8'],
     /** other speech models the catalog offers for the same slot (choice in Settings comes later) */
     alternatives: { asr: ['parakeet-tdt-0.6b-v3-int8'] },
+    /** live captions while presenting (slides): the Parakeet model, not Whisper (Whisper pads every segment to 30 s, too slow for captions); meetings stay on Whisper */
+    captions: ['sherpa-runtime', 'silero-vad', 'parakeet-tdt-0.6b-v3-int8'],
     /** optional: notes written by a small local model; without them the note holds the transcript only */
     notes: ['llama-server', 'qwen3-1.7b-q4km'],
   },
@@ -185,7 +187,7 @@ export function downloadBytes(ids, platformKey) {
 export function featureSupported(featureId, platform, platformKey, env = {}) {
   const f = FEATURES[featureId];
   if (!f) return false;
-  const all = [...f.required, ...f.notes];
+  const all = [...f.required, ...f.notes, ...(f.captions || [])];
   if (!all.every((id) => filesFor(id, platformKey))) return false;
   return f.platforms.includes(platform) || env.FOLIO_FEATURES_ANY_PLATFORM === '1';
 }
@@ -208,6 +210,6 @@ export function validateCatalog(components = COMPONENTS, features = FEATURES) {
       if (f.into && (f.into.split('/').some((s) => !okName(s) && !/^@[a-z0-9][\w.-]*$/.test(s)))) errors.push(`${id}: ${f.name} bad into`);
     }
   }
-  for (const [id, f] of Object.entries(features)) for (const c of [...f.required, ...f.notes, ...Object.values(f.alternatives || {}).flat()]) if (!components[c]) errors.push(`${id}: unknown component ${c}`);
+  for (const [id, f] of Object.entries(features)) for (const c of [...f.required, ...f.notes, ...(f.captions || []), ...Object.values(f.alternatives || {}).flat()]) if (!components[c]) errors.push(`${id}: unknown component ${c}`);
   return errors;
 }
