@@ -72,7 +72,7 @@
     "@univerjs/sheets-data-validation": "^1.6.0",
     "@univerjs/sheets-data-validation-ui": "^1.6.0",
     "@univerjs/sheets-drawing": "^1.6.0",
-    "@univerjs/sheets-drawing-ui": "^1.6.0",
+    "@univerjs/sheets-drawing-ui": "^1.6.3",
     "@univerjs/sheets-filter": "^1.6.0",
     "@univerjs/sheets-filter-ui": "^1.6.0",
     "@univerjs/sheets-find-replace": "^1.6.0",
