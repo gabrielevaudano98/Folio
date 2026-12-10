@@ -12,8 +12,9 @@ export const fragmentsIn = (sec, slide) => { const enters = enteringIds(slide?.a
 /** the element that holds the slide text: the filled template placeholder when there is one (the outer .sl-body is then empty), else .sl-body */
 const filled = (el) => !!el && (el.children.length > 0 || !!el.textContent.trim());
 export function bodyOf(sec) {
-  const phs = [...sec.querySelectorAll('.sl-phs .sl-ph-body')];
-  return phs.find(filled) || sec.querySelector('.sl-body') || phs[0] || null;
+  const own = (sel) => [...sec.querySelectorAll(sel)].filter((el) => !el.closest('.sl-master, .sl-zoom-view')); // never a nested slide's (a Zoom preview) or the master's
+  const phs = own('.sl-phs .sl-ph-body');
+  return phs.find(filled) || own('.sl-body')[0] || phs[0] || null;
 }
 export function targetsOf(sec, slide, a) {
   if (a.target === FRAGMENTS) return fragmentsIn(sec, slide);

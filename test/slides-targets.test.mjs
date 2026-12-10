@@ -26,6 +26,12 @@ console.log('\nslide build targets');
   assert.deepEqual(targetsOf(sec('<div class="sl-placed"></div>'), {}, { target: 'body' }), []);
   console.log('  ok: without a filled placeholder the slide body is used, and a slide without text has no body target');
 }
+{ // a Zoom preview inside the slide holds a whole slide of its own
+  const s = sec('<div class="sl-body"><p>Outer</p><div class="sl-zoom-view"><div class="sl-body has-ph"></div><div class="sl-phs"><div class="sl-ph sl-ph-body"><p>Inner</p></div></div></div></div>');
+  const t = targetsOf(s, {}, { target: 'body' });
+  assert.equal(t.length, 1); assert.equal(t[0].textContent.trim().startsWith('Outer'), true, 'the outer slide text, not the preview\'s placeholder');
+  console.log('  ok: a nested Zoom preview\'s placeholder is never the body target');
+}
 { // shape text: ol items build one at a time, as ul items do
   const s = sec('<div class="sl-placed"><div data-obj="0"><div class="sl-obj-text"><p>P</p><ol><li>a</li><li>b</li></ol></div></div><div data-obj="1"><ol><li>c</li></ol></div></div>');
   const slide = { objects: [{ id: 'x' }, { id: 'y' }] };
