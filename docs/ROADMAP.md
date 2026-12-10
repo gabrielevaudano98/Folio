@@ -41,6 +41,7 @@ a second. Closed [#7](https://github.com/gabrielevaudano98/folio/issues/7), [#14
 
 - Structured MCP tools for boards (slides and sheets done) [#19](https://github.com/gabrielevaudano98/folio/issues/19).
 - Ask your AI from inside Folio [#20](https://github.com/gabrielevaudano98/folio/issues/20).
+- Chat mode, phase 4 [#106](https://github.com/gabrielevaudano98/folio/issues/106): plan-then-approve, board/markdown tasks and per-change review in the chat are done; Ask AI on the chat agent and the in-app Work-mode helper are open.
 
 ## Later
 

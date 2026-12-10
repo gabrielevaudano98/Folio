@@ -98,7 +98,16 @@ export function markerDefs(pre = 'm') {
     + mk('triangle', 'M1,1 L13,7 L1,13 Z', true, 14, 14, 13, 7)
     + mk('diamond', 'M1,6 L8,1 L15,6 L8,11 Z', false, 16, 12, 15, 6)
     + mk('diamondOpen', 'M1,6 L8,1 L15,6 L8,11 Z', true, 16, 12, 15, 6)
-    + mk('circle', 'M6,2 A4,4 0 1 1 5.99,2 Z', false, 12, 12, 10, 6);
+    + mk('circle', 'M6,2 A4,4 0 1 1 5.99,2 Z', false, 12, 12, 10, 6)
+    + crowsFoot(mk);
+}
+
+/** the ER ends, drawn in strokes at the shape's edge (x = 20): a bar is one, a circle zero (on the line), a fork many */
+function crowsFoot(mk) {
+  const fork = 'M20,1 L9,6 L20,11 M9,6 H20', zero = (cx) => `<circle class="bd-mk-o" cx="${cx}" cy="6" r="3"/>`;
+  const cf = (id, d, z) => mk(id, d, true, 20, 12, 20, 6).replace(/<path class="bd-mk-o"/g, `${z ? zero(z) : ''}<path class="bd-mk-line"`);
+  return cf('one', 'M14,1 V11') + cf('onlyOne', 'M11,1 V11 M15,1 V11') + cf('zeroOne', 'M15,1 V11', 6)
+    + cf('many', fork) + cf('oneMany', `M5,1 V11 ${fork}`) + cf('zeroMany', fork, 4);
 }
 
 /** the markup of one shape, as the canvas draws it (label wrapped with `measure`) */

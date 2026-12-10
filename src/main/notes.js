@@ -129,13 +129,13 @@ export function createNotes(getRoot) {
     return text;
   }
 
-  async function write(rel, content, { overwrite = true } = {}) {
+  async function write(rel, content, { overwrite = true, expect } = {}) { // expect: write only if the note still holds exactly that text (checked by writeAtomic right before the replace)
     const abs = resolve(rel, { mustBeNote: true });
     const exists = await fs.stat(abs).then(() => true, () => false);
     if (exists && !overwrite) throw new NotesError(`A note already exists at ${rel}.`);
     const before = exists ? await fs.readFile(abs, 'utf8') : null;
     await fs.mkdir(path.dirname(abs), { recursive: true });
-    await writeAtomic(abs, content);
+    await writeAtomic(abs, content, typeof expect === 'string' ? { expect } : {});
     return { path: relOf(abs), before, after: content, created: !exists };
   }
 

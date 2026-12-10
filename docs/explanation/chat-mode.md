@@ -172,15 +172,24 @@ Stored conversation files keep working: `context` on a user message and `usage` 
 2. **Project context** (implemented, see above). Per-folder instructions and memory notes, `@note` mentions, relevant-note
    auto-selection, prompt caching, token and cost meter, retry, edit and resend, skip a step. Turn-level undo.
 3. **Subscriptions** where allowed ([#105](https://github.com/gabrielevaudano98/folio/issues/105)): the ChatGPT plan through OpenAI's sign-in for open-source apps (implemented, see the matrix). Claude Code as a local backend is not built (Commercial Terms needed); Google and Mistral do not allow it, and xAI is unclear, so those stay API-key only. Open models that Folio installs itself are the no-key route (see Local models).
-4. **Project management** (plan-then-approve and board/markdown tasks implemented; the rest below is not built). Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
+4. **Project management** (plan-then-approve, board/markdown tasks and per-change review implemented; the rest below is not built). Plan-then-approve for large reorganisations; tasks and milestones kept as ordinary `.board.md`
    and `.md` files the person can edit; the per-change accept/reject review ([#18](https://github.com/gabrielevaudano98/folio/issues/18))
    inside the chat; the "Ask AI" command on a selection ([#20](https://github.com/gabrielevaudano98/folio/issues/20))
    on the same agent. Work mode keeps MCP and gets the in-app helper later, as asked.
 
-   What exists: `propose_plan` (an approval card with one checkbox per step; the agent is told which steps were approved)
-   and prompt guidance that tasks, milestones and status live in `.board.md` or `.md` notes. What does not: a review UI
-   inside the chat (the Review sheet on the work surface and "Undo this step" in the chat cover it), "Ask AI" on the chat
-   agent (it still queues for an outside assistant) and the Work-mode helper. They need a design decision, not more code.
+   What exists: `propose_plan` (an approval card with one checkbox per step; the agent is told which steps were approved),
+   prompt guidance that tasks, milestones and status live in `.board.md` or `.md` notes, and the in-chat review (below).
+   What does not: "Ask AI" on the chat agent (it still queues for an outside assistant) and the Work-mode helper. They need a design decision, not more code.
+
+   **Review changes** (a button on the row under each step that edited notes). It lists every change (a run of removed and
+   added lines, the same split as the Review sheet, `src/renderer/ai-hunks.js`) of each note the step edited, with *Accept* and *Reject*.
+   The baseline is the text Folio kept before the step (see Undo this step). *Accept* keeps the change and makes it part of the
+   review baseline. Undo this step still goes back to the text before the step, so a step with accepted changes stays in the list and still blocks Retry and Edit until it is undone.
+   *Reject* writes the old lines back with `write_note` through the same backend as every other chat write, so locks, "Let AI edit notes", version history and the live highlight apply, and lines outside the change are
+   never touched. A change is settled only while the note still holds what the step left and the change reads the same as when it was drawn, and only in the folder and conversation where the review began; otherwise nothing is written and the review is drawn again (a note edited since the step is listed as not reviewable rather than shown again).
+   Reject writes conditionally (the note is replaced only if it still holds the text the review was computed from, checked at the atomic replace). The undo record is saved first with a pending mark, then the note is written, then the mark is removed; a record that still has its mark (a crash, a failed save) is reconciled the next time it is read, by which text the note holds. If the write fails and the note was not replaced, the old baseline is put back (a note that cannot be read back keeps the pending mark until it can be checked), and if that save fails too the error says so. A write that failed after the note was replaced counts as done.
+   Review is not offered when the baseline and the current text together exceed 100 000 characters, or either has more than 1 500 lines (the line diff runs on the main process and grows quickly for texts that differ everywhere). Undo this step does no diff and still lists those notes: it puts back each note whose text it kept, and names the ones it could not keep (a note over 1 million characters, or any note once the step's notes together pass 8 million) as not restorable here. It is also the way back for notes the step created, deleted or moved, and notes edited since are left alone.
+   The chat review has no *Edit* action for a change (the *Edit* on your own messages is a different thing); the Review sheet on the work surface has one.
 
 ## Out of scope
 

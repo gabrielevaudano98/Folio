@@ -1386,7 +1386,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
 {
   const { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, mergeBoards, loadBoard } = await import('../src/renderer/board-doc.js');
   const { applyOps, restoreOp, textHunk, revertHunk } = await import('../src/renderer/board-ops.js');
-  const { renderBoardSvg, sourceFromSvg, pngWithText, pngText } = await import('../src/renderer/board-render.js');
+  const { renderBoardSvg, sourceFromSvg, pngWithText, pngText, markerDefs } = await import('../src/renderer/board-render.js');
   const { parseMermaid, boardFromMermaid, boardToMermaid } = await import('../src/renderer/board-mermaid.js');
   const edit = (text, ops) => { const doc = parseBoardDoc(text); return writeBoardDoc(doc, applyOps(boardModel(doc), ops).model); };
   const changed = (a, b) => { const A = a.split('\n'), B = b.split('\n'); const out = []; for (let i = 0; i < Math.max(A.length, B.length); i++) if (A[i] !== B[i]) out.push(i); return out; };
@@ -1492,7 +1492,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(c.node('Lily').parent, 'Pond'); assert.ok(c.report.some((r) => /note/.test(r.reason)));
     const e = back('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  ORDER {\n    int id PK\n    string ref UK "the ref"\n  }\n  ORDER }|..|{ LINE-ITEM : contains\n');
     assert.equal(e.node('ORDER').shape, 'table'); assert.deepEqual(e.node('ORDER').body, ['id: int PK', 'ref: string UK']);
-    assert.equal(e.edge('CUSTOMER', 'ORDER').label, 'places (1 to 0..n)'); assert.equal(e.edge('ORDER', 'LINE-ITEM').op, '..', 'non-identifying is dashed');
+    assert.deepEqual([e.edge('CUSTOMER', 'ORDER').label, e.edge('CUSTOMER', 'ORDER').start, e.edge('CUSTOMER', 'ORDER').end], ['places', 'onlyOne', 'zeroMany'], 'cardinalities are crow’s-foot ends');
+    assert.deepEqual([e.edge('ORDER', 'LINE-ITEM').start, e.edge('ORDER', 'LINE-ITEM').end], ['oneMany', 'oneMany']); assert.ok(!e.report.some((r) => /crow/.test(r.reason))); assert.equal(e.edge('ORDER', 'LINE-ITEM').op, '..', 'non-identifying is dashed');
     const s = back('stateDiagram-v2\n  [*] --> Still\n  Still --> Moving : push\n  state "Moving fast" as Moving {\n    [*] --> Slow\n    Slow --> [*]\n  }\n  Moving --> [*]\n  state Pick <<choice>>\n  note right of Still\n    a note\n  end note\n');
     assert.equal(s.node('_start').shape, 'initial'); assert.equal(s.node('_final').shape, 'final'); assert.equal(s.node('_start_Moving').parent, 'Moving');
     assert.equal(s.node('Moving').label, 'Moving fast'); assert.equal(s.node('Moving').shape, 'group'); assert.equal(s.node('Pick').shape, 'diamond');
@@ -2091,6 +2092,38 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const bm = loadBoard(edit(bsrc, [{ op: 'layout' }])).model;
       const back = await readDrawio(boardToDrawio(bm).text);
       assert.deepEqual(back.nodes.map((n) => n.shape).sort(), ['event-end', 'event-intermediate', 'event-start', 'gateway', 'gateway-inclusive', 'gateway-parallel', 'task'], 'draw.io out and back keeps the BPMN kinds');
+    }
+    // ER crow's-foot ends: connector ends like the arrowheads (one marker each, chosen in ops and the menu), kept in the
+    // file and through draw.io
+    {
+      const { MARKERS } = await import('../src/renderer/board-core.js');
+      const { boardToDrawio, readDrawio } = await import('../src/renderer/board-interop.js');
+      const defs = markerDefs();
+      for (const k of MARKERS) assert.ok(defs.includes(`id="m-${k}-e"`) && defs.includes(`id="m-${k}-s"`), k);
+      const csrc = '```board\nc: table\no: table\nc -- o "places" {start: onlyOne; end: zeroMany}\n```\n';
+      assert.equal(edit(csrc, []), csrc, 'crow’s-foot ends in code write back unchanged');
+      const cm = loadBoard(csrc).model.edges[0]; assert.deepEqual([cm.start, cm.end], ['onlyOne', 'zeroMany']);
+      assert.match(edit(csrc, [{ op: 'connect', from: 'o', to: 'c', arrow: '--', start: 'many', end: 'one' }]), /start: many/);
+      assert.throws(() => edit(csrc, [{ op: 'connect', from: 'o', to: 'c', arrow: '--', end: 'crow' }]), /end is one of .*zeroMany/);
+      const dx = boardToDrawio(loadBoard(edit(csrc, [{ op: 'layout' }])).model).text;
+      assert.match(dx, /endArrow=ERzeroToMany/); assert.match(dx, /startArrow=ERmandOne/);
+      const de = (await readDrawio(dx)).edges[0];
+      assert.deepEqual([de.from, de.to, de.op, de.start, de.end], ['c', 'o', '--', 'onlyOne', 'zeroMany'], 'draw.io out and back keeps the ends');
+      const de2 = (await readDrawio(dx.replace('endArrow=ERzeroToMany', 'endArrow=block;endFill=0'))).edges[0];
+      assert.deepEqual([de2.start, de2.end], ['onlyOne', 'triangle'], 'a head beside a crow’s foot keeps its kind');
+      const de3 = (await readDrawio(dx.replace('startArrow=ERmandOne', 'startArrow=none'))).edges[0];
+      assert.deepEqual([de3.start, de3.end], [null, 'zeroMany'], 'a head removed in draw.io is cleared, not kept');
+      const de4 = (await readDrawio(dx.replace('startArrow=ERmandOne', 'startArrow=none').replace('endArrow=ERzeroToMany', 'endArrow=none'))).edges[0];
+      assert.deepEqual([de4.op, de4.start, de4.end], ['--', null, null], 'a line with no heads clears both ends');
+      const rv = applyOps(loadBoard(csrc).model, [{ op: 'update_connector', from: 'c', to: 'o', start: 'many', reverse: true }]).model.edges[0];
+      assert.deepEqual([rv.from, rv.start, rv.end], ['o', 'many', 'onlyOne'], 'explicit ends are given as the connector ends up, after a reverse');
+      const { boardToExcalidraw } = await import('../src/renderer/board-interop.js');
+      assert.ok(boardToExcalidraw(loadBoard(csrc).model).warnings.some((w) => /crow/.test(w)), 'Excalidraw has no crow’s feet: said');
+      // a re-import of the ER diagram updates the cardinalities of a connector it matches
+      const { parseMermaid: pm, mergeOpsFromMermaid: mo } = await import('../src/renderer/board-mermaid.js');
+      const er0 = loadBoard(csrc).model, mops = mo(er0, pm('erDiagram\n  c ||--|{ o : places\n'));
+      assert.deepEqual(mops.filter((o) => o.op === 'update_connector').map((o) => [o.start, o.end]), [[undefined, 'oneMany']]);
+      assert.equal(applyOps(er0, mops).model.edges[0].end, 'oneMany'); assert.deepEqual(mo(er0, pm('erDiagram\n  c ||--o{ o : places\n')), []);
     }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
