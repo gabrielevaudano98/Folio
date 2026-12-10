@@ -3218,7 +3218,7 @@ function bindChrome() {
   document.addEventListener('keydown', (e) => {
     if (!e.altKey || e.shiftKey || (S.platform === 'darwin' ? !e.metaKey : e.ctrlKey || e.metaKey)) return;
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    if (e.target.closest?.('input, textarea, select')) return;
+    if (e.target.closest?.('input, textarea, select, .bd-wp')) return; // a board bend point takes Alt+arrow as a one-pixel move
     e.preventDefault(); e.stopPropagation(); navGo(e.key === 'ArrowLeft' ? -1 : 1);
   }, true);
   document.addEventListener('mouseup', (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });

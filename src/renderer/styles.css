@@ -1034,6 +1034,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .bd-port { fill: var(--color-paper); stroke: var(--color-ink); cursor: crosshair; }
 .bd-port:hover { fill: var(--color-ink); }
 .bd-wp { fill: var(--color-paper); stroke: var(--color-accent); cursor: move; }
+.bd-wp-hit { fill: none; stroke: none; pointer-events: all; }
 .bd-wp:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .bd-wpadd { fill: var(--color-paper); stroke: var(--color-ink); opacity: .55; cursor: copy; }
 .bd-wpadd:hover { opacity: 1; }
