@@ -10,6 +10,7 @@
 //
 // Connectors:  ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>   (UML: inheritance, realization, composition, aggregation, dependency)
 import { ENGINES } from './board-layout.js';
+import { structureOf, FRAME } from './board-sequence.js';
 
 export const LIBRARY = [
   ['General', [
@@ -369,25 +370,74 @@ export function applySequence(model) {
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const isLife = (id) => byId.get(id)?.shape === 'lifeline' && byId.get(id).x != null;
   const msgs = model.edges.filter((e) => isLife(e.from) && isLife(e.to));
+  model.seq = null;
   if (!msgs.length) return [];
   const lives = [...new Set(msgs.flatMap((e) => [e.from, e.to]))].map((id) => byId.get(id));
   const top = Math.max(...lives.map((n) => n.y));
-  const open = new Map(), bars = [];
+  const st = structureOf(model), N = msgs.length;
+  const explicit = (model.directives || []).some((d) => d.w === 'activate' || d.w === 'deactivate');
+  // room for the frames: a header above the first message of a fragment, a divider above an operand, a foot below the last
+  const opens = new Map(), closes = new Map(), branchAt = new Map();
+  st.fragments.forEach((f) => { (opens.get(f.from) || opens.set(f.from, []).get(f.from)).push(f); (closes.get(f.to) || closes.set(f.to, []).get(f.to)).unshift(f); for (const b of f.branches) (branchAt.get(b.at) || branchAt.set(b.at, []).get(b.at)).push(b); });
+  const cnt = (m, n) => (m.get(n) || []).length;
+  const ys = [0];
   let y = top + SEQ.head + SEQ.first;
-  const ys = msgs.map((e) => { const at = y; y += SEQ.step + (e.from === e.to ? SEQ.self : 0); return at; });
-  msgs.forEach((e, i) => {
-    if (RETURNS.has(e.op)) { const s = open.get(e.from); if (s?.length) bars.push({ id: e.from, y0: s.pop(), y1: ys[i] }); }
-    else if (e.from !== e.to) (open.get(e.to) || open.set(e.to, []).get(e.to)).push(ys[i]); // a message to itself draws a loop, no new bar
-  });
-  const end = y - SEQ.step + 16;
-  for (const [id, s] of open) for (const y0 of s) bars.push({ id, y0, y1: Math.max(y0 + 16, end) });
+  for (let n = 1; n <= N; n++) {
+    const e = msgs[n - 1];
+    y += cnt(opens, n) * FRAME.top + cnt(branchAt, n) * FRAME.branch + (closes.get(n - 1) || []).filter((f) => f.to < f.from).length * (SEQ.step + FRAME.bottom);
+    ys[n] = y;
+    y += SEQ.step + (e.from === e.to ? SEQ.self : 0) + cnt(closes, n) * FRAME.bottom;
+  }
+  const open = new Map(), bars = [];
+  const lastY = ys[N] + (msgs[N - 1].from === msgs[N - 1].to ? SEQ.self : 0);
+  const end = Math.max(y - SEQ.step + 16, lastY + 16);
+  if (explicit) {
+    for (const a of st.activations) if (isLife(a.id)) bars.push({ id: a.id, y0: ys[a.from], y1: Math.max(ys[a.from] + 16, a.to != null ? ys[a.to] : end) });
+  } else {
+    msgs.forEach((e, i) => {
+      if (RETURNS.has(e.op)) { const s = open.get(e.from); if (s?.length) bars.push({ id: e.from, y0: s.pop(), y1: ys[i + 1] }); }
+      else if (e.from !== e.to) (open.get(e.to) || open.set(e.to, []).get(e.to)).push(ys[i + 1]); // a message to itself draws a loop, no new bar
+    });
+    for (const [id, s] of open) for (const y0 of s) bars.push({ id, y0, y1: Math.max(y0 + 16, end) });
+  }
   const active = (id, at) => bars.some((b) => b.id === id && at >= b.y0 && at <= b.y1);
+  const marks = [];
   msgs.forEach((e, i) => {
-    const a = byId.get(e.from), b = byId.get(e.to), sign = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1;
-    e.seq = { y: ys[i], dx1: active(e.from, ys[i]) ? sign * SEQ.bar / 2 : 0, dx2: active(e.to, ys[i] + (e.from === e.to ? SEQ.self : 0)) ? -sign * SEQ.bar / 2 : 0 };
+    const a = byId.get(e.from), b = byId.get(e.to), sign = b.x + b.w / 2 >= a.x + a.w / 2 ? 1 : -1, my = ys[i + 1];
+    e.seq = { y: my, dx1: active(e.from, my) ? sign * SEQ.bar / 2 : 0, dx2: active(e.to, my + (e.from === e.to ? SEQ.self : 0)) ? -sign * SEQ.bar / 2 : 0 };
+    if (st.autonumber && i + 1 >= st.autonumber.from) { const n = st.autonumber.start + i + 1 - st.autonumber.from; e.seq.n = n; marks.push({ x: a.x + a.w / 2 + sign * 14, y: my - 10, n }); }
   });
+  // frames: from the first to the last message inside, across the lifelines they use; nested ones sit inside
+  const frames = [];
+  for (const f of st.fragments) {
+    const inner = msgs.slice(f.from - 1, f.to), used = (inner.length ? inner : msgs).flatMap((e) => [byId.get(e.from), byId.get(e.to)]);
+    const cx = used.map((n) => n.x + n.w / 2), self = inner.some((e) => e.from === e.to) ? SEQ.self * 2 : 0;
+    const k = (opens.get(f.from) || []).indexOf(f), n0 = cnt(opens, f.from);
+    const k2 = (closes.get(f.to) || []).indexOf(f);
+    const empty = f.to < f.from;
+    const y0 = (ys[f.from] ?? y) - (n0 - k) * FRAME.top + 6, y1 = empty ? y0 + SEQ.step : ys[f.to] + SEQ.step / 2 - 6 + (k2 < 0 ? 0 : k2) * FRAME.bottom;
+    const inset = f.depth * 6;
+    frames.push({ kind: f.kind, label: f.label, x: Math.min(...cx) - FRAME.pad * 2 + inset, y: y0, w: Math.max(...cx) - Math.min(...cx) + FRAME.pad * 4 + self - inset * 2, h: Math.max(20, y1 - y0), branches: f.branches.map((b) => ({ word: b.word, label: b.label, y: ys[b.at] - FRAME.branch + 6 })) });
+  }
+  model.seq = { frames, marks };
   for (const n of lives) n.h = Math.max(n.h, end + 24 - n.y);
   return bars.map((b) => { const n = byId.get(b.id); return { id: b.id, x: n.x + n.w / 2 - SEQ.bar / 2, y: b.y0, w: SEQ.bar, h: b.y1 - b.y0 }; });
+}
+/** the frames and message numbers applySequence worked out, as SVG: `under` goes behind the connectors, `over` on top */
+export function seqSvg(model) {
+  const s = model.seq; if (!s) return { under: '', over: '' };
+  const r = (v) => Math.round(v * 10) / 10, esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const under = s.frames.map((f) => {
+    const head = f.kind, tw = head.length * 7 + 14;
+    return `<g class="b-seq-frame"><rect class="b-line" fill="none" x="${r(f.x)}" y="${r(f.y)}" width="${r(f.w)}" height="${r(f.h)}"/>`
+      + `<path class="b-shape" d="M${r(f.x)},${r(f.y)} h${tw} v${FRAME.tab - 6} l-6,6 h${-(tw - 6)} z"/>`
+      + `<text class="b-text" x="${r(f.x + 6)}" y="${r(f.y + 13)}" font-size="11" font-weight="600">${esc(head)}</text>`
+      + (f.label ? `<text class="b-text b-muted" x="${r(f.x + tw + 8)}" y="${r(f.y + 14)}" font-size="11">[${esc(f.label)}]</text>` : '')
+      + f.branches.map((b) => `<path class="b-line b-dash" d="M${r(f.x)},${r(b.y)} h${r(f.w)}"/>${b.label ? `<text class="b-text b-muted" x="${r(f.x + 8)}" y="${r(b.y + 14)}" font-size="11">[${esc(b.label)}]</text>` : ''}`).join('')
+      + '</g>';
+  }).join('');
+  const over = s.marks.map((m) => `<g class="b-seq-n"><circle class="b-shape" cx="${r(m.x)}" cy="${r(m.y)}" r="8"/><text class="b-text" x="${r(m.x)}" y="${r(m.y + 3.5)}" text-anchor="middle" font-size="10">${m.n}</text></g>`).join('');
+  return { under, over };
 }
 /* ---------- obstacle-aware orthogonal routing: a sparse grid from the shapes' sides, A* with a cost per bend ---------- */
 const inside = (p, q) => p.x >= q.x && p.y >= q.y && p.x + p.w <= q.x + q.w && p.y + p.h <= q.y + q.h;

@@ -1,7 +1,7 @@
 // Folio references — resolve a reference to a value or an embed, and fill placeholders in rendered HTML.
 import { parseRef, resolveTarget, docKind } from './refs-syntax.js';
 import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } from './sheet-core.js';
-import { CONTAINERS, autoLayout, applySequence, applyCollapse, shapeSvg, edgePath, labelBox, drawingBox } from './board-core.js';
+import { CONTAINERS, autoLayout, applySequence, seqSvg, applyCollapse, shapeSvg, edgePath, labelBox, drawingBox } from './board-core.js';
 import { loadBoard } from './board-doc.js';
 import { effectiveStyle, drawingSvg, markerDefs } from './board-render.js';
 
@@ -57,7 +57,7 @@ export function boardSvg(text, part = '') {
   const parentOf = new Map(model.nodes.map((n) => [n.id, n.parent]));
   const hidden = applyCollapse(model); // collapsed containers hide what is in them
   while (part && hidden?.has(part) && parentOf.get(part)) part = parentOf.get(part); // a shape inside a collapsed container: mark the container
-  const bars = applySequence(model); // messages between lifelines, top to bottom, and their activation bars (the model is this function's own copy)
+  const bars = applySequence(model), sq = seqSvg(model); // messages between lifelines, top to bottom, and their activation bars (the model is this function's own copy)
   let nodes = model.nodes, edges = model.edges;
   const by = Object.fromEntries(nodes.map((n) => [n.id, n]));
   const boxes = [...nodes, ...model.drawings.map(drawingBox)];
@@ -69,7 +69,7 @@ export function boardSvg(text, part = '') {
   const shapes = nodes.map((n) => { const lb = labelBox(n); return `<g transform="translate(${n.x},${n.y})"${part === n.id ? ' class="ref-hit"' : ''}>${shapeSvg({ ...n, style: effectiveStyle(model, n) })}<text x="${lb.x + lb.w / 2}" y="${lb.y + (lb.valign === 'top' ? 16 : lb.h / 2 + 5)}" text-anchor="middle" class="ref-board-label">${esc(n.label)}</text></g>`; }).join('');
   const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape));
   const lines = edges.filter((e) => by[e.from] && by[e.to]).map((e) => { try { return `<path class="b-edge" d="${edgePath(by[e.from], by[e.to], { ...e, style: effectiveStyle(model, e) }, obstacles).d}"${e.start ? ` marker-start="url(#rm-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#rm-${e.end}-e)"` : ''}/>`; } catch { return ''; } }).join('');
-  return `<svg class="ref-board" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board">${lines && edges.some((e) => e.start || e.end) ? `<defs>${markerDefs('rm')}</defs>` : ''}${lines}${shapes}${acts}${draws}</svg>`;
+  return `<svg class="ref-board" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board">${lines && edges.some((e) => e.start || e.end) ? `<defs>${markerDefs('rm')}</defs>` : ''}${sq.under}${lines}${shapes}${acts}${sq.over}${draws}</svg>`;
 }
 
 /**

@@ -225,6 +225,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
+| `board-sequence.js` | core | Sequence diagram structure on a board: fragments (loop, alt, opt, par, break, critical), activate/deactivate and autonumber lines, their message-number structure and the lines a structure stands for. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
 | `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |

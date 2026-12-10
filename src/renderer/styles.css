@@ -1015,6 +1015,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .b-hit { fill: transparent; }
 .b-text { fill: var(--b-text, var(--color-ink)); font-family: var(--font-sans); pointer-events: none; }
 .b-muted { fill: var(--color-muted); }
+.b-seq-frame, .b-seq-n { pointer-events: none; }
 .b-mono { font-family: var(--font-mono); }
 .b-node { cursor: move; }
 .b-edge { cursor: pointer; }
@@ -2623,3 +2624,5 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .cap-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-ink); }
 .cap-time { font-variant-numeric: tabular-nums; color: var(--color-ink-2); min-width: 5ch; }
 @media (prefers-reduced-motion: no-preference) { .cap-dot { animation: cap-pulse 1.4s ease-in-out infinite; } @keyframes cap-pulse { 50% { opacity: 0.25; } } }
+.ref-board .b-text { fill: var(--color-ink); font-family: var(--font-sans); }
+.ref-board .b-muted { fill: var(--color-muted); }

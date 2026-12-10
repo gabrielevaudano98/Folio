@@ -12,6 +12,8 @@ fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect 
 fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n  views:\n    onlya: id:a\n---\n# Views\n\n```board\na: rect "Aye"\nb: rect "Bee"\n```\n\n<!-- board-view\na @40,40\nb @300,40\npen p1 @500,40 "M0,0 l10,10"\n-->\n\n## Notes\n\n- [b] Check Bee\n');
 fs.writeFileSync(path.join(w.ws, 'Big.board.md'), '# Big\n\n```board\na: rect "A"\nz: rect "Z"\n```\n\n<!-- board-view\na @0,0\nz @3000,2000\n-->\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
+const FRAG = '# Frag\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nautonumber\nu ->> api "login"\nalt "ok"\napi -->> u "token"\nelse "no"\napi -->> u "error"\nend\n```\n';
+fs.writeFileSync(path.join(w.ws, 'Frag.board.md'), FRAG);
 const B = '.surface-board';
 // pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
 const helpers = `window.__bd = {
@@ -103,11 +105,14 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   // the legend: shown by its button, a row per look; the button hides it again
   step(`document.querySelector('${B} [data-b="legend"]').click(); const l = document.querySelector('${B} .bd-legend'); window.__lg = [!l.hasAttribute('hidden'), l.querySelectorAll('.bd-lg-row').length, document.querySelector('${B} [data-b="legend"]').getAttribute('aria-pressed')]; document.querySelector('${B} [data-b="legend"]').click()`, 300),
   log(`[...__lg, document.querySelector('${B} .bd-legend').hasAttribute('hidden')]`), // 13
+  // sequence fragments: a frame with its kind and operand, numbers on the messages, and nothing written on open
+  open('Frag.board.md'), { js: '1', wait: 1000 },
+  log(`[${count('.b-seq-frame')}, document.querySelector('${B} .b-seq-frame').textContent.replace(/\\s+/g, ' '), ${count('.b-seq-n')}, ${count('.b-seq-frame path.b-dash')}]`), // 14
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 15, fail);
+assert.equal(j.length, 16, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -131,6 +136,7 @@ const ys = paths.map((d) => Number(/^M[\d.]+,([\d.]+)/.exec(d)[1]));
 assert.equal(paths.length, 2); assert.ok(ys[1] > ys[0], JSON.stringify(paths)); assert.equal(acts, 1);
 assert.equal(w.read('Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n', 'opening a sequence writes nothing');
 console.log('  ✓ a sequence draws its messages top to bottom with an activation bar, and opening it writes nothing');
+
 assert.deepEqual(j[9], [1, 'No match'], 'a view draws its shapes only, and find skips the others');
 const views = w.read('Views.board.md');
 assert.ok(views.includes('b: rect "Bee"') && !views.includes('a: rect "Aye"') && views.includes('pen p1 @500,40'), views);
@@ -146,6 +152,9 @@ console.log('  ✓ the Layout menu loads ELK on first use, lays the board out an
 assert.ok(j[13][0] && j[13][1] >= 2 && j[13][2] === 'true' && j[13][3], 'the legend shows a row per look and its button hides it: ' + JSON.stringify(j[13]));
 assert.ok(!/legend/i.test(w.read('Draw.board.md')), 'the legend is never written');
 console.log('  ✓ the Legend button shows a row per look the board uses, and hides it again');
-assert.deepEqual(j[14], [], 'no errors in the page');
-console.log('\n11 board drawing checks passed');
+assert.deepEqual(j[14], [1, 'alt[ok][no]', 3, 1], JSON.stringify(j[14]));
+assert.equal(w.read('Frag.board.md'), FRAG, 'opening a sequence with fragments writes nothing');
+console.log('  ✓ a sequence fragment is drawn as a frame with its operands, the messages are numbered, and opening writes nothing');
+assert.deepEqual(j[15], [], 'no errors in the page');
+console.log('\n12 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

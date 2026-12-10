@@ -2,7 +2,7 @@
 // in, byte-identical SVG out (text is measured with a fixed character-width table unless the caller passes a measure).
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
-import { CONTAINERS, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, applyCollapse, drawingBox } from './board-core.js';
+import { CONTAINERS, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox } from './board-core.js';
 import { statusOf } from './board-doc.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -204,7 +204,7 @@ export function renderBoardSvg(model, opts = {}) {
   if (m.nodes.some((n) => n.x == null || n.y == null)) autoLayout(m);
   const parentOf = new Map(m.nodes.map((n) => [n.id, n.parent]));
   const hidden = applyCollapse(m); // collapsed containers: drawn small, what is in them left out
-  const bars = applySequence(m); // messages between lifelines, and their activation bars
+  const bars = applySequence(m), sq = seqSvg(m); // messages between lifelines, their activation bars, fragment frames and numbers
   let nodes = m.nodes, edges = m.edges;
   const drawings = opts.ids?.length ? [] : m.drawings || []; // images and pen strokes, on top (not part of a selection by ids)
   // a hidden shape stands for its collapsed container
@@ -234,9 +234,9 @@ export function renderBoardSvg(model, opts = {}) {
     + `<title id="board-title">${esc(title || 'Board')}</title><desc id="board-desc">${esc(desc)}</desc>${meta}`
     + `<style>${css(theme)}</style><defs>${markerDefs()}</defs>`
     + `<rect x="${r2(b.x)}" y="${r2(b.y)}" width="${r2(b.w)}" height="${r2(b.h)}" fill="${theme.bg}"/>`
-    + `<g>${nodes.filter((n) => CONTAINERS.includes(n.shape)).map(drawNode).join('')}</g>`
+    + `<g>${nodes.filter((n) => CONTAINERS.includes(n.shape)).map(drawNode).join('')}${sq.under}</g>`
     + `<g>${edges.map(drawEdge).join('')}</g>`
-    + `<g>${nodes.filter((n) => !CONTAINERS.includes(n.shape)).map(drawNode).join('')}${bars.filter((x) => by.has(x.id)).map((x) => `<rect class="b-shape" x="${r2(x.x)}" y="${r2(x.y)}" width="${r2(x.w)}" height="${r2(x.h)}"/>`).join('')}</g>`
+    + `<g>${nodes.filter((n) => !CONTAINERS.includes(n.shape)).map(drawNode).join('')}${bars.filter((x) => by.has(x.id)).map((x) => `<rect class="b-shape" x="${r2(x.x)}" y="${r2(x.y)}" width="${r2(x.w)}" height="${r2(x.h)}"/>`).join('')}${sq.over}</g>`
     + (drawings.length ? `<g>${drawings.map((d) => drawingSvg(d, opts.images?.get(d.src) ?? d.src)).join('')}</g>` : '') + '</svg>';
 }
 

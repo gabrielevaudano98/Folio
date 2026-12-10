@@ -3,9 +3,10 @@
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
 import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
+import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, normGuides } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 /** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
 const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
@@ -50,6 +51,8 @@ export function applyOps(model, ops, opts = {}) {
   let notesBefore, statusBefore; // notes under the board and the board's status, for the inverse
   const touchNotes = () => { if (notesBefore === undefined) notesBefore = clone(model.notes || []); };
   const touchStatus = () => { if (statusBefore === undefined) statusBefore = model.settings?.status ?? null; };
+  let seqBefore; const touchSeq = () => { if (seqBefore === undefined) seqBefore = clone(model.directives || []); };
+  m.directives = m.directives || [];
   const created = [];
   ops.forEach((op, index) => {
     const fail = (msg, suggestions) => { throw new BoardOpError(`op ${index + 1} (${op?.op}): ${msg}`, { index, op, suggestions }); };
@@ -406,7 +409,42 @@ export function applyOps(model, ops, opts = {}) {
         for (const id of ids(op.id)) { const n = nodeOf(id); touchN(n.id); n.data = { ...(n.data || {}) }; if (s) n.data.status = s; else delete n.data.status; }
         break;
       }
+      case 'sequence': {
+        // fragments, activations and autonumber of a sequence diagram, in message numbers (1 is the first message in code order)
+        const msgs = messagesOf(m), N = msgs.length, st = structureOf(m);
+        const num = (v, what, lo = 1, hi = N) => { if (!Number.isInteger(v) || v < lo || v > hi) fail(`${what} is a message number from ${lo} to ${hi}${N ? '' : ' (the board has no messages: connectors between two lifelines)'}`); return v; };
+        const line = (v, what) => { if (v == null || v === '') return ''; v = String(v); if (/[\r\n\\]/.test(v) || v.length > LIMITS.label) fail(`${what} is one line of at most ${LIMITS.label} characters, with no backslash`); return v; };
+        if (op.autonumber === undefined && op.fragments === undefined && op.activations === undefined) fail('give autonumber, fragments or activations');
+        if (op.autonumber !== undefined) {
+          if (op.autonumber === false || op.autonumber === null) st.autonumber = null;
+          else { const start = op.autonumber === true ? 1 : Number(op.autonumber); if (!Number.isInteger(start) || start < 0 || start > 100000) fail('autonumber is true, false, or the number to start at'); st.autonumber = { start, from: num(op.from ?? 1, 'from') }; }
+        }
+        if (op.fragments !== undefined) {
+          if (!Array.isArray(op.fragments) || op.fragments.length > 100) fail('fragments is a list of at most 100');
+          st.fragments = op.fragments.map((f, i) => {
+            if (!f || !FRAGMENTS.includes(f.kind)) fail(`fragment ${i + 1}: kind is one of ${FRAGMENTS.join(', ')}`, nearest(String(f?.kind || ''), FRAGMENTS));
+            const from = num(f.from, `fragment ${i + 1}: from`), to = num(f.to ?? from, `fragment ${i + 1}: to`);
+            if (to < from) fail(`fragment ${i + 1}: to is not before from`);
+            const bs = (f.branches || []).map((b) => { if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`); if (at <= from || at > to) fail(`fragment ${i + 1}: a branch starts after the first message and not past the last`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
+            return { kind: f.kind, label: line(f.label, 'a fragment label'), from, to, depth: 0, branches: bs };
+          });
+          for (const a of st.fragments) for (const b of st.fragments) if (a !== b && a.from < b.from && b.from <= a.to && b.to > a.to) fail('fragments may nest but not overlap');
+        }
+        if (op.activations !== undefined) {
+          if (!Array.isArray(op.activations) || op.activations.length > 200) fail('activations is a list of at most 200');
+          st.activations = op.activations.map((a, i) => {
+            const n = m.nodes.find((x) => x.id === a?.id);
+            if (!n || n.shape !== 'lifeline') fail(`activation ${i + 1}: id is a lifeline`, nearest(String(a?.id || ''), m.nodes.filter((x) => x.shape === 'lifeline').map((x) => x.id)));
+            const from = num(a.from, `activation ${i + 1}: from`), to = a.to == null ? null : num(a.to, `activation ${i + 1}: to`, from);
+            return { id: a.id, from, to };
+          });
+        }
+        touchSeq();
+        m.directives = keepSources(directivesFor(st, m), m.directives);
+        break;
+      }
       case 'restore': {
+        if ('directives' in op) m.directives = clone(op.directives);
         if ('drawings' in op) m.drawings = clone(op.drawings);
         if ('notes' in op) m.notes = clone(op.notes);
         if ('status' in op) { if (op.status == null) delete m.settings.status; else m.settings.status = op.status; }
@@ -424,8 +462,9 @@ export function applyOps(model, ops, opts = {}) {
       }
     }
   });
-  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}) }];
-  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, guides: guidesBefore !== undefined } };
+  m.directives = reanchor(m.directives, model.edges, m.edges);
+  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}) }];
+  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined } };
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
 const gridSnap = (v) => Math.round(v / 10) * 10; // the canvas grid
@@ -449,6 +488,7 @@ export function summarize(before, after) {
   s.notesAdded = (after.notes || []).filter((n) => !bNt.has(nk(n))).map((n) => n.text);
   s.notesRemoved = (before.notes || []).filter((n) => !aNt.has(nk(n))).map((n) => n.text);
   if ((before.settings?.status ?? null) !== (after.settings?.status ?? null)) s.boardStatus = [after.settings?.status ?? 'none'];
+  if (J((before.directives || []).map((d) => [seqText(d), d.after])) !== J((after.directives || []).map((d) => [seqText(d), d.after]))) s.sequence = ['sequence structure changed'];
   if (J(before.guides) !== J(after.guides)) s.guides = [`x ${(after.guides?.x || []).join(' ') || '-'}; y ${(after.guides?.y || []).join(' ') || '-'}`];
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }
@@ -481,7 +521,9 @@ export function restoreOp(before, after) {
   const notes = noteSig(before.notes) !== noteSig(after.notes) ? { notes: clone(before.notes || []) } : {};
   const status = (before.settings?.status ?? null) !== (after.settings?.status ?? null) ? { status: before.settings?.status ?? null } : {};
   const guides = J(before.guides || null) !== J(after.guides || null) ? { guides: clone(before.guides || null) } : {};
-  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status, ...guides };
+  const dsig = (l) => J((l || []).map((d) => [seqText(d), d.after]));
+  const directives = dsig(before.directives) !== dsig(after.directives) ? { directives: clone(before.directives || []) } : {};
+  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status, ...guides, ...directives };
 }
 
 const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];

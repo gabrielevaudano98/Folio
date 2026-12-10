@@ -4,6 +4,7 @@
 import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { parseUml, umlKind } from './board-mermaid-uml.js';
+import { directivesFor, messagesOf, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
 // opening bracket → [closing, kind, lossy note]
@@ -160,7 +161,8 @@ export function mermaidToModel(parsed) {
   const nodes = parsed.nodes.map((n) => ({ id: n.id, kind: n.shape, shape: n.shape, label: n.label, parent: n.parent, tags: [], data: {}, body: n.body || [], x: null, y: null, w: 0, h: 0, sized: false, auto: true, style: {}, locked: false, codeStyle: {}, src: { code: null, view: null } }));
   let k = 0;
   const edges = parsed.edges.map((e) => { const kind = ARROWS[e.op]; return { key: `#mm${++k}`, id: null, from: e.from, fromPort: null, to: e.to, toPort: null, op: e.op, label: e.label || '', tags: [], data: {}, line: kind.line, start: e.start || kind.start || null, end: e.end || kind.end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } }; });
-  return { nodes, edges };
+  const model = { nodes, edges };
+  return parsed.seq ? { ...model, directives: directivesFor(parsed.seq, model).map((d) => ({ ...d, src: null })) } : model;
 }
 
 /** a new .board.md text from Mermaid source: { text, report } */
@@ -237,6 +239,12 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     if ((model.drawings || []).some((x) => x.id === d.id)) continue;
     ops.push({ op: 'draw', kind: d.kind, ...(taken.has(d.id) ? {} : { id: d.id }), x: d.x, y: d.y, src: d.src, ...(d.kind === 'image' ? { w: d.w, h: d.h } : {}), ...(d.style ? { style: d.style } : {}) });
   }
+  // sequence structure (fragments, activations, autonumber): its message numbers are the import's, so it goes in only
+  // when the board had no messages of its own to be merged with
+  if (parsed.seq && !messagesOf(model).length && (parsed.seq.fragments.length || parsed.seq.activations.length || parsed.seq.autonumber)) {
+    const q = parsed.seq;
+    ops.push({ op: 'sequence', ...(q.autonumber ? { autonumber: q.autonumber.start, from: q.autonumber.from } : {}), fragments: q.fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: Math.max(f.to ?? f.from, f.from), branches: f.branches.map((b) => ({ label: b.label, at: b.at })) })), activations: q.activations.map((a) => ({ id: a.id, from: a.from, to: a.to })) });
+  }
   if (replace) {
     for (const list of pool.values()) for (const e of list) ops.push({ op: 'disconnect', id: e.id || e.key });
     const keep = new Set(parsed.nodes.map((n) => n.id));
@@ -272,6 +280,7 @@ const outId = (id) => { const s = id.replace(/-/g, '_'); return s === 'end' ? 'e
 /** Mermaid flowchart text from a board model: { text, warnings } (the view is never part of it) */
 export function boardToMermaid(model, { direction } = {}) {
   const warnings = [];
+  if (model.nodes.length && model.edges.length && model.nodes.every((n) => n.shape === 'lifeline') && messagesOf(model).length === model.edges.length) return sequenceToMermaid(model);
   const dir = direction || model.settings?.direction || 'LR';
   const lines = [`flowchart ${dir === 'TB' ? 'TB' : dir}`];
   if (model.title) lines.push(`  accTitle: ${model.title.replace(/\n/g, ' ')}`);
@@ -304,5 +313,32 @@ export function boardToMermaid(model, { direction } = {}) {
     lines.push(`  ${ids.get(e.from) || outId(e.from)} ${arrow}${e.label ? `|${outLabel(e.label)}|` : ''} ${ids.get(e.to) || outId(e.to)}`);
   }
   if (model.nodes.some((n) => !n.auto || Object.keys(n.style || {}).length) || model.edges.some((e) => Object.keys(e.style || {}).length) || (model.rules || []).length) warnings.unshift('positions and styles (the view) are not part of Mermaid and were dropped');
+  return { text: lines.join('\n') + '\n', warnings };
+}
+
+/** a board of lifelines and messages as a Mermaid sequence diagram, with its fragments, activations and autonumber */
+function sequenceToMermaid(model) {
+  const warnings = [], lines = ['sequenceDiagram'];
+  const one = (t) => String(t ?? '').replace(/\n/g, '<br/>').replace(/[;#]/g, (c) => (c === ';' ? '#59;' : '#35;'));
+  if (model.title) lines.push(`  title ${one(model.title)}`);
+  const ids = new Map(model.nodes.map((n) => [n.id, /^\w+(?:-\w+)*$/.test(n.id) ? n.id : n.id.replace(/[^\w-]+/g, '_')]));
+  for (const n of model.nodes) lines.push(`  participant ${ids.get(n.id)}${n.label && n.label !== n.id ? ` as ${one(n.label)}` : ''}`);
+  const by = new Map(); for (const d of model.directives || []) (by.get(d.after) || by.set(d.after, []).get(d.after)).push(d);
+  let depth = 0;
+  const dirLines = (key) => { for (const d of by.get(key) || []) {
+    const open = FRAGMENTS.includes(d.w), end = d.w === 'end', branch = Object.values(BRANCHES).includes(d.w);
+    if (end) depth = Math.max(0, depth - 1);
+    const ind = '  '.repeat(1 + depth - (branch ? 1 : 0));
+    lines.push(`${ind}${d.w === 'autonumber' ? (d.start != null ? `autonumber ${d.start}` : 'autonumber') : d.id ? `${d.w} ${d.id}` : `${d.w}${d.label ? ' ' + one(d.label) : ''}`}`);
+    if (open) depth++;
+  } };
+  dirLines(null);
+  for (const e of model.edges) {
+    const ret = ['-->>', '-->', '..>'].includes(e.op), arrow = ret ? '-->>' : '->>';
+    if (!['->>', '-->>'].includes(e.op)) warnings.push(`${e.from} ${e.op} ${e.to}: written as ${arrow}`);
+    lines.push(`${'  '.repeat(1 + depth)}${ids.get(e.from)}${arrow}${ids.get(e.to)}:${e.label ? ' ' + one(e.label) : ''}`);
+    dirLines(e.key);
+  }
+  if (model.nodes.some((n) => !n.auto)) warnings.unshift('positions and styles (the view) are not part of Mermaid and were dropped');
   return { text: lines.join('\n') + '\n', warnings };
 }
