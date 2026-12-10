@@ -1,7 +1,7 @@
 // Folio — Mermaid class, ER, state and sequence diagrams into board code. Each parser returns what parseMermaid returns
 // for a flowchart ({ direction, title, description, nodes, edges, report }), so the board imports, merges and reports
 // them the same way. Class members and ER attributes become member lines (body) of class and table shapes; what a
-// board cannot draw (cardinalities, crow's feet, notes, sequence fragments) is reported one line each, or kept as text.
+// board cannot draw (class cardinalities, notes, sequence fragments) is reported one line each, or kept as text.
 
 const mid = (raw) => { const m = /^[A-Za-z_][\w-]*$/.test(raw) ? raw : 'n_' + String(raw).replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
 const unq = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/<br\s*\/?>/gi, ' ').replace(/\\/g, '/');
@@ -108,9 +108,9 @@ function classes(all, st) {
 }
 
 /* ---------- entity–relationship diagrams ---------- */
-const CARD = { '||': '1', '|o': '0..1', 'o|': '0..1', '}|': '1..n', '|{': '1..n', '}o': '0..n', 'o{': '0..n' };
+/** a relation's cardinality, as the connector end that draws it */
+const CARD = { '||': 'onlyOne', '|o': 'zeroOne', 'o|': 'zeroOne', '}|': 'oneMany', '|{': 'oneMany', '}o': 'zeroMany', 'o{': 'zeroMany' };
 function er(all, st) {
-  let crow = false;
   const ent = (raw, line, implicit) => { const m = /^([\w-]+)(?:\s*\[\s*"?([^"\]]*)"?\s*\])?$/.exec(raw.trim()); return node(st, st.id(m[1]), 'table', m[2] || m[1], line, implicit ? { implicit: true } : {}); };
   for (let i = 0; i < all.length; i++) {
     const x = all[i]; let m;
@@ -127,8 +127,7 @@ function er(all, st) {
     if ((m = x.s.match(/^(\w+(?:-\w+)*)\s*(\|\||\|o|o\||\}\||\}o)(--|\.\.)(\|\||\|o|o\||\|\{|o\{)\s*(\w+(?:-\w+)*)\s*(?::\s*(.*))?$/))) {
       const [, a, ca, line, cb, b, label] = m;
       ent(a, x.line, true); ent(b, x.line, true);
-      st.edges.push({ from: st.id(a), to: st.id(b), op: line === '..' ? '..' : '--', label: `${unq(label || '')} (${CARD[ca]} to ${CARD[cb]})`.trim(), line: x.line });
-      if (!crow) { crow = true; st.report.push({ line: x.line, text: `${ca}${line}${cb}`, reason: 'crow’s-foot ends are written in the connector label (e.g. 1 to 0..n)' }); }
+      st.edges.push({ from: st.id(a), to: st.id(b), op: line === '..' ? '..' : '--', label: unq(label || ''), start: CARD[ca], end: CARD[cb], line: x.line });
       continue;
     }
     if ((m = x.s.match(/^([\w-]+(?:\s*\[[^\]]*\])?)$/))) { ent(m[1], x.line, false); continue; }
