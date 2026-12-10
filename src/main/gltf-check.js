@@ -1,20 +1,23 @@
 // Folio — what a 3D model file must be before it goes into a deck: a .glb, or a .gltf whose buffers and pictures are inside it
 // (data: addresses). A model that points at other files (a .bin next to it, textures in a folder, a web address) is refused, so
-// a deck never depends on a file that was not copied with it and the viewer never has to fetch anything. Pure, shared with tests.
+// a deck never depends on a file that was not copied with it and the viewer never has to fetch anything. Pure (bytes only, no Node APIs), so the window runs it, not the main process; shared with tests.
 export const MAX_MODEL_BYTES = 60 * 1024 * 1024;
 // compression the viewer has no decoder for; the file would open as an empty box
 const UNSUPPORTED = ['KHR_draco_mesh_compression', 'EXT_meshopt_compression', 'KHR_texture_basisu'];
 
 /** the glTF JSON of a .glb (first chunk) or a .gltf (whole file) */
 function jsonOf(name, buf) {
+  const text = (u8) => new TextDecoder().decode(u8);
   if (/\.glb$/i.test(name)) {
-    if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) return { error: 'not-glb' };
-    if (buf.readUInt32LE(4) !== 2) return { error: 'version' };
-    const len = buf.readUInt32LE(12), type = buf.readUInt32LE(16);
+    if (buf.length < 20) return { error: 'not-glb' };
+    const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+    if (dv.getUint32(0, true) !== 0x46546c67) return { error: 'not-glb' };
+    if (dv.getUint32(4, true) !== 2) return { error: 'version' };
+    const len = dv.getUint32(12, true), type = dv.getUint32(16, true);
     if (type !== 0x4e4f534a || 20 + len > buf.length) return { error: 'not-glb' };
-    try { return { json: JSON.parse(buf.subarray(20, 20 + len).toString('utf8')) }; } catch { return { error: 'not-glb' }; }
+    try { return { json: JSON.parse(text(buf.subarray(20, 20 + len))) }; } catch { return { error: 'not-glb' }; }
   }
-  try { return { json: JSON.parse(buf.toString('utf8').replace(/^﻿/, '')) }; } catch { return { error: 'not-gltf' }; }
+  try { return { json: JSON.parse(text(buf).replace(/^\uFEFF/, '')) }; } catch { return { error: 'not-gltf' }; }
 }
 
 /** → { ok: true } or { ok: false, code } where code is one of: empty, too-big, ext, not-glb, not-gltf, version, external, compressed */

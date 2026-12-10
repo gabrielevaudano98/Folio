@@ -108,7 +108,14 @@ function fakeStream() {
  * Record the picked source until Stop. `save(name, bytes)` stores a file in the asset folder of the note the recording began in.
  * Resolves { src, poster, width, height } (asset paths) or null when nothing was recorded; rejects with a message to show.
  */
-export async function record(capture, save, { id, mic }, { onStart } = {}) {
+export async function record(capture, save, pick, opts = {}) {
+  // while a recording runs, closing the window stops it and waits for it to be saved (app.js asks `folioRecording.finish()` before it closes)
+  let stop = null, release; const saved = new Promise((r) => { release = r; });
+  const reg = { finish: () => { stop?.(); return saved; } }; globalThis.folioRecording = reg;
+  try { return await recordNow(capture, save, pick, { ...opts, onStart: (x) => { stop = x.stop; opts.onStart?.(x); } }); }
+  finally { if (globalThis.folioRecording === reg) globalThis.folioRecording = null; release(); }
+}
+async function recordNow(capture, save, { id, mic }, { onStart } = {}) {
   const armed = await capture.arm(id);
   let screen;
   try { screen = armed.fake ? fakeStream() : await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false }); }
@@ -127,6 +134,7 @@ export async function record(capture, save, { id, mic }, { onStart } = {}) {
   settings = screen.getVideoTracks()[0].getSettings?.() || {};
   posterBlob = await firstFrame(screen);
 
+  if (screen.getVideoTracks()[0]?.readyState === 'ended') return null; // the source ended while the first frame was taken: nothing to record (the microphone is released below)
   bar = document.createElement('div'); bar.className = 'cap-bar'; bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', tr('capture.recording'));
   bar.innerHTML = `<span class="cap-dot" aria-hidden="true"></span><span class="cap-label">${esc(tr('capture.recording'))}</span><span class="cap-time" aria-hidden="true">00:00</span><button type="button" class="btn btn-primary" data-stop>${esc(tr('capture.stop'))}</button>`;
   document.body.appendChild(bar);

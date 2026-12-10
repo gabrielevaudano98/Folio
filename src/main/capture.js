@@ -11,7 +11,7 @@ const MAX_STILL = { width: 7680, height: 4320 };
 
 /** @param {{ desktopCapturer: any, screen?: any, systemPreferences?: any, getWin: () => any, platform?: string, now?: () => number, fake?: boolean, nativeImage?: any }} d */
 export function createCapture({ desktopCapturer, screen, systemPreferences, getWin, platform = process.platform, now = Date.now, fake = false, nativeImage }) {
-  let listed = new Map(); let listedAt = 0;  // id → kind, from the last list the picker was given
+  let listed = new Map(); let listedAt = 0; let displayOf = new Map();  // id → kind, from the last list the picker was given
   let armed = null;                          // { id, until }
 
   const fakeSources = () => [
@@ -41,6 +41,7 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
     } else {
       const src = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: false });
       const own = ownId();
+      displayOf = new Map(src.filter((s) => s.display_id).map((s) => [s.id, String(s.display_id)])); // the display a screen source shows (the middle of its id is not guaranteed to match)
       out = src.map((s) => ({ id: s.id, name: String(s.name || '').slice(0, 120), kind: s.id.startsWith('screen:') ? 'screen' : 'window', own: !!own && s.id === own, thumb: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '' }));
     }
     if (hideOwn) out = out.filter((s) => !s.own);
@@ -72,7 +73,7 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
     if (fake) return fakePng(640, 400, id.startsWith('screen:') ? 0 : 1);
     let size = { ...MAX_STILL };
     if (id.startsWith('screen:') && screen) {
-      const did = id.split(':')[1]; /* screen:<display id>:<index> */ const d = screen.getAllDisplays().find((x) => String(x.id) === did) || screen.getPrimaryDisplay();
+      const did = displayOf.get(id) || id.split(':')[1]; /* display_id from the list, else screen:<display id>:<index> */ const d = screen.getAllDisplays().find((x) => String(x.id) === did) || screen.getPrimaryDisplay();
       size = { width: Math.min(MAX_STILL.width, Math.round(d.size.width * d.scaleFactor)), height: Math.min(MAX_STILL.height, Math.round(d.size.height * d.scaleFactor)) };
     } else if (screen) {
       const w = Math.max(...screen.getAllDisplays().map((d) => d.size.width * d.scaleFactor)), h = Math.max(...screen.getAllDisplays().map((d) => d.size.height * d.scaleFactor));

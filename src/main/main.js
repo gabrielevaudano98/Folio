@@ -43,7 +43,7 @@ import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
 import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from './atomic.js';
 import { createCapture } from './capture.js';
-import { checkModel, MAX_MODEL_BYTES } from './gltf-check.js';
+import { MAX_MODEL_BYTES } from './gltf-check.js';
 import { createVideoExport } from './video-export.js';
 import { exportPath } from './export-path.js';
 import { videoSize, videoBitrate, FPS, MAX_CLIP_BYTES, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
@@ -547,9 +547,10 @@ h('fs:pick-model', async (noteRel) => {
     if (st.size > MAX_MODEL_BYTES) throw new Error(t('model.err-too-big'));
     bytes = await fh.readFile();
   } finally { await fh.close(); }
-  const c = checkModel(path.basename(file), bytes);
-  if (!c.ok) throw new Error(t(`model.err-${c.code}`));
-  return assets.save(noteRel, path.basename(file), bytes);
+  // main only checks type, size and path; the content check (JSON of up to 60 MB) runs in the window, which then saves the bytes
+  if (!/\.(glb|gltf)$/i.test(file)) throw new Error(t('model.err-ext'));
+  if (!bytes.length) throw new Error(t('model.err-empty'));
+  return { name: path.basename(file), bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength) };
 });
 /* screen and window capture: the picker's list, one armed grant for the pick, a still saved into the note's .asset folder */
 h('capture:sources', (o) => capture.list({ hideOwn: !!o?.hideOwn }));

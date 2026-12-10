@@ -65,14 +65,15 @@ export function orbitEdit(el, { onSave, onEnd }) {
   const GUARD = ['pointerdown', 'mousedown', 'click', 'dblclick', 'wheel', 'touchstart']; // a drag turns the model; the slide editor must not select or move the object instead
   const guard = (e) => { if (!e.target.closest?.('.sl-model-bar')) e.stopPropagation(); };
   for (const ev of GUARD) el.addEventListener(ev, guard);
-  const end = () => { el.classList.remove('is-interactive', 'is-orbiting'); b.remove(); el.removeEventListener('keydown', key, true); for (const ev of GUARD) el.removeEventListener(ev, guard); const cv = el.querySelector('canvas'); if (cv) cv.tabIndex = -1; onEnd?.(); };
+  let closed = false;
+  const end = () => { closed = true; el.classList.remove('is-interactive', 'is-orbiting'); b.remove(); el.removeEventListener('keydown', key, true); for (const ev of GUARD) el.removeEventListener(ev, guard); const cv = el.querySelector('canvas'); if (cv) cv.tabIndex = -1; onEnd?.(); };
   const key = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); view.reset(JSON.parse(el.dataset.orbitHome)); end(); } };
   el.tabIndex = -1; el.addEventListener('keydown', key, true);
   b.addEventListener('click', async (e) => {
     const a = e.target.closest('[data-mv]')?.dataset.mv; if (!a) return;
     if (a === 'reset') view.reset(); // the default view, or the saved one the model had before
     if (a === 'cancel') { view.reset(JSON.parse(el.dataset.orbitHome)); end(); }
-    if (a === 'save') { const orbit = view.getOrbit(); const w = el.clientWidth, h = el.clientHeight, k = Math.min(1, 1920 / Math.max(w, h) / 2); const ok = await onSave({ orbit, poster: () => view.poster({ width: Math.round(w * 2 * k), height: Math.round(h * 2 * k) }) }); if (ok !== false) end(); }
+    if (a === 'save') { const orbit = view.getOrbit(); const w = el.clientWidth, h = el.clientHeight, k = Math.min(1, 1920 / Math.max(w, h) / 2); const ok = await onSave({ open: () => !closed, orbit, poster: () => view.poster({ width: Math.round(w * 2 * k), height: Math.round(h * 2 * k) }) }); if (ok !== false) end(); }
   });
   keyboard(el, view, () => view.reset());
   b.querySelector('[data-mv="reset"]').focus();

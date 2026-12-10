@@ -778,7 +778,13 @@ async function placed(ctx, el, out) {
   if (kind === 'icon') { const svg = el.querySelector('svg'); if (svg) out.image({ data: svgData(svg), ...base, ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}) }); return; }
   if (kind === 'model') {
     // PowerPoint's own 3D models need a format it makes itself: the poster picture (the view saved with the model) stands in, or a labelled box
-    const img = el.querySelector('img'); if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow, hyperlink }); return; }
+    const img = el.querySelector('img');
+    if (img && g.rotate) { // measured boxes of a turned element are its bounding box: place the poster in the model's own (unturned) box and let PowerPoint turn it
+      let data; try { data = await canvasData(img); } catch { return; }
+      out.image({ data, x: inch(g.x), y: inch(g.y), w: inch(g.w), h: inch(g.h), rotate: g.rotate, altText: img.alt || a.alt || '', ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) });
+      return;
+    }
+    if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow, hyperlink }); return; }
     out.text(el.querySelector('.sl-model-ph')?.textContent || '3D model', { ...base, shape: 'roundRect', rectRadius: 0.06, fill: { color: 'F4F4F4' }, line: { color: '8A8A8A', width: 0.75, dashType: 'dash' }, align: 'center', valign: 'middle', fontSize: 14, color: '555555' });
     return;
   }

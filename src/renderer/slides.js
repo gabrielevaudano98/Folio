@@ -283,6 +283,7 @@ export function mountSlides(host, ctx) {
     const s = deck.slides[cur];
     if (!keepFrame) {
     for (const m of frame.querySelectorAll('.sl-model')) m.__model?.dispose(); // free the graphics memory of the slide being replaced
+    if (orbiting) { orbiting = false; editing = -1; } // the viewer being turned is gone with the frame: no orbit edit is left pending
     frame.innerHTML = `<div class="sl-scale">${renderSlide(deck, s)}</div>`;
     hydrate(frame); fit(); shrinkFit(frame);
     canvas?.destroy();
@@ -1256,8 +1257,13 @@ export function mountSlides(host, ctx) {
     } catch (e) { recording = false; fail(e); }
   }
   async function insertModel() {
-    const at = origin(); let src; try { src = await ctx.pickModel?.(); } catch (e) { return fail(e); }
-    if (!src) return;
+    const at = origin(); let src;
+    try {
+      const picked = await ctx.pickModel?.(); if (!picked) return;
+      const { checkModel } = await import('../main/gltf-check.js'); const c = checkModel(picked.name, picked.bytes); // the content check runs here, not in the main process
+      if (!c.ok) return fail(new Error(tr(`model.err-${c.code}`)));
+      src = await ctx.saveAssetFor(at.path, picked.name, picked.bytes, ctx.workspace?.());
+    } catch (e) { return fail(e); }
     const w = 640, h = 420; let poster = null;
     try {
       const M = await import('./slides-model.js');
@@ -1271,18 +1277,20 @@ export function mountSlides(host, ctx) {
     placeBlock(({ x, y, id }) => `::: model #${id('model')} src=${src} ${poster ? `poster=${poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
   }
   /** edit mode: turn the model of object i with the mouse; "Use this view" saves the view and a new poster picture */
+  let orbiting = false;
   function orbitModel(i) {
     const el = frame.querySelector(`.sl-obj[data-obj="${i}"]`); if (!el?.classList.contains('sl-model')) return false;
     const o = objsNow()[i]; if (!o || locked(o)) return true;
     if (!el.__model) { ctx.toast(tr('model.not-ready')); return true; }
-    selected = [i]; canvas?.select([], { notify: false }); editing = i; renderLayers();
-    const end = () => { editing = -1; selected = [i]; render({ keepEditor: false }); stage.focus(); };
+    selected = [i]; canvas?.select([], { notify: false }); editing = i; orbiting = true; renderLayers();
+    const end = () => { orbiting = false; editing = -1; selected = [i]; render({ keepEditor: false }); stage.focus(); };
     const at = origin(i);
     orbitEdit(el, {
       onEnd: () => { if (editing === i) end(); },
-      onSave: async ({ orbit, poster }) => {
+      onSave: async ({ orbit, poster, open }) => {
         try {
           const blob = await poster(); const rel = await ctx.saveAssetFor(at.path, `${modelName(o.attrs.src)}-view.png`, new Uint8Array(await blob.arrayBuffer()), ctx.workspace?.());
+          if (!open()) return true; // Cancel or Esc while the picture was being saved: the view is not kept
           if (!stillThere(at)) { ctx.toast(tr('model.moved')); return true; }
           editing = -1; editChunk2((c) => setObjectAttrs(c, i, { orbit: sameOrbit(orbit, DEFAULT_ORBIT) ? null : formatOrbit(orbit), poster: rel }));
           return true;

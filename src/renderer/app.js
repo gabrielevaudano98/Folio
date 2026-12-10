@@ -3548,7 +3548,7 @@ function bindIpc() {
     if (ws !== S.workspace) { S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; renderTabs(); await loadWorkspace(ws); }
     if (file) { await refreshTree(); openFile(file); }
   });
-  folio.onBeforeClose(async () => { if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
+  folio.onBeforeClose(async () => { try { await globalThis.folioRecording?.finish(); } catch { /* the recording could not be saved; closing goes on */ } if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
 }
 
 window.__folioErrors = [];

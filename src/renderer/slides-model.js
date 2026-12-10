@@ -38,7 +38,8 @@ export async function parseModel(bytes) {
   return { root, center: sphere.center.clone(), radius: Math.max(sphere.radius, 1e-6) };
 }
 
-const fitDistance = (radius) => (radius / Math.sin((FOV * Math.PI) / 360)) * 1.05;
+/** the distance at which the model's bounding sphere fits both ways: FOV is vertical, the horizontal angle narrows with the box's aspect */
+const fitDistance = (radius, aspect = 1) => { const v = (FOV * Math.PI) / 360, h = Math.atan(Math.tan(v) * (aspect > 0 ? aspect : 1)); return (radius / Math.sin(Math.min(v, h))) * 1.05; };
 function stage(canvas, { alpha = true } = {}) {
   let renderer;
   try { renderer = new WebGLRenderer({ canvas, antialias: true, alpha, preserveDrawingBuffer: false, powerPreference: 'low-power' }); }
@@ -51,7 +52,7 @@ function stage(canvas, { alpha = true } = {}) {
   return { renderer, scene, camera, env };
 }
 function place(camera, controls, model, orbit) {
-  const d = fitDistance(model.radius); const o = orbitOffset({ ...DEFAULT_ORBIT, ...orbit });
+  const d = fitDistance(model.radius, camera.aspect); const o = orbitOffset({ ...DEFAULT_ORBIT, ...orbit });
   camera.near = model.radius / 100; camera.far = model.radius * 100; camera.updateProjectionMatrix();
   camera.position.set(model.center.x + o.x * d, model.center.y + o.y * d, model.center.z + o.z * d);
   controls.target.copy(model.center); controls.minDistance = d * 0.15; controls.maxDistance = d * 6; controls.update();
@@ -87,6 +88,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   const parts = stage(canvas);
   const { renderer, scene, camera, env } = parts;
   scene.add(model.root);
+  camera.aspect = (el.clientWidth || 1) / (el.clientHeight || 1); // framing depends on the box's shape
   const controls = new OrbitControls(camera, canvas);
   controls.enablePan = false; controls.enableDamping = false; controls.rotateSpeed = 0.8;
   const start = { ...DEFAULT_ORBIT, ...orbit };
@@ -97,7 +99,8 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   const size = () => {
     const w = el.clientWidth || 1, h = el.clientHeight || 1; const k = (el.getBoundingClientRect().width / w) || 1;
     renderer.setPixelRatio(Math.min(2, (globalThis.devicePixelRatio || 1) * k)); renderer.setSize(w, h, false);
-    camera.aspect = w / h; camera.updateProjectionMatrix(); draw();
+    const keep = api ? api.getOrbit() : null; // the same view at the new shape of the box
+    camera.aspect = w / h; camera.updateProjectionMatrix(); if (keep) place(camera, controls, model, keep); draw();
   };
   const draw = () => { if (!dead) renderer.render(scene, camera); };
   const tick = () => {
@@ -115,7 +118,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   const api = {
     get moved() { return moved; },
     /** the view now, as written in `orbit=` */
-    getOrbit() { const d = fitDistance(model.radius); const o = offsetOrbit({ x: camera.position.x - model.center.x, y: camera.position.y - model.center.y, z: camera.position.z - model.center.z }); return { az: o.az, el: o.el, dist: o.dist / d }; },
+    getOrbit() { const d = fitDistance(model.radius, camera.aspect); const o = offsetOrbit({ x: camera.position.x - model.center.x, y: camera.position.y - model.center.y, z: camera.position.z - model.center.z }); return { az: o.az, el: o.el, dist: o.dist / d }; },
     setOrbit(o) { place(camera, controls, model, o); wake(); },
     /** keyboard turning: degrees around and up, and a distance factor (below 1 is closer) */
     nudge(dAz = 0, dEl = 0, zoom = 1) { controls.autoRotate = false; moved = true; const o = api.getOrbit(); api.setOrbit({ az: o.az + dAz, el: Math.max(-85, Math.min(85, o.el + dEl)), dist: o.dist * zoom }); onChange?.(api.getOrbit()); },
