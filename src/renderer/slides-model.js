@@ -129,7 +129,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
     getOrbit() { const d = fitDistance(model.radius, camera.aspect); const o = offsetOrbit({ x: camera.position.x - model.center.x, y: camera.position.y - model.center.y, z: camera.position.z - model.center.z }); return { az: o.az, el: o.el, dist: o.dist / d }; },
     setOrbit(o) { place(camera, controls, model, o); wake(); },
     /** keyboard turning: degrees around and up, and a distance factor (below 1 is closer) */
-    nudge(dAz = 0, dEl = 0, zoom = 1) { controls.autoRotate = false; moved = true; const o = api.getOrbit(); api.setOrbit({ az: o.az + dAz, el: Math.max(-85, Math.min(85, o.el + dEl)), dist: Math.min(o.dist * zoom, Math.max(MAX_ZOOM, o.dist)) }); onChange?.(api.getOrbit()); },
+    nudge(dAz = 0, dEl = 0, zoom = 1) { controls.autoRotate = false; moved = true; const o = api.getOrbit(); api.setOrbit({ az: o.az + dAz, el: Math.max(-85, Math.min(85, o.el + dEl)), dist: Math.min(o.dist * zoom, Math.max(MAX_ZOOM, start?.dist || 0)) }); onChange?.(api.getOrbit()); },
     reset(o = start) { calm(); controls.autoRotate = spin; api.setOrbit(o); if (spin) wake(); },
     /** a PNG of what the camera sees now */
     poster({ width = 1280, height = 720 } = {}) {

@@ -2601,7 +2601,7 @@ export default {
   'capture.too-long': 'La registrazione ha raggiunto il limite di dimensione ed è stata fermata. Quanto registrato finora è salvato.',
   'capture.saved-elsewhere': 'La registrazione è stata salvata come {src}. Apri la sua nota e usa Inserisci, Video per aggiungerla.',
   'capture.pick-again': 'Scegli di nuovo lo schermo o la finestra.',
-  'capture.workspace-changed': 'Mentre sceglievi è stata aperta un\'altra cartella: non è stato salvato nulla. Riprova.',
+  'capture.workspace-changed-pick': 'Mentre sceglievi è stata aperta un\'altra cartella: non è stato salvato nulla. Riprova.',
   'capture.still-failed': 'Non è stato possibile fare la schermata. Forse la finestra è stata chiusa.',
   "captions.button": "Sottotitoli",
   "captions.button-tip": "Sottotitoli in diretta su questo computer (C)",

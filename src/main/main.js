@@ -574,11 +574,11 @@ h('capture:pick', async (mode, noteRel) => {
   const ws = settings.workspace; // the folder that was open when the picker opened: the picture is saved there or nowhere
   const pick = await picker.open({ mode });
   if (!pick) return null;
-  if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed'));
+  if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed-pick'));
   if (mode === 'shot') {
     await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
     const png = await capture.still(pick.id);
-    if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed')); // another folder was opened meanwhile: nothing is written into it
+    if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed-pick')); // another folder was opened meanwhile: nothing is written into it
     return { src: await assets.save(note, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, png) };
   }
   const armed = capture.arm(pick.id); // the next display-media request from the app window gets exactly this source, once
