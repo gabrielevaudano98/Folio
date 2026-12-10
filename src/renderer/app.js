@@ -98,7 +98,7 @@ function surfaceCtx(type) {
     resolveImage: resolveImg,
     matting: folio.matting,
     dataUrl: (src, note = S.active) => folio.dataUrl(src, note),
-    readNote: readRelative,
+    readNote: (src, from) => readRelative(src, from),
     getPath: () => S.active,
     docKey: () => activeTab(),
     docText: () => activeTab()?.text, // the active tab's text, code-pane typing included
@@ -1010,13 +1010,13 @@ async function insertRef(kind) {
   toast(tr('app.reference-inserted'));
 }
 function copyRef(path, part, kind) { const t = refText(kind, path, part); folio.copy(t); toast(tr('app.copied-t', { t })); }
-function refEnv() {
+function refEnv(from = S.active) { // from: the note relative references resolve against (an export keeps the one it started with)
   return {
-    files: S.files, from: S.active || '',
+    files: S.files, from: from || '',
     read: (p) => (tabOf(p) ? Promise.resolve(tabOf(p).text) : folio.read(p)),
     renderMarkdown: (m) => render(m),
     renderSlideHtml: (deck, s) => renderSlide(deck, s, { number: false }),
-    afterSlide: (el) => { for (const img of el.querySelectorAll('img[data-src]')) Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u) img.src = u; }); },
+    afterSlide: from !== S.active ? undefined : (el) => { for (const img of el.querySelectorAll('img[data-src]')) { if (S.active !== from) return; Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u && S.active === from) img.src = u; }); } }, // pictures only while the note they belong to is still the active one
   };
 }
 async function openRef(path, part = '') {
@@ -1033,7 +1033,7 @@ document.addEventListener('click', (e) => {
   const el = e.target.closest('.ref-value[data-path], .ref-embed[data-path]');
   if (el && (e.ctrlKey || e.metaKey || el.classList.contains('ref-embed') && e.target.closest('.ref-embed-head'))) { e.preventDefault(); e.stopPropagation(); openRef(el.dataset.path, el.dataset.part); }
 }, true);
-function readRelative(src) { if (src.startsWith('/')) return folio.read(normalize(src.slice(1))); const d = dirOf(S.active || ''); return folio.read(normalize(d ? `${d}/${src}` : src)); }
+function readRelative(src, from = S.active) { if (src.startsWith('/')) return folio.read(normalize(src.slice(1))); const d = dirOf(from || ''); return folio.read(normalize(d ? `${d}/${src}` : src)); }
 function normalize(p) {
   const out = [];
   for (const seg of p.split('/')) { if (seg === '..') out.pop(); else if (seg && seg !== '.') out.push(seg); }
