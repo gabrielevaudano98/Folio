@@ -2111,6 +2111,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual([de.from, de.to, de.op, de.start, de.end], ['c', 'o', '--', 'onlyOne', 'zeroMany'], 'draw.io out and back keeps the ends');
       const de2 = (await readDrawio(dx.replace('endArrow=ERzeroToMany', 'endArrow=block;endFill=0'))).edges[0];
       assert.deepEqual([de2.start, de2.end], ['onlyOne', 'triangle'], 'a head beside a crow’s foot keeps its kind');
+      const de3 = (await readDrawio(dx.replace('startArrow=ERmandOne', 'startArrow=none'))).edges[0];
+      assert.deepEqual([de3.start, de3.end], [null, 'zeroMany'], 'a head removed in draw.io is cleared, not kept');
+      const de4 = (await readDrawio(dx.replace('startArrow=ERmandOne', 'startArrow=none').replace('endArrow=ERzeroToMany', 'endArrow=none'))).edges[0];
+      assert.deepEqual([de4.op, de4.start, de4.end], ['--', null, null], 'a line with no heads clears both ends');
+      const rv = applyOps(loadBoard(csrc).model, [{ op: 'update_connector', from: 'c', to: 'o', start: 'many', reverse: true }]).model.edges[0];
+      assert.deepEqual([rv.from, rv.start, rv.end], ['o', 'many', 'onlyOne'], 'explicit ends are given as the connector ends up, after a reverse');
       const { boardToExcalidraw } = await import('../src/renderer/board-interop.js');
       assert.ok(boardToExcalidraw(loadBoard(csrc).model).warnings.some((w) => /crow/.test(w)), 'Excalidraw has no crow’s feet: said');
       // a re-import of the ER diagram updates the cardinalities of a connector it matches

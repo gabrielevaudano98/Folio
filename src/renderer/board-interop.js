@@ -222,7 +222,7 @@ function parseDrawioModel(gm, report) {
     const endA = st.endArrow ?? 'classic', startA = st.startArrow ?? 'none';
     let op, er = null;
     // a crow's-foot end on either side: a plain line with both ends as drawn
-    if (isEr(endA) || isEr(startA)) { op = dashed ? '..' : '--'; er = {}; for (const [k, h] of [['start', startA], ['end', endA]]) if (h !== 'none') er[k] = headInDrawio(h, st[k + 'Fill']); }
+    if (isEr(endA) || isEr(startA)) { op = dashed ? '..' : '--'; er = {}; for (const [k, h] of [['start', startA], ['end', endA]]) er[k] = h === 'none' ? null : headInDrawio(h, st[k + 'Fill']); }
     // a diamond start is aggregation or composition; a board connector of that kind has no end head, so one is reported
     else if (/^diamond/.test(startA)) { op = st.startFill === '0' ? 'o--' : '*--'; if (endA !== 'none') report.push({ line: 0, text: c.id, reason: 'the end arrow of an aggregation or composition is not imported' }); }
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
@@ -232,6 +232,7 @@ function parseDrawioModel(gm, report) {
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
     if (er) Object.assign(out, er);
+    else if (op === '--' || op === '..') { out.start = null; out.end = null; }
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;

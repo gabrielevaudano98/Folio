@@ -195,7 +195,6 @@ export function applyOps(model, ops, opts = {}) {
             if (!m.nodes.some((n) => n.id === id)) fail(`No shape "${id}"`, nearest(String(id), m.nodes.map((n) => n.id)));
             if (e[end] !== id) { e[end] = id; if (op[end + 'Port'] === undefined) e[end + 'Port'] = null; }
           }
-          setEnds(e, op, fail);
           if (op.fromPort !== undefined) e.fromPort = port(op.fromPort);
           if (op.toPort !== undefined) e.toPort = port(op.toPort);
           if (op.style !== undefined) e.style = style(e, op.style);
@@ -203,6 +202,7 @@ export function applyOps(model, ops, opts = {}) {
           if (op.tags !== undefined) e.tags = tagList(op.tags) || [];
           if (op.via !== undefined) e.via = op.via == null ? null : op.via.map((p) => [coord(p[0]), coord(p[1])]);
           if (op.reverse) { [e.from, e.to] = [e.to, e.from]; [e.fromPort, e.toPort] = [e.toPort, e.fromPort]; [e.start, e.end] = [e.end, e.start]; }
+          setEnds(e, op, fail);
           if (op.new_id !== undefined) { if (op.new_id && (!ID_RE.test(op.new_id) || m.nodes.some((n) => n.id === op.new_id) || m.edges.some((x) => x !== e && x.id === op.new_id) || (m.drawings || []).some((d) => d.id === op.new_id))) fail(`the id "${op.new_id}" cannot be used`); e.id = op.new_id || null; }
         }
         break;
