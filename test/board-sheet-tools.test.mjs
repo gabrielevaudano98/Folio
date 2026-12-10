@@ -20,6 +20,7 @@ assert(t.includes('cache: rect "Cache" @400,300') && t.includes('api --> cache "
 ok('add_shape and connect add lines; comments, other shapes and the text around the board stay');
 const g = await run('get_board', { path: 'b.board.md' });
 assert.deepEqual(g.shapes.map((s) => s.id), ['api', 'db', 'cache']); assert.equal(g.connectors.length, 2);
+assert.deepEqual([g.legend.shapes.map((s) => s.label), g.legend.connectors.map((c) => c.label)], [['component', 'cylinder', 'rect'], ['SQL', 'reads']], 'get_board carries the derived legend');
 await run('update_shape', { path: 'b.board.md', id: 'db', label: 'Orders store', style: { fill: null, stroke: '#333' }, x: 700 });
 assert(files.get('b.board.md').includes('db: cylinder "Orders store" @700,100 {stroke: #333}'), files.get('b.board.md'));
 ok('update_shape changes label, position and style keys');
@@ -235,7 +236,11 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   assert.deepEqual(cc.issues.map((x) => x.code).sort(), ['broken-link', 'missing-heading', 'missing-heading'], 'a connector label is checked, and a # line in fenced code is no heading: ' + JSON.stringify(cc));
   await run('layout_board', { path: 'al.board.md', engine: 'grid' });
   s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'everything placed and pinned'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays');
-  ok('align_shapes, distribute_shapes, tidy_board and layout_board place shapes; set_frames and get_frames group them into frames');
+  // ELK is loaded by the tool itself on first use, and recorded with its version
+  await run('layout_board', { path: 'al.board.md', engine: 'elk', dir: 'TB' });
+  s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'ELK placed everything'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays under ELK');
+  assert.match(files.get('al.board.md'), /\nlayout elk 0\.12\.2 TB\n/);
+  ok('align_shapes, distribute_shapes, tidy_board and layout_board (ELK too) place shapes; set_frames and get_frames group them into frames');
 }
 // Mermaid in and out through MCP
 const imp = await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
@@ -281,6 +286,11 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.deepEqual((await run('export_board', { path: 'org.board.md', format: 'csv' })).text.split('\n').sort(), ['', 'ceo,Ada,rect,,,,Board', 'cto,Bob,rect,,ceo,,Ops', 'dev,Cy,rect,,cto,,Ops', 'id,label,kind,in,parent,tags,team']);
   await run('import_diagram', { path: 'er.board.md', source: 'CREATE TABLE a (id int PRIMARY KEY);\nCREATE TABLE b (id int, a_id int REFERENCES a(id));\n', mode: 'new' });
   assert.match((await run('export_board', { path: 'er.board.md', format: 'sql' })).text, /CREATE TABLE b \([\s\S]*FOREIGN KEY \(a_id\) REFERENCES a \(id\)/);
+  // an outline: detected without a format, laid out as a mind map, exported back unchanged
+  const outline = '- Goal\n  - Step one\n    - Detail\n  - Step two\n';
+  await run('import_diagram', { path: 'mind.board.md', source: outline, mode: 'new' });
+  assert.match(files.get('mind.board.md'), /\nlayout mindmap 1 LR\n/);
+  assert.equal((await run('export_board', { path: 'mind.board.md', format: 'outline' })).text, outline);
   // draw.io and Excalidraw: detected, imported with places kept, exported (also as a .drawio.svg) and read back
   const dx = (await run('export_board', { path: 'canvas.board.md', format: 'drawio' })).text;
   await run('import_diagram', { path: 'dx.board.md', source: dx, mode: 'new' });

@@ -206,7 +206,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | File | Kind | Responsibility |
 |---|---|---|
 | `board-core.js` | core | board-md: shapes, connectors, library, auto-layout (engines in board-layout.js), collapsed containers, orthogonal routing around shapes, SVG of each shape. |
-| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), tree, radial, circle and grid; each returns a centre per shape. |
+| `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), elk (ELK layered from elkjs, loaded on first use by `loadEngine`, then run synchronously), tree, radial, mindmap, circle and grid; each returns a centre per shape. |
 | `board-diff.js` | core | What changed between two versions of a board (shapes, connectors, notes, statuses) and a one-line summary; feeds the canvas overlay and `diff_board_versions`. |
 | `board-formats.js` | core | D2, Graphviz DOT and JSON Canvas in and out of board-md (readers in the Mermaid import shape, writers with warnings), format detection, a new board from an import. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
@@ -215,8 +215,11 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
-| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back. |
+| `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
+| `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |
+| `board-legend.js` | core | The board's legend, derived and never stored: one entry per look (shape kind with fill, stroke and line; connector style), named by a shared tag, else the label or kind. |
 | `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
+| `contrast.js` | core | WCAG contrast of two plain colours, shared by the slide and board accessibility checks. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |

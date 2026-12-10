@@ -24,7 +24,7 @@ Folio Sheets targets: recalculation under 1 s, opening a big workbook under 4 s,
 - **Merging is delegated.** Agents may merge their own green PRs and cut releases without asking, unless a step needs a person.
 - **Budget.** Avoid heavy token use. At most about two parallel jobs; rely on CI instead of local full test suites.
 - **Review bots.** CodeRabbit, cubic and CodeAnt review every PR. Address their findings before merging.
-- **Board upgrade** is planned as epic #107 with phases MVP #108, V1 #109, V2 #110 (see ADR 0014 for ELK). Maintainer decision (2026-12-05): every missing #109/#110 item ships in 1.8, nothing deferred. They go in as lean, independent PRs, one at a time. Heavy dependencies use the consent-download pattern. Tabular imports (CSV/TSV, SQL DDL) are merged by id through `mergeOpsFromMermaid`, so a re-import never duplicates; a CSV column the file owns, left empty, clears that data key, while data the file does not name stays. The board minimap shows only while part of the board is off screen, is a per-viewer choice kept in localStorage, and is hidden from assistive technology because the canvas keys already move the view.
+- **Board upgrade** is planned as epic #107 with phases MVP #108, V1 #109, V2 #110 (see ADR 0015 for ELK). Maintainer decision (2026-12-05): every missing #109/#110 item ships in 1.8, nothing deferred. They go in as lean, independent PRs, one at a time. Heavy dependencies use the consent-download pattern. Tabular imports (CSV/TSV, SQL DDL) are merged by id through `mergeOpsFromMermaid`, so a re-import never duplicates; a CSV column the file owns, left empty, clears that data key, while data the file does not name stays. The board minimap shows only while part of the board is off screen, is a per-viewer choice kept in localStorage, and is hidden from assistive technology because the canvas keys already move the view. Guides are file data (one `guides x … y …` view line, merged per coordinate); rulers are a per-viewer choice. ELK is the `elk` layout engine: elkjs pinned exactly at 0.12.2 (GPL-3.0-or-later option, ADR 0015 superseding D3 of 0014), imported from `elkjs/lib/elk.bundled.js` because Mermaid already ships that file in a lazy renderer chunk (no extra renderer size; the node bundles carry their own copy, about 1.6 MB each). It loads on first use (`loadEngine`, `loadEnginesFor` before `applyOps` in the MCP write path) and then runs synchronously through elkjs's in-process worker dispatcher, so ops stay synchronous; until loaded the op is refused. Mind maps are no new format: a `mindmap` layout engine plus an outline import/export (`parseOutline`/`boardToOutline` in board-data.js; ids from labels, or the Mermaid id before a wrapper; merged by id, `treeParent` like CSV but left out for roots; only plain `->` arrows are exported as the tree); a flat list or prose is never detected as an outline. The legend is derived (`boardLegend` in board-legend.js), never stored: no format change; showing it is a per-viewer localStorage choice like the minimap and rulers. BPMN is kinds only (task, event-start/-intermediate/-end, gateway, gateway-parallel, gateway-inclusive) plus existing operators and shapes for flows, pools and data; no new syntax.
 - **Chat mode** (BYOK AI chat bound to a folder) is merged (#114, #125). Phase 2 (#104, PR #331): `FOLIO.md` instructions and `FOLIO-memory.md` are ordinary notes, `@` mentions, prompt caching, a token meter (cost only from a price the person enters, never a built-in price list), retry/edit/skip, and per-turn undo kept in `.folio/chat/undo/`. Phase 3 (#105, PR #334): terms were read for each provider (below); never reuse another vendor's OAuth tokens or reverse-engineered sessions.
 - **Chat subscriptions (#105, 2026-12-05; the maintainer asked for primary terms to be read and only allowed routes built):** only OpenAI's "Sign in with ChatGPT" for open-source apps is implemented (ChatGPT Plus/Pro, preview, fakes only; doubt: Folio is not on OpenAI's named list of supported tools). Anthropic (Commercial Terms needed to run Claude Code, unclear for Folio), Google (forbidden), Mistral (not offered) and xAI (unclear) stay API-key only. Terms and sources are in `docs/explanation/chat-mode.md`. New local models need a person to read hashes from Hugging Face (blocked for agents); never add an unpinned model.
 - **Chat phase 4 (#106, 2026-12-05):** `propose_plan` is a chat-only tool that is not a file change: the agent asks for the person's ticked steps (answer = list of step numbers) and the result names the approved and skipped steps, so a declined or empty plan does nothing. Tasks, milestones and status stay ordinary `.board.md` / `.md` files (prompt guidance only; no hidden store). Not built, by choice: a second review UI inside the chat (the work surface keeps the Review sheet, #18; the chat has Undo this step), Ask AI on the chat agent (#20 stays the queue an outside assistant reads) and the in-app Work-mode helper; see `docs/explanation/chat-mode.md`.
@@ -44,15 +44,16 @@ Generated by `scripts/memory-sync.mjs` (workflow `memory-sync.yml`) when a pull 
 
 **Open pull requests**
 
-- #332 Board: align, distribute, tidy and layout tools; frames tools (`feat/board-align-tools`)
-- #331 Chat phase 2: project context, memory, cost meter, retry/skip, turn undo (#104) (`claude/chat-project-context`)
+- #348 feat(board): ER crow's-foot connector ends (`feat/board-crowsfoot`)
+- #342 Slides: insert screen recording, screenshot and 3D models (glTF) (#94) (`feat/slides-capture-3d`)
+- #338 Slides: live captions while presenting (#96) (`feat/slides-live-captions`)
 - #330 Build(deps-dev): Bump cross-spawn from 7.0.6 to 7.1.2 (`dependabot/npm_and_yarn/cross-spawn-7.1.2`)
 - #328 Build(deps): Bump minimatch from 11.0.9 to 11.0.10 (`dependabot/npm_and_yarn/minimatch-11.0.10`)
-- #156 Build(deps-dev): Bump mermaid from 12.3.0 to 12.4.0 (`dependabot/npm_and_yarn/mermaid-12.4.0`)
+- #156 Build(deps-dev): Bump mermaid from 12.3.0 to 12.4.1 (`dependabot/npm_and_yarn/mermaid-12.4.0`)
 - #155 Build(deps-dev): Bump lucide-static from 1.78.0 to 1.84.0 (`dependabot/npm_and_yarn/lucide-static-1.84.0`)
-- #154 Build(deps-dev): Bump electron from 45.4.1 to 45.5.0 in the build group (`dependabot/npm_and_yarn/build-4bc21d804c`)
+- #154 Build(deps-dev): Bump electron from 45.4.1 to 45.6.0 in the build group across 1 directory (`dependabot/npm_and_yarn/build-4bc21d804c`)
 - #153 Build(deps-dev): Bump docx from 9.16.0 to 9.16.2 (`dependabot/npm_and_yarn/docx-9.16.2`)
-- #152 Build(deps-dev): Bump the editor group with 23 updates (`dependabot/npm_and_yarn/editor-ffb5977c4c`)
+- #152 Build(deps-dev): Bump the editor group across 1 directory with 23 updates (`dependabot/npm_and_yarn/editor-ffb5977c4c`)
 - #151 Build(deps): Bump actions/setup-node from 5 to 7 (`dependabot/github_actions/actions/setup-node-7`)
 - #150 Build(deps): Bump actions/download-artifact from 4 to 8 (`dependabot/github_actions/actions/download-artifact-8`)
 - #149 Build(deps): Bump actions/cache from 4 to 6 (`dependabot/github_actions/actions/cache-6`)
@@ -64,12 +65,12 @@ Generated by `scripts/memory-sync.mjs` (workflow `memory-sync.yml`) when a pull 
 - #96 Slides: live captions while presenting
 - #97 Slides: export a deck as video, GIF or images
 - #102 Major update: Chat mode (AI chat bound to a folder, BYOK)
-- #104 Chat mode, phase 2: project context, memory, cost meter, turn undo
 - #105 Chat mode, phase 3: use an AI subscription where the provider allows it (needs a person)
 - #106 Chat mode, phase 4: project management and review inside the chat
 - #107 Board view upgrade: one graph, code and canvas in sync, everything through MCP
 - #109 Board upgrade V1: layout engines, classes and tags, comments and status, visual diff, walkthrough, more format
 - #110 Board upgrade V2: draw.io and Excalidraw, optional renderers, C4 views, published spec, git merge driver
+- #340 Slides: build targets miss template body placeholders and numbered lists in shapes
 
 **Open issues, milestone 1.9**
 

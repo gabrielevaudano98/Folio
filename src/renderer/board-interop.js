@@ -89,6 +89,8 @@ const DRAWIO_OUT = {
   delay: 'shape=delay', offpage: 'shape=offPageConnector', actor: 'shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top',
   lifeline: 'shape=umlLifeline', component: 'shape=component', table: 'shape=table', swimlane: 'swimlane;startSize=24',
   group: 'container=1;verticalAlign=top;dashed=1', frame: 'container=1;verticalAlign=top', package: 'shape=folder;container=1;verticalAlign=top',
+  task: 'rounded=1;arcSize=14', 'event-start': 'ellipse;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top', 'event-intermediate': 'ellipse;shape=doubleEllipse;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top',
+  'event-end': 'ellipse;aspect=fixed;strokeWidth=3;verticalLabelPosition=bottom;verticalAlign=top', gateway: 'rhombus;verticalLabelPosition=bottom;verticalAlign=top', 'gateway-parallel': 'rhombus;verticalLabelPosition=bottom;verticalAlign=top', 'gateway-inclusive': 'rhombus;verticalLabelPosition=bottom;verticalAlign=top',
 };
 const KINDS = new Set([...Object.keys(DRAWIO_OUT), 'class', 'interface', 'usecase', 'state', 'initial', 'final', 'activity', 'fork', 'server', 'queue', 'browser', 'mobile', 'connector']);
 /** an HTML label (html=1) as plain text: line breaks kept, tags dropped */

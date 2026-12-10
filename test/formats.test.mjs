@@ -1707,6 +1707,80 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
     ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
   }
+  {
+    // accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, with the shape id
+    const { boardIssues } = await import('../src/renderer/board-lint.js');
+    const lint = (code) => { const { doc, model } = loadBoard('# A\n\n```board\n' + code + '\n```\n'); return boardIssues(doc, model, { layout: false }).filter((i) => i.code.startsWith('low-contrast')).map((i) => [i.code, i.ids.join(' '), i.message]); };
+    assert.deepEqual(lint('a: rect "A"\nb: rect "B"\nc: text "C"\ng: group "G"\na -> b'), [], 'the themes pass on their own');
+    // both colours set: one finding, whatever the theme
+    assert.deepEqual(lint('a: rect "A" {color: #777777; fill: #888888}'), [['low-contrast-text', 'a', 'The label of a has a contrast of 1.2:1 (#777777 on #888888), below 4.5:1']]);
+    // a white fill keeps the theme's text: dark ink on white fails in the dark theme only
+    assert.deepEqual(lint('b: rect "B" {fill: #ffffff}').map((i) => i[2]), ['The label of b has a contrast of 1.2:1 (#e8e8e8 on #ffffff), below 4.5:1 in the dark theme']);
+    // 3:1 is enough from 24px; a 3:1 pair is reported at the default size
+    assert.deepEqual(lint('c: text "Big" {color: #949494; size: 24}'), []);
+    assert.deepEqual(lint('c: text "Small" {color: #949494}'), [['low-contrast-text', 'c', 'The label of c has a contrast of 3.0:1 (#949494 on #ffffff), below 4.5:1 in the light theme']]);
+    // a pale border on a white fill does not stand out on a white board; a pale connector neither
+    const pale = lint('d: rect "D" {stroke: #eeeeee; fill: #ffffff; color: #1c1c1c}\ne: rect "E"\nd -> e {stroke: #eeeeee}');
+    assert.deepEqual(pale.map((i) => [i[0], i[1]]), [['low-contrast-border', 'd'], ['low-contrast-connector', 'd e']]);
+    assert.match(pale[0][2], /in the light theme$/);
+    // a label inside a dark container is measured against the container's fill
+    assert.deepEqual(lint('g: group "G" {fill: #1c1c1c; color: #ffffff}\nt: text "T" in g').map((i) => [i[0], i[1]]), [['low-contrast-text', 't']]);
+    // labels where the canvas draws them: a server's below it, a lifeline's on its head, a start state's not at all
+    assert.deepEqual(lint('s: server "S" {fill: #000000}\nstart: initial {color: #eeeeee}'), []);
+    assert.deepEqual(lint('l: lifeline "L" {fill: #000000}').map((i) => [i[0], i[1]]), [['low-contrast-text', 'l']]);
+    // a group filled with a colour that cannot be measured: its label is skipped, not measured against the board
+    assert.deepEqual(lint('g: group "G" {fill: rgba(0,0,0,.5); color: #eeeeee}'), []);
+    // a frame's title is drawn at 12px bold whatever its size, in its header (the shape fill)
+    assert.deepEqual(lint('f: frame "F" {color: #949494; size: 30}').map((i) => [i[0], i[1], /below 4\.5:1 in the light theme$/.test(i[2])]), [['low-contrast-text', 'f', true]]);
+    // a note with member lines still has its title measured on its fill
+    assert.deepEqual(lint('n: note "N" {fill: #000000} [\n  first point\n]').map((i) => [i[0], i[1]]), [['low-contrast-text', 'n']]);
+    // opacity is blended in
+    assert.ok(lint('o: rect "O" {opacity: 0.3}').some((i) => i[0] === 'low-contrast-text' && i[1] === 'o'));
+    // a malformed style rule never stops the lint
+    { const { doc, model } = loadBoard('# A\n\n```board\na: rect "A" #x {fill: #888888; color: #777777}\n```\n'); model.rules = [{ match: 5, style: {} }]; assert.ok(boardIssues(doc, model, { layout: false }).some((i) => i.code === 'low-contrast-text')); }
+    ok('board accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, per theme, with the shape id');
+  }
+  {
+    // guides: one view line, read and written back as it is, changed by the guides op, merged per coordinate
+    const { normGuides } = await import('../src/renderer/board-doc.js');
+    const { rulerTicks, snapToGuides } = await import('../src/renderer/board-guides.js');
+    const g0 = '# G\n\n```board\na: rect "A"\nb: rect "B"\n```\n\n<!-- board-view\nlayout dagre 1 LR\nguides x 240 480 y 120\na @0,0\nb @300,0\n-->\n';
+    assert.equal(writeBoardDoc(parseBoardDoc(g0), boardModel(parseBoardDoc(g0))), g0, 'opening writes nothing');
+    assert.deepEqual(loadBoard(g0).model.guides, { x: [240, 480], y: [120] });
+    const g1 = edit(g0, [{ op: 'guides', y: [120, 300.4] }]);
+    assert.equal(g1, g0.replace('guides x 240 480 y 120', 'guides x 240 480 y 120 300'), 'one line changes; a side left out stays');
+    assert.equal(edit(g0, [{ op: 'guides', x: [], y: [] }]), g0.replace('guides x 240 480 y 120\n', ''), 'no guides, no line');
+    // a board without guides gets the line after its layout record; a board with only code gets a view section
+    const plain = g0.replace('guides x 240 480 y 120\n', '');
+    assert.equal(edit(plain, [{ op: 'guides', x: [40] }]), g0.replace('guides x 240 480 y 120', 'guides x 40'));
+    const code = '# C\n\n```board\na: rect "A"\n```\n';
+    assert.match(edit(code, [{ op: 'guides', y: [10] }]), /<!-- board-view\nguides y 10\n-->/);
+    // inline geometry moves to a view section, as with drawings
+    assert.match(edit('# I\n\n```board\na: rect "A" @10,10\n```\n', [{ op: 'guides', x: [5] }]), /```board\na: rect "A"\n```[\s\S]*<!-- board-view\nguides x 5\na @10,10\n-->/);
+    // undo brings the bytes back; bad values are refused
+    const d0 = parseBoardDoc(g0), r = applyOps(boardModel(d0), [{ op: 'guides', x: [1, 2] }]);
+    assert.equal(writeBoardDoc(d0, applyOps(r.model, r.inverse).model), g0);
+    assert.throws(() => applyOps(boardModel(d0), [{ op: 'guides', x: ['a'] }]), /guides x is a list of numbers/);
+    // two guides lines read as one; normGuides sorts, rounds and drops repeats
+    assert.deepEqual(loadBoard(g0.replace('a @0,0', 'guides x 10\na @0,0')).model.guides, { x: [10, 240, 480], y: [120] });
+    assert.deepEqual(normGuides({ x: [3, 1.6, 1, 3], y: [] }), { x: [1, 2, 3], y: [] }); assert.equal(normGuides({ x: [], y: [] }), null);
+    // a merge keeps a guide added on each side and drops one removed on one side
+    const mine = edit(g0, [{ op: 'guides', x: [240, 480, 600] }]), theirs = edit(g0, [{ op: 'guides', y: [50] }]);
+    const mg = mergeBoards(g0, mine, theirs);
+    assert.deepEqual(loadBoard(mg.text).model.guides, { x: [240, 480, 600], y: [50] });
+    // a shape may be named guides; a changed guides line keeps its comment; a new layout line goes before the guides
+    const named = '# N\n\n```board\nguides: rect "G"\n```\n';
+    const nw = edit(named, [{ op: 'guides', x: [30] }]); assert.deepEqual(loadBoard(nw).model.guides, { x: [30], y: [] }); assert.equal(loadBoard(nw).model.nodes[0].id, 'guides');
+    assert.match(edit(g0.replace('guides x 240 480 y 120', 'guides x 240 480 y 120  // grid'), [{ op: 'guides', x: [1] }]), /\nguides x 1 y 120 {2}\/\/ grid\n/);
+    assert.match(edit(code.replace('```\n', '```\n\n<!-- board-view\nguides x 5\n-->\n'), [{ op: 'layout', engine: 'grid' }]), /<!-- board-view\nlayout grid [^\n]*\nguides x 5\n/);
+    // rulers: major ticks at least 60px apart, labelled in board units; snapping takes the nearest edge or centre
+    const tk = rulerTicks({ x: 0, y: 0, k: 1 }, 'x', 300).filter((t) => t.major);
+    assert.deepEqual(tk.map((t) => t.value), [0, 100, 200, 300]);
+    assert.deepEqual(rulerTicks({ x: 50, y: 0, k: 0.5 }, 'x', 200).filter((t) => t.major).map((t) => [t.value, t.px]), [[0, 50], [200, 150]]);
+    assert.deepEqual(snapToGuides({ x: 236, y: 0, w: 100, h: 40 }, { x: [240], y: [25] }, 6), { dx: 4, dy: 5, x: 240, y: 25 });
+    assert.deepEqual(snapToGuides({ x: 100, y: 0, w: 100, h: 40 }, { x: [240] }, 6), { dx: 0, dy: 0, x: null, y: null });
+    ok('board guides: one view line that opens unchanged, a guides op that rewrites only it (undo, inline boards, new sections), merged per coordinate; ruler ticks and snapping');
+  }
   // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
   {
     const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');
@@ -1873,7 +1947,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
     const { ENGINES } = await import('../src/renderer/board-layout.js');
-    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'tree', 'radial', 'circle', 'grid']);
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'radial', 'mindmap', 'circle', 'grid']);
     // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
     let code = '```board\n', view = '<!-- board-view\n';
     for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }
@@ -1905,7 +1979,119 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const R = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'radial' }])).model.nodes.map((n) => [n.id, n]));
     const rc = [R.r.x + 60, R.r.y + 30], d1 = Math.hypot(R.b1.x + 60 - rc[0], R.b1.y + 30 - rc[1]), d2 = Math.hypot(R.c1.x + 60 - rc[0], R.c1.y + 30 - rc[1]);
     assert.ok(d2 > d1 && d1 > 50, JSON.stringify([d1, d2]));
-    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /Unknown layout "elk"/);
+    assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'nope' }]), /Unknown layout "nope"/);
+    // ELK: refused until loaded; then layered like dagre, recorded with its pinned version, containers sized around
+    // their shapes, and the record round-trips
+    {
+      const { loadEngine, loadEnginesFor, ELK_VERSION } = await import('../src/renderer/board-layout.js');
+      const overlap = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      assert.throws(() => edit(tsrc, [{ op: 'layout', engine: 'elk' }]), /elk layout is not loaded yet/);
+      await loadEnginesFor([{ op: 'layout', engine: 'elk' }, { op: 'add', id: 'q' }]); await loadEngine('elk');
+      assert.equal(ELK_VERSION, JSON.parse(fs.readFileSync('node_modules/elkjs/package.json', 'utf8')).version, 'the recorded version is the bundled one');
+      const el = edit(tsrc, [{ op: 'layout', engine: 'elk', dir: 'TB' }]);
+      assert.match(el, /\nlayout elk 0\.12\.2 TB\n/);
+      const E = Object.fromEntries(loadBoard(el).model.nodes.map((n) => [n.id, n]));
+      assert.ok(E.r.y < E.b1.y && E.b1.y === E.b2.y && E.c1.y > E.b1.y && !overlap(Object.values(E)), JSON.stringify(E));
+      assert.equal(edit(el, []), el, 'a board laid out by ELK opens and writes back unchanged');
+      const lr = Object.fromEntries(loadBoard(edit(tsrc, [{ op: 'layout', engine: 'elk' }])).model.nodes.map((n) => [n.id, n]));
+      assert.ok(lr.r.x < lr.b1.x && lr.b1.x < lr.c1.x, 'the board direction (LR) is the default');
+      const nest = loadBoard(edit('```board\ng: group "G"\nx: rect in g\ny: rect in g\nz: rect\nx -> y\ny -> z\nz -> g\n```\n', [{ op: 'layout', engine: 'elk' }])).model.nodes;
+      const g = nest.find((n) => n.id === 'g');
+      for (const id of ['x', 'y']) { const n = nest.find((q) => q.id === id); assert.ok(n.x >= g.x && n.y >= g.y + 30 && n.x + n.w <= g.x + g.w && n.y + n.h <= g.y + g.h, id); }
+      assert.ok(!overlap(nest.filter((n) => n.id !== 'g')), 'nothing overlaps');
+      // an empty container is laid out with its connectors (dagre puts it in a row below)
+      const em = Object.fromEntries(loadBoard(edit('```board\na: rect\nb: rect\ne: group "E"\na -> e\ne -> b\n```\n', [{ op: 'layout', engine: 'elk' }])).model.nodes.map((n) => [n.id, n]));
+      assert.ok(em.a.x < em.e.x && em.e.x < em.b.x, 'ELK ranks an empty container between its connectors: ' + JSON.stringify(em));
+      // a locked shape stays where it is under ELK too
+      const lk = edit('```board\na: rect\nb: rect\na -> b\n```\n\n<!-- board-view\na @500,500 locked\n-->\n', [{ op: 'layout', engine: 'elk' }]);
+      assert.match(lk, /\na @500,500 locked\n/);
+    }
+    // mind map: the root in the middle, branches on both sides growing outwards, nothing overlapping; an outline (a
+    // Markdown list or a Mermaid mindmap) imports as one, merges by id, and exports back to the same list
+    {
+      const { parseOutline, boardToOutline, isOutline } = await import('../src/renderer/board-data.js');
+      const { detectDiagram, boardFromImport } = await import('../src/renderer/board-formats.js');
+      const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
+      const ov = (ns) => ns.some((a, i) => ns.some((b, j) => j > i && a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h));
+      const list = '- Trip\n  - Plan\n    - Book flights\n    - Book hotel\n  - Pack\n    - Clothes\n  - Budget\n  - Visit\n    - Museum\n';
+      assert.ok(isOutline(list) && detectDiagram(list) === 'outline' && detectDiagram('mindmap\n  root((A))\n    B\n') === 'outline');
+      assert.ok(!isOutline('- one\n- two\n') && !isOutline('Some prose\n  - and a list\n') && detectDiagram('- a\n- b\n') === null && !isOutline('%% note\n- a\n  - b\n') && isOutline('%% c\nmindmap\n  A\n'), 'a flat list, prose or a %% line outside a mindmap is not an outline');
+      const imp = boardFromImport(parseOutline(list), { title: 'Trip' });
+      assert.match(imp.text, /\nlayout mindmap 1 LR\n/);
+      assert.match(imp.text, /\nTrip -> Plan\n/); assert.match(imp.text, /\nPlan -> Book_flights\n/);
+      const M = Object.fromEntries(loadBoard(imp.text).model.nodes.map((n) => [n.id, n]));
+      const cx = (n) => n.x + n.w / 2;
+      const sides = ['Plan', 'Pack', 'Budget', 'Visit'].map((id) => Math.sign(cx(M[id]) - cx(M.Trip)));
+      assert.ok(sides.includes(1) && sides.includes(-1), 'branches on both sides: ' + sides);
+      assert.ok(Math.sign(cx(M.Book_flights) - cx(M.Trip)) === Math.sign(cx(M.Plan) - cx(M.Trip)) && Math.abs(cx(M.Book_flights) - cx(M.Trip)) > Math.abs(cx(M.Plan) - cx(M.Trip)), 'a branch grows outwards');
+      assert.ok(Math.abs(cx(M.Museum) - cx(M.Trip)) > Math.abs(cx(M.Visit) - cx(M.Trip)));
+      assert.ok(!ov(Object.values(M)), 'nothing overlaps');
+      assert.equal(boardToOutline(loadBoard(imp.text).model).text, list, 'out and back gives the same outline');
+      // re-import with a new item merges by id: nothing doubles, a moved item gets its new parent arrow
+      const doc0 = parseBoardDoc(imp.text), m0 = boardModel(doc0);
+      const re = writeBoardDoc(doc0, applyOps(m0, mergeOpsFromMermaid(m0, parseOutline(list.replace('  - Budget\n', '  - Budget\n    - Book hotel\n').replace('    - Book hotel\n  - Pack', '  - Pack') + '  - Insurance\n'))).model);
+      const R2 = loadBoard(re).model;
+      assert.equal(R2.nodes.length, 10); assert.equal(R2.nodes.filter((n) => n.id === 'Book_hotel').length, 1);
+      assert.ok(R2.edges.some((e) => e.from === 'Budget' && e.to === 'Book_hotel') && !R2.edges.some((e) => e.from === 'Plan' && e.to === 'Book_hotel'), 'the moved item has its new parent arrow only');
+      // Mermaid mindmap: wrappers and ids, icons reported; plain lists keep f(x) as a label; tabs and numbered items
+      const mm = parseOutline('%% a comment\nmindmap\n  %% another\n  root((Mind map))\n    a[Origins]\n      ::icon(fa fa-book)\n      Long history\n    (Research)\n');
+      assert.deepEqual(mm.nodes.map((n) => [n.id, n.label, n.treeParent ?? null]), [['root', 'Mind map', null], ['a', 'Origins', 'root'], ['Long_history', 'Long history', 'a'], ['Research', 'Research', 'root']]);
+      assert.equal(mm.report[0].reason, 'icons are not carried over');
+      assert.deepEqual(parseOutline('1. f(x)\n\t2. g\n\t- [ ] task :::x\n').nodes.map((n) => [n.label, n.treeParent ?? null]), [['f(x)', null], ['g', 'n_f_x_'], ['[ ] task :::x', 'n_f_x_']]);
+      assert.deepEqual(parseOutline('- a\n  - a\n  - a\n- a_2\n').nodes.map((n) => n.id), ['a', 'a_2', 'a_3', 'a_2_2'], 'repeated labels get _2, _3 and never collide');
+      // a root of the outline leaves an arrow the board has into it
+      const rb = '```board\nx: rect\nGoal: rect\nx -> Goal\n```\n', rd = parseBoardDoc(rb), rm = boardModel(rd);
+      assert.match(writeBoardDoc(rd, applyOps(rm, mergeOpsFromMermaid(rm, parseOutline('- Goal\n  - Sub\n'))).model), /\nx -> Goal\n/);
+      // the export: cross links and labels on connectors are reported, line breaks joined
+      const ex = boardToOutline(loadBoard('```board\na: rect "A"\nb: rect "B\\nline"\nc: rect\na -> b "go"\nb -> c\nc -> a\na --> c\n```\n').model);
+      assert.equal(ex.text, '- A\n  - B line\n    - c\n');
+      assert.deepEqual(ex.warnings, ['1 connector outside the tree is not carried over', '1 connector other than a plain arrow (->) is not carried over', 'connector labels are not carried over', 'labels with line breaks are written on one line']);
+    }
+    // legend: one entry per look, named by a shared tag (a rule's), else the kind; connectors by style, named by a
+    // shared label, else the arrow; text and containers left out; one look alone gives no legend; nothing is written
+    {
+      const { boardLegend } = await import('../src/renderer/board-legend.js');
+      const lsrc = '```board\ng: group "G"\nt: text "note"\napi: rect "API" #svc\ndb: cylinder "DB" #store\nq: cylinder "Q" #store\nweb: rect "Web" #svc\nx: rect "X"\napi -> db "reads"\nweb -> q "reads"\napi --> x\n```\n\n<!-- board-view\n#svc {fill: #dbeafe}\nx {fill: #fee2e2}\n-->\n';
+      const L = boardLegend(loadBoard(lsrc).model);
+      assert.deepEqual(L.shapes.map((s) => [s.label, s.shape, s.fill, s.count]), [['#svc', 'rect', '#dbeafe', 2], ['#store', 'cylinder', null, 2], ['rect', 'rect', '#fee2e2', 1]], JSON.stringify(L.shapes));
+      assert.deepEqual(L.connectors.map((c) => [c.label, c.line, c.count]), [['reads', 'solid', 2], ['-->', 'dashed', 1]], JSON.stringify(L.connectors));
+      assert.deepEqual(boardLegend(loadBoard('```board\na: rect\nb: rect\n```\n').model), { shapes: [], connectors: [] }, 'one look: no legend');
+      const er = boardLegend(loadBoard('```board\na: rect\nb: rect\nc: rect\na -> b #async\nb -> c\n```\n\n<!-- board-view\n#async {line: dashed}\n-->\n').model).connectors;
+      assert.deepEqual(er.map((c) => [c.label, c.line]), [['#async', 'dashed'], ['->', 'solid']], 'a rule by tag that dashes connectors is its own look: ' + JSON.stringify(er));
+      assert.equal(edit(lsrc, []), lsrc, 'the legend is derived: opening the board writes nothing');
+    }
+    // BPMN: task, events and gateways are kinds of their own, in the library, drawn with their markers, labelled below
+    // the small ones, round-tripping through the file and through draw.io
+    {
+      const { SHAPES, LIBRARY, shapeSvg, labelBox, defaultSize } = await import('../src/renderer/board-core.js');
+      const { boardToDrawio, readDrawio } = await import('../src/renderer/board-interop.js');
+      const kinds = ['task', 'event-start', 'event-intermediate', 'event-end', 'gateway', 'gateway-parallel', 'gateway-inclusive'];
+      assert.ok(kinds.every((k) => SHAPES.includes(k)) && LIBRARY.find(([s]) => s === 'BPMN')[1].map(([k]) => k).join() === [...kinds, 'document', 'cylinder', 'note', 'swimlane'].join());
+      const svg = (k) => { const [w, h] = defaultSize(k); return shapeSvg({ shape: k, w, h, style: {}, body: [] }); };
+      assert.equal((svg('event-intermediate').match(/<circle/g) || []).length, 2); assert.match(svg('event-end'), /stroke-width:3\.5/);
+      assert.match(svg('gateway'), /M\S+ L\S+ M/); assert.match(svg('gateway-parallel'), / V\S+ M\S+ H/); assert.match(svg('gateway-inclusive'), /<circle/);
+      for (const k of kinds.slice(1)) assert.ok(labelBox({ shape: k, w: 40, h: 40, body: [] }).y >= 40, `${k}: label below`);
+      assert.equal(LIBRARY.find(([s]) => s === 'Containers')[1].find(([k]) => k === 'swimlane')[1], 'Swimlane');
+      // the BPMN names are translated: each carries a key that both locales have
+      const en = (await import('../src/renderer/locales/en.js')).default, it = (await import('../src/renderer/locales/it.js')).default;
+      for (const [, , key] of LIBRARY.find(([s]) => s === 'BPMN')[1]) if (key) assert.ok(en[key] && it[key], key);
+      // an event's ports are on its circle, also in a box wider than tall
+      const { ports } = await import('../src/renderer/board-core.js');
+      assert.deepEqual(ports({ shape: 'event-start', x: 0, y: 0, w: 120, h: 40 }).right, [80, 20]);
+      // a label below is checked against the canvas, not the shape's own fill, and does not count as overflowing
+      const { boardIssues } = await import('../src/renderer/board-lint.js');
+      const ld = parseBoardDoc('```board\ne: event-end "A rather long caption under it"\nf: rect\ne -> f\n```\n\n<!-- board-view\ne {fill: #111111}\n-->\n');
+      const codes = boardIssues(ld, boardModel(ld)).filter((x) => (x.ids || [x.id]).includes('e')).map((x) => x.code);
+      assert.ok(!codes.includes('low-contrast-text') && !codes.includes('label-overflow'), JSON.stringify(codes));
+      // an export reserves room for a label below at its size
+      const vh = (size) => Number(/viewBox="[-\d.]+ [-\d.]+ [\d.]+ ([\d.]+)"/.exec(renderBoardSvg(loadBoard(`\`\`\`board\ne: event-end "Done here"\n\`\`\`\n\n<!-- board-view\ne @0,0 {size: ${size}}\n-->\n`).model))[1]);
+      assert.ok(vh(80) >= vh(13) + 80, `a big caption below fits the export: ${vh(13)} → ${vh(80)}`);
+      const bsrc = '```board\ns: event-start "Order in"\nt: task "Check stock"\ng: gateway "In stock?"\np: gateway-parallel\no: gateway-inclusive "Any"\ni: event-intermediate "Wait"\ne: event-end "Done"\ns -> t\nt -> g\ng -> p "yes"\np -> o\no -> i\ni -> e\n```\n';
+      assert.equal(edit(bsrc, []), bsrc, 'BPMN kinds parse and write back unchanged');
+      const bm = loadBoard(edit(bsrc, [{ op: 'layout' }])).model;
+      const back = await readDrawio(boardToDrawio(bm).text);
+      assert.deepEqual(back.nodes.map((n) => n.shape).sort(), ['event-end', 'event-intermediate', 'event-start', 'gateway', 'gateway-inclusive', 'gateway-parallel', 'task'], 'draw.io out and back keeps the BPMN kinds');
+    }
     // a group moves with what is in it under another engine
     const grp = loadBoard(edit('```board\ng: group\nx: rect in g\ny: rect in g\nz: rect\ng -> z\n```\n', [{ op: 'layout', engine: 'circle' }])).model.nodes;
     const gg = grp.find((n) => n.id === 'g');
