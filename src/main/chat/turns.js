@@ -132,7 +132,8 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
       try { await io.put(p, next.after, cur); }
       catch (e) {
         const now = await read(p).catch(() => undefined);
-        if (now == null || sha(now) !== x.pend.to) { // the note was not replaced: put the old baseline back
+        if (now === undefined) throw new Error(`${e.message} The note could not be read back, so this step keeps its pending mark until Folio can check it.`); // unknown: never guess that the write did not happen
+        if (now === null || sha(now) !== x.pend.to) { // the note was not replaced: put the old baseline back
           if (old.base === undefined) delete x.base; else x.base = old.base; delete x.pend;
           try { await save(convId, j, pin); } catch (re) { throw new Error(`${e.message} The record of this step could not be put back either (${re.message}); Folio will sort it out the next time it is read.`); }
           if (e?.code === 'CHANGED_ON_DISK' || /CHANGED_ON_DISK/.test(e?.message || '')) return { stale: true };

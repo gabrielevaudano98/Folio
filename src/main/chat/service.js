@@ -44,7 +44,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const meter = (c) => ({ total: c?.usage || null, cost: costBy(c?.usageBy, settings.chat.prices) }); // priced per model; null when any model used has no price // total: tokens used by the whole chat; cost: only with a price the person entered
   const isDir = async (p) => { try { return (await fs.stat(notes.resolve(p))).isDirectory(); } catch { return false; } };
   const exists = async (p) => { try { notes.resolve(p); return !!(await notes.read(p).then(() => true, () => false)); } catch { return false; } };
-  const turns = createTurnLog({ dir: () => store.folder(), read: readOrNull, isDir });
+  const readOrMissing = async (p) => { let abs; try { abs = notes.resolve(p); } catch { return null; } try { return await notes.read(p); } catch (e) { if (await fs.access(abs).then(() => false, (er) => er?.code === 'ENOENT')) return null; throw e; } }; // the undo record must tell a missing note from one it could not read
+  const turns = createTurnLog({ dir: () => store.folder(), read: readOrMissing, isDir });
 
   /** every note a write step may change: its own paths, the notes that link to a note being moved, the memory note */
   async function touched(name, args) {

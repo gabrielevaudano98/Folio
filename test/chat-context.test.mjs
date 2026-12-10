@@ -202,6 +202,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     { const sv = path.join(root, '.folio/chat/undo'); await fs.chmod(sv, 0o500).catch(() => {}); const ro = process.platform !== 'win32' && process.getuid?.() !== 0;
       if (ro) { let called = false; await assert.rejects(log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { called = true; } }), /EACCES|EPERM|permission/i); assert.equal(called, false, 'the note is not written when the record cannot be saved'); assert.equal(await read('made.md'), 'y'); }
       await fs.chmod(sv, 0o700).catch(() => {}); }
+    assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw Object.assign(new Error('CHANGED_ON_DISK: x'), { code: 'CHANGED_ON_DISK' }); } }), { stale: true }, 'a note changed during the write is reported as changed, not overwritten'); assert.equal((await log.review(id, 20)).files[0].path, 'made.md', 'and the change can still be settled');
     { let seen; // a separate call whose check passes: the write carries the text the review was computed from
       const put = async (p, t, was) => { seen = was; await w(p, t); };
       const ok = await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put, check() {} }); assert.equal(seen, 'y'); assert.equal(ok.done, true); assert.equal(await read('made.md'), 'x');
@@ -216,7 +217,6 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
       e7.pend = { to: 'f'.repeat(64), base: e7.base ?? null }; e7.base = 'garbage'; await fs.writeFile(jf, JSON.stringify(jj));
       assert.equal((await log.review(id, 30)).files[0].before, before.before, 'a pending mark the note does not match is reconciled to the old baseline');
       await log.forget(id, 30); await w('c.md', 'C0'); }
-    assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw Object.assign(new Error('CHANGED_ON_DISK: x'), { code: 'CHANGED_ON_DISK' }); } }), { stale: true }, 'a note changed during the write is reported as changed, not overwritten');
     await log.forget(id, 20);
   }
   { // the conditional write behind Reject: notes.write (behind write_note) replaces the note only while it still holds the expected text
