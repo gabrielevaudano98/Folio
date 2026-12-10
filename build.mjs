@@ -9,6 +9,8 @@ fs.copyFileSync('build/icon.png', 'dist/tray.png'); // the tray icon of Keep run
 fs.copyFileSync('src/renderer/meeting-worklet.js', 'dist/renderer/meeting-worklet.js');
 fs.copyFileSync('src/renderer/meeting-widget.html', 'dist/renderer/meeting-widget.html'); // the floating meeting controller's page
 fs.copyFileSync('src/main/meeting/widget-preload.cjs', 'dist/widget-preload.cjs');
+fs.copyFileSync('src/renderer/capture-picker.html', 'dist/renderer/capture-picker.html'); // the capture picker's page (a window of its own, owned by main)
+fs.copyFileSync('src/main/capture-picker-preload.cjs', 'dist/capture-picker-preload.cjs');
 fs.copyFileSync('src/renderer/video-render.html', 'dist/renderer/video-render.html'); // the hidden window that draws and encodes a deck as video
 fs.copyFileSync('src/main/video-preload.cjs', 'dist/video-preload.cjs');
 fs.copyFileSync('node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm', 'dist/quickjs.wasm'); // Folio Sheets' script sandbox
@@ -28,5 +30,7 @@ await Promise.all([
   esbuild.build({ ...common, entryPoints: { 'video-render': 'src/renderer/video-render.js' }, outdir: 'dist/renderer', platform: 'browser', format: 'iife', target: 'chrome130' }), // read only by the video export's window, never by the app
   esbuild.build({ ...common, entryPoints: { 'meeting-widget': 'src/renderer/meeting-widget.js' }, outdir: 'dist/renderer', platform: 'browser', format: 'iife', target: 'chrome130' }),
   esbuild.build({ ...common, entryPoints: { 'meeting-widget': 'src/renderer/meeting-widget.css' }, outdir: 'dist/renderer', legalComments: 'inline' }),
+  esbuild.build({ ...common, entryPoints: { 'capture-picker': 'src/renderer/capture-picker.js' }, outdir: 'dist/renderer', platform: 'browser', format: 'iife', target: 'chrome130' }),
+  esbuild.build({ ...common, entryPoints: { 'capture-picker': 'src/renderer/capture-picker.css' }, outdir: 'dist/renderer', legalComments: 'inline' }),
   esbuild.build({ ...common, entryPoints: { app: 'src/renderer/styles.css' }, outdir: 'dist/renderer', loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' }, assetNames: 'fonts/[name]-[hash]', legalComments: 'inline' }),
 ]);

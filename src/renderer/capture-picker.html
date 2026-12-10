@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en" data-mode="light">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:">
+  <title>Folio</title>
+  <link rel="stylesheet" href="./capture-picker.css">
+</head>
+<body>
+  <main class="cp" aria-labelledby="cap-title">
+    <header class="cp-head"><h1 id="cap-title"></h1><p id="cap-sub"></p></header>
+    <div class="cp-body">
+      <div class="cap-note" role="status" hidden></div>
+      <div class="cap-opts">
+        <label class="cap-opt"><input type="checkbox" data-hide> <span id="cap-hide-label"></span></label>
+        <label class="cap-opt" data-mic-row hidden><input type="checkbox" data-mic> <span id="cap-mic-label"></span></label>
+        <button class="btn" type="button" data-refresh></button>
+      </div>
+      <div class="cap-groups" data-groups></div>
+    </div>
+    <footer class="cp-foot"><button class="btn" type="button" data-cancel></button><button class="btn btn-primary" type="button" data-go disabled></button></footer>
+  </main>
+  <script src="./capture-picker.js"></script>
+</body>
+</html>

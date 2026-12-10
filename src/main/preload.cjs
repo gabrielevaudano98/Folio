@@ -51,6 +51,8 @@ contextBridge.exposeInMainWorld('folio', {
   absUrl: (p) => call('fs:abs-url', p),
   pickImage: (note) => call('fs:pick-image', note),
   pickMedia: (note, kind) => call('fs:pick-media', note, kind),
+  pickModel: (note) => call('fs:pick-model', note),
+  capture: { pick: (mode, note) => call('capture:pick', mode, note), disarm: () => call('capture:disarm') }, // the picker is main's: no list of sources, no stills
   assetsSync: (note, before, after) => call('assets:sync', note, before, after),
   propTypes: () => call('props:types'),
   setPropType: (key, type) => call('props:set-type', key, type),

@@ -46,7 +46,7 @@ function ipc() {
     const g = line.match(/^\s{2}([a-zA-Z]+): \{\s*$/); if (g) { group = g[1]; continue; }
     if (/^\s{2}\},?\s*$/.test(line)) { group = ''; continue; }
     const kindOf = (fn) => (fn === 'on' ? 'event' : fn === 'send' ? 'message' : 'request');
-    const inline = line.match(/^\s{2}([a-zA-Z]+): \{(.+)\},?\s*$/); // a namespace on one line: qa: { start: …, poll: … }
+    const inline = line.match(/^\s{2}([a-zA-Z]+): \{(.+)\},?\s*(?:\/\/.*)?$/); // a namespace on one line: qa: { start: …, poll: … } (a trailing comment is allowed)
     if (inline) {
       for (const m of inline[2].matchAll(/([a-zA-Z]+): (?:\([^)]*\) => )?(call|send|on)\('([a-z0-9:-]+)'/g)) api.push({ name: `${inline[1]}.${m[1]}`, channel: m[3], kind: kindOf(m[2]) });
       continue;

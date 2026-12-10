@@ -110,6 +110,8 @@ function surfaceCtx(type) {
     exportVideoCancel: () => folio.exportVideoCancel(),
     onVideoProgress: (fn) => folio.onExportVideoProgress(fn),
     saveAsset: (name, bytes) => folio.saveImage(S.active, name, bytes),
+    saveAssetFor: (note, name, bytes, ws) => (ws && ws !== S.workspace ? Promise.reject(new Error(tr('capture.workspace-changed'))) : folio.saveImage(note, name, bytes)), // a folder switched meanwhile would put the file in another folder's note
+    workspace: () => S.workspace,
     qa: folio.qa,
     saveBinary: (ext, bytes) => folio.exportBinary(S.active, ext, bytes),
     isDark: () => S.dark,
@@ -121,6 +123,8 @@ function surfaceCtx(type) {
     userName: () => folio.userName(),
     pickImage: () => folio.pickImage(S.active),
     pickMedia: (kind) => folio.pickMedia(S.active, kind),
+    pickModel: () => folio.pickModel(S.active),
+    capture: folio.capture, notePath: () => S.active,
     createDoc: createDocHere,
     openFile: (p) => openFile(p),
   };
@@ -3562,7 +3566,7 @@ function bindIpc() {
     if (ws !== S.workspace) { S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; renderTabs(); await loadWorkspace(ws); }
     if (file) { await refreshTree(); openFile(file); }
   });
-  folio.onBeforeClose(async () => { if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
+  folio.onBeforeClose(async () => { try { await globalThis.folioRecording?.finish(); } catch { return folio.closeCancel?.(); } /* the recording could not be saved: the window stays open (its error is shown); closing again goes on */ if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
 }
 
 window.__folioErrors = [];

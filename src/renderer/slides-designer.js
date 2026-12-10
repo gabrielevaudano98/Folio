@@ -14,7 +14,7 @@ export function analyse(chunk) {
   const images = [...body.matchAll(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)(?!\{)/g)].map((m) => ({ alt: m[1].replace(/^bg\b[^\]]*/i, '').trim(), src: m[2] }));
   const quote = lines.filter((l) => /^\s*>\s?/.test(l)).map((l) => l.replace(/^\s*>\s?/, '')).join(' ').trim();
   const prose = lines.filter((l) => l.trim() && !/^\s*(#|[-*+]\s|\d+[.)]\s|>|!\[|:::|```|\|)/.test(l)).map((l) => l.trim());
-  const placed = /^\s*:::\s*(box|shape|line|icon|media|path|smartart)\b/m.test(body);
+  const placed = /^\s*:::\s*(box|shape|line|icon|media|model|path|smartart)\b/m.test(body);
   return { comments, title, items, images, quote, prose, placed, body };
 }
 const list = (items, d = 0) => items.map((it) => `${'  '.repeat(d)}- ${it.text}\n${list(it.children, d + 1)}`).join('');

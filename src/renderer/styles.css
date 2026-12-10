@@ -2600,3 +2600,20 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .oc-page { font-size: var(--text-xs); color: var(--color-muted); }
 .oc-quote { font-size: var(--text-xs); color: var(--color-muted); padding-left: 8px; border-left: 2px solid var(--color-rule-strong); }
 .oc-meta, .oc-none { font-size: var(--text-xs); color: var(--color-muted); }
+
+/* ---------- slides: 3D model viewer, screen capture picker and recording bar ---------- */
+.slide .sl-model .sl-model-canvas { pointer-events: none; }
+.slide .sl-model.is-interactive .sl-model-canvas { pointer-events: auto; cursor: grab; }
+.slide .sl-model.is-interactive .sl-model-canvas:active { cursor: grabbing; }
+.slide .sl-model.is-live .sl-model-poster, .slide .sl-model.is-live .sl-model-ph { visibility: hidden; }
+.slide .sl-model.is-orbiting { outline: 2px solid var(--color-focus); outline-offset: 2px; overflow: visible; }
+.sl-model-bar { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: flex; gap: var(--space-2xs); font-size: var(--text-sm); }
+.sl-model:not(.is-orbiting) .sl-model-bar { opacity: 0; transition: opacity var(--dur-micro) var(--ease-out); }
+.sl-model:hover .sl-model-bar, .sl-model:focus-within .sl-model-bar { opacity: 1; }
+.sl-model-note { position: absolute; left: 8px; bottom: 8px; right: 8px; z-index: 2; padding: var(--space-2xs) var(--space-xs); border-radius: var(--radius-sm); background: var(--color-paper); color: var(--color-ink-2); border: 0.5px solid var(--color-rule); font-size: var(--text-xs); }
+@media (prefers-reduced-motion: reduce) { .sl-model:not(.is-orbiting) .sl-model-bar { transition: none; } }
+
+.cap-bar { position: fixed; left: 50%; bottom: var(--space-lg); transform: translateX(-50%); z-index: var(--z-toast); display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-md); border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-xl); background: var(--color-paper); box-shadow: var(--shadow-sheet); font-size: var(--text-sm); }
+.cap-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--color-ink); }
+.cap-time { font-variant-numeric: tabular-nums; color: var(--color-ink-2); min-width: 5ch; }
+@media (prefers-reduced-motion: no-preference) { .cap-dot { animation: cap-pulse 1.4s ease-in-out infinite; } @keyframes cap-pulse { 50% { opacity: 0.25; } } }

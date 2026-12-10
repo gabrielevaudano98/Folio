@@ -1,0 +1,49 @@
+/* Folio — the capture picker window (owned by the main process). Tokens only (tokens.css), grey palette, like the rest of the app. */
+@import "./tokens.css";
+
+[hidden] { display: none !important; }
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font-family: var(--font-sans); font-size: var(--text-sm); color: var(--color-ink); background: var(--color-paper); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+button { cursor: default; }
+:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+
+.cp { height: 100%; display: flex; flex-direction: column; }
+.cp-head { padding: var(--space-lg) var(--space-lg) var(--space-md); }
+.cp-head h1 { margin: 0; font-family: var(--font-display); font-size: var(--text-2xl); font-weight: var(--weight-bold); letter-spacing: -0.02em; line-height: 1.15; }
+.cp-head p { margin: var(--space-2xs) 0 0; color: var(--color-ink-2); font-size: var(--text-ui); line-height: 1.5; }
+.cp-body { flex: 1; min-height: 0; padding: 0 var(--space-lg) var(--space-lg); overflow: auto; }
+.cp-foot { display: flex; justify-content: flex-end; gap: var(--space-xs); padding: var(--space-sm) var(--space-lg); border-top: 0.5px solid var(--color-rule); background: var(--color-paper-2); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs);
+  height: var(--control-h); padding: 0 var(--space-sm); border-radius: var(--radius-sm);
+  border: 0.5px solid var(--color-rule-strong); background: var(--color-paper);
+  font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-ink);
+  box-shadow: var(--shadow-control); white-space: nowrap;
+  transition: background-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out);
+}
+.btn:hover { background: var(--color-paper-2); }
+.btn:active { transform: translateY(1px); background: var(--color-paper-3); }
+.btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.btn-primary { background: var(--color-accent); color: var(--color-accent-ink); border-color: transparent; }
+.btn-primary:hover { background: color-mix(in oklch, var(--color-accent) 90%, var(--color-ink)); }
+.btn-primary:active { background: color-mix(in oklch, var(--color-accent) 82%, var(--color-ink)); }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+
+.cap-note { margin-bottom: var(--space-sm); padding: var(--space-xs) var(--space-sm); border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); }
+.cap-note[hidden] { display: none; }
+.cap-opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-md); margin-bottom: var(--space-md); }
+.cap-opts .btn { margin-left: auto; }
+.cap-opt { display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-sm); }
+.cap-group h3 { margin: var(--space-sm) 0 var(--space-2xs); font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--color-ink-2); }
+.cap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: var(--space-xs); }
+.cap-tile { display: flex; flex-direction: column; gap: var(--space-2xs); padding: var(--space-2xs); border: 0.5px solid var(--color-rule); border-radius: var(--radius-md); background: var(--color-paper); color: var(--color-ink); font: inherit; text-align: start; cursor: pointer; min-width: 0; }
+.cap-tile:hover { background: var(--color-hover); }
+.cap-tile[aria-checked="true"] { border-color: var(--color-ink); box-shadow: inset 0 0 0 1px var(--color-ink); background: var(--color-select); }
+.cap-tile:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.cap-thumb { display: grid; place-items: center; aspect-ratio: 16 / 10; background: var(--color-paper-3); border-radius: var(--radius-sm); overflow: hidden; }
+.cap-thumb img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cap-name { font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap-empty { color: var(--color-muted); font-size: var(--text-sm); }
