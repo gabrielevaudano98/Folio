@@ -1577,12 +1577,12 @@ export function mountSlides(host, ctx) {
     return (await resolvedBox(deck.shown.map((s) => renderSlide(deck, s)).join(''))).innerHTML;
   }
   /** slides as a detached element with charts, icons, live values and pictures resolved */
-  async function resolvedBox(html, at) { // at: the note whose folder relative pictures are read from (default: the open one)
+  async function resolvedBox(html, at) { // at: the note whose folder relative pictures are read from (default: the open one); charts and references read from it too
     const box = document.createElement('div');
     box.innerHTML = html;
-    await hydrateCharts(box, ctx.readNote);
+    await hydrateCharts(box, at == null ? ctx.readNote : (src) => ctx.readNote(src, at));
     if (box.querySelector('.sl-icon-svg')) { const { hydrateIcons } = await import('./slides-icons.js'); await hydrateIcons(box); }
-    if (ctx.refEnv) { const { hydrateRefs } = await import('./refs.js'); await hydrateRefs(box, ctx.refEnv()); }
+    if (ctx.refEnv) { const { hydrateRefs } = await import('./refs.js'); await hydrateRefs(box, ctx.refEnv(at)); }
     await Promise.all([...box.querySelectorAll('img')].map(async (img) => {
       const src = img.dataset.src || img.getAttribute('src') || '';
       try { img.src = await ctx.dataUrl(src, at); } catch { img.remove(); }
