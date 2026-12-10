@@ -106,9 +106,12 @@ function flushSettingsSync() {
   try { fss.mkdirSync(path.dirname(SETTINGS_FILE()), { recursive: true }); writeAtomicSync(SETTINGS_FILE(), JSON.stringify(settings, null, 2), { mode: 0o600 }); writeBridge(); }
   catch (e) { console.error('[folio] settings not saved:', e.message); }
 }
-function writeBridge() {
-  const b = { port: mcpServerPort, token: settings.token, workspace: settings.workspace, allowWrite: settings.allowWrite, pid: process.pid };
-  try { writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch {} // owner-only: it holds the token (an older, wider file is replaced with 0600)
+const bridgeText = () => JSON.stringify({ port: mcpServerPort, token: settings.token, workspace: settings.workspace, allowWrite: settings.allowWrite, pid: process.pid }, null, 2);
+/** every bridge write is synchronous, so the file always holds the state of the moment of the last call (no older
+ *  snapshot can land after a newer one). strict: throw if it could not be written, for a change the AI must see. */
+function writeBridge({ strict = false } = {}) {
+  try { writeAtomicSync(BRIDGE_FILE(), bridgeText(), { mode: 0o600 }); } // owner-only: it holds the token (an older, wider file is replaced with 0600)
+  catch (e) { if (strict) throw new Error(`The AI connection file could not be updated: ${e.message}`); }
 }
 
 const notes = createNotes(() => settings.workspace);
@@ -259,6 +262,7 @@ async function setWorkspace(dir) {
   pendingMissed = []; pendingReminderOpen = null; reminders.reset();
   await clearTrashed();
   settings.workspace = dir;
+  writeBridge(); // the stdio relay must never write into the folder just left, even before the batched settings save
   if (dir) settings.recent = [dir, ...settings.recent.filter((d) => d !== dir)].slice(0, 8);
   saveSettings();
   await watcher?.close();
@@ -310,7 +314,10 @@ h('settings:set', async (patch) => {
   if ('keepRunning' in patch || 'openAtLogin' in patch || 'language' in patch) background.apply(settings);
   if ('uiScale' in patch && liveWin()) win.webContents.setZoomFactor(uiScale());
   saveSettings();
-  if (patch.mcpEnabled !== undefined || patch.mcpPort !== before.mcpPort) await restartMcp();
+  // only a change of the AI connection itself restarts its server (a missing mcpPort is not a change: locking a page or
+  // any other setting used to restart it, dropping the AI's connection mid-call)
+  if ((patch.mcpEnabled !== undefined && patch.mcpEnabled !== before.mcpEnabled) || ('mcpPort' in patch && patch.mcpPort !== before.mcpPort)) await restartMcp();
+  else if ('allowWrite' in patch || 'workspace' in patch) writeBridge({ strict: true }); // turning AI edits off holds for the stdio relay before this returns, or the change reports an error
   return { ...settings, token: undefined };
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
