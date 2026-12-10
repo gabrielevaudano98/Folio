@@ -44,7 +44,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const meter = (c) => ({ total: c?.usage || null, cost: costBy(c?.usageBy, settings.chat.prices) }); // priced per model; null when any model used has no price // total: tokens used by the whole chat; cost: only with a price the person entered
   const isDir = async (p) => { try { return (await fs.stat(notes.resolve(p))).isDirectory(); } catch { return false; } };
   const exists = async (p) => { try { notes.resolve(p); return !!(await notes.read(p).then(() => true, () => false)); } catch { return false; } };
-  const turns = createTurnLog({ dir: () => store.folder(), read: readOrNull, isDir });
+  const readOrMissing = async (p) => { let abs; try { abs = notes.resolve(p); } catch { return null; } try { return await notes.read(p); } catch (e) { if (await fs.stat(abs).then((st) => st.isDirectory(), (er) => er?.code === 'ENOENT')) return null; throw e; } }; // a folder or a missing path is not a note (capture then takes its folder branch) // the undo record must tell a missing note from one it could not read
+  const turns = createTurnLog({ dir: () => store.folder(), read: readOrMissing, isDir });
 
   /** every note a write step may change: its own paths, the notes that link to a note being moved, the memory note */
   async function touched(name, args) {
@@ -210,6 +211,32 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
     run = { ctrl: new AbortController(), root: settings.workspace, provider: null, turn: null }; // no answer starts while notes are being put back
     try { const r = await undoTurns([index]); return { ...r, changes: await turns.counts(cur.id) }; } finally { run = null; }
+  });
+  /** the notes a step edited, to review change by change (see turns.review) */
+  h('chat:review', async (index) => {
+    if (!cur) throw new Error('There is no conversation open.');
+    if (!Number.isInteger(index)) throw new Error('Bad turn.');
+    return turns.review(cur.id, index);
+  });
+  /** accept or reject one change of a note the step edited: the same write path as Undo this step, one change at a time */
+  h('chat:review-settle', async (index, p, id, action, expect) => {
+    if (!cur) throw new Error('There is no conversation open.');
+    if (!Number.isInteger(index) || !Number.isInteger(id) || typeof p !== 'string' || !['accept', 'reject'].includes(action)) throw new Error('Bad change.');
+    if (!expect || typeof expect.old !== 'string' || typeof expect.new !== 'string') throw new Error('Bad change.');
+    if (run) throw new Error('Wait for the answer to finish, or stop it.');
+    if (action === 'reject' && !settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to reject a change.');
+    run = { ctrl: new AbortController(), root: settings.workspace, provider: null, turn: null }; // no answer starts while a change is written
+    const root = settings.workspace, conv = cur; // a change is settled only in the folder and conversation where the review began
+    const check = () => { if (settings.workspace !== root || cur !== conv) throw new Error('The folder or conversation changed, so nothing was settled.'); };
+    try {
+      const pin = turns.pin(); // inside the try: if it throws, the chat is released again
+      notes.resolve(p);
+      const r = await turns.settle(conv.id, index, p, id, action, { expect: { old: expect.old, new: expect.new } }, {
+        check,
+        put: async (rel, content, was) => { check(); return backend.call('write_note', { path: rel, content }, { client: CLIENT, expect: was }); }, // only if the note still holds the text the review was computed from
+      }, pin);
+      return { ...r, changes: await turns.counts(conv.id, pin) };
+    } finally { run = null; }
   });
   /** Retry (no text) or edit and resend (new text) from the person's message at `index`: the conversation is cut back to before it.
    *  Refused while a cut turn's changes are still in the notes: the person undoes them first, so nothing is applied twice. */

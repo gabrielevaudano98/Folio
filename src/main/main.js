@@ -917,7 +917,7 @@ const appBackend = {
     assertUnlocked(tool, args, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace }); // X3: a locked page takes no AI edit and is not moved
     logActivity({ client: ctx.client, tool: name, path: args.path || args.from || args.query || '' });
     return runTool(notes, name, args, {
-      history, client: ctx.client, isLocked: (rel) => isLockedPage(settings.lockedPages, settings.workspace, rel),
+      history, client: ctx.client, expect: ctx?.expect, isLocked: (rel) => isLockedPage(settings.lockedPages, settings.workspace, rel),
       onWrite: async (r) => {
         if (r.before != null) await keep(r.path, r.before, { reason: 'before-ai', force: true });
         const aiKept = (await keep(r.path, r.after, { by: ctx.client || 'AI', reason: 'ai', force: true })) !== false;
