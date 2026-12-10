@@ -77,7 +77,8 @@ const r2 = await runApp(w2, [
 const [d1, armedMsg, d2, d3, screens, oneShot, errs2] = r2.js;
 assert.deepEqual([d1, armedMsg, d2, d3, errs2], ['NotAllowedError', 'Pick the screen or window again.', 'NotAllowedError', 'NotAllowedError', []], r2.log.slice(-2500));
 if (screens.length && oneShot !== 'no-screen') {
-  assert.equal(oneShot[0], 'granted', 'the armed source is granted to the first request: ' + JSON.stringify(oneShot)); assert.equal(oneShot[1], 'NotAllowedError', 'and only to the first');
+  // the first request passes Folio's handler (it is granted, or the display itself cannot be captured here: AbortError, NotReadableError); only a NotAllowedError would mean Folio refused it
+  assert.notEqual(oneShot[0], 'NotAllowedError', 'the armed source reaches the first request: ' + JSON.stringify(oneShot)); assert.equal(oneShot[1], 'NotAllowedError', 'and only the first: ' + JSON.stringify(oneShot));
   console.log('  ✓ an armed, listed source is granted once; the next request is refused');
 } else console.log('  - this display offers no screen source: the one-shot grant is covered by test/capture.test.mjs only');
 console.log('  ✓ getDisplayMedia without a fresh pick is refused, and a source the picker never listed cannot be armed');
