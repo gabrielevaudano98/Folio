@@ -174,7 +174,7 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.deepEqual(bad.failed, [{ path: 'c.md', error: 'locked' }]); assert.equal(await read('c.md'), 'C1', 'turn 2 went back, turn 1 could not and stays listed'); assert.deepEqual(await log.counts(id), { 0: 1 });
   assert.deepEqual((await log.undo(id, [0], io)).restored, ['c.md']); assert.equal(await read('c.md'), 'C0');
 
-  // per-change review: reject one change, accept another; a stale or edited note is never settled; Undo this step goes back to the accepted text
+  // per-change review: reject one change, accept another; a stale or edited note is never settled; a note left with a pending change stays listed
   {
     await w('r.md', 'one\ntwo\nthree\nfour\nfive\n'); await w('made.md', 'x');
     const tr = log.begin(id, 20); await tr.capture(['r.md', 'made.md']); await w('r.md', 'ONE\ntwo\nthree\nFOUR\nfive\n'); await w('made.md', 'y'); await tr.commit();
@@ -190,6 +190,8 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     const rj = await log.settle(id, 20, 'r.md', 0, 'reject', { expect: { old: 'four\n', new: 'FOUR\n' } }, rio);
     assert.equal(rj.done, true); assert.deepEqual(puts, ['r.md']); assert.equal(await read('r.md'), 'ONE\ntwo\nthree\nfour\nfive\n', 'rejecting wrote the old line back and kept the accepted one');
     assert.deepEqual(await log.counts(id), { 20: 1 }, 'only the created-or-other note is left in the turn');
+    await w('big.md', 'b'); const tb = log.begin(id, 21); await tb.capture(['big.md']); await w('big.md', 'z'.repeat(1_000_001)); await tb.commit();
+    assert.deepEqual((await log.review(id, 21)).left, ['big.md'], 'a note the step grew past the size limit is not reviewable'); assert.deepEqual(await log.settle(id, 21, 'big.md', 0, 'reject', { expect: { old: 'b', new: 'z' } }, rio), { stale: true }); await log.forget(id, 21);
     await w('made.md', 'edited by hand'); assert.deepEqual((await log.review(id, 20)).files, [], 'a note edited since is not reviewable'); assert.deepEqual((await log.review(id, 20)).left, ['made.md']);
     assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, rio), { stale: true }, 'never settles over text the turn did not leave');
     await w('made.md', 'y'); await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw new Error('locked'); } }).then(() => assert.fail('a failed write must throw'), (e) => assert.match(e.message, /locked/));

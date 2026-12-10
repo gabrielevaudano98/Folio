@@ -5,7 +5,7 @@ Folio up. Detail lives in [STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) and t
 **Agents: update this file in the same PR whenever a decision or the status changes** (rule in [AGENTS.md](../AGENTS.md)).
 No secrets, tokens, emails or personal data here.
 
-*Hand-written parts last reviewed: 29 November 2026.*
+*Hand-written parts last reviewed: 10 December 2026.*
 
 ## What Folio is
 Electron desktop app (Windows, macOS, Linux build in CI) for Markdown documents: pages, slides, boards and sheets, all

@@ -64,23 +64,31 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!old) log.appendChild(d);
   };
   /* ---------- review, change by change (the same hunks and buttons as the review sheet on the work surface) ---------- */
+  let view = 0; // bumped whenever another conversation is drawn: an answer meant for the old one is dropped
   const reviews = new Map(); // turn index -> Map(path -> Map(hunk id -> hunk)): what each button was drawn for
   const hunkRows = (before, after, path, index) => {
     const { items, count } = splitHunks(before, after); const hunks = new Map(); let a = 1, b = 1, html = '';
     const lines = (t) => t.replace(/\r?\n$/, '').split(/\r?\n/);
     const row = (cls, n, sign, l) => `<div class="diff-line ${cls}"><span class="n">${n}</span><span class="s">${sign}</span><span class="t">${esc(l) || ' '}</span></div>`;
-    for (const it of items) {
-      if (it.type === 'same') { const n = lines(it.text).length; a += n; b += n; continue; }
+    const gap = '<div class="diff-gap">' + esc(tr('app.unchanged-lines-hidden')) + '</div>';
+    items.forEach((it, k) => {
+      if (it.type === 'same') { // two unchanged lines either side of a change; a longer run is shortened
+        const ls = lines(it.text), n = ls.length, head = items[k - 1]?.type === 'hunk', tail = items[k + 1]?.type === 'hunk';
+        const first = head ? 2 : 0, last = tail ? 2 : 0; // lines after the change above, lines before the change below
+        if (first + last >= n) ls.forEach((l, i) => (html += row('', a + i, '', l)));
+        else { ls.slice(0, first).forEach((l, i) => (html += row('', a + i, '', l))); html += gap; ls.slice(n - last).forEach((l, i) => (html += row('', a + n - last + i, '', l))); }
+        a += n; b += n; return;
+      }
       hunks.set(it.id, it); const del = it.old ? lines(it.old) : [], add = it.new ? lines(it.new) : [];
       const label = tr('app.hunk-label', { i: it.id + 1, n: count }), at = `data-turn="${index}" data-path="${esc(path)}" data-hunk="${it.id}"`;
       html += `<div class="diff-hunk" role="group" aria-label="${esc(label)}">${del.map((l, i) => row('del', a + i, '−', l)).join('')}${add.map((l, i) => row('add', b + i, '+', l)).join('')}`
         + `<div class="diff-hunk-actions"><button class="btn" type="button" data-review-act="reject" ${at}>${esc(tr('app.hunk-reject'))}</button><button class="btn" type="button" data-review-act="accept" ${at}>${esc(tr('app.hunk-accept'))}</button></div></div>`;
       a += del.length; b += add.length;
-    }
+    });
     return { html, hunks };
   };
   async function paintReview(index, focus) {
-    const r = await folio.chat.review(index); const el = log.querySelector(`.chat-review[data-turn="${index}"]`); if (!el) return r;
+    const v = view; const r = await folio.chat.review(index); const el = log.querySelector(`.chat-review[data-turn="${index}"]`); if (!el || v !== view) return r;
     const kept = new Map(); let html = '';
     for (const f of r.files) {
       const { html: rows, hunks } = hunkRows(f.before, f.after, f.path, index); kept.set(f.path, hunks);
@@ -99,11 +107,14 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   async function settleChange(btn) {
     const index = Number(btn.dataset.turn), path = btn.dataset.path, id = Number(btn.dataset.hunk); const h = reviews.get(index)?.get(path)?.get(id); if (!h) return;
-    const panel = btn.closest('.chat-review'); const all = [...panel.querySelectorAll('[data-review-act]')]; all.forEach((b) => (b.disabled = true));
+    const v = view; const panel = btn.closest('.chat-review'); const all = [...panel.querySelectorAll('[data-review-act]')]; all.forEach((b) => (b.disabled = true));
     try {
       const r = await folio.chat.reviewSettle(index, path, id, btn.dataset.reviewAct, { old: h.old, new: h.new });
+      if (v !== view) return; // another conversation is on screen now
       if (r.stale) toast(tr('chat.review-stale')); else { changes = r.changes || {}; host.dispatchEvent(new CustomEvent('folio:tree-dirty')); }
-      await paintReview(index, true); if (!r.stale) changedRow(index, changes[index] || 0);
+      await paintReview(index, true);
+      if (v !== view) return;
+      if (!r.stale) { const left = changes[index] || 0; changedRow(index, left); if (!left) input.focus(); } // the row and its buttons are gone: focus goes back to the composer
     } catch (er) { all.forEach((b) => (b.disabled = false)); toast(er.message, { kind: 'error' }); }
   }
   function paintMeter(total, cost) {
@@ -178,7 +189,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
 
   /* ---------- history of a stored conversation ---------- */
   async function showConversation(c) {
-    log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
+    view++; log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
     if (!c) return empty();
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
     let turn = -1;
@@ -316,7 +327,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   return {
     async show() { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); },
     refresh, paintLayoutBtn,
-    reset() { convId = null; log.innerHTML = ''; empty(); },
+    reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 

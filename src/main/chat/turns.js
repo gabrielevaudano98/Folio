@@ -81,7 +81,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
       for (const x of e) {
         if (x.big || x.folder || x.before == null) { left.push(x.path); continue; }
         const now = await read(x.path);
-        if (now == null || sha(now) !== x.after) { left.push(x.path); continue; }
+        if (now == null || sha(now) !== x.after || now.length > MAX.file) { left.push(x.path); continue; } // a note the step grew past the limit stays with Undo this step
         files.push({ path: x.path, before: x.before, after: now });
       }
       return { files, left };
@@ -95,7 +95,7 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
     async settle(convId, index, p, id, action, { expect, text } = {}, io, pin = dir()) {
       const j = await load(convId, pin); const list = j.turns[index] || []; const x = list.find((e) => e.path === p);
       if (!x || x.big || x.folder || x.before == null) return { stale: true };
-      const cur = await read(p); if (cur == null || sha(cur) !== x.after) return { stale: true };
+      const cur = await read(p); if (cur == null || cur.length > MAX.file || sha(cur) !== x.after) return { stale: true };
       const next = settleHunk(x.before, cur, id, action, { expect, text }); if (!next) return { stale: true };
       if (next.after !== cur) await io.put(p, next.after); // a write that fails (locked page, read-only) changes nothing here
       const done = next.before === next.after;

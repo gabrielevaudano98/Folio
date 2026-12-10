@@ -82,10 +82,10 @@ const r = await runApp(w, [
   log("({open:[...document.querySelectorAll('[data-review-turn]')].pop().getAttribute('aria-expanded'),file:document.querySelector('.chat-review-file [data-open]')?.textContent,hunks:document.querySelectorAll('.chat-review .diff-hunk').length,added:[...document.querySelectorAll('.chat-review .diff-line.add .t')].map(e=>e.textContent)})"),
   { js: "document.querySelector('.chat-review [data-review-act=reject]').click();1", wait: 900 },
   log("folio.read('Plan.md')"),
-  log("({hunks:document.querySelectorAll('.chat-review .diff-hunk').length,rows:document.querySelectorAll('.chat-changed').length})"),
+  log("({hunks:document.querySelectorAll('.chat-review .diff-hunk').length,row:!!document.querySelector('.chat-review')?.previousElementSibling?.matches('.chat-changed')})"),
   { js: "document.querySelector('.chat-review [data-review-act=accept]').click();1", wait: 900 },
   log("folio.read('Plan.md')"),
-  log("({panel:document.querySelector('.chat-review')?.textContent.trim(),btns:document.querySelectorAll('.chat-review [data-review-act]').length})"),
+  log("({panel:document.querySelector('.chat-review')?.textContent.trim(),btns:document.querySelectorAll('.chat-review [data-review-act]').length,rowGone:!document.querySelector('[data-review-turn][aria-expanded=true]'),focus:document.activeElement?.id})"),
   errors,
 ], {}, 180000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
@@ -115,9 +115,9 @@ assert.equal(at(7).convs, 1); assert.deepEqual(at(8), [['Plan.md', 'Folio chat']
   const m = j.length - 6; // the review block: open, reject, accept
   assert.deepEqual(at(m), { open: 'true', file: 'Plan.md', hunks: 2, added: ['# Plan v2', 'Start here, now.'] }, 'two changes are shown, one per hunk');
   assert.equal(at(m + 1), '# Plan\n\nStart here, now.\n', 'rejecting the first change put its old line back and left the other change alone');
-  assert.equal(at(m + 2).hunks, 1); assert.ok(at(m + 2).rows >= 1);
+  assert.equal(at(m + 2).hunks, 1); assert.equal(at(m + 2).row, true, 'the reviewed step still has its row');
   assert.equal(at(m + 3), '# Plan\n\nStart here, now.\n', 'accepting writes nothing');
-  assert.equal(at(m + 4).btns, 0); assert.equal(at(m + 4).panel, undefined, 'nothing is left to review: the panel and the row go away');
+  assert.equal(at(m + 4).btns, 0); assert.equal(at(m + 4).panel, undefined, 'nothing is left to review: the panel goes away'); assert.equal(at(m + 4).rowGone, true, 'and the step row with it'); assert.equal(at(m + 4).focus, 'chat-input', 'focus returns to the composer');
   assert.deepEqual(at(m + 5), [], 'no errors in the window after the review');
   console.log('  ✓ per-change review in the chat: reject one change, accept the other');
 }
