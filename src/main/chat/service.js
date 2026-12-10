@@ -225,13 +225,15 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
     if (action === 'reject' && !settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to reject a change.');
     run = { ctrl: new AbortController(), root: settings.workspace, provider: null, turn: null }; // no answer starts while a change is written
-    const root = settings.workspace;
+    const root = settings.workspace, conv = cur, pin = turns.pin(); // a change is settled only in the folder and conversation where the review began
+    const check = () => { if (settings.workspace !== root || cur !== conv) throw new Error('The folder or conversation changed, so nothing was settled.'); };
     try {
       notes.resolve(p);
-      const r = await turns.settle(cur.id, index, p, id, action, { expect: { old: expect.old, new: expect.new } }, {
-        put: async (rel, content) => { if (settings.workspace !== root) throw new Error('The folder changed, so nothing was written.'); return backend.call('write_note', { path: rel, content }, { client: CLIENT }); },
-      }, turns.pin());
-      return { ...r, changes: await turns.counts(cur.id) };
+      const r = await turns.settle(conv.id, index, p, id, action, { expect: { old: expect.old, new: expect.new } }, {
+        check,
+        put: async (rel, content, was) => { check(); return backend.call('write_note', { path: rel, content }, { client: CLIENT, expect: was }); }, // only if the note still holds the text the review was computed from
+      }, pin);
+      return { ...r, changes: await turns.counts(conv.id, pin) };
     } finally { run = null; }
   });
   /** Retry (no text) or edit and resend (new text) from the person's message at `index`: the conversation is cut back to before it.

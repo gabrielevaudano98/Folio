@@ -270,7 +270,7 @@ export async function runTool(notes, name, a, hooks = {}) {
       return { ...out, written: true, message: await wrote(await notes.write(a.path, r.text), `Ran ${a.macro} in`) };
     }
     case 'create_note': return wrote(await notes.write(a.path, a.content, { overwrite: false }), 'Created');
-    case 'write_note': return wrote(await notes.write(a.path, a.content), 'Rewrote');
+    case 'write_note': return wrote(await notes.write(a.path, a.content, typeof hooks.expect === 'string' ? { expect: hooks.expect } : {}), 'Rewrote'); // hooks.expect is set by the app's chat review only, never by an MCP client
     case 'edit_note': return wrote(await notes.edit(a.path, a.edits), 'Edited');
     case 'append_to_note': return wrote(await notes.append(a.path, a.content, a), 'Appended to');
     case 'move_note': { const r = await notes.move(a.from, a.to); const changed = await notes.rewriteAfterMove(r.from, r.to, undefined, { skip: (f) => f !== r.to && !!hooks.isLocked?.(f) }).catch(() => []); await hooks.onMove?.(r); return `Moved ${r.from} to ${r.to}` + (changed.length ? `. Updated references in ${changed.join(', ')}` : '') + (changed.failed?.length ? `. Could not update references in ${changed.failed.join(', ')}; fix them by hand` : '') + (changed.skipped?.length ? `. Left the links in locked pages as they were: ${changed.skipped.join(', ')}` : ''); }

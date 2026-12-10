@@ -96,7 +96,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     }
     reviews.set(index, kept);
     el.innerHTML = (html || `<p class="chat-review-note">${esc(tr('chat.review-settled'))}</p>`) + (r.left.length ? `<p class="chat-review-note">${esc(tr('chat.review-left', { paths: r.left.slice(0, 3).join(', ') }))}</p>` : '');
-    if (focus) (el.querySelector('[data-review-act]') || el.querySelector('[data-open]'))?.focus();
+    if (focus) (el.querySelector('[data-review-act]') || log.querySelector(`[data-review-turn="${index}"]`) || el.querySelector('[data-open]'))?.focus(); // after the last change, focus stays on the step's Review button
     return r;
   }
   async function toggleReview(btn) {
@@ -114,7 +114,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       if (r.stale) toast(tr('chat.review-stale')); else { changes = r.changes || {}; host.dispatchEvent(new CustomEvent('folio:tree-dirty')); }
       await paintReview(index, true);
       if (v !== view) return;
-      if (!r.stale) { const left = changes[index] || 0; changedRow(index, left); if (!left) input.focus(); } // the row and its buttons are gone: focus goes back to the composer
+      if (!r.stale) { const left = changes[index] || 0; const refocus = !panel.querySelector('[data-review-act]') && log.querySelector(`[data-review-turn="${index}"]`) === document.activeElement; changedRow(index, left); if (!left) input.focus(); else if (refocus) log.querySelector(`[data-review-turn="${index}"]`)?.focus(); } // the row and its buttons are gone: focus goes back to the composer
     } catch (er) { all.forEach((b) => (b.disabled = false)); toast(er.message, { kind: 'error' }); }
   }
   function paintMeter(total, cost) {

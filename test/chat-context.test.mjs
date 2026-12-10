@@ -9,6 +9,7 @@ import { parseMentions, pickRelevant, keywords, contextBlock, memoryLine, MEMORY
 import { add, cost, costBy, cleanPrice } from '../src/main/chat/usage.js';
 import { createChatStore } from '../src/main/chat/store.js';
 import { createTurnLog } from '../src/main/chat/turns.js';
+import { createNotes } from '../src/main/notes.js';
 import { splitHunks } from '../src/renderer/ai-hunks.js';
 import { createAgent, fitContext } from '../src/main/chat/agent.js';
 import { classify } from '../src/main/chat/policy.js';
@@ -189,14 +190,26 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     assert.equal((await log.review(id, 20)).files[0].before, 'ONE\ntwo\nthree\nfour\nfive\n', 'the accepted change is now part of the baseline');
     const rj = await log.settle(id, 20, 'r.md', 0, 'reject', { expect: { old: 'four\n', new: 'FOUR\n' } }, rio);
     assert.equal(rj.done, true); assert.deepEqual(puts, ['r.md']); assert.equal(await read('r.md'), 'ONE\ntwo\nthree\nfour\nfive\n', 'rejecting wrote the old line back and kept the accepted one');
-    assert.deepEqual(await log.counts(id), { 20: 1 }, 'only the created-or-other note is left in the turn');
+    assert.deepEqual(await log.counts(id), { 20: 2 }, 'a note with accepted changes stays in the step, so Retry stays blocked and Undo this step still goes back'); assert.deepEqual(await log.since(id, 20), [20]);
+    assert.deepEqual((await log.review(id, 20)).files.map((f) => f.path), ['made.md'], 'nothing is left to review in r.md');
     await w('big.md', 'b'); const tb = log.begin(id, 21); await tb.capture(['big.md']); await w('big.md', 'z'.repeat(1_000_001)); await tb.commit();
     assert.deepEqual((await log.review(id, 21)).left, ['big.md'], 'a note the step grew past the size limit is not reviewable'); assert.deepEqual(await log.settle(id, 21, 'big.md', 0, 'reject', { expect: { old: 'b', new: 'z' } }, rio), { stale: true }); await log.forget(id, 21);
     await w('made.md', 'edited by hand'); assert.deepEqual((await log.review(id, 20)).files, [], 'a note edited since is not reviewable'); assert.deepEqual((await log.review(id, 20)).left, ['made.md']);
     assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, rio), { stale: true }, 'never settles over text the turn did not leave');
     await w('made.md', 'y'); await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw new Error('locked'); } }).then(() => assert.fail('a failed write must throw'), (e) => assert.match(e.message, /locked/));
-    assert.deepEqual(await log.counts(id), { 20: 1 }, 'a write that failed changed nothing');
+    assert.deepEqual(await log.counts(id), { 20: 2 }, 'a write that failed changed nothing'); assert.equal((await log.review(id, 20)).files[0].path, 'made.md', 'the journal was put back: the change can still be settled');
+    assert.equal((await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async (p, t, was) => { assert.equal(was, 'y', 'the write carries the text the review was computed from'); await w(p, t); }, check() { throw new Error('moved'); } }).catch((e) => e.message)), 'moved', 'a workspace or conversation switch refuses before anything is written'); assert.equal(await read('made.md'), 'y');
+    { const sv = path.join(root, '.folio/chat/undo'); await fs.chmod(sv, 0o500).catch(() => {}); const ro = process.platform !== 'win32' && process.getuid?.() !== 0; if (ro) { await assert.rejects(log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => assert.fail('the note must not be written when the journal cannot be saved') }), /./); assert.equal(await read('made.md'), 'y'); } await fs.chmod(sv, 0o700).catch(() => {}); }
+    assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw Object.assign(new Error('CHANGED_ON_DISK: x'), { code: 'CHANGED_ON_DISK' }); } }), { stale: true }, 'a note changed during the write is reported as changed, not overwritten');
     await log.forget(id, 20);
+  }
+  { // the conditional write behind Reject: notes.write (behind write_note) replaces the note only while it still holds the expected text
+    const nroot = path.join(tmp, 'nw'); await fs.mkdir(nroot); await fs.writeFile(path.join(nroot, 'n.md'), 'old');
+    const notes = createNotes(() => nroot);
+    await assert.rejects(notes.write('n.md', 'new', { expect: 'something else' }), /CHANGED_ON_DISK/);
+    assert.equal(await fs.readFile(path.join(nroot, 'n.md'), 'utf8'), 'old', 'a note that changed is left untouched');
+    await notes.write('n.md', 'new', { expect: 'old' }); assert.equal(await fs.readFile(path.join(nroot, 'n.md'), 'utf8'), 'new');
+    await notes.write('n.md', 'newer'); assert.equal(await fs.readFile(path.join(nroot, 'n.md'), 'utf8'), 'newer', 'without an expectation it writes as before');
   }
   // read errors are not "no data"; a linked undo folder is refused; a folder move is named, an untouched big note is not a change
   {

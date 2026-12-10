@@ -85,7 +85,7 @@ const r = await runApp(w, [
   log("({hunks:document.querySelectorAll('.chat-review .diff-hunk').length,row:!!document.querySelector('.chat-review')?.previousElementSibling?.matches('.chat-changed')})"),
   { js: "document.querySelector('.chat-review [data-review-act=accept]').click();1", wait: 900 },
   log("folio.read('Plan.md')"),
-  log("({panel:document.querySelector('.chat-review')?.textContent.trim(),btns:document.querySelectorAll('.chat-review [data-review-act]').length,rowGone:!document.querySelector('[data-review-turn][aria-expanded=true]'),focus:document.activeElement?.id})"),
+  log("({panel:document.querySelector('.chat-review')?.textContent.trim(),btns:document.querySelectorAll('.chat-review [data-review-act]').length,focus:document.activeElement?.hasAttribute('data-review-turn')?'review':document.activeElement?.id})"),
   errors,
 ], {}, 180000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
@@ -117,7 +117,7 @@ assert.equal(at(7).convs, 1); assert.deepEqual(at(8), [['Plan.md', 'Folio chat']
   assert.equal(at(m + 1), '# Plan\n\nStart here, now.\n', 'rejecting the first change put its old line back and left the other change alone');
   assert.equal(at(m + 2).hunks, 1); assert.equal(at(m + 2).row, true, 'the reviewed step still has its row');
   assert.equal(at(m + 3), '# Plan\n\nStart here, now.\n', 'accepting writes nothing');
-  assert.equal(at(m + 4).btns, 0); assert.equal(at(m + 4).panel, undefined, 'nothing is left to review: the panel goes away'); assert.equal(at(m + 4).rowGone, true, 'and the step row with it'); assert.equal(at(m + 4).focus, 'chat-input', 'focus returns to the composer');
+  assert.equal(at(m + 4).btns, 0); assert.match(at(m + 4).panel, /settled/i, 'nothing is left to review'); assert.equal(at(m + 4).focus, 'review', 'focus stays on the step\'s Review button, which is still there');
   assert.deepEqual(at(m + 5), [], 'no errors in the window after the review');
   console.log('  ✓ per-change review in the chat: reject one change, accept the other');
 }
