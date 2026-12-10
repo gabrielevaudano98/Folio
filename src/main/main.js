@@ -310,7 +310,9 @@ h('settings:set', async (patch) => {
   if ('keepRunning' in patch || 'openAtLogin' in patch || 'language' in patch) background.apply(settings);
   if ('uiScale' in patch && liveWin()) win.webContents.setZoomFactor(uiScale());
   saveSettings();
-  if (patch.mcpEnabled !== undefined || patch.mcpPort !== before.mcpPort) await restartMcp();
+  // only a change of the AI connection itself restarts its server (a missing mcpPort is not a change: locking a page or
+  // any other setting used to restart it, dropping the AI's connection mid-call)
+  if ((patch.mcpEnabled !== undefined && patch.mcpEnabled !== before.mcpEnabled) || ('mcpPort' in patch && patch.mcpPort !== before.mcpPort)) await restartMcp();
   return { ...settings, token: undefined };
 });
 // optional features (meeting recorder): downloads, the recording session and its worker
