@@ -342,7 +342,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         setBusy(true); // the stop button is there while the provider starts and the context is prepared
         await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace });
         return true;
-      } catch (e) { toast(e.message, { kind: 'error' }); setBusy(false); refresh().then(() => setBusy(!!st?.busy)).catch(() => {}); return false; }
+      } catch (e) { toast(e.message, { kind: 'error' }); setBusy(false); refresh().then(() => setBusy(!!st?.busy)).catch(() => {}).then(turnActions); return false; }
     },
     reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };

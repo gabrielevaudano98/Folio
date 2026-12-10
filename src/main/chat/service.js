@@ -177,7 +177,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(text, list)]);
       items = att.items; for (const p of also) if (!items.some((i) => i.path === p)) { const t = await readOrNull(p); if (t != null) items.unshift({ path: p, text: t, how: 'mention' }); } // a note named by the app is attached whatever the size of the folder
-      unresolved = att.unresolved; skipped = att.skipped; context = contextBlock(items);
+      unresolved = att.unresolved.filter((n) => !also.some((p) => p === n || p.split('/').pop() === n || p.split('/').pop().replace(/\.[^.]+$/, '') === n)); skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
         instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
         files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
