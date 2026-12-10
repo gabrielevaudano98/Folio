@@ -169,9 +169,12 @@ export function mountSlides(host, ctx) {
   /** the bytes of a model file for the viewer; the last few are kept so a redraw of the slide does not read the file again */
   const modelCache = new Map();
   async function modelBytes(src) {
-    const key = `${String(ctx.getPath?.() || '').replace(/[^/]*$/, '')}\0${src}`; // a relative address means a different file in another folder
+    const key = `${ctx.workspace?.() || ''}\0${String(ctx.getPath?.() || '').replace(/[^/]*$/, '')}\0${src}`; // a relative address means a different file in another folder
     if (modelCache.has(key)) return modelCache.get(key);
-    const M = await import('./slides-model.js'); const bytes = M.modelInput(await ctx.dataUrl(src), src);
+    const M = await import('./slides-model.js');
+    // a web address goes through the same consent as pictures (resolveImage fetches only when remote content is allowed); a local file is read directly
+    const url = /^https?:\/\//i.test(src) ? await ctx.resolveImage(src) : await ctx.dataUrl(src); if (!url) throw new Error('Remote content is not allowed for this note.');
+    const bytes = M.modelInput(url, src);
     modelCache.set(key, bytes); if (modelCache.size > 2) modelCache.delete(modelCache.keys().next().value);
     return bytes;
   }
@@ -1219,6 +1222,7 @@ export function mountSlides(host, ctx) {
     const url = await ctx.resolveImage(src);
     if (at && !stillThere(at)) return ctx.toast(tr('capture.shot-saved-elsewhere', { src }));
     const dim = await new Promise((res) => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([800, 600]); im.src = url; });
+    if (at && !stillThere(at)) return ctx.toast(tr('capture.shot-saved-elsewhere', { src })); // the person moved on while the picture loaded
     const k2 = Math.min(1, 640 / dim[0], 420 / dim[1]); const w = Math.round(dim[0] * k2), h = Math.round(dim[1] * k2);
     placeBlock(({ x, y }) => `![${src.split('/').pop().replace(/^[a-z0-9]+-/, '').replace(/\.\w+$/, '')}](${src}){x=${x} y=${y} w=${w} h=${h}}`, w, h);
   }
@@ -1248,12 +1252,15 @@ export function mountSlides(host, ctx) {
     try {
       const C = await import('./slides-capture.js'); const pick = await C.pickSource(ctx.capture, { mode: 'record' }); if (!pick) return;
       const note = ctx.notePath(); const at = origin(); const ws = ctx.workspace?.(); recording = true;
-      const r = await C.record(ctx.capture, (name, bytes) => ctx.saveAssetFor(note, name, bytes, ws), pick, { onStart: ({ micMissing }) => { if (micMissing) ctx.toast(tr('capture.no-microphone')); } }).finally(() => { recording = false; });
-      if (!r) return ctx.toast(tr('capture.nothing-recorded'));
-      if (r.limited) ctx.toast(tr('capture.too-long'));
-      if (!stillThere(at)) return ctx.toast(tr('capture.saved-elsewhere', { src: r.src }));
-      const w = 640, h = Math.max(120, Math.round((w * r.height) / r.width));
-      placeBlock(({ x, y, id }) => `::: media #${id('media')} src=${r.src} ${r.poster ? `poster=${r.poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
+      const place = (r) => {
+        if (!r) return ctx.toast(tr('capture.nothing-recorded'));
+        if (r.limited) ctx.toast(tr('capture.too-long'));
+        if (!stillThere(at)) return ctx.toast(tr('capture.saved-elsewhere', { src: r.src }));
+        const w = 640, h = Math.max(120, Math.round((w * r.height) / r.width));
+        placeBlock(({ x, y, id }) => `::: media #${id('media')} src=${r.src} ${r.poster ? `poster=${r.poster} ` : ''}x=${x} y=${y} w=${w} h=${h} :::`, w, h);
+      };
+      // `after` runs inside the recording, so a window close waits for the block to be placed too
+      await C.record(ctx.capture, (name, bytes) => ctx.saveAssetFor(note, name, bytes, ws), pick, { after: place, onStart: ({ micMissing }) => { if (micMissing) ctx.toast(tr('capture.no-microphone')); } }).finally(() => { recording = false; });
     } catch (e) { recording = false; fail(e); }
   }
   async function insertModel() {

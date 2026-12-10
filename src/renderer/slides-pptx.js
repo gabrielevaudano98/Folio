@@ -781,7 +781,9 @@ async function placed(ctx, el, out) {
     const img = el.querySelector('img');
     if (img && g.rotate) { // measured boxes of a turned element are its bounding box: place the poster in the model's own (unturned) box and let PowerPoint turn it
       let data; try { data = await canvasData(img); } catch { return; }
-      out.image({ data, x: inch(g.x), y: inch(g.y), w: inch(g.w), h: inch(g.h), rotate: g.rotate, altText: img.alt || a.alt || '', ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) });
+      const nw = img.naturalWidth, nh = img.naturalHeight, k = nw && nh ? Math.min(g.w / nw, g.h / nh) : 0; // object-fit: contain, centred in the model's box
+      const pw = k ? nw * k : g.w, ph = k ? nh * k : g.h;
+      out.image({ data, x: inch(g.x + (g.w - pw) / 2), y: inch(g.y + (g.h - ph) / 2), w: inch(pw), h: inch(ph), rotate: g.rotate, altText: img.alt || a.alt || '', ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) });
       return;
     }
     if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow, hyperlink }); return; }

@@ -53,7 +53,7 @@ function stage(canvas, { alpha = true } = {}) {
 }
 function place(camera, controls, model, orbit) {
   const d = fitDistance(model.radius, camera.aspect); const o = orbitOffset({ ...DEFAULT_ORBIT, ...orbit });
-  camera.near = model.radius / 100; camera.far = model.radius * 100; camera.updateProjectionMatrix();
+  camera.near = model.radius / 100; camera.far = Math.max(model.radius * 100, d * 6 + model.radius * 2); // the farthest the person can zoom out, and the whole model behind it camera.updateProjectionMatrix();
   camera.position.set(model.center.x + o.x * d, model.center.y + o.y * d, model.center.z + o.z * d);
   controls.target.copy(model.center); controls.minDistance = d * 0.15; controls.maxDistance = d * 6; controls.update();
 }

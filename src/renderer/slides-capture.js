@@ -109,11 +109,15 @@ function fakeStream() {
  * Resolves { src, poster, width, height } (asset paths) or null when nothing was recorded; rejects with a message to show.
  */
 export async function record(capture, save, pick, opts = {}) {
-  // while a recording runs, closing the window stops it and waits for it to be saved (app.js asks `folioRecording.finish()` before it closes)
-  let stop = null, release; const saved = new Promise((r) => { release = r; });
-  const reg = { finish: () => { stop?.(); return saved; } }; globalThis.folioRecording = reg;
-  try { return await recordNow(capture, save, pick, { ...opts, onStart: (x) => { stop = x.stop; opts.onStart?.(x); } }); }
-  finally { if (globalThis.folioRecording === reg) globalThis.folioRecording = null; release(); }
+  // while a recording runs, closing the window stops it and waits until it is saved and (`opts.after`) put in the deck: app.js asks `folioRecording.finish()` before it closes
+  // a close asked before the recorder has started is kept and applied when it does; a failed save rejects finish(), so the window stays open and the recording is not lost
+  let stop = null, release, fail; const saved = new Promise((res, rej) => { release = res; fail = rej; }); saved.catch(() => {});
+  const reg = { finishing: false, finish: () => { reg.finishing = true; stop?.(); return saved; } }; globalThis.folioRecording = reg;
+  try {
+    const r = await recordNow(capture, save, pick, { ...opts, onStart: (x) => { stop = x.stop; if (reg.finishing) stop(); opts.onStart?.(x); } });
+    await opts.after?.(r); release(); return r;
+  } catch (e) { fail(e); throw e; }
+  finally { if (globalThis.folioRecording === reg) globalThis.folioRecording = null; }
 }
 async function recordNow(capture, save, { id, mic }, { onStart } = {}) {
   const armed = await capture.arm(id);
