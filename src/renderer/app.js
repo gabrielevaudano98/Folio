@@ -38,6 +38,7 @@ import { openAppearance, openCoverPicker, mountToc, paintCover } from './page-ap
 import { clean as cleanCm } from './page-critic.js';
 import { createSearchWindow } from './search-window.js';
 import { createRecents } from './recents.js';
+import { askRoute } from './chat-route.js';
 import { renderSettings, bindSettings, resetPatch } from './settings-view.js';
 import tokensCss from './tokens.css';
 import stylesCss from './styles.css';
@@ -2585,15 +2586,28 @@ function updateHistoryButtons() {
 }
 const historySoon = debounce(() => updateHistoryButtons(), 60);
 
-/** Ask your AI from inside Folio: queue the instruction and the selected text; the assistant fetches it with get_ai_requests. */
+/** Ask your AI from inside Folio. With chat mode set up the instruction and the selected text go to the chat agent (the edit arrives as a
+ *  normal chat edit: reviewable per change, undoable with Undo this step). Without it the request is queued for an outside assistant, which fetches it with get_ai_requests. */
 async function askAi() {
   const t = activeTab(); if (!t) return;
   const line = S.cursor.line; // read before the prompt: the user may switch notes while it is open
   const selection = (S.cursor.selection || window.getSelection()?.toString() || '').trim();
-  const text = await prompt({ title: tr('app.ask-ai-title'), label: tr(selection ? 'app.ask-ai-label-selection' : 'app.ask-ai-label'), hint: tr('app.ask-ai-hint'), action: tr('app.ask-ai-send'), validate: false });
+  const st = await folio.chat.state().catch(() => null);
+  const viaChat = askRoute(st) === 'chat';
+  const fresh = { value: false };
+  const text = await prompt({ title: tr('app.ask-ai-title'), label: tr(selection ? 'app.ask-ai-label-selection' : 'app.ask-ai-label'), hint: tr(viaChat ? 'app.ask-ai-hint-chat' : 'app.ask-ai-hint'), action: tr('app.ask-ai-send'), validate: false, check: viaChat && st.current ? { label: tr('app.ask-ai-new-chat'), state: fresh } : null });
   if (!text) return;
-  try { await folio.askAi({ path: t.path, instruction: text, selection, line }); toast(tr('app.ask-ai-queued')); }
-  catch (e) { toast(tr('app.could-not-undo-message', { message: e.message }), { kind: 'error' }); }
+  if (!viaChat) {
+    try { await folio.askAi({ path: t.path, instruction: text, selection, line }); toast(tr('app.ask-ai-queued'), { action: [tr('app.ask-ai-setup-chat'), () => openSettings('chat')] }); }
+    catch (e) { toast(tr('app.could-not-undo-message', { message: e.message }), { kind: 'error' }); }
+    return;
+  }
+  flushSurface({ keepEditing: true }); await saveTab(t); // the agent edits the file on disk: what is still being typed reaches it first
+  if (t.text !== t.saved) return;
+  if (appMode() !== 'chat') await setAppMode('chat');
+  if (chatLayout() === 'full') await setChatLayout('dock'); // the note stays beside the chat, so the change shows where it was asked
+  try { const { view } = await chatMod(); await view.ask({ path: t.path, instruction: text, selection, line, fresh: fresh.value }); }
+  catch (e) { toast(e.message, { kind: 'error' }); }
 }
 
 const COMMANDS = [
@@ -3122,17 +3136,18 @@ function toast(text, { kind = 'info', action } = {}) {
   el.addEventListener('pointerenter', () => clearTimeout(timer));
   el.addEventListener('pointerleave', () => { if (kind !== 'error') timer = setTimeout(remove, 2500); });
 }
-function prompt({ title, label, value = '', hint = '', action = 'OK', allowEmpty = false, validate = true }) {
+function prompt({ title, label, value = '', hint = '', action = 'OK', allowEmpty = false, validate = true, check = null }) {
   return new Promise((resolve) => {
     const d = $('#sheet-prompt');
     d.innerHTML = `<form method="dialog" class="prompt-form">
       <div class="sheet-head"><div><h2 id="prompt-title">${esc(title)}</h2></div></div>
       <div class="sheet-body"><div class="field"><label for="prompt-input">${esc(label)}</label>
         <input class="input" id="prompt-input" name="name" type="text" autocomplete="off" spellcheck="false" value="${esc(value)}" ${allowEmpty ? '' : 'required'} aria-describedby="prompt-help">
-        <span class="field-help" id="prompt-help">${esc(hint)}</span></div></div>
+        <span class="field-help" id="prompt-help">${esc(hint)}</span></div>
+        ${check ? `<div class="row"><div class="row-main"><span class="row-title">${esc(check.label)}</span></div><label class="switch"><input type="checkbox" role="switch" id="prompt-check" aria-label="${esc(check.label)}"></label></div>` : ''}</div>
       <div class="sheet-foot"><button class="btn" type="button" value="cancel" data-cancel>${tr('app.cancel')}</button><button class="btn btn-primary" type="submit" value="ok">${esc(action)}</button></div></form>`;
     const input = $('#prompt-input', d);
-    const done = (v) => { d.close(); resolve(v); };
+    const done = (v) => { if (check) check.state.value = !!$('#prompt-check', d)?.checked; d.close(); resolve(v); };
     d.querySelector('form').onsubmit = (e) => {
       e.preventDefault();
       const v = input.value.trim();

@@ -10,11 +10,11 @@ import { createAgent } from './agent.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
 import { buildSystem } from './prompt.js';
-import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine } from './context.js';
+import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage } from './context.js';
 import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
 import { costBy, cleanPrice } from './usage.js';
-import { assertUnlocked } from '../locks.js';
+import { assertUnlocked, lockedTarget } from '../locks.js';
 
 export const CLIENT = 'Folio chat';
 
@@ -165,7 +165,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before } = {}) {
+  async function startTurn(text, { before, announce = false } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
@@ -183,7 +183,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       });
     } catch (e) { run = null; throw e; }
     const conv = cur; run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
-    send(conv.id, { type: 'start', title: conv.title });
+    send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
       .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.max(unrecorded.get(conv.id) ?? -1, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
@@ -193,6 +193,19 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:send', async (text) => {
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
     return startTurn(text);
+  });
+
+  /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,
+   *  so no model call is spent on a step that every write would refuse. One run at a time: startTurn refuses a second. */
+  h('chat:ask', async (p = {}) => {
+    const instruction = String(p.instruction || '').trim(); if (!instruction) throw new Error('Write a request first.');
+    if (typeof p.path !== 'string' || !p.path) throw new Error('Open a note first.');
+    if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
+    let rel; try { rel = notes.relOf(notes.resolve(p.path)); } catch (e) { throw new Error(`That note cannot be used: ${e.message}`); }
+    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
+    const hit = lockedTarget(settings.lockedPages, settings.workspace, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it from the page menu to let the chat edit it.`);
+    const text = askMessage({ path: rel, instruction, selection: typeof p.selection === 'string' ? p.selection : '', line: Number.isInteger(p.line) ? p.line : null });
+    return startTurn(text, { announce: true, before: async () => { if (p.fresh) cur = null; } });
   });
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */

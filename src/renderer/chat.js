@@ -3,6 +3,7 @@
 import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
+import { chatReady } from './chat-route.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -172,7 +173,11 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const line = (text, cls = 'chat-sys') => add(esc(text), cls);
 
   function onEvent(ev) {
-    if (ev.type === 'start') { convId = ev.convId; setBusy(true); return; }
+    if (ev.type === 'start') {
+      convId = ev.convId; setBusy(true);
+      if (ev.text != null && !log.querySelector(`.chat-user[data-index="${ev.index}"]`)) { log.querySelector('.chat-empty')?.remove(); log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); bubble = null; userBubble(ev.text, ev.index); } // a turn started from outside the composer (Ask AI on a selection) shows its message
+      return;
+    }
     if (ev.convId !== convId) return;
     if (ev.type === 'text') stream(ev.delta);
     else if (ev.type === 'tool') step(ev);
@@ -209,7 +214,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <ul class="chat-ideas">${['chat.idea-1', 'chat.idea-2', 'chat.idea-3'].map((k) => `<li><button type="button" class="chat-idea" data-idea="${esc(tr(k))}">${esc(tr(k))}</button></li>`).join('')}</ul></div>`
       : `<div class="chat-empty"><h2>${esc(planSetup ? tr('chat.setup-title-plan') : tr('chat.setup-title'))}</h2><p>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.setup-plan-model') : tr('chat.setup-plan')) : tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.plan-model') : tr('chat.plan-open')) : tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
   }
-  const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.providers[st.config.provider]?.local || (st.providers[st.config.provider]?.plan && st.plan?.signedIn) || st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
+  const ready = () => chatReady(st);
 
   /* ---------- state ---------- */
   function paintLayoutBtn() {
@@ -327,6 +332,16 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   return {
     async show() { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); },
     refresh, paintLayoutBtn,
+    /** Ask AI on a selection: the chat agent works on it in the current conversation (or a new one). Resolves true when the turn started. */
+    async ask(p) {
+      await refresh();
+      if (busy) { toast(tr('chat.ask-busy'), { kind: 'error' }); return false; }
+      try {
+        if (p.fresh) { await folio.chat.newChat(); await showConversation(null); } else await showConversation(await folio.chat.current().catch(() => null));
+        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh });
+        return true;
+      } catch (e) { toast(e.message, { kind: 'error' }); refresh().catch(() => {}); return false; }
+    },
     reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }

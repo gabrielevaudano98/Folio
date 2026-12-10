@@ -138,6 +138,7 @@ contextBridge.exposeInMainWorld('folio', {
     current: () => call('chat:current'),
     delete: (id) => call('chat:delete', id),
     send: (text) => call('chat:send', text),
+    ask: (p) => call('chat:ask', p),
     resend: (index, text, opts) => call('chat:resend', index, text, opts),
     undoTurn: (index) => call('chat:undo-turn', index),
     review: (index) => call('chat:review', index),
