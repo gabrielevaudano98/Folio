@@ -1016,7 +1016,7 @@ function refEnv(from = S.active) { // from: the note relative references resolve
     read: (p) => (tabOf(p) ? Promise.resolve(tabOf(p).text) : folio.read(p)),
     renderMarkdown: (m) => render(m),
     renderSlideHtml: (deck, s) => renderSlide(deck, s, { number: false }),
-    afterSlide: from !== S.active ? undefined : (el) => { for (const img of el.querySelectorAll('img[data-src]')) Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u) img.src = u; }); },
+    afterSlide: from !== S.active ? undefined : (el) => { for (const img of el.querySelectorAll('img[data-src]')) { if (S.active !== from) return; Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u && S.active === from) img.src = u; }); } }, // pictures only while the note they belong to is still the active one
   };
 }
 async function openRef(path, part = '') {
