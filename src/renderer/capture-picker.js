@@ -64,7 +64,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { e.preventDefault(); return cancel(); }
   const b = e.target.closest?.('.cap-tile');
   if (b && ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
-    e.preventDefault(); const all = tiles(); const i = all.indexOf(b);
+    e.preventDefault(); const all = [...b.parentElement.querySelectorAll('.cap-tile')]; const i = all.indexOf(b); // only the grid (screens or windows) that holds the focused tile
     const cols = Math.max(1, Math.round(b.parentElement.clientWidth / b.offsetWidth)); // tiles per row
     const j = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'ArrowDown' ? i + cols : e.key === 'ArrowUp' ? i - cols : e.key === 'Home' ? 0 : all.length - 1;
     if (all[j]) choose(all[j].dataset.id, true);

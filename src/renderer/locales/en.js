@@ -2605,6 +2605,7 @@ export default {
   'capture.too-long': 'The recording reached the size limit and was stopped. What was recorded so far is saved.',
   'capture.saved-elsewhere': 'The recording was saved as {src}. Open its note and use Insert, Video to add it.',
   'capture.pick-again': 'Pick the screen or window again.',
+  'capture.workspace-changed': 'Another folder was opened while you chose, so nothing was saved. Try again.',
   'capture.still-failed': 'The picture could not be taken. The window may have closed.',
   "captions.button": "Captions",
   "captions.button-tip": "Live captions on this computer (C)",

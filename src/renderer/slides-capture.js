@@ -50,7 +50,8 @@ export async function record(capture, save, pick, opts = {}) {
     catch (e) {
       // the bytes stay in this closure: closing the window again (or the next finish) saves them again; the registry is kept until that works
       kept = true;
-      reg.retry = async () => { const r = await attempt(); reg.retry = null; if (globalThis.folioRecording === reg) globalThis.folioRecording = null; return r; };
+      let inflight = null; // one retry at a time, shared by every close that asks while it runs: the recording is saved and placed once
+      reg.retry = () => (inflight ||= attempt().then((r) => { if (globalThis.folioRecording === reg) globalThis.folioRecording = null; return r; }, (e) => { inflight = null; throw e; }));
       const err = new Error(tr('capture.save-held', { message: e.message })); fail(err); throw err;
     }
   } catch (e) { if (!kept) fail(e); throw e; }

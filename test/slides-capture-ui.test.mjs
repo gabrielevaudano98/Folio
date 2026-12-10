@@ -34,7 +34,8 @@ const r = await runApp(w, [
   ...ins('Screenshot…'),
   pkLog(tiles, 300),
   pkLog("[document.querySelector('h1').textContent, document.activeElement.className, document.querySelector('[data-go]').disabled, !!document.querySelector('[data-mic-row]:not([hidden])')]"),
-  pkKey('ArrowRight'), pkKey('ArrowRight'), pkLog(tiles),
+  pkKey('ArrowDown'), pkKey('ArrowRight'), pkLog(tiles), // the screen is alone in its grid: arrows do not jump to the windows grid
+  pk("document.querySelectorAll('.cap-tile')[1].focus();1", 100), pkKey('ArrowRight'), pkLog(tiles),
   pkKey('ArrowLeft'), pkLog("[...document.querySelectorAll('.cap-tile')].map((b) => b.getAttribute('aria-checked') + ':' + b.tabIndex).join(' ')"),
   pk("const c = document.querySelector('[data-hide]'); c.checked = true; c.dispatchEvent(new Event('change', { bubbles: true }));1", 700),
   pkLog(tiles),
@@ -63,12 +64,13 @@ const r = await runApp(w, [
   errors,
 ], { FOLIO_FAKE_CAPTURE: '1', FOLIO_FAKE_MEDIA: '1' });
 
-const [api, t0, head, t2, t1, t3, shotWhilePicking, closed, shotAfterCancel, afterEnter, afterShot, recHead, bar, afterRec, afterCancelRec, errs] = r.js;
+const [api, t0, head, tScoped, t2, t1, t3, shotWhilePicking, closed, shotAfterCancel, afterEnter, afterShot, recHead, bar, afterRec, afterCancelRec, errs] = r.js;
 assert.deepEqual(errs, [], r.log.slice(-3000));
 assert.deepEqual(api, [['disarm', 'pick'], 'undefined', 'undefined', 'undefined', 'undefined', []], 'the app page can only ask for the picker: no list of sources, no still, no arm, no picker API');
 console.log('  ✓ (a) the app page has no API to list sources, grab a still or arm a grant: only pick (open the picker) and disarm');
 assert.equal(t0.length, 3); assert(t0.every(([, c]) => c === 'false')); assert.deepEqual(t0.map(([n]) => n).sort(), ['Fake screen', 'Fake window', 'Folio']);
 assert.deepEqual(head, ['Take a screenshot', 'cap-tile', true, false], 'the first tile has the focus, nothing is chosen yet, and a screenshot has no microphone option');
+assert(tScoped.every(([, c]) => c === 'false'), 'arrows stay inside the grid that holds the focused tile');
 assert.equal(t2.filter(([, c]) => c === 'true').length, 1); assert.equal(t2[2][1], 'true', 'arrow keys move the choice along the tiles');
 assert.match(t1, /true:0/); console.log('  ✓ the picker window lists screens and windows; arrows choose, one tile is in the tab order');
 assert.deepEqual(t3.map(([n]) => n).sort(), ['Fake screen', 'Fake window'], 'Hide Folio\'s window leaves its own window out');
@@ -102,7 +104,7 @@ const r2 = await runApp(w2, [
   log("window.__r", 50), log(dm, 1200),                       // cancelled: refused, answer null
   { js: ask, wait: 1800 },
   pkLog(pickScreen, 1200),                                     // a person's choice in the picker window
-  log("window.__r && typeof window.__r === 'object' ? [Object.keys(window.__r).sort().join(), typeof window.__r.id] : window.__r", 100),
+  log("window.__r && typeof window.__r === 'object' ? [Object.keys(window.__r).sort().join(), typeof window.__r.id] : window.__r", 800),
   log(dm + ".then((a) => " + dm + ".then((b) => [a, b]))", 3500), // the first request gets the picked source, the second is refused
   { js: ask, wait: 1800 },
   pkLog(pickScreen, 800),
@@ -135,13 +137,13 @@ const r3 = await runApp(w3, [
   log("folioRecording.finish().then(() => 'saved', (e) => e.message)", 500), // still failing: the window stays open and the recording is kept
   log("[!!globalThis.folioRecording, typeof globalThis.folioRecording?.retry]", 50),
   { diskRemove: path.join(w3.ws, '.asset'), wait: 200 },
-  log("folioRecording.finish().then(() => 'saved', (e) => e.message)", 3000), // the problem is fixed: closing again saves it and puts it in the deck
+  log("const f = folioRecording; Promise.all([f.finish(), f.finish()]).then((x) => 'saved' + (x[0] === x[1]), (e) => e.message)", 3000), // the problem is fixed: two closes at once share one retry, which saves it and puts it in the deck once
   log("[!!globalThis.folioRecording, [...document.querySelectorAll('.sl-frame .sl-media')].length]", 100),
   errors,
 ], { FOLIO_FAKE_CAPTURE: '1', FOLIO_FAKE_MEDIA: '1' });
 const [held, again, still, fixed, placed, errs3] = r3.js;
 assert.match(JSON.stringify(held[0]), /could not be saved/); assert.deepEqual(held.slice(1), [false, true, 'function', 0], r3.log.slice(-2500));
 assert.match(again, /could not be saved|ENOTDIR|EEXIST|not a directory|exists/i); assert.deepEqual(still, [true, 'function']);
-assert.equal(fixed, 'saved'); assert.deepEqual(placed, [false, 1]); assert.deepEqual(errs3, []);
+assert.equal(fixed, 'savedtrue'); assert.deepEqual(placed, [false, 1]); assert.deepEqual(errs3, []);
 assert(fs.readdirSync(path.join(w3.ws, '.asset')).some((f) => /screen-recording-.*\.webm$/.test(f)));
 console.log('  ✓ a recording that cannot be saved is kept in memory; closing the window again retries and, once it works, saves and places it');

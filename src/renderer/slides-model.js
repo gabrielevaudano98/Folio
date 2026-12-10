@@ -51,12 +51,14 @@ function stage(canvas, { alpha = true } = {}) {
   const camera = new PerspectiveCamera(FOV, 1, 0.01, 1000);
   return { renderer, scene, camera, env };
 }
+const MAX_ZOOM = 6; // how far out the person can zoom, as a multiple of the framing distance (a saved view may be farther)
 function place(camera, controls, model, orbit) {
   const d = fitDistance(model.radius, camera.aspect); const o = orbitOffset({ ...DEFAULT_ORBIT, ...orbit });
-  camera.near = model.radius / 100; camera.far = Math.max(model.radius * 100, d * 6 + model.radius * 2); // the farthest the person can zoom out, and the whole model behind it
+  camera.near = model.radius / 100; const far = Math.max(MAX_ZOOM, Number({ ...DEFAULT_ORBIT, ...orbit }.dist) || 1); // a saved view (parseOrbit allows up to 20) must not be pulled back by the controls
+  camera.far = Math.max(model.radius * 100, d * far + model.radius * 2); // the farthest the person can zoom out, and the whole model behind it
   camera.updateProjectionMatrix();
   camera.position.set(model.center.x + o.x * d, model.center.y + o.y * d, model.center.z + o.z * d);
-  controls.target.copy(model.center); controls.minDistance = d * 0.15; controls.maxDistance = d * 6; controls.update();
+  controls.target.copy(model.center); controls.minDistance = d * 0.15; controls.maxDistance = d * far; controls.update();
 }
 function disposeScene(scene, renderer, env) {
   scene.traverse((n) => { if (n instanceof Mesh) { n.geometry?.dispose(); for (const m of [].concat(n.material || [])) { for (const v of Object.values(m)) if (v?.isTexture) v.dispose(); m.dispose?.(); } } });
@@ -94,7 +96,12 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   controls.enablePan = false; controls.enableDamping = false; controls.rotateSpeed = 0.8;
   const start = { ...DEFAULT_ORBIT, ...orbit };
   place(camera, controls, model, start);
-  const spin = !!autorotate && !reduced(); controls.autoRotate = spin; controls.autoRotateSpeed = 1.6;
+  let spin = !!autorotate && !reduced(); controls.autoRotate = spin; controls.autoRotateSpeed = 1.6;
+  // reduced motion asked for after the viewer mounted (system setting or Settings → Appearance): the turning stops and reset() no longer starts it
+  const mq = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const calm = () => { if (reduced()) { spin = false; controls.autoRotate = false; } };
+  mq?.addEventListener?.('change', calm);
+  const motionObs = typeof MutationObserver === 'function' ? new MutationObserver(calm) : null; motionObs?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-motion'] });
   el.append(canvas);
   let dead = false, raf = 0, moved = false, ticking = false;
   const size = () => {
@@ -122,8 +129,8 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
     getOrbit() { const d = fitDistance(model.radius, camera.aspect); const o = offsetOrbit({ x: camera.position.x - model.center.x, y: camera.position.y - model.center.y, z: camera.position.z - model.center.z }); return { az: o.az, el: o.el, dist: o.dist / d }; },
     setOrbit(o) { place(camera, controls, model, o); wake(); },
     /** keyboard turning: degrees around and up, and a distance factor (below 1 is closer) */
-    nudge(dAz = 0, dEl = 0, zoom = 1) { controls.autoRotate = false; moved = true; const o = api.getOrbit(); api.setOrbit({ az: o.az + dAz, el: Math.max(-85, Math.min(85, o.el + dEl)), dist: o.dist * zoom }); onChange?.(api.getOrbit()); },
-    reset(o = start) { controls.autoRotate = spin; api.setOrbit(o); if (spin) wake(); },
+    nudge(dAz = 0, dEl = 0, zoom = 1) { controls.autoRotate = false; moved = true; const o = api.getOrbit(); api.setOrbit({ az: o.az + dAz, el: Math.max(-85, Math.min(85, o.el + dEl)), dist: Math.min(o.dist * zoom, Math.max(MAX_ZOOM, o.dist)) }); onChange?.(api.getOrbit()); },
+    reset(o = start) { calm(); controls.autoRotate = spin; api.setOrbit(o); if (spin) wake(); },
     /** a PNG of what the camera sees now */
     poster({ width = 1280, height = 720 } = {}) {
       const prev = [renderer.getPixelRatio(), el.clientWidth, el.clientHeight];
@@ -132,7 +139,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
       renderer.setPixelRatio(prev[0]); renderer.setSize(prev[1], prev[2], false); camera.aspect = prev[1] / prev[2]; camera.updateProjectionMatrix(); draw();
       return p;
     },
-    dispose() { if (dead) return; dead = true; cancelAnimationFrame(raf); clearInterval(gc); ro.disconnect(); controls.dispose(); canvas.remove(); disposeScene(scene, renderer, env); },
+    dispose() { if (dead) return; dead = true; mq?.removeEventListener?.('change', calm); motionObs?.disconnect(); cancelAnimationFrame(raf); clearInterval(gc); ro.disconnect(); controls.dispose(); canvas.remove(); disposeScene(scene, renderer, env); },
   };
   size(); if (spin) wake();
   return api;

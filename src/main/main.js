@@ -571,11 +571,15 @@ h('capture:pick', async (mode, noteRel) => {
   if (mode !== 'shot' && mode !== 'record') throw new Error('Unknown capture mode.');
   const note = mode === 'shot' ? String(noteRel) : null;
   if (note) notes.resolve(note); // the note must be a real path inside the folder, before anything is shown
+  const ws = settings.workspace; // the folder that was open when the picker opened: the picture is saved there or nowhere
   const pick = await picker.open({ mode });
   if (!pick) return null;
+  if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed'));
   if (mode === 'shot') {
     await new Promise((r) => setTimeout(r, 350)); // the picker is gone from the screen before the picture is taken
-    return { src: await assets.save(note, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, await capture.still(pick.id)) };
+    const png = await capture.still(pick.id);
+    if (settings.workspace !== ws) throw new Error(t('capture.workspace-changed')); // another folder was opened meanwhile: nothing is written into it
+    return { src: await assets.save(note, `screenshot-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.png`, png) };
   }
   const armed = capture.arm(pick.id); // the next display-media request from the app window gets exactly this source, once
   return { name: pick.name, mic: pick.mic, fake: !!armed.fake };

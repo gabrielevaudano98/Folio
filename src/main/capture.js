@@ -32,8 +32,8 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
     try { return systemPreferences?.getMediaAccessStatus?.('screen') || 'unknown'; } catch { return 'unknown'; }
   }
 
-  /** screens and windows with a small picture each; `hideOwn` leaves Folio's own window out */
-  async function list({ hideOwn = false } = {}) {
+  /** screens and windows with a small picture each; `hideOwn` leaves Folio's own window out; `exclude` lists source ids that must not be offered (the picker window) */
+  async function list({ hideOwn = false, exclude = [] } = {}) {
     const perm = permission();
     let out;
     if (fake) {
@@ -45,6 +45,7 @@ export function createCapture({ desktopCapturer, screen, systemPreferences, getW
       out = src.map((s) => ({ id: s.id, name: String(s.name || '').slice(0, 120), kind: s.id.startsWith('screen:') ? 'screen' : 'window', own: !!own && s.id === own, thumb: s.thumbnail && !s.thumbnail.isEmpty() ? s.thumbnail.toDataURL() : '' }));
     }
     if (hideOwn) out = out.filter((s) => !s.own);
+    const skip = new Set(exclude.filter((x) => typeof x === 'string' && x)); if (skip.size) out = out.filter((s) => !skip.has(s.id)); // the picker's own window is never a source: it closes when a choice is made
     listed = new Map(out.map((s) => [s.id, { kind: s.kind, name: s.name }])); listedAt = now();
     return { permission: perm, sources: out };
   }

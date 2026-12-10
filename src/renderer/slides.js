@@ -1249,11 +1249,14 @@ export function mountSlides(host, ctx) {
   }
   let recording = false;
   async function insertRecording() {
+    let granted = false; // true from the pick until the recorder has taken (or refused) the grant
     if (recording) return ctx.toast(tr('capture.already-recording'));
     try {
-      const note = ctx.notePath(); const pick = await ctx.capture.pick('record', note); if (!pick) return; // main's picker; the grant for the chosen source is made there
+      // the recorder is loaded first, then the note is fixed and the picker opens: whatever happens after the pick belongs to this note and folder
       const C = await import('./slides-capture.js');
-      const at = origin(); const ws = ctx.workspace?.(); recording = true;
+      const note = ctx.notePath(); const at = origin(); const ws = ctx.workspace?.();
+      const pick = await ctx.capture.pick('record', note); if (!pick) return; // main's picker; the grant for the chosen source is made there
+      granted = true; recording = true;
       const place = (r) => {
         if (!r) return ctx.toast(tr('capture.nothing-recorded'));
         if (r.limited) ctx.toast(tr('capture.too-long'));
@@ -1263,7 +1266,7 @@ export function mountSlides(host, ctx) {
       };
       // `after` runs inside the recording, so a window close waits for the block to be placed too
       await C.record(ctx.capture, (name, bytes) => ctx.saveAssetFor(note, name, bytes, ws), pick, { after: place, onStart: ({ micMissing }) => { if (micMissing) ctx.toast(tr('capture.no-microphone')); } }).finally(() => { recording = false; });
-    } catch (e) { recording = false; fail(e); }
+    } catch (e) { recording = false; if (granted) ctx.capture.disarm().catch(() => {}); fail(e); } // a failure after the pick leaves no armed grant behind
   }
   async function insertModel() {
     const at = origin(); let src;

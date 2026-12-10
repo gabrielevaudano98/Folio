@@ -22,7 +22,7 @@ export function createPicker({ BrowserWindow, ipcMain, nativeTheme, getWin, capt
     if (!app || app.isDestroyed?.()) return Promise.resolve(null);
     if (w && !w.isDestroyed()) { w.focus(); return Promise.resolve(null); } // one picker at a time
     return new Promise((resolve) => {
-      session = { mode, resolve, done: false };
+      session = { mode, resolve, done: false, off: null };
       const mine = session;
       w = new BrowserWindow({
         parent: app, modal: true, width: 920, height: 680, minWidth: 560, minHeight: 420, show: false, title: t(mode === 'record' ? 'capture.title-record' : 'capture.title-shot'),
@@ -40,12 +40,13 @@ export function createPicker({ BrowserWindow, ipcMain, nativeTheme, getWin, capt
       win.webContents.on('render-process-gone', () => finish(mine, null));
       win.once('ready-to-show', () => { if (!win.isDestroyed()) win.show(); });
       win.on('closed', () => { if (w === win) w = null; finish(mine, null); });
-      app.once?.('closed', () => finish(mine, null));
+      const onApp = () => finish(mine, null);
+      app.once?.('closed', onApp); mine.off = () => app.removeListener?.('closed', onApp); // removed again when the picker is done: no listener is left on the app window
     });
   }
   function finish(s, value) {
     if (!s || s.done) return;
-    s.done = true;
+    s.done = true; try { s.off?.(); } catch { /* the app window is gone */ }
     if (session === s) session = null;
     const win = w; w = null;
     if (win && !win.isDestroyed()) { try { win.destroy(); } catch { /* already gone */ } }
@@ -59,7 +60,7 @@ export function createPicker({ BrowserWindow, ipcMain, nativeTheme, getWin, capt
     try { return { ok: true, value: await fn(...a) }; } catch (er) { return { ok: false, error: er.message }; }
   });
   handle('init', () => theme());
-  handle('list', (hideOwn) => capture.list({ hideOwn: !!hideOwn }));
+  handle('list', (hideOwn) => capture.list({ hideOwn: !!hideOwn, exclude: [w && !w.isDestroyed() ? w.getMediaSourceId?.() : null] })); // the picker never lists itself, also when refreshed
   handle('choose', (o) => {
     const id = o && typeof o.id === 'string' ? o.id : '';
     const src = capture.find(id); // only a source that this picker was shown a moment ago
