@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -230,6 +230,22 @@ export function mountBoard(host, ctx) {
     const p = [snap((pts[i][0] + pts[i + 1][0]) / 2), snap((pts[i][1] + pts[i + 1][1]) / 2)];
     const via = [...(e.via || []).slice(0, i), p, ...(e.via || []).slice(i)].map((q) => [...q]);
     if (run([{ op: 'update_connector', id: e.key, via }])) { bendAt = [e.key, i]; say(tr('board.say-bend', { x: p[0], y: p[1] })); }
+  }
+  /** a connector whose bend points can be edited here */
+  const bendable = (e) => !doc.readOnly && !seqOf.has(e.key) && node(e.from) && node(e.to) && !hiddenIds.has(e.from) && !hiddenIds.has(e.to);
+  /** where a dragged bend point lands: on a guide when one is within a few pixels, else on the grid (Alt: free, to the pixel) */
+  function bendSpot(mx, my, free) {
+    if (free) return [Math.round(mx), Math.round(my)];
+    const s = model.guides ? snapToGuides({ x: mx, y: my, w: 0, h: 0 }, model.guides, 6 / view.k) : null;
+    return [s?.x != null ? s.x : snap(mx), s?.y != null ? s.y : snap(my)];
+  }
+  /** keyboard: the bend point that has focus (survives the redraw after each change); Shift+B moves focus to one */
+  let wpFocus = null; // { key, i }
+  let overBuilding = false;
+  function focusBend(e) {
+    if (!e?.via?.length) { say(tr('board.say-no-bends')); return; }
+    const i = bendAt?.[0] === e.key && bendAt[1] < e.via.length ? bendAt[1] : 0;
+    wpFocus = { key: e.key, i }; overG.querySelector(`.bd-wp[data-i="${i}"]`)?.focus({ preventScroll: true });
   }
   const drawingOf = (s) => model.drawings.find((d) => d.id === String(s).replace(/^d:/, ''));
   /** the element id of a node or line, for aria-activedescendant */
@@ -492,15 +508,17 @@ export function mountBoard(host, ctx) {
     for (const s of sel) if (s.startsWith('d:')) { const d = model.drawings.find((x) => x.id === s.slice(2)); if (d) { const b = drawingBox(d); h += `<rect class="bd-sel" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" style="stroke-width:${1.5 / view.k}"/>`; } }
     // one selected connector: its ends (drag to reconnect), waypoints (drag; double-click removes) and a + on each segment (drag to add)
     const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
-    if (es.length === 1 && !nodesSel.length && !doc.readOnly && !seqOf.has(es[0].key) && node(es[0].from) && node(es[0].to) && !hiddenIds.has(es[0].from) && !hiddenIds.has(es[0].to)) {
+    if (es.length === 1 && !nodesSel.length && bendable(es[0])) {
       const e = es[0], pts = edgeAnchors(vnode(e.from), vnode(e.to), e), r = 5 / view.k, sw = `stroke-width:${1.5 / view.k}`;
       for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
-      pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
+      pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}" tabindex="0" role="button" aria-label="${esc(tr('board.waypoint-label', { i: i + 1, n: pts.length - 2, x: Math.round(x), y: Math.round(y) }))}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
       for (const [end, [x, y]] of [['from', pts[0]], ['to', pts.at(-1)]]) h += `<circle class="bd-end" data-end="${end}" cx="${x}" cy="${y}" r="${r * 1.2}" style="${sw}"><title>${esc(tr('board.connector-reconnect'))}</title></circle>`;
     }
     const portFor = hoverId ? node(hoverId) : nodesSel.length === 1 ? nodesSel[0] : null;
     if (portFor && !CONTAINERS.includes(portFor.shape) && !doc.readOnly) for (const [k, [x, y]] of Object.entries(ports(portFor))) h += `<circle class="bd-port" data-port="${k}" data-node="${esc(portFor.id)}" cx="${x}" cy="${y}" r="${5 / view.k}" style="stroke-width:${1.5 / view.k}"/>`;
-    overG.innerHTML = h;
+    overBuilding = true; overG.innerHTML = h; overBuilding = false;
+    if (wpFocus && es.length === 1 && es[0].key === wpFocus.key) overG.querySelector(`.bd-wp[data-i="${wpFocus.i}"]`)?.focus({ preventScroll: true });
+    else wpFocus = null;
   }
   const handles = (n) => [['nw', n.x, n.y], ['n', n.x + n.w / 2, n.y], ['ne', n.x + n.w, n.y], ['e', n.x + n.w, n.y + n.h / 2], ['se', n.x + n.w, n.y + n.h], ['s', n.x + n.w / 2, n.y + n.h], ['sw', n.x, n.y + n.h], ['w', n.x, n.y + n.h / 2]];
 
@@ -656,6 +674,12 @@ export function mountBoard(host, ctx) {
     if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
     if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
     if (penOn && !doc.readOnly && ev.button === 0) { drag = { type: 'pen', pts: [[mx, my]] }; capture(ev); return; }
+    // the selected connector's own line: dragging it makes a bend point where it was taken (a plain click only selects)
+    const he = t.closest('.b-edge[data-e]');
+    if (he && ev.button === 0 && !ev.shiftKey && sel.size === 1 && sel.has('e:' + he.dataset.e)) {
+      const e = edge(he.dataset.e);
+      if (e && bendable(e)) { drag = { type: 'wp', e, i: waypointIndex(edgeAnchors(vnode(e.from), vnode(e.to), e), [mx, my]), before: e.via ? e.via.map((p) => [...p]) : null, moved: false, add: true, mx, my }; capture(ev); return; }
+    }
     const dg = t.closest('.b-drawing');
     if (dg) {
       const id = 'd:' + dg.dataset.d, d = model.drawings.find((x) => x.id === dg.dataset.d);
@@ -724,7 +748,8 @@ export function mountBoard(host, ctx) {
     }
     if (drag.type === 'wp') {
       if (!drag.moved && Math.hypot(mx - drag.mx, my - drag.my) < 3 / view.k) return;
-      drag.moved = true; drag.e.via = drag.e.via.map((p, j) => (j === drag.i ? [snap(mx), snap(my)] : p)); render();
+      if (!drag.moved && drag.add) drag.e.via = [...(drag.before || []).slice(0, drag.i), [0, 0], ...(drag.before || []).slice(drag.i)];
+      drag.moved = true; const q = bendSpot(mx, my, ev.altKey); drag.e.via = drag.e.via.map((p, j) => (j === drag.i ? q : p)); render();
     }
     if (drag.type === 'reend') {
       const e = drag.e, other = node(drag.end === 'from' ? e.to : e.from), pts = edgeAnchors(node(e.from), node(e.to), e), [x1, y1] = drag.end === 'from' ? pts.at(-1) : pts[0];
@@ -773,7 +798,7 @@ export function mountBoard(host, ctx) {
     if (d.type === 'wp') {
       // through the op layer, so the change is validated and undone like any other
       const via = d.e.via; d.e.via = d.before;
-      if (d.moved) run([{ op: 'update_connector', id: d.e.key, via }]); else render();
+      if (d.moved) { if (run([{ op: 'update_connector', id: d.e.key, via }])) bendAt = [d.e.key, d.i]; } else render();
     }
     if (d.type === 'reend') {
       overG.querySelector('.bd-tmp')?.remove();
@@ -913,7 +938,7 @@ export function mountBoard(host, ctx) {
     else if (m && k === 'x') { e.preventDefault(); copy(); remove(); }
     else if (m && k === 'v') { /* the paste event handles text; a copied selection pastes here */ if (clipboard) { e.preventDefault(); paste(); } }
     else if (e.key === 'Enter' && sel.size === 1 && !String([...sel][0]).startsWith('d:')) { e.preventDefault(); editLabel([...sel][0]); }
-    else if (k === 'b' && !m && !e.altKey && sel.size === 1 && selEdges().length === 1) { e.preventDefault(); addBend(selEdges()[0]); }
+    else if (k === 'b' && !m && !e.altKey && sel.size === 1 && selEdges().length === 1) { e.preventDefault(); if (e.shiftKey) focusBend(selEdges()[0]); else addBend(selEdges()[0]); }
     else if (e.key.startsWith('Arrow') && sel.size) {
       e.preventDefault();
       const st = e.shiftKey ? 50 : GRID, [dx, dy] = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key];
@@ -927,6 +952,25 @@ export function mountBoard(host, ctx) {
       commit();
       if (ns.length === 1) { reveal(ns[0]); say(geoText(ns[0])); }
     }
+  });
+  // a bend point with focus: arrows move it (Shift 50, Alt 1), Delete removes it, Escape returns to the canvas
+  overG.addEventListener('focusin', (ev) => { const t = ev.target; const e = edge([...sel][0]?.slice(2)); if (t.classList?.contains('bd-wp') && e) { wpFocus = { key: e.key, i: Number(t.dataset.i) }; bendAt = [e.key, wpFocus.i]; } });
+  overG.addEventListener('focusout', () => { if (!overBuilding) wpFocus = null; });
+  overG.addEventListener('keydown', (ev) => {
+    const t = ev.target; if (!t.classList?.contains('bd-wp') || doc.readOnly) return;
+    const e = edge([...sel][0]?.slice(2)); if (!e?.via) return;
+    const i = Number(t.dataset.i), arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[ev.key];
+    if (arrow) {
+      ev.preventDefault(); ev.stopPropagation();
+      const st = ev.altKey ? 1 : ev.shiftKey ? 50 : GRID, via = e.via.map((p) => [...p]);
+      via[i] = [via[i][0] + arrow[0] * st, via[i][1] + arrow[1] * st];
+      if (run([{ op: 'update_connector', id: e.key, via }])) say(tr('board.say-bend', { x: via[i][0], y: via[i][1] }));
+    } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
+      ev.preventDefault(); ev.stopPropagation();
+      const via = e.via.filter((_, j) => j !== i);
+      wpFocus = via.length ? { key: e.key, i: Math.min(i, via.length - 1) } : null;
+      if (run([{ op: 'update_connector', id: e.key, via: via.length ? via : null }])) { say(tr('board.say-bend-removed', { n: via.length })); if (!via.length) canvas.focus(); }
+    } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); wpFocus = null; canvas.focus(); }
   });
   /** keyboard order of what can be selected: shapes as they are read (top to bottom, then left to right), then lines */
   function order() {

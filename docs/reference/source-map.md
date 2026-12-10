@@ -233,7 +233,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `contrast.js` | core | WCAG contrast of two plain colours, shared by the slide and board accessibility checks. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
-| `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, exports. |
+| `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, bend points (pointer and keyboard), exports. |
 | `sheet-core.js` | core | sheet-md: Markdown tables as sheets, formulas (hot-formula-parser), formats. |
 | `sheets-components.js` | surface | Settings section for the spreadsheet's optional components (DuckDB, Pyodide). |
 
