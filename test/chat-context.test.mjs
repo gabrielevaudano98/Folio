@@ -9,6 +9,7 @@ import { parseMentions, pickRelevant, keywords, contextBlock, memoryLine, MEMORY
 import { add, cost, costBy, cleanPrice } from '../src/main/chat/usage.js';
 import { createChatStore } from '../src/main/chat/store.js';
 import { createTurnLog } from '../src/main/chat/turns.js';
+import { splitHunks } from '../src/renderer/ai-hunks.js';
 import { createAgent, fitContext } from '../src/main/chat/agent.js';
 import { classify } from '../src/main/chat/policy.js';
 import { createProvider } from '../src/main/chat/providers.js';
@@ -173,6 +174,28 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
   assert.deepEqual(bad.failed, [{ path: 'c.md', error: 'locked' }]); assert.equal(await read('c.md'), 'C1', 'turn 2 went back, turn 1 could not and stays listed'); assert.deepEqual(await log.counts(id), { 0: 1 });
   assert.deepEqual((await log.undo(id, [0], io)).restored, ['c.md']); assert.equal(await read('c.md'), 'C0');
 
+  // per-change review: reject one change, accept another; a stale or edited note is never settled; Undo this step goes back to the accepted text
+  {
+    await w('r.md', 'one\ntwo\nthree\nfour\nfive\n'); await w('made.md', 'x');
+    const tr = log.begin(id, 20); await tr.capture(['r.md', 'made.md']); await w('r.md', 'ONE\ntwo\nthree\nFOUR\nfive\n'); await w('made.md', 'y'); await tr.commit();
+    const rv = await log.review(id, 20); assert.deepEqual(rv.files.map((f) => f.path), ['r.md', 'made.md'], 'both notes existed before the turn');
+    assert.equal((await log.review(id, 99)).files.length, 0);
+    const puts = []; const rio = { put: async (p, t) => { puts.push(p); await w(p, t); } };
+    const f0 = rv.files[0], hunks = splitHunks(f0.before, f0.after).items.filter((i) => i.type === 'hunk');
+    assert.equal(hunks.length, 2);
+    assert.deepEqual(await log.settle(id, 20, 'r.md', 0, 'accept', { expect: { old: hunks[1].old, new: hunks[1].new } }, rio), { stale: true }, 'a button for another change is refused');
+    const a = await log.settle(id, 20, 'r.md', 0, 'accept', { expect: { old: hunks[0].old, new: hunks[0].new } }, rio);
+    assert.equal(a.done, false); assert.deepEqual(puts, [], 'accepting writes nothing'); assert.equal(await read('r.md'), 'ONE\ntwo\nthree\nFOUR\nfive\n');
+    assert.equal((await log.review(id, 20)).files[0].before, 'ONE\ntwo\nthree\nfour\nfive\n', 'the accepted change is now part of the baseline');
+    const rj = await log.settle(id, 20, 'r.md', 0, 'reject', { expect: { old: 'four\n', new: 'FOUR\n' } }, rio);
+    assert.equal(rj.done, true); assert.deepEqual(puts, ['r.md']); assert.equal(await read('r.md'), 'ONE\ntwo\nthree\nfour\nfive\n', 'rejecting wrote the old line back and kept the accepted one');
+    assert.deepEqual(await log.counts(id), { 20: 1 }, 'only the created-or-other note is left in the turn');
+    await w('made.md', 'edited by hand'); assert.deepEqual((await log.review(id, 20)).files, [], 'a note edited since is not reviewable'); assert.deepEqual((await log.review(id, 20)).left, ['made.md']);
+    assert.deepEqual(await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, rio), { stale: true }, 'never settles over text the turn did not leave');
+    await w('made.md', 'y'); await log.settle(id, 20, 'made.md', 0, 'reject', { expect: { old: 'x', new: 'y' } }, { put: async () => { throw new Error('locked'); } }).then(() => assert.fail('a failed write must throw'), (e) => assert.match(e.message, /locked/));
+    assert.deepEqual(await log.counts(id), { 20: 1 }, 'a write that failed changed nothing');
+    await log.forget(id, 20);
+  }
   // read errors are not "no data"; a linked undo folder is refused; a folder move is named, an untouched big note is not a change
   {
     const log2 = createTurnLog({ dir: () => path.join(root, '.folio', 'chat'), read, isDir: async (p) => (await fs.stat(abs(p)).catch(() => null))?.isDirectory() === true });

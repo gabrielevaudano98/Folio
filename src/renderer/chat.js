@@ -2,6 +2,7 @@
 // Loaded on first use. All thinking happens in the main process (src/main/chat); this file only draws and sends.
 import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
+import { splitHunks } from './ai-hunks.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -54,7 +55,57 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       u.after(row);
     }
   }
-  const changedRow = (index, n) => { log.querySelector(`.chat-changed[data-turn="${index}"]`)?.remove(); if (!n) return; const d = document.createElement('div'); d.className = 'chat-changed'; d.dataset.turn = String(index); d.innerHTML = `<span>${esc(tr('chat.changed', { n }))}</span><button class="chat-link" type="button" data-undo-turn="${index}">${esc(tr('chat.undo-turn'))}</button>`; log.appendChild(d); };
+  const changedRow = (index, n) => {
+    const old = log.querySelector(`.chat-changed[data-turn="${index}"]`);
+    if (!n) { old?.remove(); log.querySelector(`.chat-review[data-turn="${index}"]`)?.remove(); reviews.delete(index); return; }
+    const open = old?.querySelector('[data-review-turn]')?.getAttribute('aria-expanded') === 'true';
+    const d = old || document.createElement('div'); d.className = 'chat-changed'; d.dataset.turn = String(index);
+    d.innerHTML = `<span>${esc(tr('chat.changed', { n }))}</span><button class="chat-link" type="button" data-review-turn="${index}" aria-expanded="${open}">${esc(tr('chat.review'))}</button><button class="chat-link" type="button" data-undo-turn="${index}">${esc(tr('chat.undo-turn'))}</button>`;
+    if (!old) log.appendChild(d);
+  };
+  /* ---------- review, change by change (the same hunks and buttons as the review sheet on the work surface) ---------- */
+  const reviews = new Map(); // turn index -> Map(path -> Map(hunk id -> hunk)): what each button was drawn for
+  const hunkRows = (before, after, path, index) => {
+    const { items, count } = splitHunks(before, after); const hunks = new Map(); let a = 1, b = 1, html = '';
+    const lines = (t) => t.replace(/\r?\n$/, '').split(/\r?\n/);
+    const row = (cls, n, sign, l) => `<div class="diff-line ${cls}"><span class="n">${n}</span><span class="s">${sign}</span><span class="t">${esc(l) || ' '}</span></div>`;
+    for (const it of items) {
+      if (it.type === 'same') { const n = lines(it.text).length; a += n; b += n; continue; }
+      hunks.set(it.id, it); const del = it.old ? lines(it.old) : [], add = it.new ? lines(it.new) : [];
+      const label = tr('app.hunk-label', { i: it.id + 1, n: count }), at = `data-turn="${index}" data-path="${esc(path)}" data-hunk="${it.id}"`;
+      html += `<div class="diff-hunk" role="group" aria-label="${esc(label)}">${del.map((l, i) => row('del', a + i, '−', l)).join('')}${add.map((l, i) => row('add', b + i, '+', l)).join('')}`
+        + `<div class="diff-hunk-actions"><button class="btn" type="button" data-review-act="reject" ${at}>${esc(tr('app.hunk-reject'))}</button><button class="btn" type="button" data-review-act="accept" ${at}>${esc(tr('app.hunk-accept'))}</button></div></div>`;
+      a += del.length; b += add.length;
+    }
+    return { html, hunks };
+  };
+  async function paintReview(index, focus) {
+    const r = await folio.chat.review(index); const el = log.querySelector(`.chat-review[data-turn="${index}"]`); if (!el) return r;
+    const kept = new Map(); let html = '';
+    for (const f of r.files) {
+      const { html: rows, hunks } = hunkRows(f.before, f.after, f.path, index); kept.set(f.path, hunks);
+      html += `<div class="chat-review-file"><button class="chat-link" type="button" data-open="${esc(f.path)}">${esc(f.path)}</button><div class="diff">${rows}</div></div>`;
+    }
+    reviews.set(index, kept);
+    el.innerHTML = (html || `<p class="chat-review-note">${esc(tr('chat.review-settled'))}</p>`) + (r.left.length ? `<p class="chat-review-note">${esc(tr('chat.review-left', { paths: r.left.slice(0, 3).join(', ') }))}</p>` : '');
+    if (focus) (el.querySelector('[data-review-act]') || el.querySelector('[data-open]'))?.focus();
+    return r;
+  }
+  async function toggleReview(btn) {
+    const index = Number(btn.dataset.reviewTurn); const row = btn.closest('.chat-changed'); let el = log.querySelector(`.chat-review[data-turn="${index}"]`);
+    if (el) { el.remove(); reviews.delete(index); btn.setAttribute('aria-expanded', 'false'); return; }
+    el = document.createElement('div'); el.className = 'chat-review'; el.dataset.turn = String(index); row.after(el); btn.setAttribute('aria-expanded', 'true');
+    try { await paintReview(index, true); } catch (er) { el.remove(); btn.setAttribute('aria-expanded', 'false'); toast(er.message, { kind: 'error' }); }
+  }
+  async function settleChange(btn) {
+    const index = Number(btn.dataset.turn), path = btn.dataset.path, id = Number(btn.dataset.hunk); const h = reviews.get(index)?.get(path)?.get(id); if (!h) return;
+    const panel = btn.closest('.chat-review'); const all = [...panel.querySelectorAll('[data-review-act]')]; all.forEach((b) => (b.disabled = true));
+    try {
+      const r = await folio.chat.reviewSettle(index, path, id, btn.dataset.reviewAct, { old: h.old, new: h.new });
+      if (r.stale) toast(tr('chat.review-stale')); else { changes = r.changes || {}; host.dispatchEvent(new CustomEvent('folio:tree-dirty')); }
+      await paintReview(index, true); if (!r.stale) changedRow(index, changes[index] || 0);
+    } catch (er) { all.forEach((b) => (b.disabled = false)); toast(er.message, { kind: 'error' }); }
+  }
   function paintMeter(total, cost) {
     const m = $('#chat-meter'); if (!total || !(total.input + total.output + total.cacheRead + total.cacheWrite)) { m.hidden = true; return; }
     const prompt = total.input + total.cacheRead + total.cacheWrite;
@@ -247,6 +298,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (t.closest('[data-skip]')) { const b = t.closest('[data-skip]'); b.disabled = true; folio.chat.skip(b.dataset.skip).catch(() => {}); }
     else if (t.closest('[data-edit]')) editInline(t.closest('[data-edit]').dataset.edit);
     else if (t.closest('[data-retry]')) { const i = Number(t.closest('[data-retry]').dataset.retry); send(log.querySelector(`.chat-user[data-index="${i}"]`)?.dataset.text || '', { index: i }); }
+    else if (t.closest('[data-review-turn]')) toggleReview(t.closest('[data-review-turn]'));
+    else if (t.closest('[data-review-act]')) settleChange(t.closest('[data-review-act]'));
     else if (t.closest('[data-undo-turn]')) {
       const b = t.closest('[data-undo-turn]'); const i = Number(b.dataset.undoTurn); b.disabled = true;
       try {

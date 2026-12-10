@@ -8,6 +8,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { writeAtomic } from '../atomic.js';
+import { settleHunk } from '../../renderer/ai-hunks.js';
 
 export const MAX = { file: 1_000_000, turn: 8_000_000 };
 const sha = (t) => crypto.createHash('sha256').update(t, 'utf8').digest('hex');
@@ -69,6 +70,40 @@ export function createTurnLog({ dir, read, isDir = async () => false }) {
     /** forgets the turns at or after `index` (the conversation was cut back to before them) */
     async forget(convId, index) { const j = await load(convId); for (const i of Object.keys(j.turns)) if (Number(i) >= index) delete j.turns[i]; await save(convId, j); },
     async remove(convId) { await fs.rm(file(convId), { force: true }); },
+    /**
+     * The notes a turn edited, for the per-change review in the chat: `before` is the text the turn started from (or the last
+     * accepted text) and `after` what the note holds now. Only notes that existed before the turn and still hold what the turn
+     * left are listed; a created, deleted, moved, too large or since-edited note is named in `left` (Undo this step covers it).
+     * @returns {{files: {path:string, before:string, after:string}[], left: string[]}}
+     */
+    async review(convId, index, pin = dir()) {
+      const e = (await load(convId, pin)).turns[index] || []; const files = [], left = [];
+      for (const x of e) {
+        if (x.big || x.folder || x.before == null) { left.push(x.path); continue; }
+        const now = await read(x.path);
+        if (now == null || sha(now) !== x.after) { left.push(x.path); continue; }
+        files.push({ path: x.path, before: x.before, after: now });
+      }
+      return { files, left };
+    },
+    /**
+     * Settles one change (hunk) of a note the turn edited: 'accept' keeps it and makes it part of what Undo this step goes back
+     * to; 'reject' writes the old lines back through `io.put(path, text)`. `expect` ({old, new}) must still read the same, and
+     * the note must still hold what the turn left, so a button drawn for older text never settles a different change.
+     * @returns {{stale:true}|{before:string, after:string, done:boolean}} done: nothing is left to review in that note
+     */
+    async settle(convId, index, p, id, action, { expect, text } = {}, io, pin = dir()) {
+      const j = await load(convId, pin); const list = j.turns[index] || []; const x = list.find((e) => e.path === p);
+      if (!x || x.big || x.folder || x.before == null) return { stale: true };
+      const cur = await read(p); if (cur == null || sha(cur) !== x.after) return { stale: true };
+      const next = settleHunk(x.before, cur, id, action, { expect, text }); if (!next) return { stale: true };
+      if (next.after !== cur) await io.put(p, next.after); // a write that fails (locked page, read-only) changes nothing here
+      const done = next.before === next.after;
+      if (done) j.turns[index] = list.filter((e) => e !== x); else { x.before = next.before; x.after = sha(next.after); }
+      if (!j.turns[index].length) delete j.turns[index];
+      await save(convId, j, pin);
+      return { before: next.before, after: next.after, done };
+    },
     /**
      * Puts the notes of the given turns back (pass newest first). `io.put(path, text, exists)` writes a note and
      * `io.drop(path)` moves one the turn created to the Trash. A note changed since the turn is not touched.

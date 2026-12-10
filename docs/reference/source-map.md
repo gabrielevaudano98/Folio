@@ -66,7 +66,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/keystore.js` | main | API keys encrypted with Electron `safeStorage`; refuses plain text. |
 | `chat/openai-plan.js` | main | Sign in with ChatGPT for open-source apps: PKCE sign-in on a loopback callback, token refresh and the encrypted token store, so the chat can use a Plus or Pro plan. |
 | `chat/context.js` | core | What the chat knows beyond the note list: `@` mentions, relevant-note selection, the instructions and memory note names, the fenced context block. |
-| `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits. |
+| `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits; also the baseline for the per-change review (`review`, `settle`). |
 | `chat/usage.js` | core | The token and cost meter: adding usage, cost from a price the person entered. |
 | `chat/store.js` | main | Conversations as files in `<folder>/.folio/chat/`. |
 | `chat/local/catalog.js` | core | Open models the chat can run locally (llama.cpp); an entry is offered only once its revision, size and SHA-256 are pinned. |
@@ -124,7 +124,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `callouts.js` | core | Callout types (GitHub and Obsidian), aliases, Notion-style icon and colour. |
 | `tokens.css` | design tokens | Every colour, font, radius, shadow and motion value. See [design system](../explanation/design-system.md). |
 | `styles.css` | styles | The shell's and the page editor's styles, built only on tokens. |
-| `chat.js` | surface | Chat mode in the window: conversation, approval cards, composer and the Settings → AI group. Loaded on demand. |
+| `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
 | `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |

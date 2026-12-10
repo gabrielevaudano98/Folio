@@ -13,8 +13,9 @@ const server = http.createServer((req, res) => {
     const msgs = JSON.parse(body).messages; const last = msgs[msgs.length - 1];
     const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of [...events, { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 20, prompt_tokens_details: { cached_tokens: 600 } } }]) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
     const call = (name, args) => send([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c' + msgs.length, function: { name, arguments: JSON.stringify(args) } }] }, finish_reason: 'tool_calls' }] }]);
-    if (last.role === 'tool') return toolBack = JSON.stringify(last), send([{ choices: [{ delta: { content: 'All **done**.' }, finish_reason: 'stop' }] }]);
+    if (last.role === 'tool') return (/Edited Plan/.test(last.content) || (toolBack = JSON.stringify(last))), send([{ choices: [{ delta: { content: 'All **done**.' }, finish_reason: 'stop' }] }]);
     if (/propose/.test(last.content)) return call('propose_plan', { steps: [{ title: 'Merge A and B' }, { title: 'Delete C', detail: 'old' }, { title: 'Rename D' }] });
+    if (/rework/.test(last.content)) return call('edit_note', { path: 'Plan.md', edits: [{ oldText: '# Plan', newText: '# Plan v2' }, { oldText: 'Start here.', newText: 'Start here, now.' }] });
     const made = /make (\S+\.md)/.exec(last.content); if (made) return call('create_note', { path: made[1], content: '# Idea\n' });
     if (/summarise/.test(last.content)) return send([{ choices: [{ delta: { content: (last.content.includes('<note path="Plan.md"') ? 'ctx:yes' : 'ctx:no') + ':' + ++asked }, finish_reason: 'stop' }] }]);
     if (/create/.test(last.content)) return call('create_note', { path: 'Plan.md', content: '# Plan\n\nStart here.\n' });
@@ -75,6 +76,16 @@ const r = await runApp(w, [
   log("({card:!!document.querySelector('.chat-plan'),steps:[...document.querySelectorAll('.chat-plan [data-step]')].map(c=>[c.checked,c.nextElementSibling.textContent]),focus:document.activeElement?.dataset?.plan})"),
   { js: "document.querySelector('.chat-plan [data-step=\"1\"]').click();document.querySelector('.chat-plan [data-plan=go]').click();1", wait: 2500 },
   log("({card:!!document.querySelector('.chat-plan'),steps:[...document.querySelectorAll('.chat-step')].map(s=>s.dataset.status).slice(-1),busy:document.querySelector('#chat').dataset.busy})"),
+  // per-change review inside the chat: two changes in one note, reject one, accept the other
+  ask('rework the plan'),
+  { js: "[...document.querySelectorAll('[data-review-turn]')].pop().click();1", wait: 600 },
+  log("({open:[...document.querySelectorAll('[data-review-turn]')].pop().getAttribute('aria-expanded'),file:document.querySelector('.chat-review-file [data-open]')?.textContent,hunks:document.querySelectorAll('.chat-review .diff-hunk').length,added:[...document.querySelectorAll('.chat-review .diff-line.add .t')].map(e=>e.textContent)})"),
+  { js: "document.querySelector('.chat-review [data-review-act=reject]').click();1", wait: 900 },
+  log("folio.read('Plan.md')"),
+  log("({hunks:document.querySelectorAll('.chat-review .diff-hunk').length,rows:document.querySelectorAll('.chat-changed').length})"),
+  { js: "document.querySelector('.chat-review [data-review-act=accept]').click();1", wait: 900 },
+  log("folio.read('Plan.md')"),
+  log("({panel:document.querySelector('.chat-review')?.textContent.trim(),btns:document.querySelectorAll('.chat-review [data-review-act]').length})"),
   errors,
 ], {}, 180000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
@@ -99,6 +110,16 @@ assert.equal(at(7).convs, 1); assert.deepEqual(at(8), [['Plan.md', 'Folio chat']
   assert.deepEqual(at(18).users.at(-1), 'hello again'); assert.equal(at(18).ai, 'Hello', 'Edit and send again cut the conversation back and asked anew');
   assert.deepEqual(at(n), [], 'no errors in the window after the second part');
   console.log('  ✓ meter with a price, Undo this step, @ suggestions and attached notes, Retry, Edit and send again');
+}
+{
+  const m = j.length - 6; // the review block: open, reject, accept
+  assert.deepEqual(at(m), { open: 'true', file: 'Plan.md', hunks: 2, added: ['# Plan v2', 'Start here, now.'] }, 'two changes are shown, one per hunk');
+  assert.equal(at(m + 1), '# Plan\n\nStart here, now.\n', 'rejecting the first change put its old line back and left the other change alone');
+  assert.equal(at(m + 2).hunks, 1); assert.ok(at(m + 2).rows >= 1);
+  assert.equal(at(m + 3), '# Plan\n\nStart here, now.\n', 'accepting writes nothing');
+  assert.equal(at(m + 4).btns, 0); assert.equal(at(m + 4).panel, undefined, 'nothing is left to review: the panel and the row go away');
+  assert.deepEqual(at(m + 5), [], 'no errors in the window after the review');
+  console.log('  ✓ per-change review in the chat: reject one change, accept the other');
 }
 console.log('  ✓ switch to Chat, create a note from the chat, delete asks and declining keeps it, minimise to a side panel');
 console.log('chat mode (in the app): all passed');
