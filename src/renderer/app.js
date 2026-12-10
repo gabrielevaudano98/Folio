@@ -3445,7 +3445,13 @@ function bindChrome() {
     const el = e.target.closest('[data-setting]'); if (!el) return;
     const k = el.dataset.setting; const v = el.type === 'checkbox' ? el.checked : /^(fontSize|lineWidth|uiScale)$/.test(k) ? Number(el.value) : el.value;
     if (k === 'language' && !(await saveAllOrAsk())) { el.value = locale(); return; } // kept the old language: nothing saved, the menu shows it again
-    await saveSetting({ [k]: v });
+    try { await saveSetting({ [k]: v }); }
+    catch (er) { // the change may already hold in main (e.g. the AI connection file could not be updated): show the error, then what is really set
+      toast(er.message, { kind: 'error' });
+      S.settings = (await folio.init()).settings;
+      if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); syncAiToggles(); }
+      return;
+    }
     if (k === 'keepRunning') { const o = $('#set-open-at-login'); if (o) o.disabled = !v; }
     if (k === 'fontSize' || k === 'lineWidth' || k === 'motion') applyLayoutSettings();
     if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') { rich.refreshAppearance?.(); renderPreview(); }
