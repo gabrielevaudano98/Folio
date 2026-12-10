@@ -227,6 +227,16 @@ const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-chatctx-'));
     await notes.write('n.md', 'new', { expect: 'old' }); assert.equal(await fs.readFile(path.join(nroot, 'n.md'), 'utf8'), 'new');
     await notes.write('n.md', 'newer'); assert.equal(await fs.readFile(path.join(nroot, 'n.md'), 'utf8'), 'newer', 'without an expectation it writes as before');
   }
+  { // a write that failed and a note that cannot be read back: the step keeps its pending mark (never guesses the write did not happen)
+    let failRead = false; const read3 = async (p) => { if (failRead) throw new Error('EIO: cannot read'); return read(p); };
+    const log3 = createTurnLog({ dir: () => path.join(root, '.folio', 'chat'), read: read3 });
+    await w('r.md', 'a\nsame\nb\n'); const tr = log3.begin(id, 40); await tr.capture(['r.md']); await w('r.md', 'k1\nsame\nk2\n'); await tr.commit();
+    const rv = await log3.review(id, 40); const hr = splitHunks(rv.files[0].before, rv.files[0].after).items.filter((i) => i.type === 'hunk');
+    await assert.rejects(log3.settle(id, 40, 'r.md', 0, 'reject', { expect: { old: hr[0].old, new: hr[0].new } }, { put: async () => { failRead = true; throw new Error('disk gone'); } }), /could not be read back/);
+    failRead = false; const jr = JSON.parse(await fs.readFile(path.join(root, '.folio/chat/undo', id + '.json'), 'utf8'));
+    assert.ok(jr.turns[40].find((e) => e.path === 'r.md').pend, 'the pending mark is kept until the note can be checked');
+    await log3.forget(id, 40); await w('r.md', 'R0');
+  }
   // read errors are not "no data"; a linked undo folder is refused; a folder move is named, an untouched big note is not a change
   {
     const log2 = createTurnLog({ dir: () => path.join(root, '.folio', 'chat'), read, isDir: async (p) => (await fs.stat(abs(p)).catch(() => null))?.isDirectory() === true });
