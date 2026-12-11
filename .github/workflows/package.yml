@@ -1,0 +1,73 @@
+name: Package
+
+# Reusable: builds the installers for one operating system and uploads them as the artifact folio-<OS>.
+# Called by release.yml, once per OS, so a macOS runner that never starts does not hold back the other builds.
+on:
+  workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package ${{ inputs.os }}
+    runs-on: ${{ inputs.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - name: Electron and electron-builder download cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~\AppData\Local\electron\Cache
+            ~\AppData\Local\electron-builder\Cache
+          key: eb-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: eb-${{ runner.os }}-
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      - name: Build macOS (universal .dmg and .zip)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          # Without signing secrets the variables are empty strings, which electron-builder
+          # reads as a path (the project folder). Unset them and sign ad hoc instead.
+          if [ -z "$CSC_LINK" ]; then
+            unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+            npm run dist:mac -- --publish never -c.mac.identity=-
+          else
+            npm run dist:mac -- --publish never
+          fi
+        env:
+          # Optional secrets to sign and notarize. Without them the app is ad-hoc signed.
+          CSC_LINK: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      - name: Build Windows (installers x64 and arm64, portable)
+        if: runner.os == 'Windows'
+        run: npm run dist:win -- --publish never
+      - name: Build Linux (AppImage)
+        if: runner.os == 'Linux'
+        run: npm run dist:linux -- --publish never
+      - uses: actions/upload-artifact@v7
+        with:
+          name: folio-${{ runner.os }}
+          if-no-files-found: error
+          overwrite: true # a re-run of the job (release-retry.yml) uploads it again
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            release/*.AppImage
+            release/*.blockmap
+            release/latest*.yml

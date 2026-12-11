@@ -11,6 +11,15 @@
    `package.json` that kept the version, such as a dependency bump), the workflow leaves it unchanged. Do not push the
    tag yourself: a tag push starts the same workflow a second time.
 
+   macOS is built in its own job, because GitHub sometimes has no macOS runner free and cancels the job after about
+   15 minutes in the queue. The release is published as soon as Windows and Linux are built; the `publish-mac` job adds
+   the macOS DMG, ZIP and `latest-mac.yml` when the macOS build succeeds. If that build was cancelled,
+   `.github/workflows/release-retry.yml` re-runs it twice at most, five minutes after the run ends. If the macOS files
+   are still missing after that, re-run the `build-mac` job from the run's page (Re-run jobs); `publish-mac` runs again
+   after it and only adds files to a release that this commit published and that has no `latest-mac.yml` yet (it goes up last, so a
+   partial upload is completed). A run by hand (`workflow_dispatch`) skips both checks and replaces the macOS files of
+   the release for the version in `package.json`, like the other files (see the last section).
+
 ## What an update needs
 
 The in-app updater ([updates](../explanation/updates.md)) reads `latest.yml` (Windows) and `latest-mac.yml` (macOS) and the
