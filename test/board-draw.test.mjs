@@ -12,7 +12,7 @@ fs.writeFileSync(path.join(w.ws, 'Draw.board.md'), '# Draw\n\n```board\na: rect 
 fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n  views:\n    onlya: id:a\n---\n# Views\n\n```board\na: rect "Aye"\nb: rect "Bee"\n```\n\n<!-- board-view\na @40,40\nb @300,40\npen p1 @500,40 "M0,0 l10,10"\n-->\n\n## Notes\n\n- [b] Check Bee\n');
 fs.writeFileSync(path.join(w.ws, 'Big.board.md'), '# Big\n\n```board\na: rect "A"\nz: rect "Z"\n```\n\n<!-- board-view\na @0,0\nz @3000,2000\n-->\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
-fs.writeFileSync(path.join(w.ws, 'Ink.board.md'), '# Ink\n\n```board\na: rect "A"\n```\n\n<!-- board-view\na @40,40\npen keep @400,300 "M0,0 l30,0"\npen old @100,500 "M0,0 l60,0"\n-->\n');
+fs.writeFileSync(path.join(w.ws, 'Ink.board.md'), '# Ink\n\n```board\na: rect "A"\n```\n\n<!-- board-view\na @40,40\npen keep @400,300 "M0,0 l30,0"\npen old @100,500 "M0,0 l60,0"\npen lock @100,504 "M0 0 L60 0" locked\n-->\n');
 const B = '.surface-board';
 // pointer events at board (model) coordinates; the listeners are on the svg, so an event on a child bubbles to them
 const helpers = `window.__bd = {
@@ -155,11 +155,11 @@ console.log('  ✓ the Layout menu loads ELK on first use, lays the board out an
 assert.ok(j[13][0] && j[13][1] >= 2 && j[13][2] === 'true' && j[13][3], 'the legend shows a row per look and its button hides it: ' + JSON.stringify(j[13]));
 assert.ok(!/legend/i.test(w.read('Draw.board.md')), 'the legend is never written');
 console.log('  ✓ the Legend button shows a row per look the board uses, and hides it again');
-assert.deepEqual(j[14], [3, 'true', 'false']);
-assert.deepEqual(j[15], [2, 'true']);
+assert.deepEqual(j[14], [4, 'true', 'false']);
+assert.deepEqual(j[15], [3, 'true']);
 const ink = w.read('Ink.board.md');
-assert.ok(/\npen pen @100,\d+ "M0,0 l[-\d, ]+" \{stroke: #e6c800; width: 14; opacity: 0.4\}\n/.test(ink), ink);
-assert.ok(ink.includes('pen keep @400,300 "M0,0 l30,0"') && !ink.includes('pen old'), ink);
+assert.ok(/\npen pen @100,\d+ "M0,0 l[-\d, ]+" \{stroke: #9a9a9a; width: 14; opacity: 0.45\}\n/.test(ink), ink);
+assert.ok(ink.includes('pen keep @400,300 "M0,0 l30,0"') && !ink.includes('pen old') && ink.includes('pen lock @100,504'), ink);
 console.log('  ✓ the highlighter saves a wide see-through stroke and the eraser removes only the strokes it passes over');
 assert.deepEqual(j[16], [], 'no errors in the page');
 console.log('\n12 board drawing checks passed');
