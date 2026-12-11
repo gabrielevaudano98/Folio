@@ -129,11 +129,15 @@ export function keepSources(next, old) {
     const hit = pool.find((p) => !p.used && p.d.after === d.after && p.d.w === d.w && p.d.id === d.id);
     if (hit) { hit.used = true; out[i] = { ...d, src: hit.d.src ?? null }; } else out[i] = { ...d, src: null };
   });
-  // lines that were already there keep the order they had inside one slot (an activate before an end stays so)
+  // lines that were already there keep the order they had inside one slot (an activate before an end stays so), unless
+  // that would change how the fragments nest
+  const structural = (d) => FRAGMENTS.includes(d.w) || d.w === 'end' || BRANCH_WORDS.includes(d.w);
   for (let i = 0; i < out.length;) {
     let j = i; while (j < out.length && out[j].after === out[i].after) j++;
-    const kept = out.slice(i, j).filter((d) => d.src != null).sort((x, y) => x.src - y.src);
-    for (let k = i, n = 0; k < j; k++) if (out[k].src != null) out[k] = kept[n++];
+    const idx = []; for (let k = i; k < j; k++) if (out[k].src != null) idx.push(k);
+    const kept = idx.map((k) => out[k]).sort((x, y) => x.src - y.src);
+    const st = idx.map((k) => out[k]).filter(structural);
+    if (st.every((d, n) => n === 0 || st[n - 1].src < d.src)) idx.forEach((k, n) => { out[k] = kept[n]; });
     i = j;
   }
   return out;

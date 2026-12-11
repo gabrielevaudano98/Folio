@@ -241,7 +241,7 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   }
   // sequence structure (fragments, activations, autonumber): its message numbers are the import's, so it goes in only
   // when the board had no messages of its own to be merged with
-  if (parsed.seq && !messagesOf(model).length && (parsed.seq.fragments.length || parsed.seq.activations.length || parsed.seq.autonumber)) {
+  if (parsed.seq && parsed.edges.length && !messagesOf(model).length && (parsed.seq.fragments.length || parsed.seq.activations.length || parsed.seq.autonumber)) {
     const q = parsed.seq;
     ops.push({ op: 'sequence', ...(q.autonumber ? { autonumber: q.autonumber.start, from: q.autonumber.from } : {}), fragments: q.fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: f.to ?? f.from - 1, branches: f.branches.map((b) => ({ label: b.label, at: b.at })) })), activations: q.activations.map((a) => ({ id: a.id, from: a.from, to: a.to })) });
   }
@@ -280,7 +280,7 @@ const outId = (id) => { const s = id.replace(/-/g, '_'); return s === 'end' ? 'e
 /** Mermaid flowchart text from a board model: { text, warnings } (the view is never part of it) */
 export function boardToMermaid(model, { direction } = {}) {
   const warnings = [];
-  if (model.nodes.length && model.edges.length && model.nodes.every((n) => n.shape === 'lifeline') && messagesOf(model).length === model.edges.length) return sequenceToMermaid(model);
+  if (model.nodes.length && (model.edges.length || model.directives?.length) && model.nodes.every((n) => n.shape === 'lifeline') && messagesOf(model).length === model.edges.length) return sequenceToMermaid(model);
   const dir = direction || model.settings?.direction || 'LR';
   const lines = [`flowchart ${dir === 'TB' ? 'TB' : dir}`];
   if (model.title) lines.push(`  accTitle: ${model.title.replace(/\n/g, ' ')}`);

@@ -4,6 +4,7 @@
 // board cannot draw (class cardinalities, notes, sequence fragments) is reported one line each, or kept as text.
 
 const mid = (raw) => { const m = /^[A-Za-z_][\w-]*$/.test(raw) ? raw : 'n_' + String(raw).replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
+const dec = (t) => String(t ?? '').trim().replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => { const n = Number(c); return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m; });
 const unq = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/<br\s*\/?>/gi, ' ').replace(/\\/g, '/');
 const lines = (text) => String(text).split(/\r?\n/).map((l, i) => ({ s: l.replace(/%%.*$/, '').trim(), line: i + 1 })).filter((x) => x.s);
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
@@ -31,8 +32,8 @@ export function parseUml(text) {
 // statements every diagram shares: accessibility title and description, direction, styling (reported)
 function common(x, st, i, all) {
   let m;
-  if ((st.kind === 'sequenceDiagram' && (m = x.s.match(/^title\s+(.*)$/))) || (m = x.s.match(/^accTitle\s*:\s*(.*)$/))) { st.title = m[1].trim(); return i; }
-  if ((m = x.s.match(/^accDescr\s*:\s*(.*)$/))) { st.description = m[1].trim(); return i; }
+  if ((st.kind === 'sequenceDiagram' && (m = x.s.match(/^title\s+(.*)$/))) || (m = x.s.match(/^accTitle\s*:\s*(.*)$/))) { st.title = st.kind === 'sequenceDiagram' ? dec(m[1]) : m[1].trim(); return i; }
+  if ((m = x.s.match(/^accDescr\s*:\s*(.*)$/))) { st.description = st.kind === 'sequenceDiagram' ? dec(m[1]) : m[1].trim(); return i; }
   if (/^accDescr\s*\{/.test(x.s)) { const parts = [x.s.replace(/^accDescr\s*\{/, '')]; while (!parts.at(-1).includes('}') && i + 1 < all.length) parts.push(all[++i].s); st.description = parts.join(' ').replace(/\}.*$/, '').trim(); return i; }
   if ((m = x.s.match(/^direction\s+(LR|RL|TB|TD|BT)\s*$/i))) { st.direction = DIRS[m[1].toUpperCase()]; return i; }
   // a styling keyword followed by an arrow or a colon is a name (a state called `link`), not styling
@@ -181,7 +182,6 @@ function sequence(all, st) {
   const stack = [], open = new Map(), BR = { alt: 'else', par: 'and', critical: 'option' };
   const act = (id, from) => { const a = { id, from: Math.max(1, from), to: null }; (open.get(id) || open.set(id, []).get(id)).push(a); sq.activations.push(a); };
   const deact = (id, at, x) => { const a = open.get(id)?.pop(); if (a) a.to = Math.max(a.from, at); else st.report.push({ line: x.line, text: x.s, reason: `deactivate ${id} has no activate; ignored` }); };
-  const dec = (t) => unq(t).replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => String.fromCharCode(Number(c)));
   const part = (raw, label, line, implicit) => node(st, st.id(raw), 'lifeline', label ?? raw, line, implicit ? { implicit: true } : {});
   for (let i = 0; i < all.length; i++) {
     const x = all[i]; let m;

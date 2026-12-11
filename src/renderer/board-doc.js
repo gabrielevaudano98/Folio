@@ -745,8 +745,8 @@ function writeCore(doc, model) {
       const d = (model.directives || []).find((x) => x.src === it.start);
       if (!d) continue;
       const o = (doc.directives || []).find((x) => x.src === it.start);
-      const raw = L[it.start].t, cut = raw.lastIndexOf('"') + 1, tail = (/\s+\/\/.*$/.exec(raw.slice(cut)) || [''])[0]; // an edited line keeps its indent and its trailing comment
-      code.push({ lines: o && seqText(o) === seqText(d) ? keep(it) : [{ t: raw.match(/^\s*/)[0] + seqText(d) + tail, e: L[it.start].e || eol }], seq: true });
+      const raw = L[it.start].t, rest = raw.slice(/^\s*\w+(?:\s+(?:"(?:[^"\\]|\\.)*"|[\w-]+))?/.exec(raw)?.[0].length ?? raw.length), tail = /^\s+\/\/.*$/.test(rest) ? rest : ''; // an edited line keeps its indent and its trailing comment
+      code.push({ lines: o && seqText(o) === seqText(d) ? keep(it) : [{ t: raw.match(/^\s*/)[0] + seqText(d) + tail, e: L[it.start].e || eol }], seq: true, seqd: d });
     } else code.push({ lines: keep(it) });
   }
   // z-order of an inline board is the order of its shape lines
@@ -767,11 +767,17 @@ function writeCore(doc, model) {
     code.splice(at, 0, ...fresh);
   }
   // new sequence lines: after the connector they follow (after the lines already there), or before the first connector
-  for (const d of (model.directives || []).filter((x) => x.src == null)) {
-    const entry = { lines: [T(seqText(d))], seq: true };
+  const dirs = model.directives || [];
+  for (const [di, d] of dirs.entries()) {
+    if (d.src != null) continue;
+    const entry = { lines: [T(seqText(d))], seq: true, seqd: d };
+    const where = (x) => (x ? code.findIndex((c) => c.seqd === x) : -1);
+    const prev = dirs[di - 1], next = dirs[di + 1];
     let at;
-    if (d.after == null) { at = code.findIndex((x) => x.edges); if (at < 0) at = contentEnd(code); }
-    else { const i = code.findIndex((x) => x.edges?.includes(d.after)); at = i < 0 ? findLast(code, (x) => x.edges || x.seq) + 1 : i + 1; while (at < code.length && code[at].seq) at++; }
+    if (prev && prev.after === d.after && where(prev) >= 0) at = where(prev) + 1; // right after the line before it in the model
+    else if (next && next.after === d.after && where(next) >= 0) at = where(next); // or right before the one after it
+    else if (d.after == null) { at = code.findIndex((x) => x.edges); if (at < 0) at = contentEnd(code); }
+    else { const i = code.findIndex((x) => x.edges?.includes(d.after)); at = i < 0 ? findLast(code, (x) => x.edges || x.seq) + 1 : i + 1; }
     code.splice(at, 0, entry);
   }
   /* --- view section --- */
@@ -956,6 +962,7 @@ function extrasOf(doc) {
     else if (it.type === 'seq') out.push(L[it.start].trim());
     else if (it.type === 'node' || it.type === 'edges') { const c = L[it.start].match(/\s\/\/.*$/); if (c) out.push(c[0].trim()); }
   }
+  { const ord = new Map([...doc.edges.keys()].map((k, i) => [k, i])); out.push('SEQUENCE ' + (doc.directives || []).map((d) => `${seqText(d)}@${d.after == null ? -1 : ord.get(d.after)}`).join('|')); }
   for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'guides', 'blank', 'drawing'].includes(it.type)) out.push(L[it.start].trim()); // drawings merge per id
   return out.sort().join('\n');
 }
