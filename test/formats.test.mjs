@@ -1894,6 +1894,16 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const svg = renderBoardSvg(L.model); assert.ok(svg.includes('login') && (svg.match(/class="b-shape" x=/g) || []).length >= 3, 'activation bars in the export');
     ok('board-md v1: sequence messages (->>, -->>) round-trip; lifelines in a row, messages top to bottom, activation bars, lifelines grow');
   }
+  // a highlighter stroke is a pen stroke with a wide, see-through look: nothing new in the format
+  {
+    const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
+    const hl = edit(base, [{ op: 'draw', kind: 'pen', id: 'hl', x: 5, y: 8, src: 'M0,0 l40,0', style: { stroke: '#e6c800', width: 14, opacity: 0.4 } }]);
+    assert.ok(hl.includes('pen hl @5,8 "M0,0 l40,0" {stroke: #e6c800; width: 14; opacity: 0.4}'), hl);
+    const H = loadBoard(hl); assert.equal(writeBoardDoc(H.doc, H.model), hl);
+    assert.ok(renderBoardSvg(H.model).includes('opacity:0.4'), 'the export draws it see-through');
+    assert.equal(edit(hl, [{ op: 'erase', id: 'hl' }]), base, 'erasing it gives the file back');
+    ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
+  }
   // #13 images and pen strokes: view-only lines, through draw / update_drawing / erase, round-trip byte for byte
   {
     const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';

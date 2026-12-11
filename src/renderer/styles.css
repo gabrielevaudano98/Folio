@@ -1042,6 +1042,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .b-pen { fill: none; stroke: var(--b-stroke, var(--color-ink)); stroke-width: var(--b-sw, 2); stroke-linecap: round; stroke-linejoin: round; }
 .b-draw-hit { fill: transparent; cursor: move; }
 .b-image-wait { fill: none; stroke: var(--color-ink); stroke-dasharray: 4 3; opacity: .4; }
+.b-drawing.b-erasing { opacity: 0.3; }
 .bd-canvas.is-pen, .bd-canvas.is-pen .b-node, .bd-canvas.is-pen .b-draw-hit { cursor: crosshair; }
 .bd-tmp-pen { pointer-events: none; }
 .b-count rect { fill: var(--color-ink); }
