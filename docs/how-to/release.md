@@ -16,7 +16,8 @@
    the macOS DMG, ZIP and `latest-mac.yml` when the macOS build succeeds. If that build was cancelled,
    `.github/workflows/release-retry.yml` re-runs it twice at most, five minutes after the run ends. If the macOS files
    are still missing after that, re-run the `build-mac` job from the run's page (Re-run jobs); `publish-mac` runs again
-   after it and only adds files to a release that this commit published and that has no DMG yet.
+   after it and only adds files to a release that this commit published and that has no `latest-mac.yml` yet (it goes up last, so a
+   partial upload is completed).
 
 ## What an update needs
 

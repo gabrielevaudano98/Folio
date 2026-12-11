@@ -80,8 +80,8 @@ jobs:
               --notes-file notes.md --generate-notes
           fi
 
-  # Adds the macOS files to the release this run published (or to any release when run by hand), and never to a
-  # release that already has them from an earlier commit. A re-run of build-mac re-runs this job too.
+  # Adds the macOS files to the release this commit published (or to any release when run by hand), and never to a
+  # release that already has them or that an earlier commit published. A re-run of build-mac re-runs this job too.
   publish-mac:
     needs: [build-mac, publish]
     runs-on: ubuntu-latest
@@ -98,9 +98,10 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
         run: |
           ls -la dist-mac
-          info=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets --jq '"\(.targetCommitish) \([.assets[].name | select(endswith(".dmg"))] | length)"')
-          read -r target dmgs <<< "$info"
-          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && { [ "$target" != "$GITHUB_SHA" ] || [ "$dmgs" != "0" ]; }; then
+          info=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets --jq '"\(.targetCommitish) \([.assets[].name | select(. == "latest-mac.yml")] | length)"')
+          read -r target finished <<< "$info"
+          # latest-mac.yml goes up last, so it marks a finished macOS upload; a partial one is completed by a re-run.
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && { [ "$target" != "$GITHUB_SHA" ] || [ "$finished" != "0" ]; }; then
             echo "Release v$VERSION was not published by this commit or already has its macOS files; leaving it unchanged."
             exit 0
           fi

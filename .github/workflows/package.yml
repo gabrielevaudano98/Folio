@@ -63,6 +63,7 @@ jobs:
         with:
           name: folio-${{ runner.os }}
           if-no-files-found: error
+          overwrite: true # a re-run of the job (release-retry.yml) uploads it again
           path: |
             release/*.dmg
             release/*.zip
