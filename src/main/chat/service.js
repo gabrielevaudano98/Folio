@@ -10,7 +10,7 @@ import { createAgent } from './agent.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
 import { buildSystem } from './prompt.js';
-import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage } from './context.js';
+import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage, askMentionSource } from './context.js';
 import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
 import { costBy, cleanPrice } from './usage.js';
@@ -165,17 +165,17 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [] } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = text } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
     let provider; try { const p = settings.chat.provider; provider = await providerNow(await needKey(p), p); } catch (e) { run = null; throw e; }
-    let system, context = '', unresolved = [], skipped = [], items = [], index;
+    let system, context = '', unresolved = [], skipped = [], items = [], index, conv;
     try {
       await before?.();
-      cur = cur || store.create(); index = cur.messages.length;
+      conv = cur = cur || store.create(); index = conv.messages.length;
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
-      const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(text, list)]);
+      const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(mentions, list)]);
       items = att.items; for (const p of also) if (!items.some((i) => i.path === p)) { const t = await readOrNull(p); if (t != null) items.unshift({ path: p, text: t, how: 'mention' }); } // a note named by the app is attached whatever the size of the folder
       unresolved = att.unresolved.filter((n) => !also.includes(n)); skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
@@ -183,8 +183,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
         files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
       });
     } catch (e) { run = null; throw e; }
-    if (run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); }
-    const conv = cur; run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
+    if (ctrl.signal.aborted || cur !== conv || run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); } // reset() aborts and drops the conversation while the context loads
+    run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
@@ -208,7 +208,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     const hit = lockedTarget(settings.lockedPages, settings.workspace, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it from the page menu to let the chat edit it.`);
     const text = askMessage({ path: rel, instruction, selection: typeof p.selection === 'string' ? p.selection : '', line: Number.isInteger(p.line) ? p.line : null });
-    return startTurn(text, { announce: true, also: [rel], before: async () => { if (p.fresh) cur = null; } });
+    return startTurn(text, { announce: true, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
   });
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */

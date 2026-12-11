@@ -77,6 +77,9 @@ export const MEMORY_HEADER = '# Folio memory\n\nWhat the chat assistant keeps in
  * instructions), with the note named by an @ mention so the whole note is attached like any other mention. The fence is
  * longer than any run of backticks inside the selection, so the quote cannot close it early. Pure.
  */
+/** the text "Ask AI" resolves @ mentions and relevant notes from: the instruction and the note, never the quoted selection,
+ *  so an @name inside the selected content attaches nothing the person did not ask for. Pure. */
+export function askMentionSource({ path, instruction }) { return `${String(instruction || '').trim().slice(0, ASK_LIMITS.instruction)} @"${path}"`; }
 export const ASK_LIMITS = { instruction: 4000, selection: 20000 };
 export function askMessage({ path, instruction, selection = '', line = null }) {
   const ask = String(instruction || '').trim().slice(0, ASK_LIMITS.instruction);

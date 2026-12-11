@@ -188,7 +188,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -223,12 +223,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     b.setAttribute('aria-label', label); b.dataset.tip = label;
   }
   async function refresh() {
-    try { st = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+    const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+    st = next; const fresh = seq === turnSeq; // a turn that started or ended while the state was read owns the buttons
     $('#chat-folder').textContent = host.dataset.folder || '';
     const p = st.config.provider; $('#chat-model').textContent = `${st.providers[p].label} · ${st.config.models[p] || tr('chat.no-model')}`;
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
-    setBusy(st.busy); paintLayoutBtn();
+    if (fresh) setBusy(st.busy); paintLayoutBtn();
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
@@ -342,7 +343,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         setBusy(true); // the stop button is there while the provider starts and the context is prepared
         await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace });
         return true;
-      } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().then(() => { if (seq === turnSeq) setBusy(!!st?.busy); }).catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // a turn that started meanwhile owns the buttons
+      } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
     reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };

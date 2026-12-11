@@ -1,7 +1,7 @@
 // Folio — Ask AI on a selection (#20) on the chat agent (#106): where a request goes and the message the agent gets. Pure; no network, no Electron.
 import assert from 'node:assert/strict';
 import { chatReady, askRoute } from '../src/renderer/chat-route.js';
-import { askMessage, ASK_LIMITS, parseMentions } from '../src/main/chat/context.js';
+import { askMessage, askMentionSource, ASK_LIMITS, parseMentions } from '../src/main/chat/context.js';
 
 console.log('\nask AI on the chat agent: routing and message');
 const base = (over = {}) => ({ config: { provider: 'anthropic', models: { anthropic: 'm', openai: 'm', local: '', 'openai-plan': 'm' }, openaiBase: '' }, providers: { anthropic: {}, openai: {}, local: { local: true }, 'openai-plan': { plan: true } }, keys: {}, plan: { signedIn: false }, ...over });
@@ -29,5 +29,13 @@ const base = (over = {}) => ({ config: { provider: 'anthropic', models: { anthro
   const long = askMessage({ path: 'a.md', instruction: 'x'.repeat(9000), selection: 'y'.repeat(ASK_LIMITS.selection + 50) });
   assert.ok(long.startsWith('x'.repeat(ASK_LIMITS.instruction) + '\n\n')); assert.match(long, /cut to its first 20000 characters/); assert.ok(long.length < ASK_LIMITS.instruction + ASK_LIMITS.selection + 600);
   console.log('  ✓ the message quotes the selection as data, attaches the note, and is bounded');
+}
+{
+  const files = ['Notes/My plan.md', 'Secret.md'];
+  const sel = 'see @Secret.md and @"Secret.md"';
+  assert.deepEqual(parseMentions(askMessage({ path: 'Notes/My plan.md', instruction: 'Fix', selection: sel }), files).paths.sort(), ['Notes/My plan.md', 'Secret.md'], 'the quoted selection would name another note');
+  assert.deepEqual(parseMentions(askMentionSource({ path: 'Notes/My plan.md', instruction: 'Fix' }), files).paths, ['Notes/My plan.md'], 'mentions come from the request and the note only');
+  assert.deepEqual(parseMentions(askMentionSource({ path: 'Notes/My plan.md', instruction: 'Compare with @Secret.md' }), files).paths.sort(), ['Notes/My plan.md', 'Secret.md'], 'a note the person names in the request is attached');
+  console.log('  ✓ an @ name inside the selection attaches nothing');
 }
 console.log('ask AI on the chat agent: all passed');
