@@ -286,6 +286,10 @@
     },
     "minimatch@>=7 <11": "^11.0.1",
     "tar": "^8.0.2",
+    "@electron/asar": "^4.3.4",
+    "temp": {
+      "rimraf": "^6.1.4"
+    },
     "@vscode/markdown-it-katex": {
       "katex": "$katex"
     }
