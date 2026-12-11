@@ -125,6 +125,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `tokens.css` | design tokens | Every colour, font, radius, shadow and motion value. See [design system](../explanation/design-system.md). |
 | `styles.css` | styles | The shell's and the page editor's styles, built only on tokens. |
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
+| `chat-route.js` | core | Whether chat mode is set up (a model and a way to answer) and where "Ask AI" goes: the chat agent, or the queue for an outside assistant. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
 | `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |
@@ -225,6 +226,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
+| `board-sequence.js` | core | Sequence diagram structure on a board: fragments (loop, alt, opt, par, break, critical), activate/deactivate and autonumber lines, their message-number structure and the lines a structure stands for. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
 | `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |

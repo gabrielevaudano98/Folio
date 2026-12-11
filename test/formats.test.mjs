@@ -1501,7 +1501,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const q = back('sequenceDiagram\n  participant A as Alice\n  actor B\n  A->>B: Hello\n  loop every minute\n    B-->>A: Hi\n  end\n  A-)C: async\n');
     assert.deepEqual(q.m.nodes.map((n) => [n.id, n.shape, n.label]), [['A', 'lifeline', 'Alice'], ['B', 'lifeline', 'B'], ['C', 'lifeline', 'C']]);
     assert.deepEqual(q.m.edges.map((x) => [x.from, x.to, x.op, x.label]), [['A', 'B', '->>', 'Hello'], ['B', 'A', '-->>', 'Hi'], ['A', 'C', '->>', 'async']], 'messages in code order');
-    assert.ok(q.report.some((r) => /loop/.test(r.reason)));
+    assert.ok(!q.report.some((r) => /loop/.test(r.reason)), 'a loop is imported now');
+    assert.ok(q.m.directives.map((d) => d.w).join() === 'loop,end');
     // merged into a board, a class only named in a relation changes nothing already there
     const { mergeOpsFromMermaid } = await import('../src/renderer/board-mermaid.js');
     const have = loadBoard(boardFromMermaid('classDiagram\n  class Fish {\n    +fins\n  }\n').text).model;
@@ -1908,6 +1909,111 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(penPaths('M0 0 L10 0 M100,0 l5,0'), [[[0, 0], [10, 0]], [[100, 0], [105, 0]]], 'spaces or commas, and a move starts a new subpath');
     assert.deepEqual(penPaths('M0,0 L3-4 l-.5.5'), [[[0, 0], [3, -4], [2.5, -3.5]]], 'a sign or a leading dot separates coordinates');
     ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
+  }
+  // #109 sequence fragments, activations and autonumber: lines between the messages, byte for byte; ops; Mermaid in and out
+  {
+    const { applySequence, seqSvg } = await import('../src/renderer/board-core.js');
+    const { structureOf } = await import('../src/renderer/board-sequence.js');
+    const { boardIssues } = await import('../src/renderer/board-lint.js');
+    const src = '# S\n\n```board\nu: lifeline "User"\napi: lifeline "API"\ndb: lifeline "DB"\nautonumber\nu ->> api "login"\nactivate api\nloop "retry"   // comment\n  api ->> db "find"\n  alt "found"\n    db -->> api "row"\n  else "missing"\n    db -->> api "none"\n  end\nend\ndeactivate api\napi -->> u "token"\n```\n';
+    const L = loadBoard(src);
+    assert.equal(writeBoardDoc(L.doc, L.model), src, 'fragments, activate and autonumber write the same bytes');
+    assert.equal(L.model.errors.length, 0, JSON.stringify(L.model.errors));
+    const st = structureOf(L.model);
+    assert.deepEqual(st.autonumber, { start: 1, from: 1 });
+    assert.deepEqual(st.fragments.map((f) => [f.kind, f.label, f.from, f.to, f.depth]), [['loop', 'retry', 2, 4, 0], ['alt', 'found', 3, 4, 1]]);
+    assert.deepEqual(st.fragments[1].branches.map((b) => [b.word, b.label, b.at]), [['else', 'missing', 4]]);
+    assert.deepEqual(st.activations.map((a) => [a.id, a.from, a.to]), [['api', 1, 4]]);
+    // a message added later goes after the fragments, not into them; relabelling keeps every directive line
+    const more = edit(src, [{ op: 'connect', from: 'u', to: 'db', arrow: '->>', label: 'extra' }]);
+    assert.ok(more.includes('end\ndeactivate api\napi -->> u "token"\nu ->> db "extra"\n```'), more);
+    assert.ok(edit(src, [{ op: 'update_connector', from: 'api', to: 'db', label: 'look up' }]).includes('loop "retry"   // comment\n  api ->> db "look up"'));
+    // drawn: the frames sit around their messages, nested one inside the other, numbers on every message
+    const m = { ...L.model, nodes: L.model.nodes.map((n) => ({ ...n })), edges: L.model.edges.map((e) => ({ ...e })) };
+    autoLayout(m); const bars = applySequence(m);
+    assert.equal(m.seq.frames.length, 2); assert.equal(m.seq.marks.length, 5);
+    const [outer, inner] = m.seq.frames, ys = m.edges.map((e) => e.seq.y);
+    assert.ok(outer.y < ys[1] && outer.y + outer.h > ys[3] && inner.y > outer.y && inner.y + inner.h < outer.y + outer.h, JSON.stringify([outer, inner, ys]));
+    assert.ok(inner.branches[0].y > ys[2] && inner.branches[0].y < ys[3], 'the else divider sits between its operands');
+    assert.deepEqual(m.edges.map((e) => e.seq.n), [1, 2, 3, 4, 5]);
+    assert.deepEqual(bars.filter((b) => b.id === 'api').map((b) => [b.y, b.y + b.h]), [[ys[0], ys[3]]], 'explicit activate and deactivate draw one bar, not one per call');
+    const svg = seqSvg(m); assert.ok(svg.under.includes('>loop<') && svg.under.includes('[missing]') && svg.over.includes('>5<'));
+    assert.ok(renderBoardSvg(L.model).includes('[retry]'), 'the export draws the frames');
+    // lint: an end with nothing open, and a fragment never closed, are reported with their lines
+    const bad = loadBoard('```board\na: lifeline\nb: lifeline\nopt "x"\na ->> b\nend\nend\nloop\nelse\n```\n').model;
+    assert.deepEqual(bad.errors.map((e) => e.msg), ['end closes nothing', 'else does not belong in a loop', 'loop is not closed'].sort((x, y) => bad.errors.findIndex((e) => e.msg === x) - bad.errors.findIndex((e) => e.msg === y)));
+    // the op: replace the structure by message numbers, exact undo, and a refusal of overlapping fragments
+    const plain = '```board\nu: lifeline\na: lifeline\nu ->> a "one"\na ->> a "two"\na -->> u "three"\n```\n';
+    const out = edit(plain, [{ op: 'sequence', autonumber: 5, fragments: [{ kind: 'par', label: 'both', from: 1, to: 3, branches: [{ label: 'other', at: 3 }] }, { kind: 'opt', from: 2, to: 2 }], activations: [{ id: 'a', from: 1, to: 3 }] }]);
+    assert.equal(out, '```board\nu: lifeline\na: lifeline\nautonumber 5\npar "both"\nu ->> a "one"\nactivate a\nopt\na ->> a "two"\nend\nand "other"\na -->> u "three"\ndeactivate a\nend\n```\n', out);
+    const doc0 = parseBoardDoc(plain), r = applyOps(boardModel(doc0), [{ op: 'sequence', autonumber: true, fragments: [{ kind: 'loop', from: 1, to: 2 }] }]);
+    assert.equal(writeBoardDoc(doc0, applyOps(r.model, r.inverse).model), plain, 'undo gives the exact bytes back');
+    assert.equal(edit(out, [{ op: 'sequence', autonumber: false, fragments: [], activations: [] }]), plain, 'clearing removes the lines');
+    assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 2 }, { kind: 'opt', from: 2, to: 3 }] }]), /nest but not overlap/);
+    assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 9 }] }]), /message number from 0 to 3/);
+    assert.throws(() => edit(plain, [{ op: 'sequence', fragments: [{ kind: 'opt', from: 1, to: 2, branches: [{ at: 2 }] }] }]), /one part/);
+    assert.deepEqual(edit(out, [{ op: 'disconnect', from: 'a', to: 'a' }]).split('\n').filter((l) => /^(par|opt|end|and)/.test(l)), ['par "both"', 'opt', 'end', 'and "other"', 'end'], 'removing a message keeps the lines');
+    assert.ok(!boardIssues(loadBoard(out).doc, loadBoard(out).model).some((i) => /not closed/.test(i.message || '')));
+    // Mermaid in: fragments, activations (+ and -), autonumber; out: the same text again
+    const mm = 'sequenceDiagram\n  autonumber\n  participant A\n  participant B\n  A->>+B: hi\n  loop every minute\n    B->>B: tick\n  end\n  alt ok\n    B-->>-A: yes\n  else no\n    B-->>A: no\n  end\n';
+    const imp = boardFromMermaid(mm, { title: 'M' }), back = loadBoard(imp.text);
+    assert.equal(writeBoardDoc(back.doc, back.model), imp.text);
+    assert.ok(/autonumber\nA ->> B "hi"\nactivate B\nloop "every minute"\nB ->> B "tick"\nend\nalt "ok"\nB -->> A "yes"\ndeactivate B\nelse "no"\nB -->> A "no"\nend\n/.test(imp.text), imp.text);
+    assert.ok(!imp.report.some((r) => /loop|alt|activate|autonumber/.test(r.text)), JSON.stringify(imp.report));
+    const exp = boardToMermaid(back.model).text;
+    assert.ok(/^sequenceDiagram\n  title M\n  participant A\n  participant B\n  autonumber\n  A->>B: hi\n  activate B\n  loop every minute\n    B->>B: tick\n  end\n  alt ok\n    B-->>A: yes\n    deactivate B\n  else no\n    B-->>A: no\n  end\n$/.test(exp), exp);
+    assert.equal(boardFromMermaid(exp).text.replace(/^[\s\S]*?```board/, ''), imp.text.replace(/^[\s\S]*?```board/, ''), 'export then import gives the same board');
+    // review: break and critical/option, an empty fragment, a branch after the last message, edits keep comments, undo of a removed message
+    const crit = '```board\nu: lifeline\ns: lifeline\ncritical "connect"\nu ->> s "open"\noption "timeout"\ns -->> u "late"\nend\nbreak "stop"\nu ->> s "x"\nend\nopt "none yet"\nend\n```\n';
+    const C = loadBoard(crit); assert.equal(writeBoardDoc(C.doc, C.model), crit); assert.equal(C.model.errors.length, 0);
+    const cs = structureOf(C.model);
+    assert.deepEqual(cs.fragments.map((f) => [f.kind, f.from, f.to]), [['critical', 1, 2], ['break', 3, 3], ['opt', 4, 3]]);
+    assert.deepEqual(cs.fragments[0].branches.map((b) => [b.word, b.label, b.at]), [['option', 'timeout', 2]]);
+    const cm = { ...C.model, nodes: C.model.nodes.map((n) => ({ ...n })), edges: C.model.edges.map((e) => ({ ...e })) }; autoLayout(cm); applySequence(cm);
+    assert.equal(cm.seq.frames.length, 3); assert.ok(cm.seq.frames.every((f) => [f.x, f.y, f.w, f.h].every(Number.isFinite)), JSON.stringify(cm.seq.frames));
+    assert.ok(seqSvg(cm).under.includes('>critical<') && !seqSvg(cm).under.includes('NaN'));
+    const late = loadBoard('```board\na: lifeline\nb: lifeline\nalt\na ->> b\nelse "after"\nend\n```\n').model;
+    const lm = { ...late, nodes: late.nodes.map((n) => ({ ...n })), edges: late.edges.map((e) => ({ ...e })) }; autoLayout(lm); applySequence(lm);
+    assert.ok(!JSON.stringify(lm.seq).includes('null') && !seqSvg(lm).under.includes('NaN'), 'a branch past the last message is drawn');
+    assert.equal(edit(crit, [{ op: 'sequence', fragments: structureOf(C.model).fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: f.to, branches: f.branches })) }]), crit, 'the same structure through the op changes no byte');
+    assert.equal(edit('```board\na: lifeline\nb: lifeline\nloop "x"  // keep\na ->> b\nend\n```\n', [{ op: 'sequence', fragments: [{ kind: 'loop', label: 'y', from: 1, to: 1 }] }]), '```board\na: lifeline\nb: lifeline\nloop "y"  // keep\na ->> b\nend\n```\n', 'an edited line keeps its comment');
+    assert.throws(() => edit(crit, [{ op: 'sequence', fragments: [{ kind: 'alt', from: 1, to: 2, branches: 'x' }] }]), /branches is a list/);
+    assert.throws(() => edit(crit, [{ op: 'sequence', fragments: [{ kind: 'alt', from: 1, to: 2, branches: [null] }] }]), /a branch is/);
+    const un = edit(crit, []); { const d0 = parseBoardDoc(crit), r2 = applyOps(boardModel(d0), [{ op: 'disconnect', from: 'u', to: 's', index: 0 }]); const back2 = writeBoardDoc(d0, applyOps(r2.model, r2.inverse).model); assert.equal(back2, crit, 'undo of a removed message restores its fragments too'); assert.equal(un, crit); }
+    assert.ok(!renderBoardSvg(C.model, { ids: ['u'] }).includes('b-seq-frame'), 'a render of chosen shapes has no frames');
+    // Mermaid: odd characters in labels, an empty fragment, an unmatched deactivate
+    const odd = boardFromMermaid('sequenceDiagram\n  A->>B: a #59; b #35;1\n  opt empty\n  end\n  deactivate A\n', {});
+    assert.ok(odd.text.includes('"a ; b #1"') && odd.report.some((r) => /deactivate/.test(r.reason)), odd.text + JSON.stringify(odd.report));
+    assert.equal(structureOf(loadBoard(odd.text).model).fragments[0].to, 1 - 0, 'the empty fragment stays empty (after message 1)');
+    assert.ok(boardToMermaid(loadBoard(odd.text).model).text.includes('a #59; b #35;1'), 'export encodes ; and #');
+    // review round 2: nesting changes, comments with quotes, same-batch removals, code points, views, merges
+    const nest = '```board\na: lifeline\nb: lifeline\nopt "inner"\na ->> b "x"\nend\n```\n';
+    assert.equal(edit(nest, [{ op: 'sequence', fragments: [{ kind: 'loop', label: 'outer', from: 1, to: 1 }, { kind: 'opt', label: 'inner', from: 1, to: 1 }] }]), '```board\na: lifeline\nb: lifeline\nloop "outer"\nopt "inner"\na ->> b "x"\nend\nend\n```\n', 'a new outer fragment goes outside the kept one');
+    assert.ok(edit('```board\na: lifeline\nb: lifeline\nloop "x" // say "keep"\na ->> b\nend\n```\n', [{ op: 'sequence', fragments: [{ kind: 'loop', label: 'y', from: 1, to: 1 }] }]).includes('loop "y" // say "keep"'));
+    const three = '```board\na: lifeline\nb: lifeline\na ->> b "m1"\nloop\na ->> b "m2"\nend\na ->> b "m3"\n```\n';
+    assert.equal(edit(three, [{ op: 'disconnect', from: 'a', to: 'b', index: 1 }, { op: 'sequence', autonumber: true }]), '```board\na: lifeline\nb: lifeline\nautonumber\na ->> b "m1"\nloop\nend\na ->> b "m3"\n```\n', 'a loop whose message went in the same batch stays empty');
+    assert.throws(() => edit(three, [{ op: 'sequence', activations: [{ id: 'a', from: 1, to: 3 }, { id: 'a', from: 2 }] }]), /nest but not overlap/);
+    assert.doesNotThrow(() => edit(three, [{ op: 'sequence', activations: [{ id: 'a', from: 1, to: 2 }, { id: 'a', from: 2, to: 3 }] }]), 'bars that touch at one message are two bars');
+    assert.equal(structureOf(loadBoard(edit(three, [{ op: 'sequence', fragments: [{ kind: 'alt', from: 1, to: 1, branches: [{ label: 'e', at: 2 }] }] }])).model).fragments[0].branches[0].at, 2, 'an empty last operand is accepted');
+    assert.ok(boardFromMermaid('sequenceDiagram\n  A->>B: smile #128512;\n').text.includes('smile \u{1F600}'));
+    const dd = boardFromMermaid('sequenceDiagram\n  accDescr: x #35;1\n  A->>B: hi\n'); assert.ok(loadBoard(dd.text).model.description.includes('x #1') || dd.text.includes('x #1'), dd.text);
+    assert.ok(boardToMermaid(loadBoard('```board\na: lifeline\nb: lifeline\nopt "x"\nend\n```\n').model).text.startsWith('sequenceDiagram'), 'lifelines with fragments and no messages export as a sequence');
+    const { viewModel } = await import('../src/renderer/board-views.js');
+    const vm = viewModel(loadBoard('```board\na: lifeline\nb: lifeline\nc: lifeline\nloop\na ->> b\nend\nautonumber\nb ->> c\n```\n').model, 'id:b,id:c');
+    assert.ok(vm.nodes.some((n) => n.id === 'b') && vm.nodes.some((n) => n.id === 'c') && !vm.nodes.some((n) => n.id === 'a') && vm.edges.length === 1, 'the filter keeps b, c and their message');
+    assert.equal(structureOf(vm).fragments[0].to, 0, 'a view drops the loop with its message and keeps the numbering after it');
+    const base = '```board\na: lifeline "A"\nb: lifeline\nloop\na ->> b\nend\na ->> b\n```\n', mine = base.replace('loop\na ->> b\nend\na ->> b', 'a ->> b\nloop\na ->> b\nend'), theirs = base.replace('"A"', '"AA"');
+    assert.equal(mergeBoards(base, mine, theirs).extras, true, 'a moved fragment is not merged over a changed label');
+    // round 3
+    assert.ok(boardFromMermaid('sequenceDiagram\n  participant A as "Alice"\n  A->>A: x\n').text.includes('"Alice"') && !boardFromMermaid('sequenceDiagram\n  participant A as "Alice"\n  A->>A: x\n').text.includes('""Alice""'), 'a quoted alias is not quoted twice');
+    const fan = '```board\na: lifeline\nb: lifeline\nc: lifeline\na ->> b, c\n```\n';
+    const fanned = loadBoard(edit(fan, [{ op: 'sequence', fragments: [{ kind: 'loop', label: 'x', from: 1, to: 1 }] }]));
+    assert.equal(structureOf(fanned.model).fragments[0].to, 1, 'a fragment ends after the first connector of a fan-out');
+    assert.equal(fanned.model.edges.length, 2, 'both connectors are still there');
+    const openLoop = '```board\na: lifeline\nb: lifeline\nloop "x"\na ->> b\n```\n';
+    const olo = edit(openLoop, [{ op: 'sequence', autonumber: true }]); assert.ok(olo.includes('loop "x"') && !/^end$/m.test(olo), 'an op that omits fragments keeps an unclosed one open');
+    assert.ok(structureOf(loadBoard(edit(three, [{ op: 'sequence', fragments: [{ kind: 'loop', label: 'two\nlines', from: 1, to: 2 }] }])).model).fragments[0].label.includes('\n'), 'a label may hold a line break');
+    ok('board-md v1: sequence fragments (loop, alt/else, opt, par/and, break, critical), activate/deactivate and autonumber round-trip, draw as frames, go through the sequence op and Mermaid');
   }
   // #13 images and pen strokes: view-only lines, through draw / update_drawing / erase, round-trip byte for byte
   {

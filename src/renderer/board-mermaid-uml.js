@@ -4,6 +4,7 @@
 // board cannot draw (class cardinalities, notes, sequence fragments) is reported one line each, or kept as text.
 
 const mid = (raw) => { const m = /^[A-Za-z_][\w-]*$/.test(raw) ? raw : 'n_' + String(raw).replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
+const dec = (t) => String(t ?? '').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/\\/g, '/').replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => { const n = Number(c); return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m; });
 const unq = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/<br\s*\/?>/gi, ' ').replace(/\\/g, '/');
 const lines = (text) => String(text).split(/\r?\n/).map((l, i) => ({ s: l.replace(/%%.*$/, '').trim(), line: i + 1 })).filter((x) => x.s);
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
@@ -25,14 +26,14 @@ export function parseUml(text) {
   st.id = (raw) => { if (ids.has(raw)) return ids.get(raw); let id = mid(raw), k = 1; while (used.has(id)) id = `${mid(raw)}_${++k}`; ids.set(raw, id); used.add(id); return id; };
   const all = lines(text).slice(1);
   ({ classDiagram: classes, erDiagram: er, stateDiagram: states, sequenceDiagram: sequence })[kind](all, st);
-  return { direction: st.direction, title: st.title, description: st.description, nodes: [...st.nodes.values()], edges: st.edges, report: st.report };
+  return { direction: st.direction, title: st.title, description: st.description, nodes: [...st.nodes.values()], edges: st.edges, report: st.report, ...(st.seq ? { seq: st.seq } : {}) };
 }
 
 // statements every diagram shares: accessibility title and description, direction, styling (reported)
 function common(x, st, i, all) {
   let m;
-  if ((st.kind === 'sequenceDiagram' && (m = x.s.match(/^title\s+(.*)$/))) || (m = x.s.match(/^accTitle\s*:\s*(.*)$/))) { st.title = m[1].trim(); return i; }
-  if ((m = x.s.match(/^accDescr\s*:\s*(.*)$/))) { st.description = m[1].trim(); return i; }
+  if ((st.kind === 'sequenceDiagram' && (m = x.s.match(/^title\s+(.*)$/))) || (m = x.s.match(/^accTitle\s*:\s*(.*)$/))) { st.title = st.kind === 'sequenceDiagram' ? dec(m[1]) : m[1].trim(); return i; }
+  if ((m = x.s.match(/^accDescr\s*:\s*(.*)$/))) { st.description = st.kind === 'sequenceDiagram' ? dec(m[1]) : m[1].trim(); return i; }
   if (/^accDescr\s*\{/.test(x.s)) { const parts = [x.s.replace(/^accDescr\s*\{/, '')]; while (!parts.at(-1).includes('}') && i + 1 < all.length) parts.push(all[++i].s); st.description = parts.join(' ').replace(/\}.*$/, '').trim(); return i; }
   if ((m = x.s.match(/^direction\s+(LR|RL|TB|TD|BT)\s*$/i))) { st.direction = DIRS[m[1].toUpperCase()]; return i; }
   // a styling keyword followed by an arrow or a colon is a name (a state called `link`), not styling
@@ -176,12 +177,17 @@ function states(all, st) {
 /* ---------- sequence diagrams: participants are lifelines, messages connectors in code order ---------- */
 const MSG_RE = /^(\w+(?:-\w+)*)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+-]?)\s*(\w+(?:-\w+)*)\s*:\s*(.*)$/;
 function sequence(all, st) {
+  // fragments, activations and autonumber, in message numbers (1 is the first message): see board-sequence.js structureOf
+  const sq = st.seq = { autonumber: null, fragments: [], activations: [], problems: [] };
+  const stack = [], open = new Map(), BR = { alt: 'else', par: 'and', critical: 'option' };
+  const act = (id, from) => { const a = { id, from: Math.max(1, from), to: null }; (open.get(id) || open.set(id, []).get(id)).push(a); sq.activations.push(a); };
+  const deact = (id, at, x) => { const a = open.get(id)?.pop(); if (a) a.to = Math.max(a.from, at); else st.report.push({ line: x.line, text: x.s, reason: `deactivate ${id} has no activate; ignored` }); };
   const part = (raw, label, line, implicit) => node(st, st.id(raw), 'lifeline', label ?? raw, line, implicit ? { implicit: true } : {});
   for (let i = 0; i < all.length; i++) {
     const x = all[i]; let m;
     const j = common(x, st, i, all); if (j >= 0) { i = j; continue; }
     if ((m = x.s.match(/^(?:create\s+)?(participant|actor)\s+([\w-]+)(?:\s+as\s+(.+))?$/))) {
-      part(m[2], m[3] ? unq(m[3]) : m[2], x.line, false);
+      part(m[2], m[3] ? dec(m[3]) : m[2], x.line, false);
       if (m[1] === 'actor') st.report.push({ line: x.line, text: x.s, reason: 'an actor is drawn as a lifeline' });
       continue;
     }
@@ -190,12 +196,25 @@ function sequence(all, st) {
       part(a, null, x.line, true); part(b, null, x.line, true);
       if (/x|\)/.test(arrow)) st.report.push({ line: x.line, text: arrow, reason: 'a cross or async end is drawn as an arrowhead' });
       else if (!arrow.endsWith('>>')) st.report.push({ line: x.line, text: arrow, reason: 'a message without an arrowhead is drawn with one' });
-      st.edges.push({ from: st.id(a), to: st.id(b), op: arrow.startsWith('--') ? '-->>' : '->>', label: unq(label), line: x.line });
+      st.edges.push({ from: st.id(a), to: st.id(b), op: arrow.startsWith('--') ? '-->>' : '->>', label: dec(label), line: x.line });
+      if (m[3] === '+') act(st.id(b), st.edges.length);
+      else if (m[3] === '-') deact(st.id(a), st.edges.length, x);
       continue;
     }
-    if ((m = x.s.match(/^(loop|alt|else|opt|par|and|critical|option|break|rect|box)\b/))) { if (m[1] !== 'else' && m[1] !== 'and' && m[1] !== 'option') st.report.push({ line: x.line, text: x.s, reason: `the ${m[1]} block is not drawn; its messages are` }); continue; }
-    if (x.s === 'end' || /^(activate|deactivate|autonumber|destroy)\b/.test(x.s)) { if (x.s !== 'end') st.report.push({ line: x.line, text: x.s, reason: `${x.s.split(/\s/)[0]} is not drawn` }); continue; }
+    if ((m = x.s.match(/^(loop|alt|opt|par|break|critical)(?:\s+(.*))?$/))) { const f = { kind: m[1], label: dec((m[2] || '').trim()), from: st.edges.length + 1, to: null, depth: stack.length, branches: [] }; stack.push(f); sq.fragments.push(f); continue; }
+    if ((m = x.s.match(/^(else|and|option)(?:\s+(.*))?$/))) {
+      const top = stack.at(-1);
+      if (top && BR[top.kind] === m[1]) top.branches.push({ word: m[1], label: dec((m[2] || '').trim()), at: st.edges.length + 1 });
+      else st.report.push({ line: x.line, text: x.s, reason: `${m[1]} outside its fragment; ignored` });
+      continue;
+    }
+    if (x.s === 'end') { const f = stack.pop(); if (f) { if (!f.skip) f.to = st.edges.length; } else st.report.push({ line: x.line, text: x.s, reason: 'end closes nothing; ignored' }); continue; }
+    if ((m = x.s.match(/^(activate|deactivate)\s+(\w+(?:-\w+)*)$/))) { part(m[2], null, x.line, true); if (m[1] === 'activate') act(st.id(m[2]), st.edges.length); else deact(st.id(m[2]), st.edges.length, x); continue; }
+    if ((m = x.s.match(/^autonumber(?:\s+(\d+))?(?:\s+\d+)?$/))) { if (!sq.autonumber) sq.autonumber = { start: m[1] == null ? 1 : Number(m[1]), from: st.edges.length + 1 }; if (/^autonumber\s+\d+\s+\d+/.test(x.s)) st.report.push({ line: x.line, text: x.s, reason: 'the autonumber step is not drawn; numbers go up by 1' }); continue; }
+    if (/^(rect|box)\b/.test(x.s)) stack.push({ kind: 'rect', skip: true });
+    if (/^(rect|box|destroy)\b/.test(x.s)) { st.report.push({ line: x.line, text: x.s, reason: `${x.s.split(/\s/)[0]} is not drawn` }); continue; }
     if (/^note\b/i.test(x.s)) { st.report.push({ line: x.line, text: x.s, reason: 'notes are not imported' }); continue; }
     st.report.push({ line: x.line, text: x.s, reason: 'not understood' });
   }
+  for (const f of stack.filter((g) => !g.skip)) { f.to = st.edges.length; st.report.push({ line: 0, text: f.kind, reason: `the ${f.kind} is not closed; closed at the end` }); }
 }

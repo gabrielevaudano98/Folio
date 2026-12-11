@@ -9,6 +9,9 @@ updates:
         patterns: ['@tiptap/*', '@codemirror/*', '@lezer/*']
       build:
         patterns: ['electron', 'electron-builder', 'esbuild']
+      univer:
+        # Univer's packages must move together: one alone at a newer version breaks its dependency injection
+        patterns: ['@univerjs/*']
     open-pull-requests-limit: 5
   - package-ecosystem: github-actions
     directory: /
