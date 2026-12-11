@@ -3,6 +3,7 @@
 import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
+import { chatReady } from './chat-route.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -36,7 +37,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     </form>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
-  let st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
+  let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
   const stick = () => { const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; return () => { if (near) scroll.scrollTop = scroll.scrollHeight; }; };
@@ -172,7 +173,11 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const line = (text, cls = 'chat-sys') => add(esc(text), cls);
 
   function onEvent(ev) {
-    if (ev.type === 'start') { convId = ev.convId; setBusy(true); return; }
+    if (ev.type === 'start') {
+      convId = ev.convId; turnSeq++; setBusy(true);
+      if (ev.text != null && !log.querySelector(`.chat-user[data-index="${ev.index}"]`)) { log.querySelector('.chat-empty')?.remove(); log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); bubble = null; userBubble(ev.text, ev.index); } // a turn started from outside the composer (Ask AI on a selection) shows its message
+      return;
+    }
     if (ev.convId !== convId) return;
     if (ev.type === 'text') stream(ev.delta);
     else if (ev.type === 'tool') step(ev);
@@ -183,7 +188,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -209,7 +214,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <ul class="chat-ideas">${['chat.idea-1', 'chat.idea-2', 'chat.idea-3'].map((k) => `<li><button type="button" class="chat-idea" data-idea="${esc(tr(k))}">${esc(tr(k))}</button></li>`).join('')}</ul></div>`
       : `<div class="chat-empty"><h2>${esc(planSetup ? tr('chat.setup-title-plan') : tr('chat.setup-title'))}</h2><p>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.setup-plan-model') : tr('chat.setup-plan')) : tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.plan-model') : tr('chat.plan-open')) : tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
   }
-  const ready = () => !!st && !!st.config.models?.[st.config.provider] && (st.providers[st.config.provider]?.local || (st.providers[st.config.provider]?.plan && st.plan?.signedIn) || st.keys[st.config.provider]?.has || (st.config.provider === 'openai' && st.config.openaiBase));
+  const ready = () => chatReady(st);
 
   /* ---------- state ---------- */
   function paintLayoutBtn() {
@@ -218,12 +223,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     b.setAttribute('aria-label', label); b.dataset.tip = label;
   }
   async function refresh() {
-    try { st = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+    const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+    st = next; const fresh = seq === turnSeq; // a turn that started or ended while the state was read owns the buttons
     $('#chat-folder').textContent = host.dataset.folder || '';
     const p = st.config.provider; $('#chat-model').textContent = `${st.providers[p].label} · ${st.config.models[p] || tr('chat.no-model')}`;
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
-    setBusy(st.busy); paintLayoutBtn();
+    if (fresh) setBusy(st.busy); paintLayoutBtn();
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
@@ -325,8 +331,20 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   });
 
   return {
-    async show() { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); },
+    show() { return (showing = showing.catch(() => {}).then(async () => { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); })); },
     refresh, paintLayoutBtn,
+    /** Ask AI on a selection: the chat agent works on it in the current conversation (or a new one). Resolves true when the turn started. */
+    async ask(p) {
+      await showing.catch(() => {}); // a conversation still being loaded by the switch to Chat finishes first, so it cannot replace this one
+      await refresh();
+      if (busy) { toast(tr('chat.ask-busy'), { kind: 'error' }); return false; }
+      try {
+        if (p.fresh) { await folio.chat.newChat(); await showConversation(null); } else await showConversation(await folio.chat.current().catch(() => null));
+        setBusy(true); // the stop button is there while the provider starts and the context is prepared
+        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace });
+        return true;
+      } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
+    },
     reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }

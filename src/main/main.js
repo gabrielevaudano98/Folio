@@ -1013,7 +1013,7 @@ async function restartMcp() {
 }
 h('mcp:status', () => mcpStatus());
 h('mcp:token', () => settings.token);
-h('ai:ask', (_e, r) => ({ ...requests.add(r), pending: requests.count() }));
+h('ai:ask', (r) => ({ ...requests.add(r), pending: requests.count() }));
 h('mcp:rotate-token', () => { settings.token = crypto.randomBytes(24).toString('hex'); saveSettings(); return settings.token; });
 
 /* ---------------- connections to AI clients ---------------- */
