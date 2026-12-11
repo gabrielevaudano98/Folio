@@ -81,7 +81,7 @@ Il bridge stdio usa l'eseguibile stesso di Folio (`--mcp-stdio`), quindi **non s
 
 ## Compilare
 
-Requisiti: Node 22.
+Requisiti: Node 22.12 o successivo.
 
 ```bash
 npm install
