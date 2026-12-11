@@ -37,7 +37,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     </form>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
-  let showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
+  let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
   const stick = () => { const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; return () => { if (near) scroll.scrollTop = scroll.scrollHeight; }; };
@@ -174,7 +174,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
 
   function onEvent(ev) {
     if (ev.type === 'start') {
-      convId = ev.convId; setBusy(true);
+      convId = ev.convId; turnSeq++; setBusy(true);
       if (ev.text != null && !log.querySelector(`.chat-user[data-index="${ev.index}"]`)) { log.querySelector('.chat-empty')?.remove(); log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); bubble = null; userBubble(ev.text, ev.index); } // a turn started from outside the composer (Ask AI on a selection) shows its message
       return;
     }
@@ -342,7 +342,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         setBusy(true); // the stop button is there while the provider starts and the context is prepared
         await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace });
         return true;
-      } catch (e) { toast(e.message, { kind: 'error' }); setBusy(false); refresh().then(() => setBusy(!!st?.busy)).catch(() => {}).then(turnActions); return false; }
+      } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().then(() => { if (seq === turnSeq) setBusy(!!st?.busy); }).catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // a turn that started meanwhile owns the buttons
     },
     reset() { view++; convId = null; log.innerHTML = ''; empty(); },
   };
