@@ -3,6 +3,7 @@
 // connectors between them, at the main view's places. Structurizr export reads the board as a C4 model: people,
 // software systems, containers and components, by tag or by nesting depth.
 import { CONTAINERS } from './board-core.js';
+import { reanchor } from './board-sequence.js';
 
 /**
  * Parse a view filter: terms separated by commas, a shape is in the view when it matches any term and no `-term`.
@@ -32,7 +33,8 @@ export function viewModel(model, filter) {
   const keep = new Set(model.nodes.filter((n) => (!f.include.length || f.include.some((t) => hit(n, t))) && !f.exclude.some((t) => hit(n, t))).map((n) => n.id));
   // the containers that hold a kept shape stay, so it is drawn where it belongs
   for (const id of [...keep]) for (let p = byId.get(byId.get(id).parent), k = 0; p && k < 64; p = byId.get(p.parent), k++) keep.add(p.id);
-  return { ...model, nodes: model.nodes.filter((n) => keep.has(n.id)), edges: model.edges.filter((e) => keep.has(e.from) && keep.has(e.to)), drawings: [] };
+  const edges = model.edges.filter((e) => keep.has(e.from) && keep.has(e.to));
+  return { ...model, nodes: model.nodes.filter((n) => keep.has(n.id)), edges, drawings: [], directives: reanchor((model.directives || []).filter((d) => !d.id || keep.has(d.id)), model.edges, edges) };
 }
 
 /** the views of a board: [{ name, filter, bad }] from its settings */

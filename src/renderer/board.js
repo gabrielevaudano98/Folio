@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -15,6 +15,7 @@ import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from './board-data.js';
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 import { boardLegend } from './board-legend.js';
+import { reanchor } from './board-sequence.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
@@ -346,8 +347,10 @@ export function mountBoard(host, ctx) {
     // a named view shows only its shapes (with their containers) and the connectors between them
     const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
     const shown = activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model;
-    const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })) };
+    const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges) };
+    const edges0 = drawn.edges.slice();
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
+    drawn.directives = reanchor(drawn.directives || [], edges0, drawn.edges); // connectors hidden in a collapsed container leave their lines at the connector before
     // shapes outside the view count as hidden: Select all, keyboard moves, find and the panel skip them
     viewHidden = new Set(); if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) { hiddenIds.add(n.id); viewHidden.add(n.id); } }
     // the one guard for every way a selection is made (click, marquee, find, a note, a line in the code, Select all):
@@ -357,9 +360,9 @@ export function mountBoard(host, ctx) {
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
     seqOf = new Map(drawn.edges.filter((e) => e.seq).map((e) => [e.key, e.seq]));
-    const all = drawn.nodes;
-    backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('');
-    nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
+    const all = drawn.nodes, sq = seqSvg(drawn);
+    backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + sq.under;
+    nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('') + sq.over;
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = (shown === model ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
     applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend();
