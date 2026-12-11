@@ -1895,6 +1895,21 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const svg = renderBoardSvg(L.model); assert.ok(svg.includes('login') && (svg.match(/class="b-shape" x=/g) || []).length >= 3, 'activation bars in the export');
     ok('board-md v1: sequence messages (->>, -->>) round-trip; lifelines in a row, messages top to bottom, activation bars, lifelines grow');
   }
+  // a highlighter stroke is a pen stroke with a wide, see-through look: nothing new in the format
+  {
+    const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
+    const hl = edit(base, [{ op: 'draw', kind: 'pen', id: 'hl', x: 5, y: 8, src: 'M0,0 l40,0', style: { stroke: '#9a9a9a', width: 14, opacity: 0.45 } }]);
+    assert.ok(hl.includes('pen hl @5,8 "M0,0 l40,0" {stroke: #9a9a9a; width: 14; opacity: 0.45}'), hl);
+    const H = loadBoard(hl); assert.equal(writeBoardDoc(H.doc, H.model), hl);
+    assert.ok(renderBoardSvg(H.model).includes('opacity:0.45'), 'the export draws it see-through');
+    assert.equal(edit(hl, [{ op: 'erase', id: 'hl' }]), base, 'erasing it gives the file back');
+    const two = edit(hl, [{ op: 'draw', kind: 'pen', id: 'p2', x: 0, y: 0, src: 'M0 0 L10 10' }]), T2 = loadBoard(two), er = applyOps(T2.model, [{ op: 'erase', ids: ['hl', 'p2'] }]);
+    assert.equal(writeBoardDoc(T2.doc, applyOps(er.model, er.inverse).model), two, 'one erase of several strokes is one undo');
+    const { penPaths } = await import('../src/renderer/board-core.js');
+    assert.deepEqual(penPaths('M0 0 L10 0 M100,0 l5,0'), [[[0, 0], [10, 0]], [[100, 0], [105, 0]]], 'spaces or commas, and a move starts a new subpath');
+    assert.deepEqual(penPaths('M0,0 L3-4 l-.5.5'), [[[0, 0], [3, -4], [2.5, -3.5]]], 'a sign or a leading dot separates coordinates');
+    ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
+  }
   // #109 sequence fragments, activations and autonumber: lines between the messages, byte for byte; ops; Mermaid in and out
   {
     const { applySequence, seqSvg } = await import('../src/renderer/board-core.js');

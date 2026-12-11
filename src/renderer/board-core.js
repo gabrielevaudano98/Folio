@@ -319,17 +319,20 @@ export function applyCollapse(model) {
 
 /* ---------- drawings: images and pen strokes (view only) ---------- */
 /** the points of a pen path (M/L absolute, m/l relative), relative to the stroke's own @x,y */
-export function penPoints(path) {
-  const out = []; let cmd = 'M', cx = 0, cy = 0;
-  const re = /([MmLl])|(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g; let m;
+export function penPoints(path) { return penPaths(path).flat(); }
+/** the same points, one list per subpath (an M starts a new one); coordinates may be separated by a comma or spaces */
+export function penPaths(path) {
+  const paths = []; let cur = null, cmd = 'M', cx = 0, cy = 0;
+  const re = /([MmLl])|(-?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*,\s*|\s+|(?=[-.]))(-?(?:\d+(?:\.\d+)?|\.\d+))/g; let m;
   while ((m = re.exec(String(path)))) {
     if (m[1]) { cmd = m[1]; continue; }
     const x = Number(m[2]), y = Number(m[3]);
     if (cmd === 'M' || cmd === 'L') { cx = x; cy = y; } else { cx += x; cy += y; }
-    out.push([cx, cy]);
+    if (cmd === 'M' || cmd === 'm' || !cur) { cur = []; paths.push(cur); }
+    cur.push([cx, cy]);
     if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
   }
-  return out;
+  return paths;
 }
 /** the box a drawing covers, in board coordinates */
 export function drawingBox(d) {

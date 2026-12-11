@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -59,6 +59,8 @@ export function mountBoard(host, ctx) {
       <button class="btn" type="button" data-b="layout" aria-haspopup="menu">${tr('board.auto-layout')}</button>
       <button class="btn" type="button" data-b="arrange" aria-haspopup="menu">${tr('board.arrange')}</button>
       <button class="btn" type="button" data-b="pen" aria-pressed="false" data-tip="${tr('board.pen-tip')}">${tr('board.pen')}</button>
+      <button class="btn" type="button" data-b="highlighter" aria-pressed="false" data-tip="${tr('board.highlighter-tip')}">${tr('board.highlighter')}</button>
+      <button class="btn" type="button" data-b="eraser" aria-pressed="false" data-tip="${tr('board.eraser-tip')}">${tr('board.eraser')}</button>
       <button class="btn" type="button" data-b="image">${tr('board.image')}</button>
       <div class="sf-sep"></div>
       <button class="rb" type="button" data-b="zoom-out" aria-label="${tr('board.zoom-out')}">${icons.minus || '−'}</button>
@@ -651,9 +653,32 @@ export function mountBoard(host, ctx) {
   }
 
   /* ---------- pointer interactions ---------- */
-  let drag = null, spaceDown = false, penOn = false;
+  let drag = null, spaceDown = false, penOn = false, ink = 'pen'; // ink: what the freehand tool does: pen, highlighter (wide, see-through) or eraser (takes whole strokes)
+  const HIGHLIGHT = { stroke: '#9a9a9a', width: 14, opacity: 0.45 };
   const capture = (ev) => { try { svg.setPointerCapture(ev.pointerId); } catch { /* a synthetic or ended pointer */ } };
-  function setPen(on) { penOn = on && !doc.readOnly; canvas.classList.toggle('is-pen', penOn); host.querySelector('[data-b="pen"]').setAttribute('aria-pressed', String(penOn)); say(tr(penOn ? 'board.pen-on' : 'board.pen-off')); }
+  // the eraser: a pen stroke the pointer passes close to (not a locked one) is marked, and goes with one erase when the pointer is released
+  function eraseAt(mx, my) {
+    if (activeView != null) return; // a named view draws no drawings, so it erases none
+    const last = drag.last || [mx, my]; drag.last = [mx, my];
+    const steps = Math.max(1, Math.ceil(Math.hypot(mx - last[0], my - last[1]) / (4 / view.k))); // the pointer's path between two samples, not only the samples
+    for (const d of model.drawings) {
+      if (d.kind !== 'pen' || d.locked || drag.ids.has(d.id)) continue;
+      const reach = (Number(d.style?.width) || 2) / 2 + 6 / view.k, segs = [];
+      for (const sub of penPaths(d.src)) { const pts = sub.map(([x, y]) => [d.x + x, d.y + y]); if (pts.length < 2) continue; for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i]]); }
+      const dist = (px, py, [[x1, y1], [x2, y2]]) => { const dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l)) : 0; return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)); };
+      let near = false;
+      for (let k = 0; k <= steps && !near; k++) { const px = last[0] + (mx - last[0]) * k / steps, py = last[1] + (my - last[1]) * k / steps; near = segs.some((sg) => dist(px, py, sg) <= reach); }
+      if (near) { drag.ids.add(d.id); host.querySelector(`.b-drawing[data-d="${CSS.escape(d.id)}"]`)?.classList.add('b-erasing'); }
+    }
+  }
+  // Esc or switching tools in the middle of a stroke or an erase drops that gesture
+  function cancelInk() { if (drag && (drag.type === 'erase' || drag.type === 'pen')) { overG.querySelector('.bd-tmp-pen')?.remove(); host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); drag = null; } }
+  function setPen(on, mode = 'pen') {
+    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (penOn) ink = mode;
+    canvas.classList.toggle('is-pen', penOn);
+    for (const m of ['pen', 'highlighter', 'eraser']) host.querySelector(`[data-b="${m}"]`).setAttribute('aria-pressed', String(penOn && ink === m));
+    if (penOn || was) say(tr(penOn ? `board.${ink}-on` : `board.${ink}-off`));
+  }
   /** a picture file → saved next to the note (assets), placed at a point, at most 480 wide */
   async function placeImage(file, at) {
     if (!ctx.saveAsset) return;
@@ -687,7 +712,7 @@ export function mountBoard(host, ctx) {
     }
     if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
     if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
-    if (penOn && !doc.readOnly && ev.button === 0) { drag = { type: 'pen', pts: [[mx, my]] }; capture(ev); return; }
+    if (penOn && !doc.readOnly && ev.button === 0) { drag = ink === 'eraser' ? { type: 'erase', ids: new Set(), mx, my } : { type: 'pen', ink, pts: [[mx, my]] }; if (ink === 'eraser') eraseAt(mx, my); capture(ev); return; }
     // the selected connector's own line: dragging it makes a bend point where it was taken (a plain click only selects)
     const he = t.classList.contains('b-edge-hit') ? t.closest('.b-edge[data-e]') : null;
     if (he && ev.button === 0 && !ev.shiftKey && sel.size === 1 && sel.has('e:' + he.dataset.e)) {
@@ -752,9 +777,10 @@ export function mountBoard(host, ctx) {
     if (drag.type === 'pen') {
       drag.pts.push([mx, my]);
       let tmp = overG.querySelector('.bd-tmp-pen');
-      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); overG.appendChild(tmp); }
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); if (drag.ink === 'highlighter') tmp.setAttribute('style', `--b-stroke:${HIGHLIGHT.stroke};--b-sw:${HIGHLIGHT.width};opacity:${HIGHLIGHT.opacity}`); overG.appendChild(tmp); }
       tmp.setAttribute('d', 'M' + drag.pts.map((p) => p.join(',')).join(' L'));
     }
+    if (drag.type === 'erase') eraseAt(mx, my);
     if (drag.type === 'dmove') {
       const dx = snap(mx - drag.mx), dy = snap(my - drag.my);
       if (dx || dy) drag.moved = true;
@@ -806,8 +832,9 @@ export function mountBoard(host, ctx) {
     if (d.type === 'pen') {
       overG.querySelector('.bd-tmp-pen')?.remove();
       const p = d.pts.length > 1 && penFromTrace(d.pts);
-      if (p) run([{ op: 'draw', kind: 'pen', ...p }]);
+      if (p) run([{ op: 'draw', kind: 'pen', ...p, ...(d.ink === 'highlighter' ? { style: HIGHLIGHT } : {}) }]);
     }
+    if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
     if (d.type === 'dmove' && d.moved) { const x = d.d.x, y = d.d.y; d.d.x = d.x; d.d.y = d.y; run([{ op: 'update_drawing', id: d.d.id, x, y }]); }
     if (d.type === 'wp') {
       // through the op layer, so the change is validated and undone like any other
@@ -1228,7 +1255,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
   host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-elk'), run: () => layoutElk(model.settings?.direction || 'LR') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutAll('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
-  host.querySelector('[data-b="pen"]').onclick = () => setPen(!penOn);
+  for (const m of ['pen', 'highlighter', 'eraser']) { const b = host.querySelector(`[data-b="${m}"]`); b.onclick = () => setPen(!(penOn && ink === m), m); b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); }
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif';
@@ -1550,6 +1577,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
+      if (moved) cancelInk(); // a stroke or an erase begun on another board never lands here (A→B→A included); a reload of the same board does not stop it
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (moved || t !== text) guidePress = null;
       if (drag && (drag.type === 'wp' || drag.type === 'resize') && (moved || t !== text)) drag = null; // the shapes it holds were replaced: it never lands on the new text
