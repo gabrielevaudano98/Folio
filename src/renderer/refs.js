@@ -1,6 +1,7 @@
 // Folio references — resolve a reference to a value or an embed, and fill placeholders in rendered HTML.
 import { parseRef, resolveTarget, docKind } from './refs-syntax.js';
 import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } from './sheet-core.js';
+import { reanchor } from './board-sequence.js';
 import { CONTAINERS, autoLayout, applySequence, seqSvg, applyCollapse, shapeSvg, edgePath, labelBox, drawingBox } from './board-core.js';
 import { loadBoard } from './board-doc.js';
 import { effectiveStyle, drawingSvg, markerDefs } from './board-render.js';
@@ -55,8 +56,10 @@ export function boardSvg(text, part = '') {
   if (model.nodes.some((n) => n.auto || n.x == null)) autoLayout(model, { dir: model.settings.direction || 'LR' });
   if (part && !model.nodes.some((x) => x.id === part)) throw new RefError(`no shape ${part}`);
   const parentOf = new Map(model.nodes.map((n) => [n.id, n.parent]));
+  const edges0 = model.edges.slice();
   const hidden = applyCollapse(model); // collapsed containers hide what is in them
   while (part && hidden?.has(part) && parentOf.get(part)) part = parentOf.get(part); // a shape inside a collapsed container: mark the container
+  model.directives = reanchor(model.directives || [], edges0, model.edges);
   const bars = applySequence(model), sq = seqSvg(model); // messages between lifelines, top to bottom, and their activation bars (the model is this function's own copy)
   let nodes = model.nodes, edges = model.edges;
   const by = Object.fromEntries(nodes.map((n) => [n.id, n]));

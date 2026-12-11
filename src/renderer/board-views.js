@@ -34,7 +34,7 @@ export function viewModel(model, filter) {
   // the containers that hold a kept shape stay, so it is drawn where it belongs
   for (const id of [...keep]) for (let p = byId.get(byId.get(id).parent), k = 0; p && k < 64; p = byId.get(p.parent), k++) keep.add(p.id);
   const edges = model.edges.filter((e) => keep.has(e.from) && keep.has(e.to));
-  return { ...model, nodes: model.nodes.filter((n) => keep.has(n.id)), edges, drawings: [], directives: reanchor(model.directives || [], model.edges, edges) };
+  return { ...model, nodes: model.nodes.filter((n) => keep.has(n.id)), edges, drawings: [], directives: reanchor((model.directives || []).filter((d) => !d.id || keep.has(d.id)), model.edges, edges) };
 }
 
 /** the views of a board: [{ name, filter, bad }] from its settings */

@@ -348,7 +348,9 @@ export function mountBoard(host, ctx) {
     const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
     const shown = activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model;
     const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges) };
+    const edges0 = drawn.edges.slice();
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
+    drawn.directives = reanchor(drawn.directives || [], edges0, drawn.edges); // connectors hidden in a collapsed container leave their lines at the connector before
     // shapes outside the view count as hidden: Select all, keyboard moves, find and the panel skip them
     viewHidden = new Set(); if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) { hiddenIds.add(n.id); viewHidden.add(n.id); } }
     // the one guard for every way a selection is made (click, marquee, find, a note, a line in the code, Select all):

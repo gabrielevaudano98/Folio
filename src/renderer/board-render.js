@@ -2,6 +2,7 @@
 // in, byte-identical SVG out (text is measured with a fixed character-width table unless the caller passes a measure).
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
+import { reanchor } from './board-sequence.js';
 import { CONTAINERS, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox } from './board-core.js';
 import { statusOf } from './board-doc.js';
 
@@ -203,7 +204,9 @@ export function renderBoardSvg(model, opts = {}) {
   const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })), edges: model.edges.map((e) => ({ ...e })) };
   if (m.nodes.some((n) => n.x == null || n.y == null)) autoLayout(m);
   const parentOf = new Map(m.nodes.map((n) => [n.id, n.parent]));
+  const edges0 = m.edges.slice();
   const hidden = applyCollapse(m); // collapsed containers: drawn small, what is in them left out
+  m.directives = reanchor(m.directives || [], edges0, m.edges);
   const bars = applySequence(m), sq = opts.ids?.length ? { under: '', over: '', boxes: [] } : seqSvg(m); // messages between lifelines, their activation bars, fragment frames and numbers
   let nodes = m.nodes, edges = m.edges;
   const drawings = opts.ids?.length ? [] : m.drawings || []; // images and pen strokes, on top (not part of a selection by ids)

@@ -4,7 +4,7 @@
 // board cannot draw (class cardinalities, notes, sequence fragments) is reported one line each, or kept as text.
 
 const mid = (raw) => { const m = /^[A-Za-z_][\w-]*$/.test(raw) ? raw : 'n_' + String(raw).replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
-const dec = (t) => String(t ?? '').trim().replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => { const n = Number(c); return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m; });
+const dec = (t) => String(t ?? '').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/\\/g, '/').replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => { const n = Number(c); return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m; });
 const unq = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1').replace(/<br\s*\/?>/gi, ' ').replace(/\\/g, '/');
 const lines = (text) => String(text).split(/\r?\n/).map((l, i) => ({ s: l.replace(/%%.*$/, '').trim(), line: i + 1 })).filter((x) => x.s);
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };

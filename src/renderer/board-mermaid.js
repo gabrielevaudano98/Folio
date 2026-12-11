@@ -319,7 +319,7 @@ export function boardToMermaid(model, { direction } = {}) {
 /** a board of lifelines and messages as a Mermaid sequence diagram, with its fragments, activations and autonumber */
 function sequenceToMermaid(model) {
   const warnings = [], lines = ['sequenceDiagram'];
-  const one = (t) => String(t ?? '').replace(/[#;]/g, (c) => (c === '#' ? '#35;' : '#59;')).replace(/\n/g, '<br/>');
+  const one = (t) => String(t ?? '').replace(/[#;%]/g, (c) => (c === '#' ? '#35;' : c === ';' ? '#59;' : '#37;')).replace(/\n/g, '<br/>');
   if (model.title) lines.push(`  title ${one(model.title)}`);
   if (model.description) lines.push(`  accDescr: ${one(model.description)}`);
   const ids = new Map(model.nodes.map((n) => [n.id, /^\w+(?:-\w+)*$/.test(n.id) ? n.id : n.id.replace(/[^\w-]+/g, '_')]));

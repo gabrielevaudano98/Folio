@@ -83,7 +83,7 @@ export function structureOf(model) {
     else if (d.w === 'activate') { const a = { id: d.id, from: Math.max(1, k), to: null }; (open.get(d.id) || open.set(d.id, []).get(d.id)).push(a); out.activations.push(a); }
     else if (d.w === 'deactivate') { const a = open.get(d.id)?.pop(); if (a) a.to = Math.max(a.from, k); else out.problems.push(`deactivate ${d.id} has no activate`); }
   }
-  for (const f of stack) { f.to = total; out.problems.push(`${f.kind} is not closed`); }
+  for (const f of stack) { f.to = total; f.unclosed = true; out.problems.push(`${f.kind} is not closed`); }
   return out;
 }
 
@@ -93,7 +93,7 @@ export function directivesFor(st, model) {
   const buckets = Array.from({ length: total + 1 }, () => []);
   const put = (j, d) => buckets[Math.min(Math.max(j, 0), total)].push(d);
   if (st.autonumber) put(st.autonumber.from - 1, { w: 'autonumber', label: null, id: null, start: st.autonumber.start === 1 ? null : st.autonumber.start });
-  for (const a of st.activations) {
+  for (const a of [...st.activations].sort((x, y) => x.from - y.from)) {
     put(a.from, { w: 'activate', label: null, id: a.id, start: null });
     if (a.to != null) put(a.to, { w: 'deactivate', label: null, id: a.id, start: null });
   }
@@ -101,7 +101,7 @@ export function directivesFor(st, model) {
   const list = st.fragments.map((f, i) => ({ f, i })).sort((a, b) => a.f.from - b.f.from || b.f.to - a.f.to || a.i - b.i);
   const kids = new Map([[null, []]]); const stack = [];
   for (const x of list) {
-    while (stack.length && !(x.f.from >= stack.at(-1).f.from && x.f.to <= stack.at(-1).f.to)) stack.pop();
+    while (stack.length && !(x.f.from >= stack.at(-1).f.from && x.f.to <= stack.at(-1).f.to && (x.f.to >= x.f.from || x.f.from - 1 < stack.at(-1).f.to))) stack.pop(); // an empty fragment at a parent's last slot follows it
     (kids.get(stack.at(-1) || null) || kids.set(stack.at(-1), []).get(stack.at(-1))).push(x); kids.set(x, []); stack.push(x);
   }
   const walk = (x) => {
@@ -109,7 +109,7 @@ export function directivesFor(st, model) {
     const bs = [...x.f.branches].sort((a, b) => a.at - b.at);
     for (const c of kids.get(x)) { while (bs.length && bs[0].at <= c.f.from) { const b = bs.shift(); put(b.at - 1, { w: b.word, label: b.label || null, id: null, start: null }); } walk(c); }
     for (const b of bs) put(b.at - 1, { w: b.word, label: b.label || null, id: null, start: null });
-    put(x.f.to, { w: 'end', label: null, id: null, start: null });
+    if (!x.f.unclosed) put(x.f.to, { w: 'end', label: null, id: null, start: null }); // a fragment left open stays open
   };
   for (const x of kids.get(null)) walk(x);
   return buckets.flatMap((list2, j) => list2.map((d) => ({ ...d, after: j === 0 ? null : msgs[j - 1].key })));

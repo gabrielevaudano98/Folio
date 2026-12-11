@@ -55,6 +55,7 @@ export function applyOps(model, ops, opts = {}) {
   m.directives = m.directives || [];
   const created = [];
   ops.forEach((op, index) => {
+    const edgesBefore = m.edges.slice();
     const fail = (msg, suggestions) => { throw new BoardOpError(`op ${index + 1} (${op?.op}): ${msg}`, { index, op, suggestions }); };
     if (!op || typeof op !== 'object' || !OP_NAMES.includes(op.op)) fail(`unknown op; use one of ${OP_NAMES.filter((o) => o !== 'restore').join(', ')}`, nearest(op?.op || '', OP_NAMES));
     const nodeOf = (id, what = 'shape') => {
@@ -414,7 +415,7 @@ export function applyOps(model, ops, opts = {}) {
         m.directives = reanchor(m.directives, model.edges, m.edges); // connectors removed earlier in this batch
         const msgs = messagesOf(m), N = msgs.length, st = structureOf(m);
         const num = (v, what, lo = 1, hi = N) => { if (!Number.isInteger(v) || v < lo || v > hi) fail(`${what} is a message number from ${lo} to ${hi}${N ? '' : ' (the board has no messages: connectors between two lifelines)'}`); return v; };
-        const line = (v, what) => { if (v == null || v === '') return ''; v = String(v); if (/[\r\n\\]/.test(v) || v.length > LIMITS.label) fail(`${what} is one line of at most ${LIMITS.label} characters, with no backslash`); return v; };
+        const line = (v, what) => { if (v == null || v === '') return ''; v = String(v); if (/[\r\\]/.test(v) || v.length > LIMITS.label) fail(`${what} is text of at most ${LIMITS.label} characters, with no backslash`); return v; };
         if (op.autonumber === undefined && op.fragments === undefined && op.activations === undefined) fail('give autonumber, fragments or activations');
         if (op.autonumber !== undefined) {
           if (op.autonumber === false || op.autonumber === null) st.autonumber = null;
@@ -426,11 +427,12 @@ export function applyOps(model, ops, opts = {}) {
             if (!f || !FRAGMENTS.includes(f.kind)) fail(`fragment ${i + 1}: kind is one of ${FRAGMENTS.join(', ')}`, nearest(String(f?.kind || ''), FRAGMENTS));
             const from = num(f.from, `fragment ${i + 1}: from`, 1, N + 1), to = num(f.to ?? from, `fragment ${i + 1}: to`, from - 1, N);
             if (f.branches != null && !Array.isArray(f.branches)) fail(`fragment ${i + 1}: branches is a list of { label, at }`);
-            const bs = (f.branches || []).map((b) => { if (!b || typeof b !== 'object') fail(`fragment ${i + 1}: a branch is { label, at }`); if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`, 1, N + 1); if (at <= from || at > to + 1) fail(`fragment ${i + 1}: a branch starts after the first message and not past the one after the last`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
+            const bs = (f.branches || []).map((b) => { if (!b || typeof b !== 'object') fail(`fragment ${i + 1}: a branch is { label, at }`); if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`, 1, N + 1); if (at < from || at > to + 1) fail(`fragment ${i + 1}: a branch starts inside the fragment, or right after its last message`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
             return { kind: f.kind, label: line(f.label, 'a fragment label'), from, to, depth: 0, branches: bs };
           });
           for (const a of st.fragments) for (const b of st.fragments) if (a !== b && a.from < b.from && b.from <= a.to && b.to > a.to) fail('fragments may nest but not overlap');
           for (const f of st.fragments) if (f.to < f.from && f.branches.length) fail('an empty fragment has no branches');
+          for (const f of st.fragments) for (const b of f.branches) for (const c of st.fragments) if (c !== f && c.from >= f.from && c.to <= f.to && c.from < b.at && b.at <= c.to) fail('a branch cannot start inside a fragment nested in it');
         }
         if (op.activations !== undefined) {
           if (!Array.isArray(op.activations) || op.activations.length > 200) fail('activations is a list of at most 200');
@@ -439,7 +441,7 @@ export function applyOps(model, ops, opts = {}) {
             const n = m.nodes.find((x) => x.id === a?.id);
             if (!n || n.shape !== 'lifeline') fail(`activation ${i + 1}: id is a lifeline`, nearest(String(a?.id || ''), m.nodes.filter((x) => x.shape === 'lifeline').map((x) => x.id)));
             const from = num(a.from, `activation ${i + 1}: from`), to = a.to == null ? null : num(a.to, `activation ${i + 1}: to`, from);
-            for (const o of spans) if (o.id === a.id && ((o.from < from && from <= (o.to ?? Infinity) && (to ?? Infinity) > (o.to ?? Infinity)) || (from < o.from && o.from <= (to ?? Infinity) && (o.to ?? Infinity) > (to ?? Infinity)))) fail(`activation ${i + 1}: two activations of ${a.id} may nest but not overlap`);
+            for (const o of spans) if (o.id === a.id && ((o.from < from && from < (o.to ?? Infinity) && (to ?? Infinity) > (o.to ?? Infinity)) || (from < o.from && o.from < (to ?? Infinity) && (o.to ?? Infinity) > (to ?? Infinity)))) fail(`activation ${i + 1}: two activations of ${a.id} may nest but not overlap`);
             spans.push({ id: a.id, from, to });
             return { id: a.id, from, to };
           });
@@ -449,7 +451,7 @@ export function applyOps(model, ops, opts = {}) {
         break;
       }
       case 'restore': {
-        if ('directives' in op) m.directives = clone(op.directives);
+        if ('directives' in op) { touchSeq(); m.directives = clone(op.directives); }
         if ('drawings' in op) m.drawings = clone(op.drawings);
         if ('notes' in op) m.notes = clone(op.notes);
         if ('status' in op) { if (op.status == null) delete m.settings.status; else m.settings.status = op.status; }
@@ -466,6 +468,8 @@ export function applyOps(model, ops, opts = {}) {
         break;
       }
     }
+    // lines anchored to a connector this op removed move to the one before it, as the order was just before the removal
+    if (m.directives.length && m.edges.length < edgesBefore.length) { const re = reanchor(m.directives, edgesBefore, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   });
   { const re = reanchor(m.directives, model.edges, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}) }];

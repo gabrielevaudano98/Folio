@@ -745,7 +745,7 @@ function writeCore(doc, model) {
       const d = (model.directives || []).find((x) => x.src === it.start);
       if (!d) continue;
       const o = (doc.directives || []).find((x) => x.src === it.start);
-      const raw = L[it.start].t, rest = raw.slice(/^\s*\w+(?:\s+(?:"(?:[^"\\]|\\.)*"|[\w-]+))?/.exec(raw)?.[0].length ?? raw.length), tail = /^\s+\/\/.*$/.test(rest) ? rest : ''; // an edited line keeps its indent and its trailing comment
+      const raw = L[it.start].t, rest = raw.slice(/^\s*\w+(?:\s+(?:"(?:[^"\\]|\\.)*"|[\w-]+))?/.exec(raw)?.[0].length ?? raw.length), tail = /^\s*\/\/.*$/.test(rest) ? rest : ''; // an edited line keeps its indent and its trailing comment
       code.push({ lines: o && seqText(o) === seqText(d) ? keep(it) : [{ t: raw.match(/^\s*/)[0] + seqText(d) + tail, e: L[it.start].e || eol }], seq: true, seqd: d });
     } else code.push({ lines: keep(it) });
   }
@@ -765,6 +765,29 @@ function writeCore(doc, model) {
     let at = findLast(code, (x) => x.edges || x.seq) + 1;
     if (!at) { at = contentEnd(code); if (code.slice(0, at).some((x) => x.node)) fresh.unshift({ lines: [T('')] }); } // a blank line between shapes and connectors
     code.splice(at, 0, ...fresh);
+  }
+  // retained sequence lines keep the model's order, so a fragment moved around another stays nested right
+  {
+    const mi = new Map((model.directives || []).map((d, i) => [d, i]));
+    for (let i = 0; i < code.length;) {
+      if (!(code[i].seq && code[i].seqd.src != null)) { i++; continue; }
+      let j = i; while (j < code.length && code[j].seq && code[j].seqd.src != null) j++;
+      const run = code.slice(i, j).sort((x, y) => mi.get(x.seqd) - mi.get(y.seqd));
+      run.forEach((x, k) => { code[i + k] = x; });
+      i = j;
+    }
+  }
+  // a new line anchored after a connector in the middle of a fan-out or chain line splits that line, one per connector
+  for (const d of model.directives || []) {
+    if (d.src != null || d.after == null) continue;
+    const ci = code.findIndex((x) => x.edges && x.edges.length > 1 && x.edges.includes(d.after) && x.edges.at(-1) !== d.after && x.edges.every((k) => medges.has(k)));
+    if (ci < 0) continue;
+    const ent = code[ci], tailC = (ent.lines.at(-1).t.match(/\s\/\/.*$/) || [''])[0];
+    const parts = ent.edges.map((k, n) => {
+      const e = medges.get(k);
+      return { lines: [{ t: edgeLine(null, '', edgeCodeFields(e, mode, doc.edges.get(k))) + (n === ent.edges.length - 1 ? tailC : ''), e: n === ent.edges.length - 1 ? ent.lines.at(-1).e || eol : eol }], edges: [k] };
+    });
+    code.splice(ci, 1, ...parts);
   }
   // new sequence lines: after the connector they follow (after the lines already there), or before the first connector
   const dirs = model.directives || [];
@@ -962,7 +985,7 @@ function extrasOf(doc) {
     else if (it.type === 'seq') out.push(L[it.start].trim());
     else if (it.type === 'node' || it.type === 'edges') { const c = L[it.start].match(/\s\/\/.*$/); if (c) out.push(c[0].trim()); }
   }
-  { const ord = new Map([...doc.edges.keys()].map((k, i) => [k, i])); out.push('SEQUENCE ' + (doc.directives || []).map((d) => `${seqText(d)}@${d.after == null ? -1 : ord.get(d.after)}`).join('|')); }
+  { const ord = new Map([...doc.edges.keys()].map((k, i) => [k, i])); out.push('SEQUENCE ' + ((doc.directives || []).length ? [...doc.edges.values()].map((e) => (e.id ? '=' + e.id : `${e.from}${e.op || ''}${e.to}`)).join(',') + ' ' : '') + (doc.directives || []).map((d) => `${seqText(d)}@${d.after == null ? -1 : ord.get(d.after)}`).join('|')); }
   for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'guides', 'blank', 'drawing'].includes(it.type)) out.push(L[it.start].trim()); // drawings merge per id
   return out.sort().join('\n');
 }
