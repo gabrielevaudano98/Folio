@@ -1906,6 +1906,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(writeBoardDoc(T2.doc, applyOps(er.model, er.inverse).model), two, 'one erase of several strokes is one undo');
     const { penPaths } = await import('../src/renderer/board-core.js');
     assert.deepEqual(penPaths('M0 0 L10 0 M100,0 l5,0'), [[[0, 0], [10, 0]], [[100, 0], [105, 0]]], 'spaces or commas, and a move starts a new subpath');
+    assert.deepEqual(penPaths('M0,0 L3-4 l-.5.5'), [[[0, 0], [3, -4], [2.5, -3.5]]], 'a sign or a leading dot separates coordinates');
     ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
   }
   // #13 images and pen strokes: view-only lines, through draw / update_drawing / erase, round-trip byte for byte

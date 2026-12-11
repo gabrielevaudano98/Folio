@@ -661,7 +661,7 @@ export function mountBoard(host, ctx) {
     for (const d of model.drawings) {
       if (d.kind !== 'pen' || d.locked || drag.ids.has(d.id)) continue;
       const reach = (Number(d.style?.width) || 2) / 2 + 6 / view.k, segs = [];
-      for (const sub of penPaths(d.src)) { const pts = sub.map(([x, y]) => [d.x + x, d.y + y]); if (pts.length === 1) segs.push([pts[0], pts[0]]); for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i]]); }
+      for (const sub of penPaths(d.src)) { const pts = sub.map(([x, y]) => [d.x + x, d.y + y]); if (pts.length < 2) continue; for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i]]); }
       const dist = (px, py, [[x1, y1], [x2, y2]]) => { const dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l)) : 0; return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)); };
       let near = false;
       for (let k = 0; k <= steps && !near; k++) { const px = last[0] + (mx - last[0]) * k / steps, py = last[1] + (my - last[1]) * k / steps; near = segs.some((sg) => dist(px, py, sg) <= reach); }
@@ -709,7 +709,7 @@ export function mountBoard(host, ctx) {
     }
     if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
     if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
-    if (penOn && !doc.readOnly && ev.button === 0) { drag = ink === 'eraser' ? { type: 'erase', ids: new Set(), mx, my, doc } : { type: 'pen', ink, pts: [[mx, my]], doc }; if (ink === 'eraser') eraseAt(mx, my); capture(ev); return; }
+    if (penOn && !doc.readOnly && ev.button === 0) { drag = ink === 'eraser' ? { type: 'erase', ids: new Set(), mx, my } : { type: 'pen', ink, pts: [[mx, my]] }; if (ink === 'eraser') eraseAt(mx, my); capture(ev); return; }
     // the selected connector's own line: dragging it makes a bend point where it was taken (a plain click only selects)
     const he = t.classList.contains('b-edge-hit') ? t.closest('.b-edge[data-e]') : null;
     if (he && ev.button === 0 && !ev.shiftKey && sel.size === 1 && sel.has('e:' + he.dataset.e)) {
@@ -828,10 +828,10 @@ export function mountBoard(host, ctx) {
     if (d.type === 'guide') { guideDrag = null; endGuide(d, ev); }
     if (d.type === 'pen') {
       overG.querySelector('.bd-tmp-pen')?.remove();
-      const p = d.doc === doc && d.pts.length > 1 && penFromTrace(d.pts); // a stroke belongs to the board it was begun on
+      const p = d.pts.length > 1 && penFromTrace(d.pts);
       if (p) run([{ op: 'draw', kind: 'pen', ...p, ...(d.ink === 'highlighter' ? { style: HIGHLIGHT } : {}) }]);
     }
-    if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = d.doc === doc ? [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)) : []; if (ids.length) run([{ op: 'erase', ids }]); }
+    if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
     if (d.type === 'dmove' && d.moved) { const x = d.d.x, y = d.d.y; d.d.x = d.x; d.d.y = d.y; run([{ op: 'update_drawing', id: d.d.id, x, y }]); }
     if (d.type === 'wp') {
       // through the op layer, so the change is validated and undone like any other
@@ -1574,6 +1574,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
+      if (moved) cancelInk(); // a stroke or an erase begun on another board never lands here (A→B→A included); a reload of the same board does not stop it
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (moved || t !== text) guidePress = null;
       if (drag && (drag.type === 'wp' || drag.type === 'resize') && (moved || t !== text)) drag = null; // the shapes it holds were replaced: it never lands on the new text

@@ -322,7 +322,7 @@ export function penPoints(path) { return penPaths(path).flat(); }
 /** the same points, one list per subpath (an M starts a new one); coordinates may be separated by a comma or spaces */
 export function penPaths(path) {
   const paths = []; let cur = null, cmd = 'M', cx = 0, cy = 0;
-  const re = /([MmLl])|(-?\d+(?:\.\d+)?)(?:\s*,\s*|\s+)(-?\d+(?:\.\d+)?)/g; let m;
+  const re = /([MmLl])|(-?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*,\s*|\s+|(?=[-.]))(-?(?:\d+(?:\.\d+)?|\.\d+))/g; let m;
   while ((m = re.exec(String(path)))) {
     if (m[1]) { cmd = m[1]; continue; }
     const x = Number(m[2]), y = Number(m[3]);
