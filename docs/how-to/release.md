@@ -17,7 +17,8 @@
    `.github/workflows/release-retry.yml` re-runs it twice at most, five minutes after the run ends. If the macOS files
    are still missing after that, re-run the `build-mac` job from the run's page (Re-run jobs); `publish-mac` runs again
    after it and only adds files to a release that this commit published and that has no `latest-mac.yml` yet (it goes up last, so a
-   partial upload is completed).
+   partial upload is completed). A run by hand (`workflow_dispatch`) skips both checks and replaces the macOS files of
+   the release for the version in `package.json`, like the other files (see the last section).
 
 ## What an update needs
 

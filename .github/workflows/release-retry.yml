@@ -11,7 +11,7 @@ on:
 permissions:
   actions: write
 
-# One controller per Release run: a hand re-run during the wait does not start a second one.
+# Controllers for the same Release run wait for each other; each re-checks the run before re-running anything.
 concurrency:
   group: release-retry-${{ github.event.workflow_run.id }}
   cancel-in-progress: false
@@ -38,4 +38,7 @@ jobs:
             exit 0
           fi
           sleep 300
+          # Someone may have re-run it by hand meanwhile: re-run only if this attempt is still the latest and it has ended.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status)"')
+          if [ "$now" != "$ATTEMPT completed" ]; then echo "The run moved on ($now): nothing is re-run."; exit 0; fi
           gh run rerun --job "$mac" --repo "$GITHUB_REPOSITORY"
