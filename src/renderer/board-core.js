@@ -64,6 +64,9 @@ export const ARROWS = {
   // sequence messages, a call and a return: drawn like -> and --> (any connector between two lifelines is a message)
   '->>': { line: 'solid', end: 'arrow' }, '-->>': { line: 'dashed', end: 'arrow' },
 };
+/** every connector end: the arrowheads, then the ER crow's-foot ends (a bar is one, a circle zero, a fork many) */
+export const ER_MARKERS = ['one', 'onlyOne', 'zeroOne', 'many', 'oneMany', 'zeroMany'];
+export const MARKERS = ['arrow', 'open', 'triangle', 'diamond', 'diamondOpen', 'circle', ...ER_MARKERS];
 export const MESSAGE_OPS = ['->>', '-->>'];
 const ARROW_RE = /^([\w.-]+?)(?:\.(top|right|bottom|left))?\s*(<->|\.\.\|>|-\|>|\*--|o--|-->>|->>|-->|\.\.>|->|--|\.\.)\s*([\w.-]+?)(?:\.(top|right|bottom|left))?(?:\s+"((?:[^"\\]|\\.)*)")?(?:\s*\{([^}]*)\})?\s*$/;
 const NODE_RE = /^([A-Za-z_][\w-]*)\s*:\s*([a-z-]+)?\s*(?:"((?:[^"\\]|\\.)*)")?\s*(?:@\s*(-?[\d.]+)\s*,\s*(-?[\d.]+))?\s*(?:(\d+)\s*[x×]\s*(\d+))?\s*(?:\{([^}]*)\})?\s*(\[)?\s*$/;
