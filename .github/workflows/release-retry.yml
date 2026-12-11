@@ -1,0 +1,36 @@
+name: Release retry
+
+# When a Release run ends with the macOS build cancelled (GitHub had no macOS runner free) and everything else
+# fine, wait a few minutes and re-run that build; publish-mac runs again after it. At most two retries, and
+# nothing is re-run when any other job failed or was cancelled.
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Re-run a cancelled macOS build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.id, .conclusion, .name] | @tsv')
+          printf '%s\n' "$jobs"
+          [ -n "$jobs" ] || exit 0
+          mac=$(printf '%s\n' "$jobs" | awk -F'\t' '$2 == "cancelled" && $3 ~ /^build-mac/ { print $1 }')
+          if [ "$(printf '%s\n' "$jobs" | wc -l)" != "1" ] || [ -z "$mac" ]; then
+            echo "Something other than a cancelled macOS build did not succeed: nothing is re-run."
+            exit 0
+          fi
+          sleep 300
+          gh run rerun --job "$mac" --repo "$GITHUB_REPOSITORY"
