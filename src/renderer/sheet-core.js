@@ -59,7 +59,7 @@ export function parseWorkbook(text) {
 }
 
 const signature = (b) => JSON.stringify([b.name, b.rows, b.align, b.meta]);
-const escCell = (v) => String(v ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ');
+const escCell = (v) => String(v ?? '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 /** run a generator of steps to its end (the synchronous form of a sliced job) */
 export const drain = (g) => { let r = g.next(); while (!r.done) r = g.next(); return r.value; };
 export const serializeWorkbook = (blocks) => drain(serializeWorkbookSteps(blocks));
