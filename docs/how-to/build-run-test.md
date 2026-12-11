@@ -1,6 +1,6 @@
 # Build, run and test Folio
 
-You need Node.js 22 and git. On Linux, tests that open the window need `xvfb`.
+You need Node.js 22.12 or later and git. On Linux, tests that open the window need `xvfb`.
 
 1. Get the code and the packages:
    ```sh
