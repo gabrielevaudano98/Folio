@@ -11,6 +11,7 @@ import { diffBoards } from './board-diff.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
+import { parseBpmn, boardToBpmn } from './board-bpmn.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from './board-data.js';
@@ -20,7 +21,7 @@ import { boardSteps, viewShowing } from './board-present.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
-const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
+const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'] };
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -1030,7 +1031,7 @@ export function mountBoard(host, ctx) {
     const s = e.dataTransfer.getData('text/x-folio-shape');
     if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
     // a diagram file from another tool merges by id, as a paste does
-    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|excalidraw|canvas|d2|dot|gv|mmd|csv|tsv|sql)$/i.test(x.name));
+    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|bpmn|excalidraw|canvas|d2|dot|gv|mmd|csv|tsv|sql)$/i.test(x.name));
     // the file is read after the drop: if another board is shown by then, it is not merged into that one
     const key = tabKey;
     if (dia) { e.preventDefault(); const t = await dia.text(); if (tabKey !== key) return; const fmt = /\.(csv|tsv)$/i.test(dia.name) ? 'csv' : /\.sql$/i.test(dia.name) ? 'sql' : detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
@@ -1402,6 +1403,7 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
     { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
+    { label: tr('board.export-file', { format: 'BPMN 2.0 (.bpmn)' }), run: () => exportFile('bpmn', boardToBpmn, 'BPMN') },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
     { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
     { label: tr('board.export-file', { format: tr('board.outline') + ' (.md)' }), run: () => exportFile('md', boardToOutline, tr('board.outline')) },

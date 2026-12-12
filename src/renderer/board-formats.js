@@ -436,7 +436,7 @@ function skipSqlComments(t) {
     else return i;
   }
 }
-/** which format a pasted or given text is in: excalidraw, canvas, drawio, svg, mermaid, dot, sql, outline, d2 (or null for plain prose) */
+/** which format a pasted or given text is in: excalidraw, canvas, drawio, bpmn, svg, mermaid, dot, sql, outline, d2 (or null for plain prose) */
 export function detectDiagram(text) {
   const t = String(text || '').trim();
   if (!t) return null;
@@ -445,6 +445,7 @@ export function detectDiagram(text) {
     // an SVG Folio wrote carries its board (exact); a .drawio.svg from elsewhere carries a draw.io file in content=
     const svg = /<svg[\s>]/.test(t.slice(0, 4096));
     if (svg && t.includes('<folio:board')) return 'svg';
+    if (!svg && /<([\w-]+:)?definitions[\s>][^>]*omg\.org\/spec\/BPMN/.test(t.slice(0, 4096))) return 'bpmn';
     if (svg ? /\scontent="&lt;(mxfile|mxGraphModel)\b/.test(t) : /<(mxfile|mxGraphModel)\b/.test(t.slice(0, 4096))) return 'drawio';
     if (svg || /^<\?xml/.test(t)) return 'svg';
   }

@@ -246,12 +246,12 @@ function parseDrawioModel(gm, report) {
 }
 
 /** auto shapes laid out, then each shape at its drawn place: the model a writer with geometry works from */
-function placed(model) {
+export function placed(model) {
   const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })), edges: model.edges };
   if (m.nodes.some((n) => n.x == null)) autoLayout(m, { dir: model.settings?.direction || 'LR' });
   return m;
 }
-const uniqueEdgeIds = (m, prefix) => {
+export const uniqueEdgeIds = (m, prefix) => {
   const used = new Set(m.nodes.map((n) => n.id));
   return m.edges.map((e, i) => { let id = e.id || `${prefix}${i + 1}`; if (used.has(id)) { let k = 1; while (used.has(`${id}_${k}`)) k++; id = `${id}_${k}`; } used.add(id); return id; });
 };
