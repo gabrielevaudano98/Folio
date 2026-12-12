@@ -337,6 +337,8 @@ const isRemote = (s) => /^https?:\/\//i.test(s || '');
 const remoteAllowed = (t) => !!t && (S.settings.remoteImages === true || remoteOK.has(t.path));
 let remoteBytes = 0; const REMOTE_CACHE_MAX = 64 * 1024 * 1024; // fetched images kept for redraws, oldest dropped past this
 function resetRemote() { remoteOK.clear(); remoteCache.clear(); remoteJobs.clear(); remoteFailed.clear(); remoteBytes = 0; remoteGen++; }
+// forget a cached picture only if it is still the one that failed (a newer download may already have replaced it)
+function dropRemote(src, u) { if (remoteCache.get(src) === u) { remoteCache.delete(src); remoteBytes -= u.length; } }
 function cacheRemote(src, u) {
   if (!u || u.length > REMOTE_CACHE_MAX) return;
   remoteCache.set(src, u); remoteBytes += u.length;
@@ -370,13 +372,17 @@ function exportSrcKind(src) {
 }
 // one pass over a style value: each url(…) whose address is not embedded, local or a #fragment becomes none (no regex backtracking on broken CSS)
 function cssLocalUrls(st) {
-  const low = st.toLowerCase(); let out = '', i = 0;
+  const low = st.replace(/[A-Z]+/g, (c) => c.toLowerCase()); let out = '', i = 0; // ASCII only: offsets stay those of st
   for (;;) {
     const at = low.indexOf('url', i); if (at < 0) return out + st.slice(i);
     let j = at + 3; while (j < st.length && /\s/.test(st[j])) j++;
     if (st[j] !== '(') { out += st.slice(i, j); i = j; continue; }
-    const end = st.indexOf(')', j); if (end < 0) return out + st.slice(i, at) + 'none'; // unclosed: dropped
-    const addr = st.slice(j + 1, end).trim().replace(/^(['"])(.*)\1$/s, '$2');
+    let k = j + 1; while (k < st.length && /\s/.test(st[k])) k++;
+    const q = st[k] === '"' || st[k] === "'" ? st[k] : ''; // a quoted address may itself hold ")" (an SVG with url(#g) inside data:)
+    const close = q ? st.indexOf(q, k + 1) : -1;
+    const end = q ? (close < 0 ? -1 : st.indexOf(')', close + 1)) : st.indexOf(')', j);
+    if (end < 0) return out + st.slice(i, at) + 'none'; // unclosed: dropped
+    const addr = q ? st.slice(k + 1, close) : st.slice(j + 1, end).trim();
     const [kind] = exportSrcKind(addr);
     out += st.slice(i, at) + (addr.startsWith('#') || kind === 'data' || kind === 'local' ? st.slice(at, end + 1) : 'none'); i = end + 1;
   }
@@ -408,8 +414,8 @@ async function exportMedia(html, t) {
   return { html: tpl.innerHTML, left };
 }
 // g is the folder generation taken when the export started: the grant goes only to that note, in that folder, while its tab is open
-function exportedToast(t, out, left, g, word = false) {
-  const live = () => g === remoteGen && S.tabs.includes(t);
+function exportedToast(t, out, left, g, text, word = false) {
+  const live = () => g === remoteGen && S.tabs.includes(t) && t.text === text; // same folder, tab still open, note not replaced or changed since
   toast(left ? tr(word ? 'app.exported-remote-left-out-word' : 'app.exported-remote-left-out', { out: base(out), n: left }) : tr('app.exported-to-out', { out: base(out) }),
     left && live() ? { action: [tr('app.load-remote-images'), () => { if (live()) allowRemote(t.path); }] } : {}); // allowing them now lets the next export embed them
 }
@@ -2993,7 +2999,7 @@ async function pastePlain() {
 const dataUrlImage = (url) => new Promise((res) => { const i = new Image(); i.onload = () => res({ width: i.naturalWidth, height: i.naturalHeight }); i.onerror = () => res({ width: 0, height: 0 }); i.src = url; });
 function bytesOf(url) { const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(url); if (!m) return null; const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); const b = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i); return { data: b, mime: m[1] }; }
 async function exportWord(t, o) {
-  const g = remoteGen;
+  const g = remoteGen, text0 = t.text; // the folder and the note this export belongs to
   const [{ toDocx }, { render: renderMd }] = [await import('./page-docx.js'), { render }];
   const text = exportText(t, o); const props = Object.fromEntries(parseProps(text).props.map((q) => [q.key, q.value]));
   const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-9999px;top:0;width:720px'; host.innerHTML = renderMd(text); document.body.appendChild(host);
@@ -3008,12 +3014,14 @@ async function exportWord(t, o) {
         const url = isRemote(src) ? await remoteImage(src, t) : await folio.dataUrl(src, t.path); const b = url && bytesOf(url);
         if (!b) { if (isRemote(src)) left++; return null; } // allowed but not loaded (or an earlier failure): counted, so the toast offers to try again
         const type = /svg/.test(b.mime) ? null : b.mime.split('/')[1].replace('jpeg', 'jpg');
-        if (!/^(png|jpg|gif|bmp)$/.test(type || '')) return rasterUrl(url).catch(() => { left++; if (isRemote(src)) remoteCache.delete(src); return null; }); // unusable bytes: counted, and not kept for the next export
-        return { data: b.data, type, ...(await dataUrlImage(url)) };
+        const unusable = () => { if (isRemote(src)) { left++; dropRemote(src, url); } return null; }; // a web picture that cannot be used is counted and not kept for the next export; a local one keeps its [alt] text
+        if (!/^(png|jpg|gif|bmp)$/.test(type || '')) return rasterUrl(url).catch(unusable);
+        const dim = await dataUrlImage(url); if (!dim.width || !dim.height) return unusable(); // the bytes do not decode
+        return { data: b.data, type, ...dim };
       },
       async rasterize(el) { const svg = el.querySelector('svg'); if (!svg) return null; const xml = new XMLSerializer().serializeToString(svg); const box = svg.getBoundingClientRect(); return rasterUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml), box.width, box.height); },
     });
-    const out = await folio.exportBinary(t.path, 'docx', bytes); if (out) exportedToast(t, out, left, g, true);
+    const out = await folio.exportBinary(t.path, 'docx', bytes); if (out) exportedToast(t, out, left, g, text0, true);
   } finally { host.remove(); }
 }
 async function rasterUrl(url, w, h) {
@@ -3024,7 +3032,7 @@ async function rasterUrl(url, w, h) {
 }
 async function exportAs(kind, o = null) {
   const t = activeTab(); if (!t) return toast(tr('app.open-a-note-to-export-it'));
-  const g = remoteGen; // the folder this export belongs to
+  const g = remoteGen, text0 = t.text; // the folder and the note this export belongs to
   if (!o && curType() === 'md' && (kind === 'pdf' || kind === 'docx')) o = exportPrefs();
   if (SURFACES[curType()]) { try { await loadSurface(curType()); } catch (e) { return toast(e.message, { kind: 'error' }); } } // its editor may still be loading
   if (kind === 'docx') { if (curType() !== 'md') return toast(tr('app.word-export-is-for-pages')); try { return await exportWord(t, o); } catch (e) { return toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); } }
@@ -3049,7 +3057,7 @@ async function exportAs(kind, o = null) {
   const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
   const media = await exportMedia(exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), t);
   const html = exportDocument(stem(t.path), media.html, css + apCss + page, apAttrs);
-  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left, g); }
+  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left, g, text0); }
   catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
 }
 
