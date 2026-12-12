@@ -41,6 +41,22 @@ let n = 0;
   ok('folio check exits 0 on a clean folder and 1 on a missing shape, a broken link, a board lint error or a stale exported image'); n++;
 }
 
+// pages: a link to a page or to a shape on a later page is fine; lint and a missing shape on a later page are found, with file lines
+{
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-pages-'));
+  const w = (p, t) => fs.writeFileSync(path.join(dir, p), t);
+  w('Flow.board.md', '# Flow\n\n```board\na: rect "A"\n```\n\n## Page: Second\n\n```board\nb: rect "B"\nb -> b\nbad line here\n```\n');
+  w('Page.md', '# P\n\n[[Flow.board#b]] [[Flow.board#Second]] [[Flow.board#second]] [[Flow.board#Page 1]]\n');
+  let r = folio(['check', dir, '--json'], os.tmpdir()), j = JSON.parse(r.stdout);
+  assert.deepEqual(j.errors.map((e) => [e.path, e.code]), [['Flow.board.md', 'syntax']], r.stdout);
+  assert.equal(j.errors[0].line, 12, 'the line is in the file, not in the page'); assert.match(j.errors[0].message, /^Line 12/, 'and so is the line in the message');
+  w('Page.md', '# P\n\n[[Flow.board#Third]] [[Flow.board#b]]\n');
+  r = folio(['check', dir, '--json'], os.tmpdir()); j = JSON.parse(r.stdout);
+  assert.deepEqual(j.errors.filter((e) => e.path === 'Page.md').map((e) => [e.line, e.code]), [[3, 'missing-shape']]);
+  fs.rmSync(dir, { recursive: true, force: true });
+  ok('folio check reads every page of a board: lint lines in the file, links to a page or a shape on any page'); n++;
+}
+
 // the merge driver: concurrent edits to different elements merge with no conflict markers; the same field conflicts
 {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-merge-'));

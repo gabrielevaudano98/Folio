@@ -1572,6 +1572,17 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(renamePage(one + '\n## Page:  D  \n', 'D', 'D'), one + '\n## Page:  D  \n', 'the same name keeps odd spacing');
     assert.deepEqual(splitPages(removePage(three, 'B')).map((p) => p.name), [null, 'C']); assert.equal(removePage(three, 'B'), three.replace(/## Page: B\n[^]*?(?=## Page: C)/, ''));
     assert.throws(() => removePage(three, null), /first page/);
+    // links and embeds name a page too: a shape on any page, else a page by name (names ignore case and spacing)
+    const { boardTargets, pageSlice, pageForPart } = await import('../src/renderer/board-pages.js');
+    const lk = '```board\na: rect "A"\n```\n\n## Page: Second\n\n```board\nb: rect "B"\nb -> a =e1\n```\n';
+    const bt = boardTargets(lk);
+    assert.deepEqual([bt.has('a'), bt.has('b'), bt.has('e1'), bt.has('second'), bt.has('Page 1'), bt.has('nope')], [true, true, true, true, true, false]);
+    assert.equal(boardTargets('```board\na: rect "A"\n```\n').has('Page 1'), false, 'a one-page board has no page to link to');
+    assert.equal(pageSlice(lk, 'Second').join('X'), lk.slice(0, lk.indexOf('## Page')) + 'X', 'join puts the page back'); assert.equal(pageSlice(lk).i, 0); assert.throws(() => pageSlice(lk, 'x'), /no page called/);
+    assert.deepEqual([pageForPart(lk, 'b').part, pageForPart(lk, 'b').text.startsWith('## Page: Second'), pageForPart(lk, 'Second').part, pageForPart(lk, 'Page 1').text.includes('a: rect')], ['b', true, '', true]);
+    assert.equal(pageForPart(lk, 'e1').text.startsWith('## Page: Second'), true, 'a connector id on a later page'); assert.equal(pageForPart(lk, 'page 1').text.includes('a: rect'), true);
+    const env2 = { files: ['L.board.md'], from: 'N.md', read: async () => lk };
+    assert.match((await resolveRef('L.board#Second', env2)).html, /<svg/); assert.match((await resolveRef('L.board#b', env2)).html, /ref-hit/);
   }
   {
     // named views: front matter board → views → name: filter; the file round-trips; a status write keeps them
