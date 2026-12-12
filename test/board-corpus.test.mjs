@@ -1,0 +1,79 @@
+// Board conformance corpus (#110 published spec, docs/board-spec.md): every file in test/board-corpus/ and the board
+// in test/fixture/ must parse and write back byte for byte, as a whole file, page by page and with CRLF line ends.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { parseBoardDoc, boardModel, writeBoardDoc, loadBoard } from '../src/renderer/board-doc.js';
+import { applyOps } from '../src/renderer/board-ops.js';
+import { splitPages, joinPages } from '../src/renderer/board-pages.js';
+
+const dir = new URL("../test/board-corpus/", new URL("../", import.meta.url)); // dist/test/ when bundled, so ../ is the repo root
+// what each fixture must read as: shapes, connectors, pages, errors (code lines), read-only
+const WANT = {
+  'minimal.board.md': { nodes: 3, edges: 2, pages: 1, errors: 0, readOnly: false },
+  'checkout.board.md': { nodes: 5, edges: 5, pages: 1, errors: 0, readOnly: false },
+  'sequence.board.md': { nodes: 2, edges: 3, pages: 1, errors: 0, readOnly: false },
+  'pages.board.md': { nodes: 1, edges: 0, pages: 2, errors: 0, readOnly: false },
+  'newer-version.board.md': { nodes: 1, edges: 0, pages: 1, errors: 0, readOnly: true },
+  'damaged.board.md': { nodes: null, edges: null, pages: 1, errors: null, readOnly: false },
+};
+const files = fs.readdirSync(dir).filter((f) => f.endsWith('.board.md')).sort();
+assert.deepEqual(files, Object.keys(WANT).sort(), 'every corpus file is listed in WANT');
+const all = [...files.map((f) => [f, fs.readFileSync(new URL(f, dir), 'utf8')]), ['System.board.md', fs.readFileSync(new URL('../fixture/System.board.md', dir), 'utf8')]];
+
+for (const [name, text] of all) {
+  // a read-only board (newer version) refuses every write; the check there is the refusal plus the parsed text being the input
+  const roundTrip = (t) => { const doc = parseBoardDoc(t); if (doc.readOnly) { assert.throws(() => writeBoardDoc(doc, boardModel(doc)), /read-only/); assert.equal(doc.text, t, `${name}: read-only text is kept as read`); return t; } return writeBoardDoc(doc, boardModel(doc)); };
+  assert.equal(roundTrip(text), text, `${name}: whole file`);
+  const pages = splitPages(text);
+  assert.equal(joinPages(pages), text, `${name}: pages join back`);
+  for (const p of pages) assert.equal(roundTrip(p.text), p.text, `${name}: page ${p.name ?? 1}`);
+  const crlf = text.replace(/\r?\n/g, '\r\n');
+  assert.equal(roundTrip(crlf), crlf, `${name}: CRLF`);
+  const want = WANT[name];
+  if (want) {
+    const { model } = loadBoard(pages[0].text);
+    assert.equal(pages.length, want.pages, `${name}: pages`);
+    assert.equal(model.readOnly, want.readOnly, `${name}: read-only`);
+    for (const [k, v] of [['nodes', model.nodes.length], ['edges', model.edges.length], ['errors', model.errors.length]]) if (want[k] != null) assert.equal(v, want[k], `${name}: ${k}`);
+  }
+  console.log(`  ✓ ${name}: parses and round-trips byte for byte`);
+}
+const damaged = parseBoardDoc(fs.readFileSync(new URL('damaged.board.md', dir), 'utf8'));
+assert.deepEqual(damaged.errors.map((e) => e.line), [5, 6, 7], 'damaged.board.md reports its broken lines by line number');
+assert.ok(damaged.errors.every((e) => e.fix), 'every error carries a fix');
+assert.deepEqual(damaged.warnings.filter((w) => w.kind === 'view').map((w) => w.line), [11], 'the truncated view is a warning with a line number');
+console.log('  ✓ a damaged board reports its errors and keeps every byte');
+// rule 5: any edit that writes closes a truncated view; a notes-only and a status-only edit too
+{
+  const text = fs.readFileSync(new URL('damaged.board.md', dir), 'utf8');
+  const d0 = parseBoardDoc(text);
+  assert.equal(d0.viewTruncated, true, 'damaged.board.md has a truncated view');
+  assert.equal(writeBoardDoc(d0, boardModel(d0)), text, 'untouched, the truncated file is written back byte for byte');
+  const m = boardModel(d0);
+  for (const [what, model] of [['a note', { ...m, notes: [{ on: ['a'], text: 'check this', kind: 'open' }] }], ['a status', { ...m, settings: { ...m.settings, status: 'Draft' } }]]) {
+    const out = writeBoardDoc(d0, model), d1 = parseBoardDoc(out);
+    assert.equal(d1.viewTruncated, false, `${what}-only edit closes the view`);
+    assert.equal(d1.warnings.filter((w) => w.kind === 'view').length, 0, `${what}-only edit leaves no view warning`);
+    if (what === 'a note') {
+      const close = out.indexOf('\n-->'), notes = out.indexOf('## Notes');
+      assert.ok(close > 0 && notes > close, 'the ## Notes heading comes after the closing -->');
+      assert.deepEqual(d1.notes.map((n) => [n.on, n.text, n.kind]), [[['a'], 'check this', 'open']], 'the note reads back');
+    }
+    assert.equal(writeBoardDoc(d1, boardModel(d1)), out, `${what}: the closed result round-trips`);
+  }
+  // a truncated file without a final newline keeps ending without one after a move
+  const bare = text.replace(/\n$/, ''), db = parseBoardDoc(bare), mb = boardModel(db);
+  const moved = writeBoardDoc(db, applyOps(mb, [{ op: 'move', id: 'a', x: 50, y: 40 }]).model);
+  assert.match(moved, /a @50,40\n-->$/, 'a move closes the view and keeps the missing final newline');
+  console.log('  ✓ a notes-only or status-only edit closes a truncated view');
+}
+// rule 2: moving one shape changes one line
+const checkout = fs.readFileSync(new URL('checkout.board.md', dir), 'utf8');
+const cdoc = parseBoardDoc(checkout);
+const edited = writeBoardDoc(cdoc, applyOps(boardModel(cdoc), [{ op: 'move', id: 'start', x: 777, y: 333 }]).model);
+const A = checkout.split('\n'), B = edited.split('\n');
+assert.equal(A.length, B.length, 'a move adds or removes no line');
+assert.deepEqual(A.map((l, i) => (l !== B[i] ? i : -1)).filter((i) => i >= 0), [A.indexOf('start @40,60')], 'a move changes exactly the view line of the moved shape');
+assert.equal(B[A.indexOf('start @40,60')], 'start @777,333', 'the moved shape is at its new place');
+assert.ok(edited.includes('777,333'), 'the moved shape is at its new place');
+console.log('  ✓ an edit changes only its own line');
