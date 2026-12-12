@@ -1718,7 +1718,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const svg = renderBoardSvg(cm.model, { images: new Map([['icons/logo.svg', 'data:image/svg+xml;base64,AAAA']]) });
     assert.equal((svg.match(/<image class="b-image" href="data:image\/svg\+xml;base64,AAAA"/g) || []).length, 1);
     assert.equal((svg.match(/<image /g) || []).length, 1, 'only the valid svg is drawn as a picture');
-    assert.equal((svg.match(/b-image-wait/g) || []).length, 4);
+    assert.equal((svg.match(/b-image-wait/g) || []).length, 4); assert.equal((svg.match(/class="b-shape" style="fill:transparent/g) || []).length, 5, "every custom shape keeps a hit area");
     ok('board-md v1: a custom shape draws the SVG its data names (round-trips; addresses, .. and non-SVG pictures are not drawn)');
   }
   {

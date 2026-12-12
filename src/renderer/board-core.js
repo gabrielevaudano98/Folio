@@ -594,7 +594,7 @@ export function shapeSvg(n, cls = 'b-shape') {
     case CUSTOM_SHAPE: { // the picture fills the box; until it loads (or with no valid svg) a dashed frame stands in; an invisible rect keeps the whole box clickable
       const src = customSvgSrc(n);
       const hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`;
-      return src && n.href !== '' ? `${hit}<image class="b-image" href="${String(n.href ?? src).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>` : `<rect class="b-image-wait" width="${w}" height="${h}"/>`;
+      return src && n.href !== '' ? `${hit}<image class="b-image" href="${String(n.href ?? src).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>` : `${hit}<rect class="b-image-wait" width="${w}" height="${h}"/>`;
     }
     case 'rect': case 'predefined': case 'class': case 'interface': case 'table': case 'lifeline': {
       if (n.shape === 'predefined') return r(0, 0, w, h) + line(`M12,0 V${h} M${w - 12},0 V${h}`);
