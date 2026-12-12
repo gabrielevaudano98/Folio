@@ -1,7 +1,7 @@
 // Folio format tests: round-trips must be lossless, formulas and charts must compute.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, applyEdgeStyle, autoLayout } from '../src/renderer/board-core.js';
+import { customSvgSrc, parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, applyEdgeStyle, autoLayout } from '../src/renderer/board-core.js';
 import { parseWorkbook, serializeWorkbook, evaluator, shiftFormula } from '../src/renderer/sheet-core.js';
 import { readCell, writeText, cellValue } from '../src/sheets/core/cell-text.js';
 import { findRefs, resolveTarget, rewriteRefs } from '../src/renderer/refs-syntax.js';
@@ -1708,6 +1708,18 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const lum = (hex) => { const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
     assert.ok(1.05 / (lum(muted) + 0.05) >= 4.5, `${muted} on white`);
     ok('board-md v1: a locked shape refuses resizing too; an empty board takes a Mermaid flowchart\'s direction; muted export text has 4.5:1 contrast');
+  }
+  {
+    // custom shapes: kind `custom` with data `svg` (a picture in the folder): round-trips, draws the picture, refuses unsafe paths
+    const text = '# C\n\n```board\nlogo: custom "Logo" {svg: icons/logo.svg}\nbad: custom "Bad" {svg: https://x.test/a.svg}\nup: custom "Up" {svg: ../a.svg}\nrect: custom "Png" {svg: a.png}\nnone: custom "None"\n```\n';
+    const cm = loadBoard(text);
+    assert.equal(writeBoardDoc(cm.doc, cm.model), text);
+    assert.deepEqual(cm.model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['custom', 'icons/logo.svg'], ['custom', null], ['custom', null], ['custom', null], ['custom', null]]);
+    const svg = renderBoardSvg(cm.model, { images: new Map([['icons/logo.svg', 'data:image/svg+xml;base64,AAAA']]) });
+    assert.equal((svg.match(/<image class="b-image" href="data:image\/svg\+xml;base64,AAAA"/g) || []).length, 1);
+    assert.equal((svg.match(/<image /g) || []).length, 1, 'only the valid svg is drawn as a picture');
+    assert.equal((svg.match(/b-image-wait/g) || []).length, 4); assert.equal((svg.match(/class="b-shape" style="fill:transparent/g) || []).length, 5, "every custom shape keeps a hit area");
+    ok('board-md v1: a custom shape draws the SVG its data names (round-trips; addresses, .. and non-SVG pictures are not drawn)');
   }
   {
     // accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, with the shape id
