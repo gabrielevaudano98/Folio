@@ -2739,6 +2739,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     // Visio (.vsdx): a zip of XML parts; shapes (kind kept), glued connectors, arrows and dashes survive a round trip
     {
       const { parseVsdx, boardToVsdx } = await import('../src/renderer/board-vsdx.js');
+      const { loadBoard } = await import('../src/renderer/board-doc.js');
       const mod = loadBoard(F.boardFromImport({ direction: 'LR', report: [], nodes: [
         { id: 'a', shape: 'diamond', label: 'Start', x: 10, y: 20, w: 120, h: 60 }, { id: 'b', shape: 'rect', label: 'Next & <end>', x: 300, y: 200, w: 100, h: 50 }, { id: 'c', shape: 'rect', label: 'Lonely', x: 0, y: 400, w: 120, h: 60 }],
       edges: [{ from: 'a', to: 'b', op: '->', label: 'go' }, { from: 'b', to: 'c', op: '..', label: '', start: null, end: null }] }, { title: 'V' }).text).model;
