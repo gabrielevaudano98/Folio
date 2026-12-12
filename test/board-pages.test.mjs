@@ -10,7 +10,6 @@ const SRC = '# Pg\n\n```board\na: rect "A"\n```\n\n<!-- board-view\na @40,40\n--
 const file = path.join(w.ws, 'Pg.board.md');
 fs.writeFileSync(file, SRC);
 const B = '.surface-board';
-const count = (sel) => `document.querySelectorAll('${B} ${sel}').length`;
 const tabs = `[...document.querySelectorAll('${B} .bd-page')].map((b) => b.textContent + (b.getAttribute('aria-current') ? '*' : ''))`;
 const nodes = `document.querySelectorAll('${B} .b-node').length`;
 
