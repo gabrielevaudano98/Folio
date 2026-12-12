@@ -2750,6 +2750,9 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual(back.edges.map((e) => [e.from, e.to, e.op, e.label]), [['a', 'b', '->', 'go'], ['b', 'c', '..', '']]);
       const again = await parseVsdx((await boardToVsdx(loadBoard(F.boardFromImport(back, { title: 'V' }).text).model)).bytes);
       assert.deepEqual(again.edges.map((e) => [e.from, e.to, e.op]), back.edges.map((e) => [e.from, e.to, e.op]));
+      // a label the board ops would refuse (backslash) is cleaned, so one shape cannot abort the whole merge
+      const odd = await parseVsdx((await boardToVsdx({ ...mod, nodes: mod.nodes.map((n) => (n.id === 'c' ? { ...n, label: 'C:\\Temp' } : n)) })).bytes);
+      assert.equal(odd.nodes.find((n) => n.id === 'c').label, 'C:/Temp');
       await assert.rejects(() => parseVsdx(new Uint8Array([1, 2, 3])), /not a Visio file/);
       const JSZip = (await import('jszip')).default, z = new JSZip();
       z.file('x.txt', 'hi');

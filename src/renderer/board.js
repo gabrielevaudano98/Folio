@@ -1408,7 +1408,7 @@ export function mountBoard(host, ctx) {
     { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
     { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
     { label: tr('board.export-file', { format: 'BPMN 2.0 (.bpmn)' }), run: () => exportFile('bpmn', boardToBpmn, 'BPMN') },
-    { label: tr('board.export-file', { format: 'Visio (.vsdx)' }), run: () => exportFile('vsdx', () => boardToVsdx(shownModel()), 'Visio') },
+    { label: tr('board.export-file', { format: 'Visio (.vsdx)' }), run: () => { const shown = shownModel(); if (!shown.nodes.length) return ctx.toast(tr('board.the-board-is-empty')); exportFile('vsdx', () => boardToVsdx(shown), 'Visio'); } },
     { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
     { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
     { label: tr('board.export-file', { format: tr('board.outline') + ' (.md)' }), run: () => exportFile('md', boardToOutline, tr('board.outline')) },

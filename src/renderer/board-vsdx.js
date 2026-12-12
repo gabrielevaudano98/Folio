@@ -4,6 +4,7 @@
 import JSZip from 'jszip';
 import { parseXml, xmlEsc, placed, uniqueEdgeIds } from './board-interop.js';
 import { SHAPES } from './board-core.js';
+import { LIMITS } from './board-ops.js';
 import { idMaker, opFor } from './board-formats.js';
 
 const PX = 96, MAX_BYTES = 20 * 1024 * 1024;
@@ -68,7 +69,7 @@ export function boardToVsdx(model) {
 export async function parseVsdx(bytes) {
   if (bytes.length > MAX_BYTES) throw new Error('This Visio file is too large to import.');
   let zip; try { zip = await JSZip.loadAsync(bytes); } catch { throw new Error('This is not a Visio file: it is not a zip.'); }
-  const part = async (p) => { const f = zip.file(p); if (!f) return null; const s = await f.async('string'); if (s.length > MAX_BYTES) throw new Error('This Visio file is too large to import.'); return s; };
+  const part = async (p) => { const f = zip.file(p); if (!f) return null; if ((f._data?.uncompressedSize ?? 0) > MAX_BYTES) throw new Error('This Visio file is too large to import.'); const s = await f.async('string'); if (s.length > MAX_BYTES) throw new Error('This Visio file is too large to import.'); return s; };
   const pagesXml = await part('visio/pages/pages.xml');
   if (!pagesXml) throw new Error('This is not Visio: there is no visio/pages part.');
   const page = parseXml(pagesXml).children[0]?.children.find((c) => c.name === 'Page');
@@ -80,10 +81,11 @@ export async function parseVsdx(bytes) {
   const contents = parseXml(src).children[0];
   const sheet = page && kids(page, 'PageSheet')[0];
   const pageH = Number(sheet && cellsOf(sheet).PageHeight) || 0;
-  const report = [], makeId = idMaker(), idOf = new Map(), nodes = [], edges = [], conns = [];
+  const report = [], makeId = idMaker(), idOf = new Map(), nodes = [], edges = [];
   const top = kids(kids(contents, 'Shapes')[0] || { children: [] }, 'Shape');
   const num = (v) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : null);
-  const textOf = (s) => (kids(s, 'Text')[0]?.text || '').trim();
+  // a label the board ops accept: no backslash or carriage return, at most LIMITS.label characters
+  const textOf = (s) => (kids(s, 'Text')[0]?.text || '').replace(/\r/g, '').replace(/\\/g, '/').trim().slice(0, LIMITS.label);
   const lines = [];
   for (const s of top) {
     const c = cellsOf(s), name = s.attrs.NameU || s.attrs.Name || `shape${s.attrs.ID}`;
