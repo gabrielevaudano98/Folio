@@ -39,7 +39,7 @@ assert.deepEqual(j[1], [['Page 1', 'Second*'], 2], fail);
 console.log('  ✓ the second tab opens the second board');
 assert.deepEqual(j[2], [['Page 1*', 'Second'], 1], fail);
 console.log('  ✓ back on the first page');
-const after = fs.readFileSync(file, 'utf8'), at = after.indexOf('## Page: Second');
+const after = fs.readFileSync(file, 'utf8'), at = after.indexOf('## Page: Renamed');
 assert.equal(after.slice(0, at), SRC.slice(0, at), 'the first page is byte for byte as it was');
 assert.match(after.slice(at), /```\n\n## Notes\n\n- (\[[^\]]*\] )?Second page note/, after);
 assert.deepEqual(j[3].sort(), ['Add page', 'Delete page', 'Rename page'], fail);
