@@ -618,15 +618,14 @@ export function writeBoardDoc(doc, model) {
   const out = writeCore(doc, model);
   // every write path ends here: a text that changes and still has a view section without its `-->` gets it closed first,
   // so nothing written later (notes, status, view lines) lands inside the unclosed comment
-  return writeNotesAndStatus(out === doc.text ? out : closeTruncatedView(out), doc, model);
+  return writeNotesAndStatus(out === doc.text ? out : closeTruncatedView(out, /\n$/.test(doc.text)), doc, model);
 }
 
-/** The text with an unclosed `<!-- board-view` section closed by a `-->` line at the end; any other text is returned as it is. */
-export function closeTruncatedView(text) {
+/** The text with an unclosed `<!-- board-view` section closed by a `-->` line at the end (ending with a newline when `nl` says so, by default as the text does); any other text is returned as it is. */
+export function closeTruncatedView(text, nl = /\n$/.test(text)) {
   const d = parseBoardDoc(text);
   if (!d.viewTruncated) return text;
-  const nl = /\n$/.test(text);
-  return text + (nl ? '' : d.eol) + '-->' + (nl ? d.eol : '');
+  return text + (/\n$/.test(text) ? '' : d.eol) + '-->' + (nl ? d.eol : '');
 }
 
 const noteKey = (n) => J({ on: n.on, text: n.text, kind: n.kind });

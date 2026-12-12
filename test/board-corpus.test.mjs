@@ -61,6 +61,10 @@ console.log('  ✓ a damaged board reports its errors and keeps every byte');
     }
     assert.equal(writeBoardDoc(d1, boardModel(d1)), out, `${what}: the closed result round-trips`);
   }
+  // a truncated file without a final newline keeps ending without one after a move
+  const bare = text.replace(/\n$/, ''), db = parseBoardDoc(bare), mb = boardModel(db);
+  const moved = writeBoardDoc(db, applyOps(mb, [{ op: 'move', id: 'a', x: 50, y: 40 }]).model);
+  assert.match(moved, /a @50,40\n-->$/, 'a move closes the view and keeps the missing final newline');
   console.log('  ✓ a notes-only or status-only edit closes a truncated view');
 }
 // rule 2: moving one shape changes one line
