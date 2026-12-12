@@ -70,10 +70,21 @@ export function drawingSvg(d, href = d.src) {
   const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`, s.opacity && `opacity:${s.opacity}`].filter(Boolean).join(';'));
   return `<path class="b-pen" transform="translate(${r2(d.x)},${r2(d.y)})" d="${esc(d.src)}"${vars ? ` style="${vars}"` : ''}/>`;
 }
-/** style of a shape or connector: rules by tag first, then its own; only drawable values (see cleanStyle) */
+/** does a `when key op value` rule fit this shape? A data key that is missing never matches; `connections` is the shape's connector count */
+export function whenMatches(model, el, { key, op, value }) {
+  let have;
+  if (key === 'connections' && el.from == null) have = (model.edges || []).reduce((c, e) => c + (e.from === el.id) + (e.to === el.id), 0);
+  else have = el.data?.[key];
+  if (have == null) return false;
+  const a = String(have).trim(), b = String(value).trim(), na = a === '' ? NaN : Number(a), nb = b === '' ? NaN : Number(b), num = Number.isFinite(na) && Number.isFinite(nb);
+  if (op === '=' || op === '!=') return (num ? na === nb : a.toLowerCase() === b.toLowerCase()) === (op === '=');
+  if (!num) return false;
+  return op === '>' ? na > nb : op === '<' ? na < nb : op === '>=' ? na >= nb : na <= nb;
+}
+/** style of a shape or connector: rules (by tag, or `when`) in file order first, then its own; only drawable values (see cleanStyle) */
 export function effectiveStyle(model, el) {
   const out = {};
-  for (const r of model.rules || []) if (r.match.startsWith('#') && (el.tags || []).includes(r.match.slice(1))) Object.assign(out, r.style);
+  for (const r of model.rules || []) if (r.when ? whenMatches(model, el, r.when) : r.match.startsWith('#') && (el.tags || []).includes(r.match.slice(1))) Object.assign(out, r.style);
   return cleanStyle(Object.assign(out, el.style || {}));
 }
 

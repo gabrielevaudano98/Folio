@@ -1829,6 +1829,21 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     ok('board accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, per theme, with the shape id');
   }
   {
+    // conditional rules: `when key op value {style}` in the view, kept as typed, applied in file order before a shape's own style
+    const { effectiveStyle } = await import('../src/renderer/board-render.js');
+    const w0 = '# W\n\n```board\na: rect "A" #x {status: Blocked; n: 7}\nb: rect "B" {status: ok}\nc: rect "C"\nwhen: rect "When"\na -> b\na -> c\nc -> b =e1\n```\n\n<!-- board-view\n#x {stroke: #111111}\nwhen status = blocked {fill: #dddddd; stroke: #222222} // late\nwhen connections >= 2 {color: #333333}\nwhen n != "7" {fill: #eeeeee}\nwhen n < 10 {width: 3}\nwhen @5,5\na {stroke: #999999}\nwhen @5,5 80x40\n-->\n';
+    assert.equal(writeBoardDoc(parseBoardDoc(w0), boardModel(parseBoardDoc(w0))), w0, 'opening writes nothing');
+    const wm = loadBoard(w0).model, st = (id) => effectiveStyle(wm, wm.nodes.find((n) => n.id === id));
+    assert.deepEqual(wm.rules.map((r) => r.when || r.match), ['#x', { key: 'status', op: '=', value: 'blocked' }, { key: 'connections', op: '>=', value: '2' }, { key: 'n', op: '!=', value: '7' }, { key: 'n', op: '<', value: '10' }]);
+    assert.deepEqual(st('a'), { fill: '#dddddd', stroke: '#999999', color: '#333333', width: '3' }, 'case-insensitive text match, later rule over earlier, own style last, numbers compare as numbers (7 = "7")');
+    assert.deepEqual(st('b'), { color: '#333333' }, 'connections counts both ends; a missing key never matches, even with !=');
+    assert.deepEqual(st('c'), { color: '#333333' }); assert.equal(wm.nodes.find((n) => n.id === 'when').x, 5, 'a shape named when keeps its view line');
+    const e1 = effectiveStyle(wm, wm.edges.find((e) => e.id === 'e1')); assert.deepEqual(e1, {}, 'connectors have no data to match');
+    assert.match(renderBoardSvg(wm), /--b-stroke:#999999|#999999/);
+    assert.equal(edit(w0, [{ op: 'move', id: 'c', x: 1, y: 2 }]).split('\n').filter((l) => l.startsWith('when ')).join('|'), w0.split('\n').filter((l) => l.startsWith('when ')).join('|'), 'an edit leaves the rule lines alone');
+    ok('board conditional rules: when status = blocked / connections >= 2 {style}, round-trip, file order, own style wins');
+  }
+  {
     // guides: one view line, read and written back as it is, changed by the guides op, merged per coordinate
     const { normGuides } = await import('../src/renderer/board-doc.js');
     const { rulerTicks, snapToGuides } = await import('../src/renderer/board-guides.js');
