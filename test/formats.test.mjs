@@ -2766,7 +2766,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   const { model } = loadBoard(src);
   const plain = renderBoardSvg(model, { source: src }), a = renderBoardSvg(model, { source: src, sketch: true }), b = renderBoardSvg(model, { source: src, sketch: true });
   assert.equal(a, b); assert.doesNotMatch(plain, /b-sketch/);
-  assert.match(a, /<svg [^>]*class="b-sketch"/); assert.match(a, /<filter id="b-sketch"[^>]*>.*seed="7"/); assert.match(a, /\.b-sketch \.b-shape[^}]*filter:url\(#b-sketch\)/);
+  assert.match(a, /<svg [^>]*class="b-sketch"/); assert.match(a, /<filter id="b-sketch" filterUnits="userSpaceOnUse"[^>]*>.*seed="7"/); // user-space region: a flat horizontal or vertical line has an empty bounding box and must not vanish
+   assert.match(a, /\.b-sketch \.b-shape[^}]*filter:url\(#b-sketch\)/);
   assert.equal(sourceFromSvg(a), src); ok('the hand-drawn export is deterministic, styled in the SVG itself and embeds the unchanged board source');
 }
 console.log(`\n${n} format checks passed`);
