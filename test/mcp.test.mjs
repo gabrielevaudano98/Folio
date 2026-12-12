@@ -92,6 +92,8 @@ async function suite(client, root, label) {
     assert.equal(rd(), clean);
     await call('checkpoint', { path: `./${bp}`, name: 'clean' }); // another spelling of the path is the same board
     assert.equal(JSON.parse(text(await call('list_versions', { path: bp }))).filter((v) => v.name === 'clean').length, 1);
+    await Promise.all([call('checkpoint', { path: bp, name: 'race' }), call('checkpoint', { path: bp, name: 'race' })]); // overlapping calls leave one name
+    assert.equal(JSON.parse(text(await call('list_versions', { path: bp }))).filter((v) => v.name === 'race').length, 1);
     assert((await client.callTool({ name: 'restore_checkpoint', arguments: { path: bp, name: 'nope' } })).isError);
     assert((await client.callTool({ name: 'checkpoint', arguments: { path: pg, name: 'x' } })).isError);
     ok('checkpoint and restore_checkpoint: a named snapshot of a board comes back byte for byte; a reused name moves; pages are refused'); }

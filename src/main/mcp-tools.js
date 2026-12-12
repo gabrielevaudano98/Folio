@@ -27,6 +27,8 @@ Besides pages (.md) Folio has slides (name.slides.md, Marp compatible), boards (
 For long pages work by section: get_outline, read_section, replace_section, insert_after (after a heading or a ^block-id). To propose rather than apply, use suggest_edit (tracked change) and add_comment (comment on a passage); the user accepts or rejects them in Folio. Every write is kept in the page's version history: list_versions, get_version, diff_versions, restore_version. resolve_link tells you where a [[link]] points. Slide decks can use a template (template: Templates/Name.slides); get_format_guide with type template explains how to build one.`;
 
 const sha256 = (t) => createHash('sha256').update(t, 'utf8').digest('hex'); // a version id, as history.js names it
+const cpChains = new Map(); // one checkpoint at a time per board: the step reads the names, stores the text and moves the name
+const serial = (key, fn) => { const run = (cpChains.get(key) || Promise.resolve()).catch(() => {}).then(fn); const tail = run.catch(() => {}); cpChains.set(key, tail); tail.then(() => { if (cpChains.get(key) === tail) cpChains.delete(key); }); return run; };
 const ro = { readOnlyHint: true, openWorldHint: false };
 const rw = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
@@ -224,6 +226,7 @@ export async function runTool(notes, name, a, hooks = {}) {
     case 'restore_version': { const v = await pick(a.path, a.id); const text = await hist().get(a.path, v.id); return wrote(await notes.write(a.path, text), `Restored the ${new Date(v.t).toISOString().slice(0, 16).replace('T', ' ')} version of`); }
     case 'checkpoint': {
       const text = await notes.read(a.path); // captured before any await on the history
+      return serial(notes.root() + '\0' + String(a.path).replace(/^\.\//, '').toLowerCase(), async () => {
       const { rel, named } = await checkpoints(a.path);
       await hist().snapshot(rel, text, { by: hooks.client || 'AI', reason: 'checkpoint', force: true });
       const at = (await hist().list(rel)).find((x) => x.id === sha256(text));
@@ -231,6 +234,7 @@ export async function runTool(notes, name, a, hooks = {}) {
       for (const v of named) if (v.name === a.name && !(v.id === at.id && v.t === at.t)) await hist().name(rel, v.id, '', '', v.t); // the name moves, after the new one is stored
       await hist().name(rel, at.id, a.name, '', at.t);
       return `Checkpoint "${a.name}" saved for ${a.path}`;
+      });
     }
     case 'restore_checkpoint': {
       const { rel, named } = await checkpoints(a.path); const v = named.find((x) => x.name === a.name); if (!v) throw new Error(`No checkpoint "${a.name}" of ${a.path}. Call list_versions: checkpoints carry their name.`);
