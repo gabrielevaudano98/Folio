@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -77,6 +77,7 @@ export function mountBoard(host, ctx) {
     <div class="bd-main">
       <aside class="bd-lib" aria-label="${tr('board.shapes')}">
         <label class="sidebar-search bd-search"><span class="search-glyph">${icons.search}</span><input type="search" placeholder="${tr('board.search-shapes')}" aria-label="${tr('board.search-shapes')}"></label>
+        <button class="btn bd-custom" type="button" data-b="custom-shape">${tr('board.custom-shape')}</button>
         <div class="bd-lib-list"></div>
       </aside>
       <div class="bd-canvas" tabindex="0" role="application" aria-roledescription="${tr('board.canvas-role')}" aria-label="${tr('board.canvas-name')}" aria-describedby="${uid}-keys">
@@ -680,16 +681,26 @@ export function mountBoard(host, ctx) {
     for (const m of ['pen', 'highlighter', 'eraser']) host.querySelector(`[data-b="${m}"]`).setAttribute('aria-pressed', String(penOn && ink === m));
     if (penOn || was) say(tr(penOn ? `board.${ink}-on` : `board.${ink}-off`));
   }
-  /** a picture file → saved next to the note (assets), placed at a point, at most 480 wide */
-  async function placeImage(file, at) {
-    if (!ctx.saveAsset) return;
+  /** a picture file → saved next to the note (assets): its path and its size, at most 480 wide; null when it could not be saved */
+  async function savePicture(file) {
+    if (!ctx.saveAsset) return null;
     const bytes = new Uint8Array(await file.arrayBuffer());
     let w = 240, h = 160;
     try { const bm = await createImageBitmap(new Blob([bytes], { type: file.type || 'image/png' })); const k = Math.min(1, 480 / bm.width); w = Math.max(8, Math.round(bm.width * k)); h = Math.max(8, Math.round(bm.height * k)); bm.close?.(); } catch {}
-    let src;
-    try { src = await ctx.saveAsset(file.name.replace(/[^\w.-]+/g, '-'), bytes); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
-    const [x, y] = at || (() => { const [cx, cy] = center(); return [(cx - view.x) / view.k, (cy - view.y) / view.k]; })();
-    if (run([{ op: 'draw', kind: 'image', x: Math.round(x - w / 2), y: Math.round(y - h / 2), w, h, src }])) { sel = new Set(['d:' + model.drawings.at(-1).id]); render(); }
+    try { return { src: await ctx.saveAsset(file.name.replace(/[^\w.-]+/g, '-'), bytes), w, h }; } catch (e) { ctx.toast(e.message, { kind: 'error' }); return null; }
+  }
+  const viewPoint = () => { const [cx, cy] = center(); return [(cx - view.x) / view.k, (cy - view.y) / view.k]; };
+  /** a picture file → placed at a point */
+  async function placeImage(file, at) {
+    const p = await savePicture(file); if (!p) return;
+    const [x, y] = at || viewPoint();
+    if (run([{ op: 'draw', kind: 'image', x: Math.round(x - p.w / 2), y: Math.round(y - p.h / 2), w: p.w, h: p.h, src: p.src }])) { sel = new Set(['d:' + model.drawings.at(-1).id]); render(); }
+  }
+  /** an SVG file → saved next to the note and added as a custom shape (a shape that draws it, with a label and connectors) */
+  async function placeCustomShape(file) {
+    const p = await savePicture(file); if (!p) return;
+    const [x, y] = viewPoint();
+    if (run([{ op: 'add', kind: CUSTOM_SHAPE, label: file.name.replace(/\.svg$/i, ''), x: snap(x - p.w / 2), y: snap(y - p.h / 2), w: p.w, h: p.h, data: { svg: p.src } }])) { sel = new Set([model.nodes.at(-1).id]); render(); }
   }
   const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
   svg.addEventListener('pointerdown', (ev) => {
@@ -1261,6 +1272,12 @@ export function mountBoard(host, ctx) {
     if (doc.readOnly) return;
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif';
     inp.onchange = () => { if (inp.files[0]) placeImage(inp.files[0]); };
+    inp.click();
+  };
+  host.querySelector('[data-b="custom-shape"]').onclick = () => {
+    if (doc.readOnly) return;
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/svg+xml,.svg';
+    inp.onchange = () => { if (inp.files[0]) placeCustomShape(inp.files[0]); };
     inp.click();
   };
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [

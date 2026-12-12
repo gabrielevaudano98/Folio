@@ -1720,6 +1720,11 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal((svg.match(/<image /g) || []).length, 1, 'only the valid svg is drawn as a picture');
     assert.equal((svg.match(/b-image-wait/g) || []).length, 4); assert.equal((svg.match(/class="b-shape" style="fill:transparent/g) || []).length, 5, "every custom shape keeps a hit area");
     ok('board-md v1: a custom shape draws the SVG its data names (round-trips; addresses, .. and non-SVG pictures are not drawn)');
+    // the library button adds the shape through one `add` op: the SVG path lands in the data and survives a reload
+    const added = edit('# C\n\n```board\na: rect "A"\n```\n', [{ op: 'add', kind: 'custom', label: 'logo', x: 40, y: 40, w: 120, h: 80, data: { svg: '.assets/logo.svg' } }]);
+    assert.deepEqual(loadBoard(added).model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['rect', null], ['custom', '.assets/logo.svg']]);
+    assert.equal(writeBoardDoc(loadBoard(added).doc, loadBoard(added).model), added);
+    ok('board-md v1: a custom shape added by an op keeps its SVG path and round-trips');
   }
   {
     // accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, with the shape id
