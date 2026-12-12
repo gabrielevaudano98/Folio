@@ -85,7 +85,7 @@ export async function parseVsdx(bytes) {
   const top = kids(kids(contents, 'Shapes')[0] || { children: [] }, 'Shape');
   const num = (v) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : null);
   // a label the board ops accept: no backslash or carriage return, at most LIMITS.label characters
-  const textOf = (s) => (kids(s, 'Text')[0]?.text || '').replace(/\r/g, '').replace(/\\/g, '/').trim().slice(0, LIMITS.label);
+  const textOf = (s) => (kids(s, 'Text')[0]?.text || '').replace(/\r\n?/g, '\n').replace(/\\/g, '/').trim().slice(0, LIMITS.label);
   const lines = [];
   for (const s of top) {
     const c = cellsOf(s), name = s.attrs.NameU || s.attrs.Name || `shape${s.attrs.ID}`;
