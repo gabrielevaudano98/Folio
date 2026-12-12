@@ -3032,13 +3032,14 @@ async function rasterUrl(url, w, h) {
 }
 async function exportAs(kind, o = null) {
   const t = activeTab(); if (!t) return toast(tr('app.open-a-note-to-export-it'));
-  const g = remoteGen, text0 = t.text; // the folder and the note this export belongs to
+  const g = remoteGen; // the folder this export belongs to
   if (!o && curType() === 'md' && (kind === 'pdf' || kind === 'docx')) o = exportPrefs();
   if (SURFACES[curType()]) { try { await loadSurface(curType()); } catch (e) { return toast(e.message, { kind: 'error' }); } } // its editor may still be loading
   if (kind === 'docx') { if (curType() !== 'md') return toast(tr('app.word-export-is-for-pages')); try { return await exportWord(t, o); } catch (e) { return toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); } }
   const s = curSurface();
   flushSurface({ keepEditing: true }); // split view: code-pane text still waiting for its pause reaches the surface
   if (t !== activeTab()) return toast(tr('app.open-a-note-to-export-it')); // the tab changed while its editor loaded: export nothing rather than mix documents
+  const text0 = t.text; // the note as exported, after pending edits reached it
   if (s && app.dataset.modeView === 'code' && curType() !== 'md') s.setText(t.text); // code view: the surface holds the text from before the edits
   if ((kind === 'png' || kind === 'gif') && !s?.exportImages) return toast(tr('app.picture-export-is-for-slides')); // never the page exporter
   if ((kind === 'mp4' || kind === 'webm') && !s?.exportVideo) return toast(tr('app.video-export-is-for-slides'));
@@ -3055,9 +3056,10 @@ async function exportAs(kind, o = null) {
   // the page's appearance (its own lines over the Settings defaults) styles the exported article as it does the Read view
   const ap = curType() === 'md' ? readAppearance(t.text, pageDefaults()) : {}; const apAttrs = `${ap.font ? ` data-font="${ap.font}"` : ''}${ap.small ? ' data-small-text' : ''}${ap.full ? ' data-full-width' : ''}`;
   const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
+  const print = kind === 'pdf' && o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined; // taken now: another tab may be active when the pictures arrive
   const media = await exportMedia(exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), t);
   const html = exportDocument(stem(t.path), media.html, css + apCss + page, apAttrs);
-  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left, g, text0); }
+  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, print) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left, g, text0); }
   catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
 }
 
