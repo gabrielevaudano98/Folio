@@ -134,7 +134,7 @@ export function createNotes(getRoot) {
     const missing = (e) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e));
     let before = null;
     if (overwrite) before = await fs.readFile(abs, 'utf8').catch(missing); // one read, no exists-then-read gap
-    else { const fh = await fs.open(abs, 'r').catch(missing); if (fh) { await fh.close().catch(() => {}); throw new NotesError(`A note already exists at ${rel}.`); } } // refused without reading the note
+    else if (await fs.stat(abs).then(() => true, () => false)) throw new NotesError(`A note already exists at ${rel}.`); // refused without opening or reading the note (a FIFO would block an open)
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await writeAtomic(abs, content, typeof expect === 'string' ? { expect } : {});
     return { path: relOf(abs), before, after: content, created: before === null };
