@@ -74,18 +74,24 @@ async function suite(client, root, label) {
   const vs2 = JSON.parse(text(await call('list_versions', { path: pg }))); assert(vs2.length > vs.length); ok('restore is itself a version, so it can be undone');
   { const bp = `Cp${label.length}.board.md`, b0 = '# Cp\n\n```board\na: rect "A" @0,0\n```\n';
     await client.callTool({ name: 'create_note', arguments: { path: bp, content: b0 } });
+    const rd = () => fs.readFileSync(path.join(root, bp), 'utf8');
     assert.match(text(await call('checkpoint', { path: bp, name: 'before' })), /saved/);
+    assert((await call('checkpoint', { path: bp, name: 'other' })).isError); // same text, another name: refused, the first name stays
     await call('apply_board_ops', { path: bp, ops: [{ op: 'add', id: 'b', kind: 'rect', label: 'B' }] });
     assert(fs.readFileSync(path.join(root, bp), 'utf8') !== b0);
     await call('checkpoint', { path: bp, name: 'before' }); // reusing the name moves it, never two
     assert.equal(JSON.parse(text(await call('list_versions', { path: bp }))).filter((v) => v.name === 'before').length, 1);
-    await call('restore_checkpoint', { path: bp, name: 'before' });
-    assert(fs.readFileSync(path.join(root, bp), 'utf8').includes('b: rect'));
+    const withB = rd();
     await call('apply_board_ops', { path: bp, ops: [{ op: 'remove', id: 'b' }] });
-    await call('checkpoint', { path: bp, name: 'clean' });
+    await call('restore_checkpoint', { path: bp, name: 'before' });
+    assert.equal(rd(), withB);
+    await call('apply_board_ops', { path: bp, ops: [{ op: 'remove', id: 'b' }] });
+    const clean = rd(); await call('checkpoint', { path: bp, name: 'clean' });
     await call('apply_board_ops', { path: bp, ops: [{ op: 'add', id: 'c', kind: 'rect', label: 'C' }] });
     await call('restore_checkpoint', { path: bp, name: 'clean' });
-    assert(!fs.readFileSync(path.join(root, bp), 'utf8').includes('c: rect'));
+    assert.equal(rd(), clean);
+    await call('checkpoint', { path: `./${bp}`, name: 'clean' }); // another spelling of the path is the same board
+    assert.equal(JSON.parse(text(await call('list_versions', { path: bp }))).filter((v) => v.name === 'clean').length, 1);
     assert((await client.callTool({ name: 'restore_checkpoint', arguments: { path: bp, name: 'nope' } })).isError);
     assert((await client.callTool({ name: 'checkpoint', arguments: { path: pg, name: 'x' } })).isError);
     ok('checkpoint and restore_checkpoint: a named snapshot of a board comes back byte for byte; a reused name moves; pages are refused'); }

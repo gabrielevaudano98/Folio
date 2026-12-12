@@ -190,7 +190,7 @@ export async function runTool(notes, name, a, hooks = {}) {
     const m = vs.filter((v) => v.id.startsWith(id)); if (m.length !== 1) throw new Error(m.length ? `Version id ${id} is ambiguous; use more characters.` : `No version ${id} of ${path}. Call list_versions.`);
     return m[0];
   };
-  const checkpoints = async (path) => { if (!/\.board\.md$/i.test(path)) throw new Error('Checkpoints are for .board.md notes.'); return (await hist().list(path)).filter((v) => v.name); };
+  const checkpoints = async (path) => { if (!/\.board\.md$/i.test(path)) throw new Error('Checkpoints are for .board.md notes.'); const rel = notes.relOf(notes.resolve(path)); return { rel, named: (await hist().list(rel)).filter((v) => v.name) }; }; // history is keyed by the canonical path
   const wrote = async (r, verb) => { await hooks.onWrite?.({ ...r, verb }); return r.created ? `Created ${r.path}` : `${verb} ${r.path}`; };
   switch (name) {
     case 'list_notes': return notes.list(a);
@@ -223,15 +223,18 @@ export async function runTool(notes, name, a, hooks = {}) {
     }
     case 'restore_version': { const v = await pick(a.path, a.id); const text = await hist().get(a.path, v.id); return wrote(await notes.write(a.path, text), `Restored the ${new Date(v.t).toISOString().slice(0, 16).replace('T', ' ')} version of`); }
     case 'checkpoint': {
-      await checkpoints(a.path); const text = await notes.read(a.path); // the text is captured before any await on the history
-      for (const v of await checkpoints(a.path)) if (v.name === a.name) await hist().name(a.path, v.id, '');
-      await hist().snapshot(a.path, text, { by: hooks.client || 'AI', reason: 'checkpoint', force: true });
-      const v = (await hist().list(a.path)).find((x) => x.id === sha256(text)); await hist().name(a.path, v.id, a.name);
+      const text = await notes.read(a.path); // captured before any await on the history
+      const { rel, named } = await checkpoints(a.path);
+      await hist().snapshot(rel, text, { by: hooks.client || 'AI', reason: 'checkpoint', force: true });
+      const at = (await hist().list(rel)).find((x) => x.id === sha256(text));
+      if (at.name && at.name !== a.name) throw new Error(`These exact contents are already the checkpoint "${at.name}". Change the board first, or restore_checkpoint that name.`);
+      for (const v of named) if (v.name === a.name && !(v.id === at.id && v.t === at.t)) await hist().name(rel, v.id, '', '', v.t); // the name moves, after the new one is stored
+      await hist().name(rel, at.id, a.name, '', at.t);
       return `Checkpoint "${a.name}" saved for ${a.path}`;
     }
     case 'restore_checkpoint': {
-      const v = (await checkpoints(a.path)).find((x) => x.name === a.name); if (!v) throw new Error(`No checkpoint "${a.name}" of ${a.path}. Call list_versions: checkpoints carry their name.`);
-      return wrote(await notes.write(a.path, await hist().get(a.path, v.id)), `Restored checkpoint "${a.name}" of`);
+      const { rel, named } = await checkpoints(a.path); const v = named.find((x) => x.name === a.name); if (!v) throw new Error(`No checkpoint "${a.name}" of ${a.path}. Call list_versions: checkpoints carry their name.`);
+      return wrote(await notes.write(a.path, await hist().get(rel, v.id)), `Restored checkpoint "${a.name}" of`);
     }
     case 'get_format_guide': {
       if (a.type === 'template') return TEMPLATES;

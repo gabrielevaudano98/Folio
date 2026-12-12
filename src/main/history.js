@@ -65,8 +65,8 @@ export function createHistory(getRoot, { now = () => Date.now(), policy = POLICY
     const ix = await readIndex(rel); if (!ix.versions.some((v) => v.id === id)) throw new Error('That version is not in the history.');
     return getObject(id);
   }
-  async function name(rel, id, label, note = '') {
-    const ix = await readIndex(rel); const v = [...ix.versions].reverse().find((x) => x.id === id);
+  async function name(rel, id, label, note = '', t = null) { // t picks one entry when the same text was saved more than once
+    const ix = await readIndex(rel); const v = [...ix.versions].reverse().find((x) => x.id === id && (t == null || x.t === t));
     if (!v) throw new Error('That version is not in the history.');
     if (label) { v.name = String(label).slice(0, 80); if (note) v.note = String(note).slice(0, 300); else delete v.note; } else { delete v.name; delete v.note; }
     await writeIndex(ix); return v;
