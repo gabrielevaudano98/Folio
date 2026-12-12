@@ -1528,6 +1528,38 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(isMermaidFlowchart('erDiagram: notes'), false); assert.equal(isMermaidFlowchart('erDiagram\n  A ||--o{ B : x'), true);
   }
   {
+    // pages: `## Page: Name` sections split and join byte for byte; a page is a board file of its own
+    const { splitPages, joinPages, addPage, pageIndex, pageLineOffset, PAGE_HEAD } = await import('../src/renderer/board-pages.js');
+    const one = '---\nboard:\n  version: 1\n---\n\n# P\n\n```board\na: rect "A"\n```\n\n## Notes\n\n- [a] hi (task)\n';
+    assert.deepEqual(splitPages(one).map((p) => p.name), [null], 'a file without pages is one page'); assert.equal(joinPages(splitPages(one)), one);
+    const two = addPage(one);
+    assert.ok(two.startsWith(one + '\n## Page: Page 2\n\n```board\n```\n'), 'a page is added at the end, after a blank line'); assert.equal(two.endsWith('```\n'), true);
+    assert.deepEqual(splitPages(two).map((p) => p.name), [null, 'Page 2']); assert.equal(joinPages(splitPages(two)), two);
+    assert.equal(splitPages(two)[0].text, one + '\n', 'the first page is the file as it was, and the blank line before the heading');
+    assert.equal(addPage(two).includes('## Page: Page 3'), true); assert.throws(() => addPage(two, 'Page 2'), /already/);
+    assert.equal(addPage(one.slice(0, -1)).includes('\n\n## Page: Page 2\n'), true, 'a file with no final newline still gets a blank line');
+    assert.equal(addPage('', 'X'), '## Page: X\n\n```board\n```\n'); assert.ok(addPage('a\r\n', 'X').includes('a\r\n\r\n## Page: X\r\n\r\n```board\r\n```\r\n'), 'CRLF kept');
+    assert.equal(addPage('## Page: Page 3\n\n```board\n```\n').includes('## Page: Page 2'), true, 'the first free default name, gaps included');
+    assert.throws(() => addPage('```board\na: rect "A"\n'), /inside a code block/, 'a file that ends inside a fence cannot take a page'); assert.throws(() => addPage('x <!-- board-view\na @1,1\n'), /inside a code block or a comment/);
+    assert.deepEqual(splitPages('t <!-- c\n## Page: no\n-->\n## Page: yes\n').map((p) => p.name), [null, 'yes'], 'a comment opened after text on its line');
+    const named = splitPages(addPage(addPage(one, 'B'), 'C'));
+    assert.equal(pageIndex(named, 'B', 0), 1); assert.equal(pageIndex(named, 'gone', 9), 2, 'a missing page falls back, kept inside the pages'); assert.equal(pageIndex(named, null, 1), 0, 'the first page is name null');
+    assert.equal(pageLineOffset(named, 0), 0); assert.equal(pageLineOffset(named, 1), named[0].text.split('\n').length - 1, 'lines before page 2');
+    // a newer-format first page: every page of the file is read-only (the surface reads it from the first page)
+    assert.equal(parseBoardDoc('---\nboard:\n  version: 99\n---\n\n```board\n```\n\n## Page: B\n\n```board\n```\n').readOnly, true);
+    // a heading inside a fence or the view comment is not a page; Pages, ## Page without a name, and ## Page:x spellings
+    const tricky = '```board\na: rect "A"\n```\n\n<!-- board-view\n## Page: not\n-->\n\n```md\n## Page: nor\n```\n\n## Pages\n## Page:\n## Page:   Real name  \n\n```board\nb: rect "B"\n```\n';
+    assert.deepEqual(splitPages(tricky).map((p) => p.name), [null, 'Real name']); assert.equal(joinPages(splitPages(tricky)), tricky);
+    assert.equal(PAGE_HEAD.test('## Page: x'), true); assert.equal(PAGE_HEAD.test('### Page: x'), false); assert.equal(PAGE_HEAD.test(' ## Page: x'), false);
+    // each page parses and writes as a board file: editing page 2 leaves page 1 untouched
+    const pg = splitPages(two + '\n').slice(0), second = pg[1].text;
+    const d2 = parseBoardDoc(second), m2 = boardModel(d2); assert.equal(d2.hasBlock, true); assert.equal(m2.nodes.length, 0);
+    const edited = writeBoardDoc(d2, applyOps(m2, [{ op: 'add', id: 'z', label: 'Z' }]).model);
+    assert.ok(edited.includes('z: rect "Z"') && edited.startsWith('## Page: Page 2\n'), 'a page is edited in place'); pg[1].text = edited;
+    const back = splitPages(joinPages(pg)); assert.equal(back[0].text, one + '\n', 'page 1 byte for byte'); assert.equal(parseBoardDoc(back[1].text).errors.length, 0);
+    assert.equal(boardModel(parseBoardDoc(joinPages(pg))).nodes.map((n) => n.id).join(), 'a', 'readers of the file (MCP, check) see the first page');
+  }
+  {
     // named views: front matter board → views → name: filter; the file round-trips; a status write keeps them
     const { viewModel, parseViewFilter, boardViews } = await import('../src/renderer/board-views.js');
     const vt = '---\nboard:\n  version: 1\n  views:\n    backend: in:be\n\n    status: tag:hot, -kind:cylinder\n    __proto__: id:ui\n---\n\n# V\n\n```board\nbe: group "Backend"\napi: rect "API" in be\ndb: cylinder "DB" in be #hot\nui: rect "UI" #hot\nui -> api\napi -> db\n```\n';

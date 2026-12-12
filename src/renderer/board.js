@@ -4,6 +4,7 @@
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { splitPages, joinPages, addPage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -99,6 +100,7 @@ export function mountBoard(host, ctx) {
         <div class="bd-legend" role="note" aria-label="${tr('board.legend')}" hidden></div>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
+        <div class="bd-pages" role="group" aria-label="${tr('board.pages')}" hidden></div>
         <div class="bd-changes" hidden role="status"><span class="bd-changes-text"></span><button class="btn" type="button" data-changes-close>${tr('board.changes-close')}</button></div>
         <div class="bd-empty" hidden><p><b>${tr('board.empty-board')}</b> ${tr('board.drag-a-shape-from-the-left-or-write-it')} <code>${tr('board.a-rect-idea')}</code>${tr('board.then')} <code>a -> b</code>.</p></div>
       </div>
@@ -111,7 +113,8 @@ export function mountBoard(host, ctx) {
   const inspector = host.querySelector('.bd-inspector'), banner = host.querySelector('.bd-banner');
   const findBox = host.querySelector('.bd-find'), findInput = findBox.querySelector('input');
   // "what changed since…": an earlier version's model; the changes from it are drawn over the board until closed
-  const changesBar = host.querySelector('.bd-changes');
+  const changesBar = host.querySelector('.bd-changes'), pagesBar = host.querySelector('.bd-pages');
+  pagesBar.addEventListener('click', (e) => { const b = e.target.closest('[data-page]'); if (b) gotoPage(Number(b.dataset.page)); });
   let changesBase = null, changesLabel = '';
   changesBar.querySelector('[data-changes-close]').addEventListener('click', () => { hideChanges(); canvas.focus(); });
   function hideChanges() { changesBase = null; changesBar.hidden = true; render(); }
@@ -138,6 +141,7 @@ export function mountBoard(host, ctx) {
   }
 
   let text = '', doc = parseBoardDoc(''), model = emptyModel();
+  let pages = [{ name: null, text: '' }], pageIdx = 0, fileReadOnly = false; // the file's pages; `text` is the one shown (board-pages.js)
   let ghosts = { nodes: [], edges: [] }; // elements whose line does not parse right now: drawn faded, never written
   let sel = new Set(); // node ids and 'e:<key>'
   let view = { x: 40, y: 40, k: 1 }, fitted = false;
@@ -161,6 +165,7 @@ export function mountBoard(host, ctx) {
   function load(t, { keepGhosts = true } = {}) {
     const prev = keepGhosts ? { nodes: [...model.nodes, ...ghosts.nodes], edges: [...model.edges, ...ghosts.edges] } : null;
     text = t; doc = parseBoardDoc(t); model = boardModel(doc);
+    if (fileReadOnly) doc.readOnly = true; // the file's version is in its first page's front matter
     placeAuto();
     ghosts = { nodes: [], edges: [] };
     if (prev && doc.errors.some((e) => !e.soft)) {
@@ -188,6 +193,29 @@ export function mountBoard(host, ctx) {
     stack.push({ hunk: textHunk(before, after), inv: restoreOp(beforeModel, afterModel) });
     if (stack.length > HISTORY) stack.shift();
   }
+  /** the page shown goes back into the file, and the file to the editor */
+  function emit() { pages[pageIdx] = { ...pages[pageIdx], text }; ctx.onChange(joinPages(pages), tabKey); }
+  function renderPages() {
+    pagesBar.hidden = pages.length < 2;
+    pagesBar.innerHTML = pages.map((p, i) => `<button type="button" class="btn bd-page" data-page="${i}"${i === pageIdx ? ' aria-current="page"' : ''}>${esc(p.name ?? tr('board.page-n', { n: 1 }))}</button>`).join('');
+  }
+  /** show another page: its own history starts empty (a step is a change of one page's text) */
+  function gotoPage(i) {
+    if (i === pageIdx || !pages[i]) return;
+    flushPending(); pages[pageIdx] = { ...pages[pageIdx], text };
+    cancelInk(); if (linking) stopLink();
+    pageIdx = i; undo.length = 0; redo.length = 0; autoPos.clear(); sel = new Set(); activeView = null; changesBase = null; changesBar.hidden = true;
+    load(pages[i].text, { keepGhosts: false }); renderPages(); render(); fitted = false; requestAnimationFrame(() => { if (canvas.clientWidth) { fitted = true; fit(); } });
+    canvas.focus();
+  }
+  function newPage() {
+    if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); return; }
+    flushPending(); emit();
+    let next;
+    try { next = addPage(joinPages(pages)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
+    pages = splitPages(next); ctx.onChange(next, tabKey);
+    gotoPage(pages.length - 1);
+  }
   /** save the model: only changed elements are rewritten; returns false when nothing could be written */
   function commit({ history = true } = {}) {
     if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); load(text, { keepGhosts: false }); render(); return false; }
@@ -198,7 +226,7 @@ export function mountBoard(host, ctx) {
     const keep = selSig();
     load(next, { keepGhosts: false }); restoreSel(keep);
     if (history) { pushHistory(undo, before, next, beforeModel, boardModel(doc)); redo.length = 0; }
-    render(); ctx.onChange(text, tabKey);
+    render(); emit();
     revealSelection();
     return true;
   }
@@ -1157,7 +1185,7 @@ export function mountBoard(host, ctx) {
     }
     load(next, { keepGhosts: false });
     pushHistory(to, before, next, beforeModel, boardModel(doc));
-    render(); ctx.onChange(text, tabKey);
+    render(); emit();
   }
   // typing still waiting is written first, as a step of its own: Undo takes it back, instead of the timer putting it
   // back on the restored board a moment later
@@ -1215,11 +1243,11 @@ export function mountBoard(host, ctx) {
   // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
   // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
   function layoutElk(dir) {
-    const key = ctx.docKey?.(), docText = () => ctx.docText?.() ?? text, before = docText();
+    const key = ctx.docKey?.(), page = pageIdx, docText = () => ctx.docText?.() ?? text, before = docText();
     const go = () => {
       if (drag) { setTimeout(go, 100); return; }
       if (ctx.docKey?.() === key) flushPending();
-      if (ctx.docKey?.() !== key || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
+      if (ctx.docKey?.() !== key || pageIdx !== page || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
       layoutAll(dir, 'elk');
     };
     loadEngine('elk').then(go, (e) => ctx.toast(e.message, { kind: 'error' }));
@@ -1230,7 +1258,7 @@ export function mountBoard(host, ctx) {
     const before = text, beforeModel = boardModel(doc);
     load(next, { keepGhosts: false });
     pushHistory(undo, before, next, beforeModel, boardModel(doc)); redo.length = 0;
-    render(); ctx.onChange(text, tabKey);
+    render(); emit();
     ctx.toast(tr('board.separated'));
   }
   function importMermaid(source) {
@@ -1284,6 +1312,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     ...(boardViews(doc.settings).length ? [{ head: tr('board.views') }, { label: (activeView == null ? '✓ ' : '') + tr('board.view-all'), run: () => showView(null) },
       ...boardViews(doc.settings).map((v) => ({ label: (activeView === v.name ? '✓ ' : '') + v.name, run: () => showView(v.name) })), '-'] : []),
+    { label: tr('board.add-page'), run: newPage }, '-',
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
     { label: tr('board.align-top'), run: () => align('top') }, { label: tr('board.align-middle'), run: () => align('middle') }, { label: tr('board.align-bottom'), run: () => align('bottom') }, '-',
     { label: tr('board.distribute-horizontally'), run: () => align('hdist') }, { label: tr('board.distribute-vertically'), run: () => align('vdist') }, '-',
@@ -1592,10 +1621,17 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   renderLib();
 
   return {
-    setText(t) {
+    setText(whole) {
       const key = ctx.docKey?.();
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
+      // the file's pages: the one shown is the board (another board's file opens on its first page)
+      const shown = moved ? null : pages[pageIdx]?.name ?? null, was = pageIdx;
+      pages = splitPages(whole);
+      pageIdx = moved ? 0 : pageIndex(pages, shown, pageIdx); // the same page by name, even when pages moved or one was added
+      if (!moved && (pageIdx !== was || pages[pageIdx].name !== shown)) { undo.length = 0; redo.length = 0; } // another page than before: its history is not this one's
+      fileReadOnly = parseBoardDoc(pages[0].text).readOnly;
+      const t = pages[pageIdx].text; renderPages();
       if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
       if (moved) cancelInk(); // a stroke or an erase begun on another board never lands here (A→B→A included); a reload of the same board does not stop it
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
@@ -1619,7 +1655,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     flush: flushPending,
     gotoNode(id) { if (model?.nodes.some((n) => n.id === id)) { sel = new Set([id]); render(); } },
     /** the code view's cursor moved to a line: select the shape or connector written there (code or view line) */
-    selectAtLine(line) {
+    selectAtLine(fileLine) {
+      const line = fileLine - pageLineOffset(pages, pageIdx); // the code view counts lines of the whole file
       const hit = (r) => r && line >= r[0] && line <= r[1];
       const n = model.nodes.find((x) => hit(x.src?.code) || hit(x.src?.view));
       const e = n ? null : model.edges.find((x) => hit(x.src?.code) || hit(x.src?.view));
