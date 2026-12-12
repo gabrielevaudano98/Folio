@@ -222,6 +222,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-layout.js` | core | board-md layout engines behind one interface: dagre (layered, nests containers), elk (ELK layered from elkjs, loaded on first use by `loadEngine`, then run synchronously), tree, radial, mindmap, circle and grid; each returns a centre per shape. |
 | `board-diff.js` | core | What changed between two versions of a board (shapes, connectors, notes, statuses) and a one-line summary; feeds the canvas overlay and `diff_board_versions`. |
 | `board-formats.js` | core | D2, Graphviz DOT and JSON Canvas in and out of board-md (readers in the Mermaid import shape, writers with warnings), format detection, a new board from an import. |
+| `board-vsdx.js` | core | Visio (.vsdx, a zip of XML parts) in and out of board-md: shapes with their kind, glued connectors with arrows and dashes; first page only. |
 | `board-bpmn.js` | core | BPMN 2.0 XML (.bpmn) in and out of board-md: tasks, events, gateways, data objects, lanes, sequence and message flows, diagram bounds. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |

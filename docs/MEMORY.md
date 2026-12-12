@@ -266,4 +266,5 @@ the PR description what you changed and what is left.
 - 2026-12-11: build-tool security overrides (tar, asar, rimraf) recorded under Decisions.
 - 2026-12-12: code scanning notes (table escaping, comment parsing, `lit()`) recorded under Decisions.
 - 2026-12-12: BPMN 2.0 XML import and export (#110) recorded under Decisions.
+- 2026-12-12: Visio .vsdx (#110): `board-vsdx.js` reuses the `jszip` already in dependencies (no new one); shapes and connectors only, first page; import by drop, export from the Export menu (binary, so canvas only, not `export_board`); the kind rides in a `folio` User cell. Next in the tail: spec and conformance corpus.
 - 2026-12-12: redacted export drops hidden-layer shapes before the writers (#394 review follow-up).
