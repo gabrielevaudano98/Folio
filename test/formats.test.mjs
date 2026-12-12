@@ -2758,4 +2758,16 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   assert.equal(setObjectAttrs(turned, 'model-1', { orbit: null }).includes('orbit='), false); ok('turning the model changes only its own line; a cleared orbit leaves no trace');
   assert.deepEqual(parseOrbit(parseDeck(joinDeck(fmM.raw, [turned, ...splitSlides(fmM.body).slice(1)])).slides[0].objects[0].attrs.orbit), { az: 10, el: 20, dist: 1.5 });
 }
+// hand-drawn board look: render only, deterministic, nothing written to the file
+{
+  const { loadBoard } = await import('../src/renderer/board-doc.js');
+  const { renderBoardSvg, sourceFromSvg } = await import('../src/renderer/board-render.js');
+  const src = '```board\na: rect "A"\nb: rect "B"\na -> b\n```\n';
+  const { model } = loadBoard(src);
+  const plain = renderBoardSvg(model, { source: src }), a = renderBoardSvg(model, { source: src, sketch: true }), b = renderBoardSvg(model, { source: src, sketch: true });
+  assert.equal(a, b); assert.doesNotMatch(plain, /b-sketch/);
+  assert.match(a, /<svg [^>]*class="b-sketch"/); assert.match(a, /<filter id="b-sketch" filterUnits="userSpaceOnUse"[^>]*>.*seed="7"/); // user-space region: a flat horizontal or vertical line has an empty bounding box and must not vanish
+   assert.match(a, /\.b-sketch \.b-shape[^}]*filter:url\(#b-sketch\)/);
+  assert.equal(sourceFromSvg(a), src); ok('the hand-drawn export is deterministic, styled in the SVG itself and embeds the unchanged board source');
+}
 console.log(`\n${n} format checks passed`);

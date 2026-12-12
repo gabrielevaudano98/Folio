@@ -707,6 +707,8 @@ export default {
   'board.rulers-tip': 'Mostra i righelli; trascina da uno per aggiungere una guida a cui le forme si agganciano',
   'board.ranking': 'Classifica',
   'board.ranking-tip': 'Mostra le forme con voti, dalla più votata',
+  'board.sketch': 'Schizzo',
+  'board.sketch-tip': 'Disegna forme e connettori a mano libera (solo in questa vista e negli export)',
   'board.legend': 'Legenda',
   'board.bpmn-task': 'Attività',
   'board.bpmn-event-start': 'Evento di inizio',

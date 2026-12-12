@@ -8,7 +8,7 @@ import { splitPages, joinPages, addPage, renamePage, removePage, pageIndex, page
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
@@ -71,6 +71,7 @@ export function mountBoard(host, ctx) {
       <button class="btn" type="button" data-b="minimap" aria-pressed="true" data-tip="${tr('board.minimap-tip')}">${tr('board.minimap')}</button>
       <button class="btn" type="button" data-b="rulers" aria-pressed="false" data-tip="${tr('board.rulers-tip')}">${tr('board.rulers')}</button>
       <button class="btn" type="button" data-b="legend" aria-pressed="false" data-tip="${tr('board.legend-tip')}">${tr('board.legend')}</button>
+      <button class="btn" type="button" data-b="sketch" aria-pressed="false" data-tip="${tr('board.sketch-tip')}">${tr('board.sketch')}</button>
       <button class="btn" type="button" data-b="ranking" aria-pressed="false" data-tip="${tr('board.ranking-tip')}">${tr('board.ranking')}</button>
       <div class="sf-spacer"></div>
       <span class="bd-errors" hidden></span>
@@ -89,7 +90,7 @@ export function mountBoard(host, ctx) {
         <svg class="bd-svg" xmlns="${NS}">
           <defs>
             <pattern id="bd-grid" width="20" height="20" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" class="bd-dot"/></pattern>
-            ${markerDefs()}
+            ${markerDefs()}${SKETCH_FILTER}<style>${SKETCH_CSS}</style>
           </defs>
           <rect class="bd-bg" width="100%" height="100%" fill="url(#bd-grid)"/>
           <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
@@ -466,6 +467,11 @@ export function mountBoard(host, ctx) {
   }
   // the ranked view of the dot votes: the shapes of the board as drawn (a view, no hidden layer, nothing inside a collapsed container), most votes first
   // (rankByVotes); derived, never written; a row selects its shape; showing it is a per-viewer choice
+  // hand-drawn look: a per-viewer choice (localStorage), never written to the file; exports follow it
+  const SKETCH_KEY = 'folio.board.sketch';
+  let sketchOn = (() => { try { return localStorage.getItem(SKETCH_KEY) === 'on'; } catch { return false; } })();
+  function drawSketch() { svg.classList.toggle('b-sketch', sketchOn); host.querySelector('[data-b="sketch"]').setAttribute('aria-pressed', String(sketchOn)); }
+  drawSketch();
   const RANKING_KEY = 'folio.board.ranking', rankingEl = host.querySelector('.bd-ranking');
   let rankingOn = (() => { try { return localStorage.getItem(RANKING_KEY) === 'on'; } catch { return false; } })();
   function drawRanking(drawn) { // the shapes as drawn (view, hidden layers and collapse applied), not the ghosts of the page before
@@ -1329,6 +1335,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="redo"]').onclick = doRedo;
   host.querySelector('[data-b="fit"]').onclick = fit;
   host.querySelector('[data-b="legend"]').onclick = () => { legendOn = !legendOn; try { localStorage.setItem(LEGEND_KEY, legendOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawLegend(); };
+  host.querySelector('[data-b="sketch"]').onclick = () => { sketchOn = !sketchOn; try { localStorage.setItem(SKETCH_KEY, sketchOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawSketch(); };
   host.querySelector('[data-b="ranking"]').onclick = () => { rankingOn = !rankingOn; try { localStorage.setItem(RANKING_KEY, rankingOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } render(); };
   host.querySelector('[data-b="rulers"]').onclick = () => { rulersOn = !rulersOn; try { localStorage.setItem(RULERS_KEY, rulersOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawRulers(); };
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
@@ -1627,10 +1634,10 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   // a standalone image cannot load the note's pictures by a relative path: they are embedded as data URLs
   async function exportSvg(theme) {
     if (!hasContent()) return null;
-    const images = new Map();
+    const sketch = sketchOn, images = new Map();
     const srcs = [...model.drawings.filter((d) => d.kind === 'image').map((d) => d.src), ...model.nodes.map(customSvgSrc).filter(Boolean)];
     for (const src of srcs) if (!images.has(src)) { const u = await Promise.resolve(ctx.dataUrl?.(src)).catch(() => null); if (u) images.set(src, u); }
-    return renderBoardSvg(model, { images, theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
+    return renderBoardSvg(model, { sketch, images, theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
   }
   async function pngBytes() {
     const out = await exportSvg();

@@ -111,6 +111,9 @@ export const THEMES = {
 function css(t) {
   return `.b-status text{font-family:sans-serif;font-weight:600}.b-status-draft rect{fill:${t.bg};stroke:${t.muted};stroke-dasharray:3 2}.b-status-draft text{fill:${t.muted}}.b-status-in-review rect{fill:${t.muted}}.b-status-in-review text{fill:${t.bg}}.b-status-approved rect{fill:${t.ink}}.b-status-approved text{fill:${t.bg}}.b-status-blocked rect{fill:${t.bg};stroke:${t.ink};stroke-width:2}.b-status-blocked text{fill:${t.ink}}.b-votes rect{fill:${t.bg};stroke:${t.ink}}.b-votes text{fill:${t.ink};font-family:sans-serif;font-weight:600}.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-image-wait{fill:none;stroke:${t.muted};stroke-dasharray:4 3}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
+/** hand-drawn look (render only, nothing is stored): a fixed-seed turbulence wobbles outlines and connectors, so the same board always draws the same lines */
+export const SKETCH_FILTER = '<filter id="b-sketch" filterUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>';
+export const SKETCH_CSS = '.b-sketch .b-shape,.b-sketch .b-container,.b-sketch .b-line,.b-sketch .b-edge-line,.b-sketch .b-pen{filter:url(#b-sketch);stroke-linecap:round;stroke-linejoin:round}';
 export function markerDefs(pre = 'm') {
   const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="${pre}-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
   return mk('arrow', 'M1,1 L11,6 L1,11 Z', false)
@@ -216,7 +219,7 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
 
 /**
  * Render a board model to a standalone SVG string.
- * opts: { theme: 'light'|'dark', title, description, source (the .board.md text to embed), ids (only these shapes and
+ * opts: { sketch (hand-drawn look), theme: 'light'|'dark', title, description, source (the .board.md text to embed), ids (only these shapes and
  * the connectors between them), region {x,y,w,h}, scale, measure, maxSize (largest side in px) }
  */
 export function renderBoardSvg(model, opts = {}) {
@@ -253,9 +256,9 @@ export function renderBoardSvg(model, opts = {}) {
     return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}><path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${label}</g>`;
   };
   const meta = opts.source != null ? `<metadata><folio:board xmlns:folio="${SOURCE_NS}" version="1"><![CDATA[${String(opts.source).replace(/]]>/g, ']]]]><![CDATA[>')}]]></folio:board></metadata>` : '';
-  return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" role="img" aria-labelledby="board-title board-desc">`
+  return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" ${opts.sketch ? ' class="b-sketch"' : ''} role="img" aria-labelledby="board-title board-desc">`
     + `<title id="board-title">${esc(title || 'Board')}</title><desc id="board-desc">${esc(desc)}</desc>${meta}`
-    + `<style>${css(theme)}</style><defs>${markerDefs()}</defs>`
+    + `<style>${css(theme)}${opts.sketch ? SKETCH_CSS : ''}</style><defs>${markerDefs()}${opts.sketch ? SKETCH_FILTER : ''}</defs>`
     + `<rect x="${r2(b.x)}" y="${r2(b.y)}" width="${r2(b.w)}" height="${r2(b.h)}" fill="${theme.bg}"/>`
     + `<g>${nodes.filter((n) => CONTAINERS.includes(n.shape)).map(drawNode).join('')}${sq.under}</g>`
     + `<g>${edges.map(drawEdge).join('')}</g>`
