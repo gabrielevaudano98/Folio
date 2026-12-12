@@ -362,13 +362,15 @@ function fileUrlRel(src) {
   const a = win ? abs.toLowerCase() : abs, w = win ? ws.toLowerCase() : ws;
   return a.startsWith(w + '/') ? abs.slice(ws.length + 1) : null;
 }
+/** a picture or media src as a workspace path: decoded once, relative to the open note (throws on a malformed escape) */
+function mediaRel(src) { const d = dirOf(S.active || ''), r = decodeURIComponent(src).replace(/^\.\//, ''); return normalize(d ? `${d}/${r}` : r); }
 function resolveImg(src) {
   if (/^(data:|blob:)/i.test(src || '')) return Promise.resolve(src); // already the picture itself (presenter and embedded slides hand data-src straight here)
   if (isRemote(src)) return remoteImage(src);
   if (/^file:/i.test(src)) { const rel = fileUrlRel(src); return rel ? folio.absUrl(rel).catch(() => null) : Promise.resolve(null); }
   const t = activeTab(); if (!t) return Promise.resolve(null);
-  let rel; try { rel = decodeURIComponent(src).replace(/^\.\//, ''); } catch { return Promise.resolve(null); } // a malformed %-escape is a missing image, not an exception
-  const d = dirOf(t.path); return folio.absUrl(normalize(d ? `${d}/${rel}` : rel)).catch(() => null);
+  let rel; try { rel = mediaRel(src); } catch { return Promise.resolve(null); } // a malformed %-escape is a missing image, not an exception
+  return folio.absUrl(rel).catch(() => null);
 }
 // the person allowed this note's web images (or all of them): forget earlier failures and redraw every view that shows images
 function allowRemote(path) { if (path) remoteOK.add(path); remoteFailed.clear(); renderPreview(); if (curType() === 'md' && isRich()) rich?.refreshImages?.(); renderRemoteNotice(); } // the hidden editor may still hold another note: it reloads its pictures when it is shown
@@ -918,13 +920,13 @@ function previewCoverAction(btn) {
 function openMedia(src) {
   if (!src) return;
   if (/^(https?|mailto):/i.test(src)) return folio.openExternal(src);
-  const d = dirOf(S.active || ''); const rel = normalize(d ? `${d}/${decodeURI(src).replace(/^\.\//, '')}` : decodeURI(src));
+  let rel; try { rel = mediaRel(src); } catch { return; }
   return folio.openFile(rel).catch((e) => toast(tr('app.could-not-open-rel-message', { rel: base(rel), message: e.message }), { kind: 'error' }));
 }
 /** Download (picture and media options): a copy of the file, saved where the person chooses */
 async function downloadMedia(src) {
   if (!src || /^[a-z][\w+.-]*:/i.test(src)) return;
-  const d = dirOf(S.active || ''); let rel; try { rel = normalize(d ? `${d}/${decodeURI(src).replace(/^\.\//, '')}` : decodeURI(src)); } catch { return; }
+  let rel; try { rel = mediaRel(src); } catch { return; }
   try { const to = await folio.saveCopy(rel); if (to) toast(tr('app.media-saved', { name: base(to) })); } catch (e) { toast(tr('app.could-not-open-rel-message', { rel: base(rel), message: e.message }), { kind: 'error' }); }
 }
 /* [BREADCRUMB]: where this page sits in the workspace */
