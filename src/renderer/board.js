@@ -684,10 +684,11 @@ export function mountBoard(host, ctx) {
   /** a picture file → saved next to the note (assets): its path and its size, at most 480 wide; null when it could not be saved */
   async function savePicture(file) {
     if (!ctx.saveAsset) return null;
+    const note = ctx.getPath?.(), ws = ctx.workspace?.(); // the note this board belongs to, taken before the awaits: a tab switched meanwhile must not receive the file
     const bytes = new Uint8Array(await file.arrayBuffer());
     let w = 240, h = 160;
     try { const bm = await createImageBitmap(new Blob([bytes], { type: file.type || 'image/png' })); const k = Math.min(1, 480 / bm.width); w = Math.max(8, Math.round(bm.width * k)); h = Math.max(8, Math.round(bm.height * k)); bm.close?.(); } catch {}
-    try { return { src: await ctx.saveAsset(file.name.replace(/[^\w.-]+/g, '-'), bytes), w, h }; } catch (e) { ctx.toast(e.message, { kind: 'error' }); return null; }
+    try { const name = file.name.replace(/[^\w.-]+/g, '-'); return { src: await (ctx.saveAssetFor && note ? ctx.saveAssetFor(note, name, bytes, ws) : ctx.saveAsset(name, bytes)), w, h }; } catch (e) { ctx.toast(e.message, { kind: 'error' }); return null; }
   }
   const viewPoint = () => { const [cx, cy] = center(); return [(cx - view.x) / view.k, (cy - view.y) / view.k]; };
   /** a picture file → placed at a point */

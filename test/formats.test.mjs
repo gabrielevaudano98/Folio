@@ -1721,10 +1721,20 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal((svg.match(/b-image-wait/g) || []).length, 4); assert.equal((svg.match(/class="b-shape" style="fill:transparent/g) || []).length, 5, "every custom shape keeps a hit area");
     ok('board-md v1: a custom shape draws the SVG its data names (round-trips; addresses, .. and non-SVG pictures are not drawn)');
     // the library button adds the shape through one `add` op: the SVG path lands in the data and survives a reload
-    const added = edit('# C\n\n```board\na: rect "A"\n```\n', [{ op: 'add', kind: 'custom', label: 'logo', x: 40, y: 40, w: 120, h: 80, data: { svg: '.assets/logo.svg' } }]);
-    assert.deepEqual(loadBoard(added).model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['rect', null], ['custom', '.assets/logo.svg']]);
+    const added = edit('# C\n\n```board\na: rect "A"\n```\n', [{ op: 'add', kind: 'custom', label: 'logo', x: 40, y: 40, w: 120, h: 80, data: { svg: '.asset/abcdef12-logo.svg' } }]);
+    assert.deepEqual(loadBoard(added).model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['rect', null], ['custom', '.asset/abcdef12-logo.svg']]);
     assert.equal(writeBoardDoc(loadBoard(added).doc, loadBoard(added).model), added);
     ok('board-md v1: a custom shape added by an op keeps its SVG path and round-trips');
+    // the picture path rule: no leading blank/control char, no scheme, no `..` (also newline-split or %2e-encoded)
+    const { IMAGE_SRC_RE } = await import('../src/renderer/board-core.js');
+    for (const bad of [' a.svg', '\ta.svg', '\na.svg', 'javascript:x.svg', 'a/../b.svg', 'a/%2e%2e/b.svg', '%2E./b.svg', 'x\n../b.svg', 'x/\n../b.svg', '../b.svg', 'a/..']) assert.ok(!IMAGE_SRC_RE.test(bad), JSON.stringify(bad));
+    for (const good of ['a.svg', '.asset/abcdef12-logo.svg', 'a/b..c/d.png', 'a/..b/c.png']) assert.ok(IMAGE_SRC_RE.test(good), good);
+    // export: with an images map a custom shape whose picture did not load draws the dashed frame, never the bare path; the standalone CSS styles it
+    const miss = loadBoard('# C\n\n```board\nlogo: custom "Logo" {svg: icons/logo.svg}\n```\n').model;
+    const withMap = renderBoardSvg(miss, { images: new Map() });
+    assert.ok(!withMap.includes('<image ') && withMap.includes('class="b-image-wait"') && /\.b-image-wait\{fill:none;stroke:#[0-9a-f]{6};stroke-dasharray/.test(withMap));
+    assert.ok(renderBoardSvg(miss).includes('href="icons/logo.svg"'), 'no map: the bare path stays');
+    ok('board-md v1: the picture path rule is strict; an unloaded custom shape exports as a dashed frame');
   }
   {
     // accessibility lint: text below 4.5:1 (3:1 when large), shapes and connectors below 3:1, with the shape id
