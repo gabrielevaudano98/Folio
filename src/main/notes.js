@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
 import { findRefs, resolveTarget, rewriteRefs, findMentions } from '../renderer/refs-syntax.js';
-import { writeAtomic, writeNew } from './atomic.js';
+import { writeAtomic } from './atomic.js';
 import { parseQuery, matchContent, iconOf } from '../renderer/search-core.js';
 
 export const NOTE_EXT = ['.md', '.markdown', '.mdx', '.txt'];
@@ -131,12 +131,10 @@ export function createNotes(getRoot) {
 
   async function write(rel, content, { overwrite = true, expect } = {}) { // expect: write only if the note still holds exactly that text (checked by writeAtomic right before the replace)
     const abs = resolve(rel, { mustBeNote: true });
-    if (!overwrite) { // exclusive create: an existing note is never read or replaced, and nothing can appear in between
-      await fs.mkdir(path.dirname(abs), { recursive: true });
-      await writeNew(abs, content).catch((e) => Promise.reject(e.code === 'EEXIST' ? new NotesError(`A note already exists at ${rel}.`) : e));
-      return { path: relOf(abs), before: null, after: content, created: true };
-    }
-    const before = await fs.readFile(abs, 'utf8').catch((e) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e))); // one read, no exists-then-read gap
+    const missing = (e) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e));
+    let before = null;
+    if (overwrite) before = await fs.readFile(abs, 'utf8').catch(missing); // one read, no exists-then-read gap
+    else { const fh = await fs.open(abs, 'r').catch(missing); if (fh) { await fh.close().catch(() => {}); throw new NotesError(`A note already exists at ${rel}.`); } } // refused without reading the note
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await writeAtomic(abs, content, typeof expect === 'string' ? { expect } : {});
     return { path: relOf(abs), before, after: content, created: before === null };
