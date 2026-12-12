@@ -4,6 +4,7 @@ import { parseWorkbook, evaluator, parseAddr, colName, display, formulaRefs } fr
 import { reanchor } from './board-sequence.js';
 import { CONTAINERS, autoLayout, applySequence, seqSvg, applyCollapse, shapeSvg, edgePath, labelBox, drawingBox } from './board-core.js';
 import { loadBoard } from './board-doc.js';
+import { pageForPart } from './board-pages.js';
 import { effectiveStyle, drawingSvg, markerDefs } from './board-render.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -101,8 +102,9 @@ export async function resolveRef(raw, env) {
     return { path, kind, value: s.title || `Slide ${s.index + 1}`, html, open: { path, part: String(s.index + 1) }, size: [deck.width, deck.height] };
   }
   if (kind === 'board') {
-    const svg = boardSvg(text, part);
-    const label = part ? (loadBoard(text).model.nodes.find((x) => x.id === part)?.label || part) : path.split('/').pop();
+    const hit = pageForPart(text, part); // a shape on any page, or a page by name
+    const svg = boardSvg(hit.text, hit.part);
+    const label = part ? (loadBoard(hit.text).model.nodes.find((x) => x.id === part)?.label || part) : path.split('/').pop();
     return { path, kind, value: label, html: svg, open };
   }
   const md = section(text, part);

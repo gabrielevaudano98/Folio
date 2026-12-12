@@ -14,6 +14,7 @@ import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from '../renderer/board-data.js';
+import { pageSlice, pageLabel, splitPages, PAGE_HEAD } from '../renderer/board-pages.js';
 import { boardConsistency } from './board-consistency.js';
 import { structureOf } from '../renderer/board-sequence.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
@@ -38,6 +39,7 @@ const port = z.enum(['top', 'right', 'bottom', 'left']);
 const baseRev = z.string().optional().describe('The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed');
 const force = z.boolean().optional().describe('Also move, resize or remove locked shapes');
 const tags = z.array(z.string()).optional();
+const page = z.string().max(200).optional().describe('The page of a board file that has several (## Page: Name); the first page when left out. The same name as get_board lists in pages');
 
 export const REFERENCE = `board-md (Folio .board.md) for assistants
 
@@ -114,7 +116,7 @@ export const BOARD_TOOLS = [
     input: {} },
   { name: 'get_board', title: 'Get board', write: false, annotations: ro,
     description: 'Read a .board.md note. detail "full" (default): shapes with id, shape (the kind), label, in (the container), tags, data, x, y, w, h, auto, style, locked and body; connectors with id, from, fromPort, to, toPort, op, label, style, data and via; plus rules, notes, the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": id, shape, label, in, tags and data for shapes, from, to, op, label and id for connectors (no positions, styles, rules, notes or legend). Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
-    input: { path: bpath, detail: z.enum(['concise', 'full']).optional(), ids: z.array(z.string()).optional(), tag: z.string().optional(), around: z.string().optional(), depth: z.number().int().min(1).max(5).optional() } },
+    input: { path: bpath, page, detail: z.enum(['concise', 'full']).optional(), ids: z.array(z.string()).optional(), tag: z.string().optional(), around: z.string().optional(), depth: z.number().int().min(1).max(5).optional() } },
   { name: 'describe_board', title: 'Describe board', write: false, annotations: ro,
     description: 'A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.',
     input: { path: bpath } },
@@ -129,13 +131,13 @@ export const BOARD_TOOLS = [
     input: { path: bpath, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
   { name: 'render_board', title: 'Render board', write: false, annotations: ro,
     description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
-    input: { path: bpath, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
+    input: { path: bpath, page, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'export_board', title: 'Export board', write: false, annotations: ro,
     description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); "csv" (one row per shape: id, label, kind, in, tags, data columns; a tree of arrows as a parent column); "sql" (CREATE TABLE for each table shape, foreign keys from connectors labelled with a column); "outline" (an indented Markdown list: each shape under its first parent by arrows); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
-    input: { path: bpath, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'structurizr', 'csv', 'sql', 'outline', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
+    input: { path: bpath, page, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'excalidraw', 'structurizr', 'csv', 'sql', 'outline', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, add_note, resolve_note, remove_note, set_status, guides, sequence); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
-    input: { path: bpath, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
+    input: { path: bpath, page, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
     input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
@@ -225,6 +227,8 @@ async function readBoard(notes, path, { create = false } = {}) {
   try { text = await notes.read(path); } catch (e) { if (!create) throw e; text = null; }
   return text;
 }
+// the board a call works on: one page of the file (the first when no page is named); a page is a board file of its own (board-pages.js)
+const pageOf = pageSlice;
 const issueKey = (i) => `${i.code}|${i.message}`;
 function lineStats(a, b) {
   const x = a.split('\n'), y = b.split('\n'); let s = 0; while (s < x.length && s < y.length && x[s] === y[s]) s++;
@@ -244,38 +248,43 @@ function hint(after, created, issues) {
  * `make(model, doc)` returns the ops (it may throw for input errors).
  */
 async function boardWriteNow(notes, a, wrote, verb, make, { create = false, title = '', dryRun = false, force: forceOps = false } = {}) {
-  let text = await readBoard(notes, a.path, { create });
-  const fresh = text == null;
-  if (fresh) text = `# ${oneLine(title) || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
+  let whole = await readBoard(notes, a.path, { create });
+  const fresh = whole == null;
+  if (fresh) whole = `# ${oneLine(title) || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
+  const slice = pageOf(whole, a.page), text = slice.text; // captured before any await below
   if (a.base_revision && !fresh) {
-    const cur = revisionOf(text);
+    const cur = revisionOf(whole);
     if (cur !== a.base_revision) {
       const base = seen.get(a.base_revision);
-      const changes = base ? summarize(boardModel(parseBoardDoc(base)), boardModel(parseBoardDoc(text))) : null;
-      remember(text);
+      let changes = null; try { if (base) changes = summarize(boardModel(parseBoardDoc(pageOf(base, a.page).text)), boardModel(parseBoardDoc(text))); } catch { /* the page is not in the older text */ }
+      remember(whole);
       throw new Error(`Conflict: ${a.path} changed since revision ${a.base_revision} (now ${cur}); nothing was written.${changes ? ` Changed since then: ${JSON.stringify(changes)}.` : ' Read the board again.'} Re-read it and retry with base_revision ${cur}.`);
     }
   }
   const doc = parseBoardDoc(text);
-  if (doc.readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${doc.settings.version}); it is read-only here.`);
+  // the first page holds the front matter: a file from a newer Folio is read-only on every page
+  const head = slice.i ? parseBoardDoc(slice.pages[0].text) : doc;
+  if (head.readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${head.settings.version}); it is read-only here.`);
   if (doc.bo >= 0 && !doc.hasBlock) throw new Error(`${a.path} has a board block without its closing \`\`\`; fix it with edit_note first.`);
   const before = boardModel(doc);
   let res;
   try { const ops = await make(before, doc); await loadEnginesFor(ops); res = applyOps(before, ops, { force: forceOps || !!a.force }); }
   catch (e) { if (e instanceof BoardOpError) throw new Error(e.message); throw e; }
-  const out = writeBoardDoc(doc, res.model);
-  const afterDoc = parseBoardDoc(out), after = boardModel(afterDoc);
+  const outPage = writeBoardDoc(doc, res.model), out = slice.join(outPage);
+  // a change that writes outside the page (the board status goes to the front matter, which only the first page has) would turn the heading into something else
+  if (slice.i) { const back = splitPages(out); if (back.length !== slice.pages.length || back.some((p, k) => p.text !== (k === slice.i ? outPage : slice.pages[k].text))) throw new Error(`This change cannot be written on page “${slice.pages[slice.i].name}”: board-wide settings such as the status belong to the first page; make it there.`); }
+  const afterDoc = parseBoardDoc(outPage), after = boardModel(afterDoc);
   const was = new Set(boardIssues(doc, before).map(issueKey));
   const issues = boardIssues(afterDoc, after).filter((i) => !was.has(issueKey(i)));
-  const result = { changes: summarize(before, after), created: res.created, lines: lineStats(text, out), issues, next: hint(after, res.created, issues) };
+  const result = { changes: summarize(before, after), created: res.created, lines: lineStats(text, outPage), issues, next: hint(after, res.created, issues) };
   if (doc.errors.some((e) => !e.soft)) result.kept = `${doc.errors.filter((e) => !e.soft).length} unreadable line(s) were kept as they are`;
-  if (dryRun) return { dry_run: true, revision: revisionOf(text), wouldWrite: out !== text, diff: out === text ? '' : createPatch(a.path, text, out, 'now', 'after', { context: 2 }), ...result };
-  if (out === text && !fresh) return { message: `Nothing changed in ${a.path}.`, revision: remember(text), ...result };
+  if (dryRun) return { dry_run: true, revision: revisionOf(whole), wouldWrite: out !== whole, diff: out === whole ? '' : createPatch(a.path, text, outPage, 'now', 'after', { context: 2 }), ...result };
+  if (out === whole && !fresh) return { message: `Nothing changed in ${a.path}.`, revision: remember(whole), ...result };
   // compare and swap: the batch was computed from `text`; if the file changed meanwhile (the person saved, another
   // client wrote), nothing is written. A new board is written with overwrite: false, which refuses one made meanwhile.
   if (!fresh) {
     const now = await readBoard(notes, a.path);
-    if (now !== text) { remember(now); throw new Error(`Conflict: ${a.path} changed while this change was being made (now revision ${revisionOf(now)}); nothing was written. Read the board again and retry.`); }
+    if (now !== whole) { remember(now); throw new Error(`Conflict: ${a.path} changed while this change was being made (now revision ${revisionOf(now)}); nothing was written. Read the board again and retry.`); }
   }
   const message = await wrote(await notes.write(a.path, out, fresh ? { overwrite: false } : undefined), verb);
   return { message, revision: remember(out), ...result };
@@ -386,8 +395,8 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       return { libraries: libs, connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
     }
     case 'get_board': case 'describe_board': case 'find_shapes': case 'get_board_issues': case 'render_board': case 'export_board': {
-      const text = await readBoard(notes, a.path);
-      const doc = parseBoardDoc(text), revision = remember(text); let model = boardModel(doc);
+      const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), text = slice.text;
+      const doc = parseBoardDoc(text), revision = remember(whole); let model = boardModel(doc);
       // a named view (front matter board → views): the shapes it shows, with their containers and connectors
       let viewFilter = null;
       if (a.view != null && (name === 'render_board' || name === 'export_board')) {
@@ -399,7 +408,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         model = viewModel(whole, viewFilter);
       }
       // an image of a view carries no source: the full board would give the hidden shapes back
-      const embedded = viewFilter == null ? text : undefined;
+      const embedded = viewFilter == null ? (slice.i ? text.replace(/^## Page:.*\r?\n?/, '') : text) : undefined; // a later page is embedded as a board of its own, without its heading
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
       if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
@@ -418,7 +427,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const scoped = scopeModel(drawn, a);
       const concise = a.detail === 'concise';
       return {
-        path: a.path, revision, mode: doc.mode, title: doc.title || undefined, settings: doc.settings,
+        path: a.path, revision, ...(slice.pages.length > 1 ? { page: pageLabel(slice.pages[slice.i]), pages: slice.pages.map(pageLabel) } : {}), mode: doc.mode, title: doc.title || undefined, settings: doc.settings,
         shapes: scoped.nodes.map((n) => concise ? { id: n.id, shape: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.tags?.length ? { tags: n.tags } : {}), ...(Object.keys(n.data || {}).length ? { data: n.data } : {}) }
           : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
         connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
