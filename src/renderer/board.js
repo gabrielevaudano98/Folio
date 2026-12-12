@@ -5,10 +5,10 @@ import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
-import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
+import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, MAX_VOTES } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge } from './board-render.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
@@ -355,7 +355,7 @@ export function mountBoard(host, ctx) {
     const notes = model.notes.filter((x) => x.on.includes(n.id)).length;
     if (notes) inner += `<g class="b-note-mark" transform="translate(${n.w - 6},-6)"><circle r="8"/><text text-anchor="middle" y="3.5" font-size="10">${notes}</text></g>`;
     if (n.hiddenCount) inner += countBadge(n);
-    inner += statusBadge(n);
+    inner += statusBadge(n) + votesBadge(n);
     const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
     return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
@@ -1486,6 +1486,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
       <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
       <div class="field"><label for="${uid}-nstatus">${tr('board.status')}</label>${statusSelect(ns.every((x) => statusOf(x.data?.status) === statusOf(n.data?.status)) ? n.data?.status : null, 'data-n-status', `${uid}-nstatus`)}</div>
+      <div class="field"><label for="${uid}-nvotes">${tr('board.votes')}</label><input class="input" id="${uid}-nvotes" data-n-votes type="number" min="0" max="${MAX_VOTES}" step="1" value="${ns.every((x) => votesOf(x) === votesOf(n)) && votesOf(n) ? votesOf(n) : ''}"></div>
       <div class="field"><label for="${uid}-nlayer">${tr('board.layer')}</label><input class="input" id="${uid}-nlayer" data-n-layer list="${uid}-layers" placeholder="${tr('board.no-layer')}" value="${esc(ns.every((x) => layerOf(x) === layerOf(n)) ? layerOf(n) || '' : '')}"><datalist id="${uid}-layers">${layerNames(model).map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
       ${one ? notesHtml(n.id) : ''}
       <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
@@ -1550,6 +1551,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (doc.readOnly) return;
     if (t.matches('[data-board-status]')) return run([{ op: 'set_status', status: t.value || null }]);
     if (t.matches('[data-n-layer]')) return run([{ op: 'set_data', id: selNodes().map((x) => x.id), data: { layer: t.value.trim().replace(/\s+/g, '-') || null } }]);
+    if (t.matches('[data-n-votes]')) { const v = Math.min(MAX_VOTES, Math.max(0, Math.floor(Number(t.value)) || 0)); return run([{ op: 'set_data', id: selNodes().map((x) => x.id), data: { votes: v || null } }]); }
     if (t.matches('[data-n-status]')) return run([{ op: 'set_status', id: selNodes().map((x) => x.id), status: t.value || null }]);
     if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
     if (t.matches('[data-n-parent]')) { const n = selNodes()[0]; return run([{ op: 'set_parent', id: n.id, parent: t.value || null }]); }

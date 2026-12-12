@@ -4,7 +4,7 @@
 // again as the same board.
 import { reanchor } from './board-sequence.js';
 import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox, connectionCounts } from './board-core.js';
-import { statusOf } from './board-doc.js';
+import { statusOf, votesOf } from './board-doc.js';
 import { withoutHiddenLayers } from './board-layers.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -63,6 +63,12 @@ export function statusBadge(n) {
   const w = 14 + s.length * 6.2;
   return `<g class="b-status b-status-${s.toLowerCase().replace(/\s+/g, '-')}" transform="translate(8,-8)"><title>${esc(s)}</title><rect width="${r2(w)}" height="16" rx="8"/><text x="${r2(w / 2)}" y="11.5" text-anchor="middle" font-size="10">${esc(s)}</text></g>`;
 }
+/** dot votes (data `votes`) as a count pill on the bottom edge, right side */
+export function votesBadge(n) {
+  const v = votesOf(n); if (!v) return '';
+  const t = String(v), w = 14 + t.length * 7;
+  return `<g class="b-votes" transform="translate(${r2(n.w - w - 8)},${r2(n.h - 8)})"><title>${v} ${v === 1 ? 'vote' : 'votes'}</title><rect width="${r2(w)}" height="16" rx="8"/><text x="${r2(w / 2)}" y="11.5" text-anchor="middle" font-size="10">${t}</text></g>`;
+}
 /** an image or pen stroke; `href` is where the picture is loaded from (the file's relative path by default) */
 export function drawingSvg(d, href = d.src) {
   if (d.kind === 'image') return `<image class="b-image" href="${esc(href)}" x="${r2(d.x)}" y="${r2(d.y)}" width="${r2(d.w)}" height="${r2(d.h)}" preserveAspectRatio="xMidYMid meet"/>`;
@@ -103,7 +109,7 @@ export const THEMES = {
   dark: { bg: '#161616', ink: '#e8e8e8', muted: '#9a9a9a', fill: '#232323', container: 'rgba(255,255,255,.04)', cstroke: '#6e6e6e', labelBg: '#161616' },
 };
 function css(t) {
-  return `.b-status text{font-family:sans-serif;font-weight:600}.b-status-draft rect{fill:${t.bg};stroke:${t.muted};stroke-dasharray:3 2}.b-status-draft text{fill:${t.muted}}.b-status-in-review rect{fill:${t.muted}}.b-status-in-review text{fill:${t.bg}}.b-status-approved rect{fill:${t.ink}}.b-status-approved text{fill:${t.bg}}.b-status-blocked rect{fill:${t.bg};stroke:${t.ink};stroke-width:2}.b-status-blocked text{fill:${t.ink}}.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-image-wait{fill:none;stroke:${t.muted};stroke-dasharray:4 3}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
+  return `.b-status text{font-family:sans-serif;font-weight:600}.b-status-draft rect{fill:${t.bg};stroke:${t.muted};stroke-dasharray:3 2}.b-status-draft text{fill:${t.muted}}.b-status-in-review rect{fill:${t.muted}}.b-status-in-review text{fill:${t.bg}}.b-status-approved rect{fill:${t.ink}}.b-status-approved text{fill:${t.bg}}.b-status-blocked rect{fill:${t.bg};stroke:${t.ink};stroke-width:2}.b-status-blocked text{fill:${t.ink}}.b-votes rect{fill:${t.bg};stroke:${t.ink}}.b-votes text{fill:${t.ink};font-family:sans-serif;font-weight:600}.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-image-wait{fill:none;stroke:${t.muted};stroke-dasharray:4 3}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
 export function markerDefs(pre = 'm') {
   const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="${pre}-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
@@ -235,7 +241,7 @@ export function renderBoardSvg(model, opts = {}) {
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }
   const title = opts.title ?? model.title ?? '';
   const desc = opts.description || describeForReaders({ nodes, edges });
-  const drawNode = (n) => { const s = effectiveStyle(m, n); const cs = customSvgSrc(n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(cs ? { ...n, href: opts.images ? (opts.images.get(cs) ?? '') : cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}</g>`; };
+  const drawNode = (n) => { const s = effectiveStyle(m, n); const cs = customSvgSrc(n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(cs ? { ...n, href: opts.images ? (opts.images.get(cs) ?? '') : cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}${votesBadge(n)}</g>`; };
   const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape)); // connectors are routed around the shapes
   const drawEdge = (e) => {
     const a = by.get(e.from), c = by.get(e.to); if (!a || !c) return '';

@@ -1847,6 +1847,21 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     ok('board conditional rules: when status = blocked / connections >= 2 {style}, round-trip, file order, own style wins');
   }
   {
+    // dot votes: the `votes` data key, a pill in the drawing and export, set_data validation, rank by votes
+    const { votesOf, rankByVotes } = await import('../src/renderer/board-doc.js');
+    const v0 = '# V\n\n```board\na: rect "A" {votes: 2}\nb: rect "B" {votes: 7}\nc: rect "C" {votes: lots}\nd: rect "D" {votes: 7}\n```\n\n<!-- board-view\nlayout dagre 1 LR\na @0,0\nb @200,0\nc @400,0\nd @600,0\n-->\n';
+    const vm = loadBoard(v0).model;
+    assert.deepEqual(vm.nodes.map(votesOf), [2, 7, 0, 7]);
+    assert.deepEqual(rankByVotes(vm), [{ id: 'b', label: 'B', votes: 7 }, { id: 'd', label: 'D', votes: 7 }, { id: 'a', label: 'A', votes: 2 }]);
+    const vsvg = renderBoardSvg(vm, {}); assert.equal(vsvg.split('class="b-votes"').length - 1, 3); assert.match(vsvg, /\.b-votes rect\{/, 'the pill is styled in the standalone export CSS');
+    const v1 = edit(v0, [{ op: 'set_data', id: 'a', data: { votes: 9 } }]);
+    assert.equal(votesOf(loadBoard(v1).model.nodes[0]), 9); assert.equal(v1.split('\n').length, v0.split('\n').length);
+    assert.equal(edit(v1, [{ op: 'set_data', id: 'a', data: { votes: null } }]), v0.replace(' {votes: 2}', ''), 'clearing the key leaves the line without it');
+    for (const bad of [-1, 1.5, 'many', 10000]) assert.throws(() => edit(v0, [{ op: 'set_data', id: 'a', data: { votes: bad } }]), /votes is a whole number/);
+    assert.equal(edit(v0, [{ op: 'move', id: 'a', x: 1, y: 2 }]).split('\n').slice(0, 7).join('\n'), v0.split('\n').slice(0, 7).join('\n'));
+    ok('board dot votes: round-trip, badge in the export, set_data validation, rank by votes');
+  }
+  {
     // guides: one view line, read and written back as it is, changed by the guides op, merged per coordinate
     const { normGuides } = await import('../src/renderer/board-doc.js');
     const { rulerTicks, snapToGuides } = await import('../src/renderer/board-guides.js');
