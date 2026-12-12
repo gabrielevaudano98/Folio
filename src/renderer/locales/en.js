@@ -709,6 +709,8 @@ export default {
   'board.minimap': 'Minimap',
   'board.rulers': 'Rulers',
   'board.rulers-tip': 'Show rulers; drag from one to add a guide that shapes snap to',
+  'board.ranking': 'Ranking',
+  'board.ranking-tip': 'Show the shapes with votes, most votes first',
   'board.legend': 'Legend',
   'board.bpmn-task': 'Task',
   'board.bpmn-event-start': 'Start event',

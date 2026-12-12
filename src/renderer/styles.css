@@ -1092,6 +1092,15 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .bd-page[aria-current="page"] { background: var(--color-press); color: var(--color-ink); border-color: var(--color-ink); }
 .bd-legend { position: absolute; left: var(--space-xs); bottom: var(--space-xs); max-width: 240px; max-height: 40%; overflow: auto; padding: var(--space-xs); background: var(--color-paper); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); font: 12px var(--font-sans); color: var(--color-ink); }
 .bd-legend[hidden] { display: none; }
+.bd-ranking { position: absolute; right: var(--space-xs); top: 56px; max-width: 240px; max-height: 40%; overflow: auto; padding: var(--space-2xs); background: var(--color-paper); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-sm); font: 12px var(--font-sans); color: var(--color-ink); }
+.bd-ranking[hidden] { display: none; }
+.bd-ranking ol { margin: 0; padding: 0; list-style: none; counter-reset: rk; }
+.bd-ranking li { counter-increment: rk; }
+.bd-rk-row { display: flex; align-items: center; gap: var(--space-xs); width: 100%; padding: 2px var(--space-2xs); background: none; border: 0; border-radius: var(--radius-sm); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bd-rk-row::before { content: counter(rk); min-width: 1.5em; color: var(--color-muted); }
+.bd-rk-row:hover { background: var(--color-press); }
+.bd-rk-row:focus-visible { outline: 2px solid var(--color-ink); outline-offset: -2px; }
+.bd-rk-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bd-lg-row { display: flex; align-items: center; gap: var(--space-xs); padding: 2px 0; }
 .bd-lg-sw { width: 24px; height: 16px; flex: none; }
 .bd-lg-shape { fill: var(--color-paper); stroke: var(--color-ink); stroke-width: 1.5; }
