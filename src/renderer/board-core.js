@@ -48,7 +48,7 @@ export const LIBRARY = [
 export const CUSTOM_SHAPE = 'custom';
 export const SHAPES = [...new Set([...LIBRARY.flatMap(([, l]) => l.map(([s]) => s)), CUSTOM_SHAPE])];
 /** a picture inside the folder, by a relative path (no address, no leading `/`, no `..`); drawings and custom shapes share it */
-export const IMAGE_SRC_RE = /^(?![a-z][\w+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
+export const IMAGE_SRC_RE = /^(?![\s\x00-\x1f])(?![\s\S]*[\x00-\x1f])(?![a-z][\w+.-]*:)(?!\/)(?!(?:[\s\S]*\/)?(?:\.|%2e){2}(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
 /** the SVG a custom shape draws, or null when its data names none that is allowed */
 export const customSvgSrc = (n) => { const v = n.shape === CUSTOM_SHAPE ? n.data?.svg : null; return typeof v === 'string' && IMAGE_SRC_RE.test(v) && /\.svg$/i.test(v) ? v : null; };
 const SIZE = {

@@ -585,6 +585,7 @@ export default {
   'board.pen-tip': 'Disegna a mano libera sulla lavagna (Esc per smettere)',
   'board.pen-on': 'Penna attiva: trascina per disegnare',
   'board.pen-off': 'Penna disattivata',
+  'board.custom-shape': 'Forma personalizzata da SVG…',
   'board.image': 'Immagine',
   'board.image-name': 'Immagine {src}',
   'board.pen-name': 'Disegno {id}',

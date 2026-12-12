@@ -589,6 +589,7 @@ export default {
   'board.pen-tip': 'Draw freehand on the board (Esc stops)',
   'board.pen-on': 'Pen on: drag to draw',
   'board.pen-off': 'Pen off',
+  'board.custom-shape': 'Custom shape from SVG…',
   'board.image': 'Image',
   'board.image-name': 'Image {src}',
   'board.pen-name': 'Drawing {id}',
