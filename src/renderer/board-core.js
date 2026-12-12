@@ -300,6 +300,8 @@ function pickPorts(a, b, e) {
 }
 const DIR = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
 /* ---------- collapsed containers ---------- */
+/** how many connectors end at each shape id */
+export function connectionCounts(edges) { const c = new Map(); for (const e of edges) for (const id of [e.from, e.to]) c.set(id, (c.get(id) || 0) + 1); return c; }
 export const COLLAPSED = { w: 180, h: 44 };
 /**
  * Apply collapsed containers to a drawn copy of a model, in place: shapes inside a collapsed container (at any depth)
@@ -313,6 +315,7 @@ export function applyCollapse(model) {
   const parentOf = containerMap(model.nodes), by = new Map(model.nodes.map((n) => [n.id, n]));
   const shownAs = (id) => { let s = id; for (let p = parentOf.get(id); p; p = parentOf.get(p)) if (by.get(p).collapsed && CONTAINERS.includes(by.get(p).shape)) s = p; return s; };
   const hidden = new Set(model.nodes.filter((n) => shownAs(n.id) !== n.id).map((n) => n.id));
+  model.connections = connectionCounts(model.edges); // conditional rules count the connectors the file has, not the rerouted ones
   for (const n of model.nodes) if (n.collapsed && CONTAINERS.includes(n.shape) && !hidden.has(n.id)) {
     n.hiddenCount = model.nodes.filter((c) => hidden.has(c.id) && shownAs(c.id) === n.id).length;
     n.w = Math.min(n.w, COLLAPSED.w); n.h = COLLAPSED.h;

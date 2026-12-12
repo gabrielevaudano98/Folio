@@ -3,7 +3,7 @@
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
 import { reanchor } from './board-sequence.js';
-import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox } from './board-core.js';
+import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox, connectionCounts } from './board-core.js';
 import { statusOf } from './board-doc.js';
 import { withoutHiddenLayers } from './board-layers.js';
 
@@ -72,9 +72,10 @@ export function drawingSvg(d, href = d.src) {
 }
 /** does a `when key op value` rule fit this shape? A data key that is missing never matches; `connections` is the shape's connector count */
 export function whenMatches(model, el, { key, op, value }) {
+  if (el.from != null) return false; // connectors are not matched
   let have;
-  if (key === 'connections' && el.from == null) have = (model.edges || []).reduce((c, e) => c + (e.from === el.id) + (e.to === el.id), 0);
-  else have = el.data?.[key];
+  if (key === 'connections') have = (model.connections || connectionCounts(model.edges || [])).get(el.id) || 0;
+  else have = Object.hasOwn(el.data || {}, key) ? el.data[key] : undefined;
   if (have == null) return false;
   const a = String(have).trim(), b = String(value).trim(), na = a === '' ? NaN : Number(a), nb = b === '' ? NaN : Number(b), num = Number.isFinite(na) && Number.isFinite(nb);
   if (op === '=' || op === '!=') return (num ? na === nb : a.toLowerCase() === b.toLowerCase()) === (op === '=');

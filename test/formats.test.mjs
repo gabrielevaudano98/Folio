@@ -1838,8 +1838,11 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(st('a'), { fill: '#dddddd', stroke: '#999999', color: '#333333', width: '3' }, 'case-insensitive text match, later rule over earlier, own style last, numbers compare as numbers (7 = "7")');
     assert.deepEqual(st('b'), { color: '#333333' }, 'connections counts both ends; a missing key never matches, even with !=');
     assert.deepEqual(st('c'), { color: '#333333' }); assert.equal(wm.nodes.find((n) => n.id === 'when').x, 5, 'a shape named when keeps its view line');
-    const e1 = effectiveStyle(wm, wm.edges.find((e) => e.id === 'e1')); assert.deepEqual(e1, {}, 'connectors have no data to match');
+    const e1 = effectiveStyle(wm, wm.edges.find((e) => e.id === 'e1')); assert.deepEqual(e1, {}, 'connectors are not matched'); { const em = { ...wm, edges: wm.edges.map((e) => ({ ...e, data: { status: 'blocked', n: '7' } })) }; assert.deepEqual(effectiveStyle(em, em.edges[0]), {}, 'not even with the data a shape would match'); }
     assert.match(renderBoardSvg(wm), /--b-stroke:#999999|#999999/);
+    { const c0 = '# C\n\n```board\ng: group "G"\na: rect "A" in g\nb: rect "B"\na -> b\n```\n\n<!-- board-view\nwhen connections = 1 {fill: #ff0000}\nwhen toString != x {color: #00ff00}\ng @0,0 300x200 collapsed\n-->\n';
+      const cm = loadBoard(c0).model, svg = renderBoardSvg(cm); assert.doesNotMatch(svg, /#00ff00/, 'an inherited name such as toString is not a data key');
+      assert.equal(svg.split('#ff0000').length - 1, 1, 'only B is red: collapsing reroutes a connector to the container but gives it no connection (same as the canvas model)'); assert.deepEqual(effectiveStyle(cm, cm.nodes.find((n) => n.id === 'g')), {}); }
     assert.equal(edit(w0, [{ op: 'move', id: 'c', x: 1, y: 2 }]).split('\n').filter((l) => l.startsWith('when ')).join('|'), w0.split('\n').filter((l) => l.startsWith('when ')).join('|'), 'an edit leaves the rule lines alone');
     ok('board conditional rules: when status = blocked / connections >= 2 {style}, round-trip, file order, own style wins');
   }
