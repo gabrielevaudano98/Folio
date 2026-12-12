@@ -314,6 +314,14 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.match((await run('export_board', { path: 'sec.board.md', format: 'csv' })).text, /Payroll DB[\s\S]*carol/);
   assert.equal((await run('get_board', { path: 'sec.board.md' })).revision, before);
   ok('export_board redact masks labels and data and drops the embedded source');
+  // redactModel directly: notes cleared, input untouched; a hidden layer stays out of every writer
+  const { redactModel } = await import('../' + (await (async () => { const o = 'dist/test/board-redact.mjs'; await esbuild.build({ entryPoints: ['src/renderer/board-redact.js'], bundle: true, platform: 'node', format: 'esm', outfile: o, logLevel: 'error' }); return o; })()));
+  const src = { nodes: [{ id: 'q', shape: 'rect', label: 'Q', data: {}, tags: [] }], edges: [], notes: [{ text: 'secret' }], layers: {} };
+  assert.deepEqual(redactModel(src, ['notes']).notes, []); assert.equal(src.notes.length, 1);
+  await run('apply_board_ops', { path: 'lay.board.md', ops: [{ op: 'add', id: 'p', kind: 'rect', label: 'Public' }, { op: 'add', id: 'h', kind: 'rect', label: 'Hidden thing', data: { layer: 'draft' } }, { op: 'layer', name: 'draft', hidden: true }] });
+  for (const format of ['csv', 'drawio']) assert.doesNotMatch((await run('export_board', { path: 'lay.board.md', format, redact: ['notes'] })).text, /Hidden thing|draft/);
+  assert.doesNotMatch((await run('export_board', { path: 'lay.board.md', format: 'drawio_svg', redact: ['notes'] })).svg, /Hidden(%20| )thing|Hidden&#x20;thing/);
+  ok('redacted export leaves out hidden-layer shapes');
   const ex = (await run('export_board', { path: 'canvas.board.md', format: 'excalidraw' })).text;
   assert.equal(JSON.parse(ex).type, 'excalidraw');
   await run('import_diagram', { path: 'ex.board.md', source: ex, mode: 'new' });
