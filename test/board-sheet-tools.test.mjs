@@ -304,7 +304,9 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.deepEqual((await run('get_board', { path: 'bp.board.md' })).shapes.map((s) => s.id).sort(), ['x', 'y']);
   // redacted export: labels, data and notes masked; no board source in an svg; the file is untouched
   await run('apply_board_ops', { path: 'sec.board.md', ops: [{ op: 'add', id: 'a', kind: 'rect', label: 'Payroll DB', data: { owner: 'carol' } }, { op: 'add', id: 'b', kind: 'rect', label: 'HR portal' }, { op: 'connect', from: 'a', to: 'b', label: 'salaries' }] });
+  await run('add_note', { path: 'sec.board.md', on: ['a'], text: 'Fire carol', kind: 'task', owner: 'ada' });
   const before = (await run('get_board', { path: 'sec.board.md' })).revision;
+  assert.doesNotMatch(JSON.stringify(await run('export_board', { path: 'sec.board.md', format: 'excalidraw', redact: ['notes'] })), /Fire carol/);
   const red = (await run('export_board', { path: 'sec.board.md', format: 'mermaid', redact: ['labels', 'data'] })).text;
   assert.doesNotMatch(red, /Payroll|HR portal|salaries/); assert.match(red, /rect 1/);
   const redSvg = (await run('export_board', { path: 'sec.board.md', format: 'svg', redact: ['labels', 'data'] })).svg;

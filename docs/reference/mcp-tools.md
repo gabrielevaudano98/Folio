@@ -648,7 +648,7 @@ Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), 
 | `format` | `mermaid`, `d2`, `dot`, `canvas`, `drawio`, `drawio_svg`, `bpmn`, `excalidraw`, `structurizr`, `csv`, `sql`, `outline`, `svg` | yes |  |
 | `theme` | `light`, `dark` | no |  |
 | `view` | string | no |  |
-| `redact` | array | no |  |
+| `redact` | array | no | Parts to mask: labels, data, notes |
 
 ## `apply_board_ops`
 
