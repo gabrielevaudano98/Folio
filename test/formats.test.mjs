@@ -2848,6 +2848,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
 }
 // hand-drawn board look: render only, deterministic, nothing written to the file
 {
+  const { loadBoard } = await import('../src/renderer/board-doc.js');
   const { renderBoardSvg, sourceFromSvg } = await import('../src/renderer/board-render.js');
   const src = '```board\na: rect "A"\nb: rect "B"\na -> b\n```\n';
   const { model } = loadBoard(src);
