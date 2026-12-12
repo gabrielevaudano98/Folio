@@ -384,6 +384,7 @@ export function mountBoard(host, ctx) {
   }
   let seqOf = new Map();
   let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
+  const shownModel = () => { const v = activeView != null && boardViews(doc.settings).find((x) => x.name === activeView); return withoutHiddenLayers(v ? viewModel(model, v.filter) : model); };
   let activeView = null, viewHidden = new Set(); // the view shown (front matter board → views; null: every shape) and the shapes it leaves out
   const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
   function edgeMarkup(e) {
@@ -407,7 +408,7 @@ export function mountBoard(host, ctx) {
     // a collapsed container hides what is in it and is drawn small; its connectors end at it
     // a named view shows only its shapes (with their containers) and the connectors between them
     const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
-    const shown = withoutHiddenLayers(activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model); // a view, then the layers that are hidden
+    const shown = shownModel(); // a view, then the layers that are hidden
     const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges) };
     const edges0 = drawn.edges.slice();
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
@@ -1660,13 +1661,17 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   // PNG's text chunk) carries the board source: dropped back on a board, it gives the board again
   const hasContent = () => model.nodes.length > 0 || model.drawings.length > 0;
   // a standalone image cannot load the note's pictures by a relative path: they are embedded as data URLs
+  async function pictureUrls(mdl) {
+    const images = new Map();
+    const srcs = [...mdl.drawings.filter((d) => d.kind === 'image').map((d) => d.src), ...mdl.nodes.map(customSvgSrc).filter(Boolean)];
+    for (const src of srcs) if (!images.has(src)) { const u = await Promise.resolve(ctx.dataUrl?.(src)).catch(() => null); if (u) images.set(src, u); }
+    return images;
+  }
   async function exportSvg(theme, extra = {}) {
     const mdl = extra.model || model;
     if (!mdl.nodes.length && !mdl.drawings.length) return null;
-    const sketch = sketchOn, images = new Map();
-    const srcs = [...mdl.drawings.filter((d) => d.kind === 'image').map((d) => d.src), ...mdl.nodes.map(customSvgSrc).filter(Boolean)];
-    for (const src of srcs) if (!images.has(src)) { const u = await Promise.resolve(ctx.dataUrl?.(src)).catch(() => null); if (u) images.set(src, u); }
-    return renderBoardSvg(mdl, { ...extra, sketch, images, theme: theme || 'light', source: extra.region ? undefined : text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
+    const images = extra.images || await pictureUrls(mdl);
+    return renderBoardSvg(mdl, { sketch: sketchOn, ...extra, images, theme: theme || 'light', source: extra.region ? undefined : text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
   }
   // an SVG drawn to a PNG at 2x; `text` goes into the PNG's text chunk (the board source), none for a slide
   async function svgToPng(out, text) {
@@ -1688,9 +1693,10 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     const steps = stepsNow();
     if (!steps.length) return ctx.toast(tr('board.no-frames-to-export'));
     try {
-      const m0 = model, title = doc.title; // what the board is now: the awaits below may let it change
+      const m0 = structuredClone(shownModel()), title = doc.title, sketch = sketchOn; // the board as shown now (view, layers): the awaits below may let it change
+      const images = await pictureUrls(m0); // read once, not for every slide
       const bytes = await framesToPptx(steps, async (st) => {
-        const out = await exportSvg(undefined, { model: m0, region: { x: st.x, y: st.y, w: st.w, h: st.h } });
+        const out = await exportSvg(undefined, { model: m0, images, sketch, region: { x: st.x, y: st.y, w: st.w, h: st.h } });
         return out ? svgToPng(out) : null;
       }, { title });
       const r = await ctx.saveBinary('pptx', bytes);

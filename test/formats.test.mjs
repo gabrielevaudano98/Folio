@@ -2383,7 +2383,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const zip = await JSZip.loadAsync(bytes);
       const slides = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f));
       assert.equal(slides.length, 2, 'a frame with no image has no slide');
-      assert.match(await zip.file('ppt/slides/slide1.xml').async('string'), /descr="A"/, 'first slide is the step 1 frame');
+      const descr = async (i) => (await zip.file(`ppt/slides/slide${i}.xml`).async('string')).match(/descr="([^"]*)"/)?.[1];
+      assert.deepEqual([await descr(1), await descr(2)], ['A', 'B'], 'slides are the step 1 frame, then B; the frame with no image has none');
       assert.deepEqual(fitOnSlide(200, 300), { x: 4.167, y: 0, w: 5, h: 7.5 }, 'fits the height, centred');
       assert.deepEqual(boardSteps({ nodes: [] }), [], 'no frames: nothing to export');
     }
