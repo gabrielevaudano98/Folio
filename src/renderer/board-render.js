@@ -5,6 +5,7 @@
 import { reanchor } from './board-sequence.js';
 import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox } from './board-core.js';
 import { statusOf } from './board-doc.js';
+import { withoutHiddenLayers } from './board-layers.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 export const SOURCE_NS = 'https://folio.md/board';
@@ -201,6 +202,7 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
  * the connectors between them), region {x,y,w,h}, scale, measure, maxSize (largest side in px) }
  */
 export function renderBoardSvg(model, opts = {}) {
+  model = withoutHiddenLayers(model); // a hidden layer is not drawn, so it is not exported either
   const m = { ...model, nodes: model.nodes.map((n) => ({ ...n })), edges: model.edges.map((e) => ({ ...e })) };
   if (m.nodes.some((n) => n.x == null || n.y == null)) autoLayout(m);
   const parentOf = new Map(m.nodes.map((n) => [n.id, n.parent]));

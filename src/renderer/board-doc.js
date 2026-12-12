@@ -685,7 +685,7 @@ function writeNotesAndStatus(out, doc, model) {
 function writeCore(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
-  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides))) {
+  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides) || J(model.layers || {}) !== J(doc.layers || {}))) {
     // a code line has no place for waypoints, drawings, guides or a collapsed container: the layout moves to a view section, as "Separate layout" does
     return writeCore(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
   }
@@ -828,7 +828,12 @@ function writeCore(doc, model) {
         view.push({ lines: [J(drawingFields(d)) === J(drawingFields(o)) ? L[it.start] : { t: drawingLine(d), e: L[it.start].e || eol }], drawing: d.id });
       } else if (it.type === 'layout') view.push({ lines: [L[it.start]], layout: true });
       else if (it.type === 'guides') view.push({ lines: [L[it.start]], guides: true });
-      else view.push({ lines: [L[it.start]] });
+      else if (it.type === 'layer') {
+        // a layer line stays while its layer is as it was; changed, the first line for it is rewritten (a trailing // note kept) and repeats go
+        const name = it.st.name, want = model.layers?.[name];
+        if (J(want ?? null) === J(doc.layers[name] ?? null)) view.push({ lines: [L[it.start]], layer: name });
+        else if (want && !view.some((x) => x.layer === name)) view.push({ lines: [{ t: layerLine(name, want) + (L[it.start].t.match(/\s+\/\/.*$/) || [''])[0], e: L[it.start].e || eol }], layer: name });
+      } else view.push({ lines: [L[it.start]] });
     }
     if (!converting) reorder(view, nodesIn.map((n) => n.id), (x) => x.node, zt);
     // new view lines: in id order among the others (two branches that place different shapes merge cleanly); a shape
@@ -869,6 +874,11 @@ function writeCore(doc, model) {
       const at = view.findIndex((x) => x.layout);
       if (at >= 0) { if (line) view[at] = { lines: [{ ...line, e: view[at].lines[0].e || eol }], layout: true }; else view.splice(at, 1); }
       else if (line) view.splice(firstSlot(view, false), 0, { lines: [line], layout: true });
+    }
+    // layers new to the view: after the last layer line, else after the layout and guides
+    for (const [name, l] of Object.entries(model.layers || {})) {
+      if (view.some((x) => x.layer === name)) continue;
+      view.splice(findLast(view, (x) => x.layer) + 1 || firstSlot(view), 0, { lines: [T(layerLine(name, l))], layer: name });
     }
     // the guides: one line, after the layout record; a second guides line goes once they change
     if (J(normGuides(model.guides)) !== J(doc.guides || null)) {
@@ -971,6 +981,7 @@ export function normGuides(g) {
   return out.x.length || out.y.length ? out : null;
 }
 const readGuides = (t) => { const g = { x: [], y: [] }; let a = null; for (const w of t.trim().split(/\s+/)) { if (w === 'x' || w === 'y') a = w; else g[a].push(Number(w)); } return normGuides(g) || g; };
+const layerLine = (name, l) => `layer ${name}${l.hidden ? ' hidden' : ''}${l.locked ? ' locked' : ''}`;
 const guidesLine = (g) => `guides${g.x.length ? ' x ' + g.x.join(' ') : ''}${g.y.length ? ' y ' + g.y.join(' ') : ''}`;
 /** where an HTML comment closes in a line (`-->` or `--!>`), searched from a position; -1 when it does not close there */
 export function commentEnd(t, from = 0) {
@@ -1058,5 +1069,11 @@ export function mergeBoards(base, mine, theirs) {
   const gB = B.model.guides || {}, gM = M.model.guides || {}, gT = out.guides || {};
   const merged = Object.fromEntries(['x', 'y'].map((a) => { const b = new Set(gB[a] || []), m = new Set(gM[a] || []); return [a, [...new Set([...(gT[a] || []).filter((v) => !(b.has(v) && !m.has(v))), ...[...m].filter((v) => !b.has(v))])]]; }));
   if (J(normGuides(merged)) !== J(normGuides(out.guides))) { out.guides = normGuides(merged); applied++; }
+  // layers, per name: a layer changed here and not on disk takes the local state; changed on both, the file's stays
+  for (const name of new Set([...Object.keys(B.model.layers || {}), ...Object.keys(M.model.layers || {})])) {
+    const b = B.model.layers?.[name], m = M.model.layers?.[name], t = out.layers?.[name];
+    if (eq(m, b) || !eq(t, b)) continue;
+    out.layers = { ...out.layers }; if (m) out.layers[name] = clone(m); else delete out.layers[name]; applied++;
+  }
   return { text: writeBoardDoc(Th.doc, out), conflicts, applied };
 }

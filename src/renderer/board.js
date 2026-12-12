@@ -17,6 +17,7 @@ import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutlin
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 import { boardLegend } from './board-legend.js';
 import { reanchor } from './board-sequence.js';
+import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'] };
 import { perDoc } from './history.js';
@@ -255,6 +256,7 @@ export function mountBoard(host, ctx) {
     return commit();
   }
   const node = (id) => model.nodes.find((n) => n.id === id);
+  const lk = (n) => isLocked(model, n); // locked itself, or by its layer
   const edge = (key) => model.edges.find((e) => e.key === key);
   /* ---------- names: what a screen reader says for a shape or a line ---------- */
   const libName = ([, name, key]) => (key ? tr(key) : name); // a library entry's shown name
@@ -311,7 +313,7 @@ export function mountBoard(host, ctx) {
   const styleOf = (el) => effectiveStyle(model, el);
   function nodeMarkup(n) {
     const s = styleOf(n);
-    const cls = ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', sel.has(n.id) ? 'selected' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : '', n.ghost ? 'b-ghost' : '', found.includes(n.id) ? 'b-found' : '', n.locked ? 'b-locked' : ''].filter(Boolean).join(' ');
+    const cls = ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', sel.has(n.id) ? 'selected' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : '', n.ghost ? 'b-ghost' : '', found.includes(n.id) ? 'b-found' : '', lk(n) ? 'b-locked' : ''].filter(Boolean).join(' ');
     const cs = customSvgSrc(n);
     let inner = shapeSvg({ ...n, style: s, href: cs ? imageUrl(cs) : undefined });
     const fs = Number(s.size) || (n.shape === 'text' ? 15 : 13);
@@ -397,7 +399,7 @@ export function mountBoard(host, ctx) {
     // a collapsed container hides what is in it and is drawn small; its connectors end at it
     // a named view shows only its shapes (with their containers) and the connectors between them
     const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
-    const shown = activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model;
+    const shown = withoutHiddenLayers(activeView != null ? viewModel(model, views.find((v) => v.name === activeView).filter) : model); // a view, then the layers that are hidden
     const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges) };
     const edges0 = drawn.edges.slice();
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
@@ -406,7 +408,7 @@ export function mountBoard(host, ctx) {
     viewHidden = new Set(); if (shown !== model) { const keep = new Set(shown.nodes.map((n) => n.id)); for (const n of model.nodes) if (!keep.has(n.id)) { hiddenIds.add(n.id); viewHidden.add(n.id); } }
     // the one guard for every way a selection is made (click, marquee, find, a note, a line in the code, Select all):
     // nothing a view hides stays selected, so no action reaches it
-    if (shown !== model) { const keepE = new Set(shown.edges.map((e) => 'e:' + e.key)); for (const s of [...sel]) if (viewHidden.has(s) || s.startsWith('d:') || (s.startsWith('e:') && !keepE.has(s))) sel.delete(s); }
+    if (shown !== model) { const keepE = new Set(shown.edges.map((e) => 'e:' + e.key)); for (const s of [...sel]) if (viewHidden.has(s) || (activeView != null && s.startsWith('d:')) || (s.startsWith('e:') && !keepE.has(s))) sel.delete(s); }
     vis = new Map(drawn.nodes.map((n) => [n.id, n]));
     obstacles = drawn.nodes.filter((n) => !CONTAINERS.includes(n.shape) && n.x != null);
     const bars = applySequence(drawn);
@@ -560,9 +562,9 @@ export function mountBoard(host, ctx) {
     if (nodesSel.length === 1) {
       const n = nodesSel[0], hs = 7 / view.k;
       h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
-      if (!n.locked && !n.collapsed) for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
+      if (!lk(n) && !n.collapsed) for (const [k, x, y] of handles(n)) h += `<rect class="bd-handle" data-h="${k}" x="${x - hs / 2}" y="${y - hs / 2}" width="${hs}" height="${hs}" style="stroke-width:${1 / view.k}"/>`;
     } else for (const n of nodesSel) h += `<rect class="bd-sel" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" style="stroke-width:${1.5 / view.k}"/>`;
-    for (const n of nodesSel.filter((x) => x.locked)) h += `<g class="bd-lock" transform="translate(${n.x + n.w + 4 / view.k},${n.y - 14 / view.k}) scale(${1 / view.k})"><rect x="0" y="5" width="10" height="8" rx="1.5"/><path d="M2.5,5 V3.5 a2.5,2.5 0 0 1 5,0 V5"/></g>`;
+    for (const n of nodesSel.filter(lk)) h += `<g class="bd-lock" transform="translate(${n.x + n.w + 4 / view.k},${n.y - 14 / view.k}) scale(${1 / view.k})"><rect x="0" y="5" width="10" height="8" rx="1.5"/><path d="M2.5,5 V3.5 a2.5,2.5 0 0 1 5,0 V5"/></g>`;
     for (const s of sel) if (s.startsWith('d:')) { const d = model.drawings.find((x) => x.id === s.slice(2)); if (d) { const b = drawingBox(d); h += `<rect class="bd-sel" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" style="stroke-width:${1.5 / view.k}"/>`; } }
     // one selected connector: its ends (drag to reconnect), waypoints (drag; double-click removes) and a + on each segment (drag to add)
     const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
@@ -795,8 +797,8 @@ export function mountBoard(host, ctx) {
       const moving = new Set([...sel].filter((s) => !s.startsWith('e:')));
       // a container carries what is in it: its children by `in`, and what lies inside its box
       for (const id2 of [...moving]) { const c = node(id2); if (c && CONTAINERS.includes(c.shape)) for (const m of model.nodes) if (m !== c && (m.parent === c.id || (m.x >= c.x && m.y >= c.y && m.x + m.w <= c.x + c.w && m.y + m.h <= c.y + c.h))) moving.add(m.id); }
-      const start = [...moving].map((i) => node(i)).filter((n) => n && !n.locked).map((n) => [n, n.x, n.y]);
-      drag = { type: 'move', mx, my, start, moved: false, locked: [...moving].map(node).find((n) => n?.locked) };
+      const start = [...moving].map((i) => node(i)).filter((n) => n && !lk(n)).map((n) => [n, n.x, n.y]);
+      drag = { type: 'move', mx, my, start, moved: false, locked: [...moving].map(node).find((n) => n && lk(n)) };
       capture(ev);
       render(); revealSelection(); return;
     }
@@ -1048,8 +1050,8 @@ export function mountBoard(host, ctx) {
       if (ds.length) { run(ds.map((d) => ({ op: 'update_drawing', id: d.id, dx, dy }))); describe(); return; }
       const es = selEdges();
       if (es.length === 1 && !selNodes().length && es[0].via?.length) { const via = es[0].via.map((p) => [...p]), j = bendAt?.[0] === es[0].key && bendAt[1] < via.length ? bendAt[1] : via.length - 1; via[j][0] += dx; via[j][1] += dy; run([{ op: 'update_connector', id: es[0].key, via }]); say(tr('board.say-bend', { x: via[j][0], y: via[j][1] })); return; }
-      const ns = selNodes(); const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
-      for (const n of ns) if (!n.locked) { n.x += dx; n.y += dy; pin(n); }
+      const ns = selNodes(); const locked = ns.find(lk); if (locked) lockedToast(locked);
+      for (const n of ns) if (!lk(n)) { n.x += dx; n.y += dy; pin(n); }
       commit();
       if (ns.length === 1) { reveal(ns[0]); say(geoText(ns[0])); }
     }
@@ -1112,8 +1114,8 @@ export function mountBoard(host, ctx) {
   /** Alt+Shift+arrow: resize the selected shapes by one grid step (right and down grow, left and up shrink) */
   function resizeBy([dx, dy]) {
     const ns = selNodes(); if (!ns.length) return;
-    const locked = ns.find((n) => n.locked); if (locked) lockedToast(locked);
-    for (const n of ns) if (!n.locked) { n.w = Math.max(20, n.w + dx * GRID); n.h = Math.max(8, n.h + dy * GRID); n.sized = true; pin(n); }
+    const locked = ns.find(lk); if (locked) lockedToast(locked);
+    for (const n of ns) if (!lk(n)) { n.w = Math.max(20, n.w + dx * GRID); n.h = Math.max(8, n.h + dy * GRID); n.sized = true; pin(n); }
     commit(); const one = selNodes(); if (one.length === 1) say(geoText(one[0]));
   }
   /** keep a shape the keyboard reached inside the visible canvas (it is never left hidden off screen) */
@@ -1239,7 +1241,7 @@ export function mountBoard(host, ctx) {
   function duplicate() { if (copy() !== false) paste(); }
   function zorder(dir) { const ids = selNodes().map((n) => n.id); if (ids.length) run([{ op: dir > 0 ? 'front' : 'back', ids }]); }
   function align(how) {
-    const ns = selNodes().filter((n) => !n.locked); if (ns.length < 2) return;
+    const ns = selNodes().filter((n) => !lk(n)); if (ns.length < 2) return;
     const x0 = Math.min(...ns.map((n) => n.x)), x1 = Math.max(...ns.map((n) => n.x + n.w)), y0 = Math.min(...ns.map((n) => n.y)), y1 = Math.max(...ns.map((n) => n.y + n.h));
     const before = new Map(ns.map((n) => [n.id, [n.x, n.y]]));
     for (const n of ns) {
@@ -1331,6 +1333,9 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     ...(boardViews(doc.settings).length ? [{ head: tr('board.views') }, { label: (activeView == null ? '✓ ' : '') + tr('board.view-all'), run: () => showView(null) },
       ...boardViews(doc.settings).map((v) => ({ label: (activeView === v.name ? '✓ ' : '') + v.name, run: () => showView(v.name) })), '-'] : []),
+    ...(layerNames(model).length ? [{ head: tr('board.layers') }, ...layerNames(model).flatMap((l) => { const st = model.layers?.[l] || {}; return [
+      { label: tr(st.hidden ? 'board.layer-show' : 'board.layer-hide', { name: l }), run: () => run([{ op: 'layer', name: l, hidden: !st.hidden }]) },
+      { label: tr(st.locked ? 'board.layer-unlock' : 'board.layer-lock', { name: l }), run: () => run([{ op: 'layer', name: l, locked: !st.locked }]) }]; }), '-'] : []),
     { label: tr('board.add-page'), run: newPage },
     ...(pageIdx > 0 && !locked() ? [{ label: tr('board.rename-page'), run: () => changePage('rename') }, { label: tr('board.delete-page'), run: () => changePage('delete') }] : []), '-',
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
@@ -1475,12 +1480,13 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       <div class="field"><label>${tr('board.text')}</label><div class="bd-ins-row"><select class="select" data-n="size"><option value="">${tr('board.13-pt')}</option>${[11, 12, 15, 18, 22, 28, 36].map((v) => `<option value="${v}">${v} pt</option>`).join('')}</select>
         <button class="rb" type="button" data-ins="bold" aria-pressed="${!!n.style.bold}" aria-label="${tr('board.bold')}">${icons.bold}</button>
         <select class="select" data-n="align"><option value="">${tr('board.center')}</option><option value="left">${tr('board.left')}</option><option value="right">${tr('board.right')}</option></select></div></div>
-      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${n.locked ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
+      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${lk(n) ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
       ${one && linkable(n) && !doc.readOnly ? `<div class="field"><label>${tr('board.connect-to')}</label><select class="select" data-connect><option value="">${tr('board.choose-a-shape')}</option>${model.nodes.filter((o) => o !== n && linkable(o)).map((o) => `<option value="${esc(o.id)}">${esc(nameOf(o))}</option>`).join('')}</select></div>` : ''}
       <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
       <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
       <div class="field"><label for="${uid}-nstatus">${tr('board.status')}</label>${statusSelect(ns.every((x) => statusOf(x.data?.status) === statusOf(n.data?.status)) ? n.data?.status : null, 'data-n-status', `${uid}-nstatus`)}</div>
+      <div class="field"><label for="${uid}-nlayer">${tr('board.layer')}</label><input class="input" id="${uid}-nlayer" data-n-layer list="${uid}-layers" placeholder="${tr('board.no-layer')}" value="${esc(ns.every((x) => layerOf(x) === layerOf(n)) ? layerOf(n) || '' : '')}"><datalist id="${uid}-layers">${layerNames(model).map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
       ${one ? notesHtml(n.id) : ''}
       <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
     if (one) { inspector.querySelector('[data-n="shape"]').value = n.shape; inspector.querySelector('[data-n-parent]').value = n.parent && containers.some((c) => c.id === n.parent) ? n.parent : ''; }
@@ -1543,6 +1549,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (t.matches('[data-connect]')) { const a = selNodes()[0]; if (a && t.value) connect(a.id, t.value); return; }
     if (doc.readOnly) return;
     if (t.matches('[data-board-status]')) return run([{ op: 'set_status', status: t.value || null }]);
+    if (t.matches('[data-n-layer]')) return run([{ op: 'set_data', id: selNodes().map((x) => x.id), data: { layer: t.value.trim().replace(/\s+/g, '-') || null } }]);
     if (t.matches('[data-n-status]')) return run([{ op: 'set_status', id: selNodes().map((x) => x.id), status: t.value || null }]);
     if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
     if (t.matches('[data-n-parent]')) { const n = selNodes()[0]; return run([{ op: 'set_parent', id: n.id, parent: t.value || null }]); }
@@ -1560,7 +1567,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const n = selNodes()[0]; const v = Number(t.value);
       if (!Number.isFinite(v)) return;
       // through the op layer, which refuses to move or resize a locked shape (and clamps the numbers)
-      if (n.locked) { lockedToast(n); renderInspector(); return; }
+      if (lk(n)) { lockedToast(n); renderInspector(); return; }
       const k = t.dataset.geo;
       const op = 'xy'.includes(k) ? { op: 'update', id: n.id, x: k === 'x' ? v : n.x, y: k === 'y' ? v : n.y } : { op: 'update', id: n.id, [k]: v };
       if (!run([op])) renderInspector();
