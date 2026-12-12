@@ -7,6 +7,7 @@
 // The main process resolves every workspace path before a call (files: { "rel/path": "/abs/path" }), so the engine
 // never decides which files it may read.
 import fs from 'node:fs/promises';
+import { readCapped } from '../../main/read-capped.js';
 import path from 'node:path';
 import { importFile, exportXlsx, exportCsv, readXlsxGrid } from './io.js';
 import { runScript, callFunction, describe, scriptWorkbook } from './script.js';
@@ -59,21 +60,6 @@ async function preview(book, targets) {
     }
     return out;
   } finally { h.close(wb); }
-}
-/** a file's bytes, refused once more than `cap` bytes are read (a size check before reading misses a file that grows) */
-async function readCapped(file, cap, tooBig) {
-  const fh = await fs.open(file, 'r');
-  try {
-    const chunks = []; let total = 0;
-    for (;;) {
-      const chunk = Buffer.allocUnsafe(Math.min(1 << 20, cap + 1 - total));
-      const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
-      if (!bytesRead) break;
-      chunks.push(chunk.subarray(0, bytesRead)); total += bytesRead;
-      if (total > cap) throw new Error(tooBig);
-    }
-    return Buffer.concat(chunks, total);
-  } finally { await fh.close(); }
 }
 async function readFiles(files = {}, kinds = {}) {
   const out = {};

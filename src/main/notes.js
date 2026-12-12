@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
 import { findRefs, resolveTarget, rewriteRefs, findMentions } from '../renderer/refs-syntax.js';
-import { writeAtomic } from './atomic.js';
+import { writeAtomic, writeNew } from './atomic.js';
 import { parseQuery, matchContent, iconOf } from '../renderer/search-core.js';
 
 export const NOTE_EXT = ['.md', '.markdown', '.mdx', '.txt'];
@@ -131,12 +131,15 @@ export function createNotes(getRoot) {
 
   async function write(rel, content, { overwrite = true, expect } = {}) { // expect: write only if the note still holds exactly that text (checked by writeAtomic right before the replace)
     const abs = resolve(rel, { mustBeNote: true });
+    if (!overwrite) { // exclusive create: an existing note is never read or replaced, and nothing can appear in between
+      await fs.mkdir(path.dirname(abs), { recursive: true });
+      await writeNew(abs, content).catch((e) => Promise.reject(e.code === 'EEXIST' ? new NotesError(`A note already exists at ${rel}.`) : e));
+      return { path: relOf(abs), before: null, after: content, created: true };
+    }
     const before = await fs.readFile(abs, 'utf8').catch((e) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e))); // one read, no exists-then-read gap
-    const exists = before !== null;
-    if (exists && !overwrite) throw new NotesError(`A note already exists at ${rel}.`);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await writeAtomic(abs, content, typeof expect === 'string' ? { expect } : {});
-    return { path: relOf(abs), before, after: content, created: !exists };
+    return { path: relOf(abs), before, after: content, created: before === null };
   }
 
   async function edit(rel, edits) {
@@ -217,6 +220,12 @@ export function createNotes(getRoot) {
     if (c) { textCache.bytes -= c.text.length * 4; textCache.map.delete(abs); }
     return readEntry(abs);
   }
+  /** the first `size` bytes behind a handle, as text */
+  async function readUpTo(fh, size) {
+    const buf = Buffer.allocUnsafe(size); let n = 0;
+    while (n < size) { const { bytesRead } = await fh.read(buf, n, size - n, n); if (!bytesRead) break; n += bytesRead; }
+    return buf.subarray(0, n).toString('utf8');
+  }
   /** stat and text from one handle, so the size and date stored with the text belong to that text */
   async function readEntry(abs) {
     const fh = await fs.open(abs, 'r').catch(() => null);
@@ -224,7 +233,7 @@ export function createNotes(getRoot) {
     let st, text = '';
     try {
       st = await fh.stat().catch(() => null);
-      if (st && st.size <= CACHE_FILE_MAX * 4) text = await fh.readFile('utf8').catch(() => '');
+      if (st && st.size <= CACHE_FILE_MAX * 4) text = await readUpTo(fh, st.size).catch(() => ''); // never more than was stat'ed, even if the file grows meanwhile
     } finally { await fh.close().catch(() => {}); }
     if (!st) return null;
     const created = Math.min(st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs, st.mtimeMs); // a copy that kept its old mtime was created no later than that
