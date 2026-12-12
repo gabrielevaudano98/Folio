@@ -6,8 +6,9 @@
 3. Merge it. A push to `main` that changes `package.json` starts the **Release** workflow
    (`.github/workflows/release.yml`): it tests again, builds the Windows installer, the portable exe, the macOS DMG and ZIP, the Linux AppImage,
    and publishes them as a GitHub release tagged `v<version>` with `gh release create` (preinstalled on GitHub runners,
-   needs only `GITHUB_TOKEN`; no third-party publish action). The notes are the fixed download text followed by notes
-   generated from the merged pull requests. If the release for that version already exists (a later change to
+   needs only `GITHUB_TOKEN`; no third-party publish action). The notes are the fixed download text, then
+   `docs/release-notes/v<version>.md` when that file exists (previews, known issues), then notes generated from the
+   merged pull requests. Write that file before the version bump: a published release's notes are not changed later. If the release for that version already exists (a later change to
    `package.json` that kept the version, such as a dependency bump), the workflow leaves it unchanged. Do not push the
    tag yourself: a tag push starts the same workflow a second time.
 
