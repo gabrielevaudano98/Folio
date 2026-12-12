@@ -11,7 +11,7 @@ export async function classify(tool, args, ctx) {
   if (!ctx.allowWrite) return { decision: 'deny', reason: 'Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.' };
   switch (tool.name) {
     case 'delete_path': return { decision: 'ask', reason: 'Move to the Trash', remember: false };
-    case 'restore_version': return ctx.allowOverwrites ? { decision: 'auto' } : { decision: 'ask', reason: 'Replace the note with an older version', remember: true };
+    case 'restore_version': case 'restore_checkpoint': return ctx.allowOverwrites ? { decision: 'auto' } : { decision: 'ask', reason: 'Replace the note with an older version', remember: true };
     case 'write_note': {
       if (!(await ctx.exists(args.path))) return { decision: 'auto', create: true }; // creating: the agent runs it as an exclusive create, so a note that appears meanwhile is never replaced
       return ctx.allowOverwrites ? { decision: 'auto' } : { decision: 'ask', reason: 'Replace the whole note', remember: true };

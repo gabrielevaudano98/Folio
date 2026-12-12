@@ -14,6 +14,7 @@ import { createPatch, diffWords } from 'diff';
 import { sections, findSection, findBlock, readSection, replaceSection, insertAfter, addComment, suggestEdit } from './page-tools.js';
 import { SLIDE_TOOLS, runSlideTool } from './mcp-slides.js';
 import { BOARD_SHEET_TOOLS, isBoardSheetTool, runBoardSheetTool } from './mcp-board-sheet.js';
+import { createHash } from 'node:crypto';
 import pkg from '../../package.json' with { type: 'json' };
 
 export const SERVER_INFO = { name: 'folio', version: pkg.version };
@@ -25,6 +26,9 @@ Every change you make is shown live to the user in Folio with a one-click undo. 
 Besides pages (.md) Folio has slides (name.slides.md, Marp compatible), boards (name.board.md, diagrams as text) and sheets (name.sheet.md, Markdown tables with Excel formulas). Call get_format_guide before creating or editing those, and get_sheet_values to read computed sheet values; run_sheet_query, sheet_goal_seek, refresh_sheet and run_sheet_macro run a workbook's queries, what-if, pivots and macros. Documents can reference each other: [[Doc#part]] links, {{Doc#part}} shows a live value (e.g. {{Budget.sheet#Summary!B7}}), ![[Doc#part]] embeds a sheet range, slide, board or page section. Use resolve_ref to see what a reference shows.
 For long pages work by section: get_outline, read_section, replace_section, insert_after (after a heading or a ^block-id). To propose rather than apply, use suggest_edit (tracked change) and add_comment (comment on a passage); the user accepts or rejects them in Folio. Every write is kept in the page's version history: list_versions, get_version, diff_versions, restore_version. resolve_link tells you where a [[link]] points. Slide decks can use a template (template: Templates/Name.slides); get_format_guide with type template explains how to build one.`;
 
+const sha256 = (t) => createHash('sha256').update(t, 'utf8').digest('hex'); // a version id, as history.js names it
+const cpChains = new Map(); // one checkpoint at a time per board: the step reads the names, stores the text and moves the name
+const serial = (key, fn) => { const run = (cpChains.get(key) || Promise.resolve()).catch(() => {}).then(fn); const tail = run.catch(() => {}); cpChains.set(key, tail); tail.then(() => { if (cpChains.get(key) === tail) cpChains.delete(key); }); return run; };
 const ro = { readOnlyHint: true, openWorldHint: false };
 const rw = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
@@ -119,6 +123,12 @@ export const TOOLS = [
   { name: 'restore_version', title: 'Restore version', write: true, annotations: rw,
     description: 'Put a saved version back as the document\'s text. The current text is saved as a version first, so the restore itself can be undone.',
     input: { path: z.string(), id: z.string() } },
+  { name: 'checkpoint', title: 'Checkpoint board', write: true, annotations: rw,
+    description: 'Save the board\'s current text as a named version (a checkpoint) before a risky change. Reusing a name moves it to the current text. Give back the exact earlier bytes with restore_checkpoint.',
+    input: { path: z.string().describe('A .board.md note'), name: z.string().min(1).max(80) } },
+  { name: 'restore_checkpoint', title: 'Restore checkpoint', write: true, annotations: rw,
+    description: 'Put a board back to the text of a checkpoint made by checkpoint (byte for byte). The current text is saved as a version first, so the restore can be undone.',
+    input: { path: z.string().describe('A .board.md note'), name: z.string().min(1).max(80) } },
   { name: 'move_note', title: 'Move or rename note', write: true, annotations: rw,
     description: 'Move or rename a note inside the workspace. References to it in other documents are updated.',
     input: { from: z.string(), to: z.string() } },
@@ -182,6 +192,7 @@ export async function runTool(notes, name, a, hooks = {}) {
     const m = vs.filter((v) => v.id.startsWith(id)); if (m.length !== 1) throw new Error(m.length ? `Version id ${id} is ambiguous; use more characters.` : `No version ${id} of ${path}. Call list_versions.`);
     return m[0];
   };
+  const checkpoints = async (path) => { if (!/\.board\.md$/i.test(path)) throw new Error('Checkpoints are for .board.md notes.'); const rel = notes.relOf(notes.resolve(path)); return { rel, named: (await hist().list(rel)).filter((v) => v.name) }; }; // history is keyed by the canonical path
   const wrote = async (r, verb) => { await hooks.onWrite?.({ ...r, verb }); return r.created ? `Created ${r.path}` : `${verb} ${r.path}`; };
   switch (name) {
     case 'list_notes': return notes.list(a);
@@ -213,6 +224,22 @@ export async function runTool(notes, name, a, hooks = {}) {
       return { path: a.path, wordsAdded: added, wordsRemoved: removed, identical: from === to, patch: from === to ? '' : createPatch(a.path, from, to, a.from, a.to || 'current', { context: 3 }) };
     }
     case 'restore_version': { const v = await pick(a.path, a.id); const text = await hist().get(a.path, v.id); return wrote(await notes.write(a.path, text), `Restored the ${new Date(v.t).toISOString().slice(0, 16).replace('T', ' ')} version of`); }
+    case 'checkpoint': {
+      const text = await notes.read(a.path); // captured before any await on the history
+      return serial(notes.root() + '\0' + String(a.path).replace(/^\.\//, '').toLowerCase(), async () => {
+      const { rel, named } = await checkpoints(a.path);
+      await hist().snapshot(rel, text, { by: hooks.client || 'AI', reason: 'checkpoint', force: true });
+      const at = (await hist().list(rel)).find((x) => x.id === sha256(text));
+      if (at.name && at.name !== a.name) throw new Error(`These exact contents are already the checkpoint "${at.name}". Change the board first, or restore_checkpoint that name.`);
+      for (const v of named) if (v.name === a.name && !(v.id === at.id && v.t === at.t)) await hist().name(rel, v.id, '', '', v.t); // the name moves, after the new one is stored
+      await hist().name(rel, at.id, a.name, '', at.t);
+      return `Checkpoint "${a.name}" saved for ${a.path}`;
+      });
+    }
+    case 'restore_checkpoint': {
+      const { rel, named } = await checkpoints(a.path); const v = named.find((x) => x.name === a.name); if (!v) throw new Error(`No checkpoint "${a.name}" of ${a.path}. Call list_versions: checkpoints carry their name.`);
+      return wrote(await notes.write(a.path, await hist().get(rel, v.id)), `Restored checkpoint "${a.name}" of`);
+    }
     case 'get_format_guide': {
       if (a.type === 'template') return TEMPLATES;
       if (!a.type || a.type === 'all') return FORMATS + '\n\n' + TEMPLATES;
