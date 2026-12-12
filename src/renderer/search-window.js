@@ -242,7 +242,7 @@ export function createSearchWindow(deps) {
         const src = img.getAttribute('src') || ''; img.removeAttribute('src'); img.loading = 'lazy';
         if (!src || /^(https?:|\/\/)/i.test(src) || /^file:/i.test(src)) { img.classList.add('remote-blocked'); img.alt = img.alt || tr('app.remote-image'); continue; }
         if (/^(data:|blob:)/.test(src)) { img.src = src; continue; }
-        let rel; try { rel = decodeURI(src).replace(/^\.\//, ''); } catch { continue; }
+        let rel; try { rel = decodeURIComponent(src).replace(/^\.\//, ''); } catch { continue; }
         const d = deps.dirOf(it.path);
         deps.absUrl(d ? `${d}/${rel}` : rel).then((u) => { if (u && mine === previewSeq) img.src = u; }, () => {});
       }

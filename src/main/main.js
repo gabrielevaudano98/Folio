@@ -9,7 +9,7 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import chokidar from 'chokidar';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { tl, t, setLocale } from '../renderer/i18n.js';
@@ -602,7 +602,7 @@ h('assets:remove', async (paths, permanent, { onlyUnused = true } = {}) => { con
 h('assets:usage', () => assets.usage());
 h('assets:migrate', () => assets.migrateLegacy({ onBefore: (f, t) => keep(f, t, { reason: 'assets', force: true }) }));
 h('assets:reveal', (assetRel) => { const abs = notes.resolve(assetRel, { allowAsset: true }); shell.showItemInFolder(abs); });
-h('fs:abs-url', (rel) => 'file://' + notes.resolve(rel, { allowAsset: true }).split(path.sep).join('/'));
+h('fs:abs-url', (rel) => pathToFileURL(notes.resolve(rel, { allowAsset: true })).href); // percent-encoded, so a literal %2e in a name is never decoded into a dot by the page
 h('shell:open', (url) => { if (/^(https?|mailto):/.test(url)) shell.openExternal(url); });
 /* open a file of the workspace (an attached PDF, a document) with the system's app */
 /* templates (D9): the community gallery and links to Markdown files. Text only, 1 MB at most, HTTPS (or this machine) */

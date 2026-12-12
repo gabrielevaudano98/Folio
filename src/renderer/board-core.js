@@ -47,8 +47,8 @@ export const LIBRARY = [
 /** a custom shape: kind `custom` with the data key `svg` naming a picture in the folder (not in the library; written by hand, by an assistant or by an op) */
 export const CUSTOM_SHAPE = 'custom';
 export const SHAPES = [...new Set([...LIBRARY.flatMap(([, l]) => l.map(([s]) => s)), CUSTOM_SHAPE])];
-/** a picture inside the folder, by a relative path (no address, no leading `/`, no `..`); drawings and custom shapes share it */
-export const IMAGE_SRC_RE = /^(?![\s\x00-\x1f])(?![\s\S]*[\x00-\x1f])(?![a-z][\w+.-]*:)(?!\/)(?!(?:[\s\S]*\/)?(?:\.|%2e){2}(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
+/** a picture inside the folder, by a relative path (no address, no leading `/`, no `..`, no `%25`, `%5c` or `%2f` escape so nothing decodes twice); drawings and custom shapes share it */
+export const IMAGE_SRC_RE = /^(?![\s\x00-\x1f])(?![\s\S]*[\x00-\x1f])(?![a-z][\w+.-]*:)(?!\/)(?![\s\S]*%(?:25|5c|2f))(?!(?:[\s\S]*\/)?(?:\.|%2e){2}(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
 /** the SVG a custom shape draws, or null when its data names none that is allowed */
 export const customSvgSrc = (n) => { const v = n.shape === CUSTOM_SHAPE ? n.data?.svg : null; return typeof v === 'string' && IMAGE_SRC_RE.test(v) && /\.svg$/i.test(v) ? v : null; };
 const SIZE = {
