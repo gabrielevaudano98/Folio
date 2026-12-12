@@ -235,7 +235,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
 | `contrast.js` | core | WCAG contrast of two plain colours, shared by the slide and board accessibility checks. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
-| `board-pages.js` | core | Several pages in one board file: split on `## Page: Name` headings (outside fences and comments), join back byte for byte, add a page. |
+| `board-pages.js` | core | Several pages in one board file: split on `## Page: Name` headings (outside fences and comments), join back byte for byte, add, rename and remove a page. |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, bend points (pointer and keyboard), exports. |
 | `sheet-core.js` | core | sheet-md: Markdown tables as sheets, formulas (hot-formula-parser), formats. |
