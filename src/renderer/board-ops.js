@@ -5,7 +5,7 @@ import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
 import { LAYER_NAME, layerOf, isLocked, layerState } from './board-layers.js';
 import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
-import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, normGuides } from './board-doc.js';
+import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, MAX_VOTES, normGuides } from './board-doc.js';
 
 export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
@@ -85,6 +85,8 @@ export function applyOps(model, ops, opts = {}) {
       const out = { ...base };
       for (const [k, v] of Object.entries(patch || {})) {
         if (what === 'data' && k === 'layer' && v != null && v !== '' && v !== false && !(typeof v === 'string' && LAYER_NAME.test(v))) fail('a layer name may use letters, digits, - and _');
+        if (what === 'data' && k === 'votes' && v != null && v !== '' && v !== false && !((typeof v === 'number' || typeof v === 'string') && /^\d{1,4}$/.test(String(v)) && Number(v) <= MAX_VOTES)) fail(`votes is a whole number from 0 to ${MAX_VOTES}`);
+        if (what === 'data' && k === 'votes' && v !== null && v !== false && v !== '' && Number(v) === 0) { delete out[k]; continue; } // 0 votes is no key
         if (!/^[A-Za-z_][\w-]*$/.test(k) || (typeof v === 'string' && BAD_ATTR.test(v))) fail(`${what} "${k}" has a character that is not allowed ({ } ; or a line break)`);
         if (v === null || v === false || v === '') delete out[k]; else out[k] = typeof v === 'number' ? String(v) : v;
       }

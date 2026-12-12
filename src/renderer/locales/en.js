@@ -559,6 +559,7 @@ export default {
   'board.board-status': 'Board status',
   'board.layers': 'Layers',
   'board.layer': 'Layer',
+  'board.votes': 'Votes',
   'board.no-layer': 'No layer',
   'board.layer-hide': 'Hide layer {name}',
   'board.layer-show': 'Show layer {name}',

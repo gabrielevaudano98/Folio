@@ -555,6 +555,7 @@ export default {
   'board.board-status': 'Stato della lavagna',
   'board.layers': 'Livelli',
   'board.layer': 'Livello',
+  'board.votes': 'Voti',
   'board.no-layer': 'Nessun livello',
   'board.layer-hide': 'Nascondi livello {name}',
   'board.layer-show': 'Mostra livello {name}',
