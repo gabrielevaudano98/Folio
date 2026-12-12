@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { parseBoardDoc, boardModel, writeBoardDoc, loadBoard } from '../src/renderer/board-doc.js';
+import { applyOps } from '../src/renderer/board-ops.js';
 import { splitPages, joinPages } from '../src/renderer/board-pages.js';
 
 const dir = new URL("../test/board-corpus/", new URL("../", import.meta.url)); // dist/test/ when bundled, so ../ is the repo root
@@ -20,8 +21,8 @@ assert.deepEqual(files, Object.keys(WANT).sort(), 'every corpus file is listed i
 const all = [...files.map((f) => [f, fs.readFileSync(new URL(f, dir), 'utf8')]), ['System.board.md', fs.readFileSync(new URL('../fixture/System.board.md', dir), 'utf8')]];
 
 for (const [name, text] of all) {
-  // a read-only board (newer version) refuses every write, so its bytes stay as they are
-  const roundTrip = (t) => { const doc = parseBoardDoc(t); if (doc.readOnly) { assert.throws(() => writeBoardDoc(doc, boardModel(doc)), /read-only/); return t; } return writeBoardDoc(doc, boardModel(doc)); };
+  // a read-only board (newer version) refuses every write; the check there is the refusal plus the parsed text being the input
+  const roundTrip = (t) => { const doc = parseBoardDoc(t); if (doc.readOnly) { assert.throws(() => writeBoardDoc(doc, boardModel(doc)), /read-only/); assert.equal(doc.text, t, `${name}: read-only text is kept as read`); return t; } return writeBoardDoc(doc, boardModel(doc)); };
   assert.equal(roundTrip(text), text, `${name}: whole file`);
   const pages = splitPages(text);
   assert.equal(joinPages(pages), text, `${name}: pages join back`);
@@ -37,5 +38,17 @@ for (const [name, text] of all) {
   }
   console.log(`  ✓ ${name}: parses and round-trips byte for byte`);
 }
-assert.ok(parseBoardDoc(fs.readFileSync(new URL('damaged.board.md', dir), 'utf8')).errors.length >= 3, 'damaged.board.md reports its broken lines');
+const damaged = parseBoardDoc(fs.readFileSync(new URL('damaged.board.md', dir), 'utf8'));
+assert.deepEqual(damaged.errors.map((e) => e.line), [5, 6, 7], 'damaged.board.md reports its broken lines by line number');
+assert.ok(damaged.errors.every((e) => e.fix), 'every error carries a fix');
+assert.deepEqual(damaged.warnings.filter((w) => w.kind === 'view').map((w) => w.line), [11], 'the truncated view is a warning with a line number');
 console.log('  ✓ a damaged board reports its errors and keeps every byte');
+// rule 2: moving one shape changes one line
+const checkout = fs.readFileSync(new URL('checkout.board.md', dir), 'utf8');
+const cdoc = parseBoardDoc(checkout);
+const edited = writeBoardDoc(cdoc, applyOps(boardModel(cdoc), [{ op: 'move', id: 'start', x: 777, y: 333 }]).model);
+const A = checkout.split('\n'), B = edited.split('\n');
+assert.equal(A.length, B.length, 'a move adds or removes no line');
+assert.equal(A.filter((l, i) => l !== B[i]).length, 1, 'a move changes exactly one line');
+assert.ok(edited.includes('777,333'), 'the moved shape is at its new place');
+console.log('  ✓ an edit changes only its own line');

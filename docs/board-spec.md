@@ -2,7 +2,7 @@
 
 The syntax of a `.board.md` file is defined once, in [FORMATS.md, board-md](FORMATS.md#board-md); this page does not repeat it. It says what a reader or writer must do to claim conformance, and where the tests are.
 
-A file has a front matter (optional), a `board` block (what is on the board), a `<!-- board-view -->` comment (where and how it is drawn), a `## Notes` list, and further `## Page: Name` sections that each repeat that layout. See [Version 1](FORMATS.md#version-1-meaning-in-the-block-layout-under-it), [Pages](FORMATS.md#board-md) and Layers in the same file.
+A file has an optional front matter and a `board` block (what is on the board). It may also have a `<!-- board-view -->` comment (where and how it is drawn), a `## Notes` list, and further `## Page: Name` sections that each repeat that layout. See [Version 1](FORMATS.md#version-1-meaning-in-the-block-layout-under-it), [Pages](FORMATS.md#board-md) and Layers in the same file.
 
 ## Rules for a conforming reader and writer
 
@@ -10,12 +10,12 @@ A file has a front matter (optional), a `board` block (what is on the board), a 
 2. **An edit touches only its lines.** Changing one shape changes its code line or its view line, not its neighbours.
 3. **Pages are independent.** The text is split before each `## Page: Name` heading and joined back with nothing added or lost; every page is itself a board.
 4. **Newer versions are read-only.** A file whose front matter says `board: { version: N }` with N above the one the reader knows is shown, never written.
-5. **Damage is reported, not repaired.** An unknown kind, a repeated id, an unreadable line or a truncated view is an error with a line number and a fix; the text is not changed.
+5. **Damage is reported, not repaired.** An unknown kind, a repeated id, or an unreadable line is an error with a line number and a fix; a truncated view is a warning with a line number (no fix). Opening changes no text; the one exception is that the next edit closes a truncated view ([FORMATS.md](FORMATS.md#board-md)).
 6. **Unknown things are kept.** View lines for ids that no longer exist, and data keys the reader does not know, stay in the file.
 
 ## Conformance corpus
 
-`test/board-corpus/*.board.md` plus `test/fixture/System.board.md`, run by `test/board-corpus.test.mjs`. For each file the runner asserts rules 1 to 5: the whole file, every page and a CRLF copy write back byte for byte (a read-only file must refuse the write), and the counts of shapes, connectors, pages and errors are the expected ones.
+`test/board-corpus/*.board.md` plus `test/fixture/System.board.md`, run by `test/board-corpus.test.mjs`. For each file the runner asserts rules 1, 3 and 4: the whole file, every page and a CRLF copy write back byte for byte (a read-only file must refuse the write and its parsed text must equal the input), and the counts of shapes, connectors, pages and errors are the expected ones. It also checks rule 2 on `checkout.board.md` (moving one shape changes exactly one line) and, for rule 5, the line numbers and fixes of the errors and the line of the truncated-view warning in `damaged.board.md`. Rule 6 is exercised by the round trip of the orphan view line in `damaged.board.md`; more edit cases are in `test/formats.test.mjs`.
 
 | File | Covers |
 | --- | --- |
