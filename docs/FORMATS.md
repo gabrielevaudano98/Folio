@@ -337,6 +337,8 @@ Folio writes `orbit=` and a new `poster=` when the person chooses *Use this view
 
 ## board-md
 
+A short conformance spec and the test corpus: [board-spec.md](board-spec.md).
+
 One fenced block named `board`. Each line is a shape or a connector. This is the inline form, where places and styles sit on the code lines; version 1 also has a split form, below.
 
 ````markdown
