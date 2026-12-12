@@ -4,7 +4,7 @@
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
-import { splitPages, joinPages, addPage, pageIndex, pageLineOffset } from './board-pages.js';
+import { splitPages, joinPages, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -200,21 +200,40 @@ export function mountBoard(host, ctx) {
     pagesBar.innerHTML = pages.map((p, i) => `<button type="button" class="btn bd-page" data-page="${i}"${i === pageIdx ? ' aria-current="page"' : ''}>${esc(p.name ?? tr('board.page-n', { n: 1 }))}</button>`).join('');
   }
   /** show another page: its own history starts empty (a step is a change of one page's text) */
-  function gotoPage(i) {
-    if (i === pageIdx || !pages[i]) return;
-    flushPending(); pages[pageIdx] = { ...pages[pageIdx], text };
+  function gotoPage(i, { dropped = false } = {}) {
+    if ((i === pageIdx && !dropped) || !pages[i]) return;
+    if (!dropped) { flushPending(); pages[pageIdx] = { ...pages[pageIdx], text }; } // a removed page's text is not written back
     cancelInk(); if (linking) stopLink();
     pageIdx = i; undo.length = 0; redo.length = 0; autoPos.clear(); sel = new Set(); activeView = null; changesBase = null; changesBar.hidden = true;
     load(pages[i].text, { keepGhosts: false }); renderPages(); render(); fitted = false; requestAnimationFrame(() => { if (canvas.clientWidth) { fitted = true; fit(); } });
     canvas.focus();
   }
+  const locked = () => doc.readOnly || fileReadOnly; // this page or the file (its first page) is read-only
   function newPage() {
-    if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); return; }
+    if (locked()) { ctx.toast(tr('board.read-only-toast')); return; }
     flushPending(); emit();
     let next;
     try { next = addPage(joinPages(pages)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
     pages = splitPages(next); ctx.onChange(next, tabKey);
     gotoPage(pages.length - 1);
+  }
+  /** rename or remove the page shown (never the first, which has no heading). The page, the tab and the file are captured
+   *  before the dialog: a tab switch or an outside edit while it is open means nothing is changed */
+  async function changePage(kind) {
+    if (locked()) { ctx.toast(tr('board.read-only-toast')); return; }
+    const name = pages[pageIdx]?.name, key = tabKey; if (name == null) return;
+    flushPending(); emit(); const before = joinPages(pages);
+    let to = null;
+    if (kind === 'rename') { to = await ctx.prompt({ title: tr('board.rename-page'), label: tr('board.page-name'), value: name, action: tr('board.rename'), validate: false }); if (to == null) return; }
+    else if (!await ctx.confirm({ title: tr('board.delete-page-title', { name }), body: tr('board.delete-page-body'), action: tr('board.delete-page'), danger: true })) return;
+    if (key !== tabKey || joinPages(pages) !== before) { ctx.toast(tr('board.page-changed'), { kind: 'error' }); return; }
+    let next;
+    try { next = kind === 'rename' ? renamePage(before, name, to) : removePage(before, name); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
+    const was = pageIdx; pages = splitPages(next); ctx.onChange(next, tabKey);
+    if (kind === 'rename') { // the page shown is the renamed one: reload it, so the next edit writes the new heading; its history is of the old text
+      undo.length = 0; redo.length = 0; load(pages[pageIdx].text, { keepGhosts: false }); renderPages(); render(); return;
+    }
+    gotoPage(Math.min(was - 1, pages.length - 1), { dropped: true });
   }
   /** save the model: only changed elements are rewritten; returns false when nothing could be written */
   function commit({ history = true } = {}) {
@@ -1312,7 +1331,8 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="arrange"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     ...(boardViews(doc.settings).length ? [{ head: tr('board.views') }, { label: (activeView == null ? '✓ ' : '') + tr('board.view-all'), run: () => showView(null) },
       ...boardViews(doc.settings).map((v) => ({ label: (activeView === v.name ? '✓ ' : '') + v.name, run: () => showView(v.name) })), '-'] : []),
-    { label: tr('board.add-page'), run: newPage }, '-',
+    { label: tr('board.add-page'), run: newPage },
+    ...(pageIdx > 0 && !locked() ? [{ label: tr('board.rename-page'), run: () => changePage('rename') }, { label: tr('board.delete-page'), run: () => changePage('delete') }] : []), '-',
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
     { label: tr('board.align-top'), run: () => align('top') }, { label: tr('board.align-middle'), run: () => align('middle') }, { label: tr('board.align-bottom'), run: () => align('bottom') }, '-',
     { label: tr('board.distribute-horizontally'), run: () => align('hdist') }, { label: tr('board.distribute-vertically'), run: () => align('vdist') }, '-',

@@ -1558,6 +1558,20 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(edited.includes('z: rect "Z"') && edited.startsWith('## Page: Page 2\n'), 'a page is edited in place'); pg[1].text = edited;
     const back = splitPages(joinPages(pg)); assert.equal(back[0].text, one + '\n', 'page 1 byte for byte'); assert.equal(parseBoardDoc(back[1].text).errors.length, 0);
     assert.equal(boardModel(parseBoardDoc(joinPages(pg))).nodes.map((n) => n.id).join(), 'a', 'readers of the file (MCP, check) see the first page');
+    // rename and remove a further page: only its heading changes, or the page goes; the others stay byte for byte
+    const { renamePage, removePage } = await import('../src/renderer/board-pages.js');
+    const three = addPage(addPage(one, 'B'), 'C'), ren = renamePage(three, 'B', ' Bee  two ');
+    assert.deepEqual(splitPages(ren).map((p) => p.name), [null, 'Bee two', 'C']); assert.equal(ren, three.replace('## Page: B\n', '## Page: Bee two\n'));
+    assert.equal(renamePage(three, 'B', 'B'), three, 'the same name is a no-op');
+    assert.equal(renamePage(three.replace(/\n/g, '\r\n'), 'C', 'D'), three.replace(/\n/g, '\r\n').replace('## Page: C', '## Page: D'), 'CRLF kept');
+    assert.throws(() => renamePage(three, 'B', 'C'), /already a page/); assert.throws(() => renamePage(three, 'B', '  '), /needs a name/);
+    assert.throws(() => renamePage(three, null, 'X'), /first page/); assert.throws(() => renamePage(three, 'Nope', 'X'), /no page called/);
+    assert.equal(removePage(three, 'C'), addPage(one, 'B') + '\n', 'the text before the page is kept as it was');
+    assert.equal(removePage(addPage(one + '\n\n', 'B'), 'B'), one + '\n\n', 'a file that ended with blank lines keeps them');
+    assert.throws(() => renamePage(one + '\n## Page: D\n\n## Page: D\n', 'D', 'E'), /Two pages/); assert.throws(() => removePage(one + '\n## Page: D\n\n## Page: D\n', 'D'), /Two pages/);
+    assert.equal(renamePage(one + '\n## Page:  D  \n', 'D', 'D'), one + '\n## Page:  D  \n', 'the same name keeps odd spacing');
+    assert.deepEqual(splitPages(removePage(three, 'B')).map((p) => p.name), [null, 'C']); assert.equal(removePage(three, 'B'), three.replace(/## Page: B\n[^]*?(?=## Page: C)/, ''));
+    assert.throws(() => removePage(three, null), /first page/);
   }
   {
     // named views: front matter board → views → name: filter; the file round-trips; a status write keeps them

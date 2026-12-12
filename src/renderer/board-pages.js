@@ -48,6 +48,34 @@ export function addPage(text, name) {
   return out;
 }
 
+const pageNamed = (pages, name) => {
+  const i = name == null ? -1 : pages.findIndex((p) => p.name === name);
+  if (i < 0) throw new Error(name == null ? 'The first page has no heading, so it cannot be renamed or removed' : `There is no page called “${name}”`);
+  if (pages.some((p, k) => k !== i && p.name === name)) throw new Error(`Two pages are called “${name}”: give one of them another name in the file first`);
+  return i;
+};
+
+/** the file with the further page `name` called `to` (its heading line only; everything else stays byte for byte) */
+export function renamePage(text, name, to) {
+  const pages = splitPages(text), i = pageNamed(pages, name), title = String(to ?? '').replace(/\s+/g, ' ').trim();
+  if (!title) throw new Error('A page needs a name');
+  if (title === name) return text;
+  if (pages.some((p) => p.name === title)) throw new Error(`There is already a page called “${title}”`);
+  pages[i] = { name: title, text: pages[i].text.replace(/^## Page:.*?(\r?\n|$)/, (_, eol) => `## Page: ${title}${eol}`) };
+  const out = joinPages(pages), back = splitPages(out);
+  if (back.length !== pages.length || back[i].name !== title) throw new Error('That name cannot be used as a page heading');
+  return out;
+}
+
+/** the file without the further page `name`; the text before it is left exactly as it was */
+export function removePage(text, name) {
+  const pages = splitPages(text), i = pageNamed(pages, name);
+  pages.splice(i, 1);
+  const out = joinPages(pages);
+  if (splitPages(out).length !== pages.length) throw new Error('The page cannot be removed here: the text before it ends inside a code block or a comment');
+  return out;
+}
+
 /** the index of the page called `name` (null: the first page), else `fallback` kept inside the pages */
 export function pageIndex(pages, name, fallback = 0) {
   const i = pages.findIndex((p) => p.name === name);
