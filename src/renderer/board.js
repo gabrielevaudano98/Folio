@@ -8,7 +8,7 @@ import { splitPages, joinPages, addPage, renamePage, removePage, pageIndex, page
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, cleanStyle, countBadge, statusBadge, votesBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { parseBpmn, boardToBpmn } from './board-bpmn.js';
@@ -311,7 +311,9 @@ export function mountBoard(host, ctx) {
   function focusBend(e) {
     if (!e?.via?.length) { say(tr('board.say-no-bends')); return; }
     const i = bendAt?.[0] === e.key && bendAt[1] < e.via.length ? bendAt[1] : 0;
-    wpFocus = { key: e.key, i }; overG.querySelector(`.bd-wp[data-i="${i}"]`)?.focus({ preventScroll: true });
+    const el = overG.querySelector(`.bd-wp[data-i="${i}"]`); // no handle (a connector inside a collapsed container): nothing to hold, so a redraw must not steal focus later
+    if (!el) { say(tr('board.say-no-bends')); return; }
+    wpFocus = { key: e.key, i }; el.focus({ preventScroll: true });
   }
   const drawingOf = (s) => model.drawings.find((d) => d.id === String(s).replace(/^d:/, ''));
   /** the element id of a node or line, for aria-activedescendant */
@@ -381,7 +383,7 @@ export function mountBoard(host, ctx) {
     const b = drawingBox(d), url = d.kind === 'image' ? imageUrl(d.src) : null;
     const inner = d.kind === 'image' && !url ? `<rect class="b-image-wait" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}"/>` : drawingSvg(d, url || d.src);
     const name = d.kind === 'image' ? tr('board.image-name', { src: d.src }) : tr('board.pen-name', { id: d.id });
-    return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
+    return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}${drag?.type === 'erase' && drag.ids.has(d.id) ? ' b-erasing' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
   }
   let seqOf = new Map();
   let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
@@ -620,9 +622,10 @@ export function mountBoard(host, ctx) {
     const es = [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
     if (es.length === 1 && !nodesSel.length && bendable(es[0])) {
       const e = es[0], pts = edgeAnchors(vnode(e.from), vnode(e.to), e), r = 5 / view.k, sw = `stroke-width:${1.5 / view.k}`;
-      for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
       const th = 24 / view.k; // a bend point is drawn small but can be hit (touch, pen) in a 24 px square; every hit square lies under every marker
       pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp-hit" data-i="${i}" x="${x - th / 2}" y="${y - th / 2}" width="${th}" height="${th}"/>`; });
+      // the add handles come after the hit squares, so two close bends never cover the + between them
+      for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
       pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}" tabindex="0" role="button" aria-label="${esc(tr('board.waypoint-label', { i: i + 1, n: pts.length - 2, x: Math.round(x), y: Math.round(y) }))}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
       for (const [end, [x, y]] of [['from', pts[0]], ['to', pts.at(-1)]]) h += `<circle class="bd-end" data-end="${end}" cx="${x}" cy="${y}" r="${r * 1.2}" style="${sw}"><title>${esc(tr('board.connector-reconnect'))}</title></circle>`;
     }
@@ -764,7 +767,7 @@ export function mountBoard(host, ctx) {
     const steps = Math.max(1, Math.ceil(Math.hypot(mx - last[0], my - last[1]) / (4 / view.k))); // the pointer's path between two samples, not only the samples
     for (const d of model.drawings) {
       if (d.kind !== 'pen' || d.locked || drag.ids.has(d.id)) continue;
-      const reach = (Number(d.style?.width) || 2) / 2 + 6 / view.k, segs = [];
+      const reach = (Number(cleanStyle(d.style).width) || 2) / 2 + 6 / view.k, segs = []; // the width the renderer draws, not the raw one
       for (const sub of penPaths(d.src)) { const pts = sub.map(([x, y]) => [d.x + x, d.y + y]); if (pts.length < 2) continue; for (let i = 1; i < pts.length; i++) segs.push([pts[i - 1], pts[i]]); }
       const dist = (px, py, [[x1, y1], [x2, y2]]) => { const dx = x2 - x1, dy = y2 - y1, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l)) : 0; return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy)); };
       let near = false;
@@ -935,6 +938,7 @@ export function mountBoard(host, ctx) {
   });
   svg.addEventListener('pointerup', (ev) => {
     if (!drag) return;
+    if (drag.type === 'erase') { const [ex, ey] = toModel(ev); eraseAt(ex, ey); } // the last move may not have been sampled: the release point counts too
     const d = drag; drag = null;
     marquee.hidden = true;
     if (d.type === 'move' && d.moved) { for (const [n, x, y] of d.start) if (n.x !== x || n.y !== y) pin(n); commit(); }

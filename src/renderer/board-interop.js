@@ -1,7 +1,7 @@
 // Folio — draw.io (diagrams.net) and Excalidraw in and out of board-md. The readers return the import shape the other
 // formats share ({ direction, nodes, edges, drawings?, report }), so merging by id and the report work the same; both
 // formats carry places and sizes, so nothing needs a layout. Writers return { text, warnings }.
-import { CONTAINERS, ER_MARKERS, containerMap, autoLayout, penFromTrace } from './board-core.js';
+import { CONTAINERS, ER_MARKERS, ARROWS, penPoints, containerMap, autoLayout, penFromTrace } from './board-core.js';
 import { idMaker, opFor, HEX } from './board-formats.js';
 
 /* ---------- a small XML reader: indexOf scans only, so no input makes it backtrack ---------- */
@@ -228,11 +228,18 @@ function parseDrawioModel(gm, report) {
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
     else op = opFor({ line: dashed ? 'dashed' : 'solid', start: startA !== 'none' && endA !== 'none', end: endA !== 'none' });
     let a = from, b = to, fp = SIDE_OF(st.exitX, st.exitY), tp = SIDE_OF(st.entryX, st.entryY);
-    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
+    let rev = false;
+    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); rev = true; }
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
     if (er) Object.assign(out, er);
     else if (op === '--' || op === '..') { out.start = null; out.end = null; }
+    else if (!/^diamond/.test(startA)) {
+      // an ordinary arrow keeps its own heads where they differ from the operator's (a reversed one carries its start head at the end)
+      const hs = (x, f) => (x === 'none' ? null : headInDrawio(x, f));
+      const sH = rev ? null : hs(startA, st.startFill), eH = rev ? hs(startA, st.startFill) : hs(endA, st.endFill), k = ARROWS[op] || {};
+      if (sH !== (k.start || null) || eH !== (k.end || null)) { out.start = sH; out.end = eH; }
+    }
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;
@@ -367,20 +374,8 @@ export function parseExcalidraw(source) {
   return { direction: null, nodes, edges, drawings, report };
 }
 
-/** the points of a pen path (M, m, L and l only), relative to the drawing's place */
-export function penPoints(src) {
-  const t = String(src).replace(/([MmLl])/g, ' $1 ').replace(/(\d)-/g, '$1 -').trim().split(/[\s,]+/).filter(Boolean);
-  const pts = []; let cmd = 'M', x = 0, y = 0;
-  for (let i = 0; i < t.length;) {
-    if (/^[MmLl]$/.test(t[i])) { cmd = t[i++]; continue; }
-    const dx = Number(t[i]), dy = Number(t[i + 1]); i += 2;
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) break;
-    if (cmd === 'M' || cmd === 'L') { x = dx; y = dy; } else { x += dx; y += dy; }
-    pts.push([x, y]);
-    if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
-  }
-  return pts;
-}
+/** the points of a pen path (the one reader the canvas uses: M, m, L and l, coordinates apart by a comma, space, sign or dot) */
+export { penPoints };
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) % 2147483646 + 1; };
 /** an Excalidraw scene from a board model: shapes with their labels bound, connectors bound to both ends, frames, pen strokes */
 export function boardToExcalidraw(model) {

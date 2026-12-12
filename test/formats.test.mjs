@@ -2828,6 +2828,49 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     }
     ok('board-md v1: draw.io (.drawio, compressed, .drawio.svg) and Excalidraw import with a report and export; out and back in keeps shapes, places, connectors and pen strokes');
   }
+  // #363 board follow-ups: heads, nesting, labels, comments, pen paths
+  {
+    const I = await import('../src/renderer/board-interop.js');
+    const C = await import('../src/renderer/board-core.js');
+    const { parseBoardDoc, boardModel, writeBoardDoc, loadBoard } = await import('../src/renderer/board-doc.js');
+    const { applyOps } = await import('../src/renderer/board-ops.js');
+    const { boardFromMermaid, boardToMermaid } = await import('../src/renderer/board-mermaid.js');
+    const { structureOf } = await import('../src/renderer/board-sequence.js');
+    const edit = (text, ops) => { const doc = parseBoardDoc(text); return writeBoardDoc(doc, applyOps(boardModel(doc), ops).model); };
+    // draw.io: an ordinary arrow with its own heads comes back with the same heads on the same ends, not swapped or dropped
+    const two = (e) => ({ direction: null, settings: {}, nodes: [{ id: 'a', shape: 'rect', label: 'A', x: 0, y: 0, w: 100, h: 60 }, { id: 'b', shape: 'rect', label: 'B', x: 300, y: 0, w: 100, h: 60 }], edges: [{ from: 'a', to: 'b', op: '->', label: '', ...e }] });
+    for (const [e, want] of [[{ end: 'open' }, ['a', 'b', '->', null, 'open']], [{ op: '<->', start: 'open', end: 'triangle' }, ['a', 'b', '<->', 'open', 'triangle']], [{ op: '<->', start: 'triangle', end: 'open' }, ['a', 'b', '<->', 'triangle', 'open']], [{ start: 'open', end: null }, ['b', 'a', '->', null, 'open']], [{ end: 'triangle' }, ['a', 'b', '-|>', null, null]]]) {
+      const back = (await I.readDrawio(I.boardToDrawio(two(e)).text)).edges.map((x) => [x.from, x.to, x.op, x.start ?? null, x.end ?? null])[0];
+      assert.deepEqual(back, want, JSON.stringify(e));
+    }
+    // sequence: an empty fragment written inside the last slot of its parent stays inside it, through Mermaid and through the op
+    const nestedMm = 'sequenceDiagram\n  A->>B: hi\n  loop x\n    B->>A: m\n    opt y\n    end\n  end\n';
+    const nested = boardFromMermaid(nestedMm, {}).text;
+    assert.ok(nested.includes('loop "x"\nB ->> A "m"\nopt "y"\nend\nend\n'), nested);
+    assert.deepEqual(structureOf(loadBoard(nested).model).fragments.map((f) => [f.kind, f.depth]), [['loop', 0], ['opt', 1]]);
+    // two fragments over the same range are accepted by the op and nest in the order given
+    const plain = '```board\nu: lifeline\na: lifeline\nu ->> a "one"\na ->> a "two"\n```\n';
+    assert.ok(edit(plain, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 2 }, { kind: 'opt', from: 1, to: 2 }] }]).includes('loop\nopt\nu ->> a "one"\na ->> a "two"\nend\nend\n'));
+    // Mermaid: wrapping quotes of a fragment or branch label survive, a backslash stays in a title and a description
+    const q = boardFromMermaid('sequenceDiagram\n  title a\\b\n  A->>B: hi\n  alt "yes"\n    B->>A: m\n  else "no"\n    B->>A: n\n  end\n', {}).text;
+    assert.ok(q.includes('# a\\b') && q.includes('alt "\\"yes\\""') && q.includes('else "\\"no\\""'), q);
+    const mm = boardToMermaid(loadBoard(q).model).text; assert.ok(mm.includes('alt "yes"') && mm.includes('else "no"'), mm);
+    // anchoring a directive inside a fan-out line keeps the indent of its connectors and a comment written with no space before it
+    const fan = '```board\na: lifeline\nb: lifeline\nc: lifeline\n  a ->> b, c//note\n```\n';
+    assert.equal(edit(fan, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 1 }] }]), '```board\na: lifeline\nb: lifeline\nc: lifeline\nloop\n  a ->> b\nend\n  a ->> c//note\n```\n');
+    assert.equal(edit(fan, [{ op: 'sequence', fragments: [] }]), fan, 'nothing to change, nothing rewritten');
+    // pen paths: a leading or trailing dot is a number; the Excalidraw export reads the path as the canvas does
+    assert.deepEqual(C.penPaths('M.5.5L100.,0 l.5-.5'), [[[0.5, 0.5], [100, 0], [100.5, -0.5]]]);
+    assert.deepEqual(I.penPoints('M.5.5 l10.,5.'), [[0.5, 0.5], [10.5, 5.5]]);
+    const pen = { direction: null, settings: {}, nodes: [], edges: [], drawings: [{ id: 'p1', kind: 'pen', x: 10, y: 20, src: 'M.5.5 l10.,5' }] };
+    const ex = JSON.parse(I.boardToExcalidraw(pen).text).elements.find((x) => x.id === 'p1');
+    assert.deepEqual(ex.points.map((p) => p.map((v) => Math.round(v * 10) / 10)), [[0, 0], [10, 5]], JSON.stringify(ex.points));
+    // an embedded board draws its container shapes first, the sequence frames over them
+    const { boardSvg } = await import('../src/renderer/refs.js');
+    const svg = boardSvg('```board\nu: lifeline\nv: lifeline\ng: group "Group"\nu ->> v "go"\nloop "x"\nv -->> u "back"\nend\n```\n');
+    assert.ok(svg.indexOf('Group') > -1 && svg.indexOf('Group') < svg.indexOf('class="b-seq-frame') || !svg.includes('b-seq-frame'), 'containers are drawn before the sequence frames');
+    ok('board-md v1: follow-ups of #363: draw.io heads, nested empty fragments, fragment label quotes, fan-out anchors, pen paths and embeds');
+  }
   }
 }
 

@@ -70,10 +70,11 @@ export function boardSvg(text, part = '') {
   const acts = bars.map((b) => `<rect class="ref-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('');
   // pen strokes as drawn; a picture is a frame here (an embed has no way to load the note's files by a relative path)
   const draws = model.drawings.map((d) => (d.kind === 'pen' ? drawingSvg(d) : `<rect class="ref-image" x="${d.x}" y="${d.y}" width="${d.w}" height="${d.h}"><title>${esc(d.src)}</title></rect>`)).join('');
-  const shapes = nodes.map((n) => { const lb = labelBox(n); return `<g transform="translate(${n.x},${n.y})"${part === n.id ? ' class="ref-hit"' : ''}>${shapeSvg({ ...n, style: effectiveStyle(model, n) })}<text x="${lb.x + lb.w / 2}" y="${lb.y + (lb.valign === 'top' ? 16 : lb.h / 2 + 5)}" text-anchor="middle" class="ref-board-label">${esc(n.label)}</text></g>`; }).join('');
+  const shapeOf = (n) => { const lb = labelBox(n); return `<g transform="translate(${n.x},${n.y})"${part === n.id ? ' class="ref-hit"' : ''}>${shapeSvg({ ...n, style: effectiveStyle(model, n) })}<text x="${lb.x + lb.w / 2}" y="${lb.y + (lb.valign === 'top' ? 16 : lb.h / 2 + 5)}" text-anchor="middle" class="ref-board-label">${esc(n.label)}</text></g>`; };
+  const boxesUnder = nodes.filter((n) => CONTAINERS.includes(n.shape)).map(shapeOf).join(''), shapes = nodes.filter((n) => !CONTAINERS.includes(n.shape)).map(shapeOf).join(''); // containers first, as the canvas draws them: the sequence frames lie over them
   const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape));
   const lines = edges.filter((e) => by[e.from] && by[e.to]).map((e) => { try { return `<path class="b-edge" d="${edgePath(by[e.from], by[e.to], { ...e, style: effectiveStyle(model, e) }, obstacles).d}"${e.start ? ` marker-start="url(#rm-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#rm-${e.end}-e)"` : ''}/>`; } catch { return ''; } }).join('');
-  return `<svg class="ref-board" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board">${lines && edges.some((e) => e.start || e.end) ? `<defs>${markerDefs('rm')}</defs>` : ''}${sq.under}${lines}${shapes}${acts}${sq.over}${draws}</svg>`;
+  return `<svg class="ref-board" viewBox="${x0} ${y0} ${x1 - x0} ${y1 - y0}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Board">${lines && edges.some((e) => e.start || e.end) ? `<defs>${markerDefs('rm')}</defs>` : ''}${boxesUnder}${sq.under}${lines}${shapes}${acts}${sq.over}${draws}</svg>`;
 }
 
 /**
