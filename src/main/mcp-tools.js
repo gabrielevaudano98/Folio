@@ -13,7 +13,7 @@ import { parseRef, resolveTarget, docKind } from '../renderer/refs-syntax.js';
 import { createPatch, diffWords } from 'diff';
 import { sections, findSection, findBlock, readSection, replaceSection, insertAfter, addComment, suggestEdit } from './page-tools.js';
 import { SLIDE_TOOLS, runSlideTool } from './mcp-slides.js';
-import { BOARD_SHEET_TOOLS, isBoardSheetTool, runBoardSheetTool } from './mcp-board-sheet.js';
+import { BOARD_TOOLS, BOARD_SHEET_TOOLS, isBoardSheetTool, runBoardSheetTool } from './mcp-board-sheet.js';
 import { createHash } from 'node:crypto';
 import pkg from '../../package.json' with { type: 'json' };
 
@@ -145,18 +145,33 @@ export const TOOLS = [
   ...BOARD_SHEET_TOOLS,
 ];
 
+/** Named tool subsets, so an assistant sees fewer tools: `?profile=NAME` on the HTTP URL, `--profile NAME` (or FOLIO_MCP_PROFILE) on the stdio bridge. A profile only narrows what the settings already allow. */
+export const PROFILES = {
+  full: () => true,
+  'read-only': (t) => !t.write,
+  'diagram-author': (t) => BOARD_TOOLS.includes(t) || ['list_notes', 'read_note', 'search_notes', 'get_format_guide', 'create_note', 'resolve_ref', 'list_versions', 'get_version', 'diff_versions', 'checkpoint', 'restore_checkpoint', 'get_open_note'].includes(t.name),
+};
+export const profileFilter = (name) => {
+  if (!name) return PROFILES.full;
+  const f = Object.hasOwn(PROFILES, name) ? PROFILES[name] : null;
+  if (!f) throw new Error(`Unknown MCP profile "${name}". Profiles: ${Object.keys(PROFILES).join(', ')}.`);
+  return f;
+};
+
 const asText = (v) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }] });
 
 /**
  * backend.call(name, args, ctx) -> result value (string | object). Throws on error.
  * backend.capabilities() -> { app: boolean, write: boolean }
  */
-export function buildServer(backend, { clientLabel } = {}) {
+export function buildServer(backend, { clientLabel, profile } = {}) {
+  const inProfile = profileFilter(profile);
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
   const caps = backend.capabilities();
   for (const t of TOOLS) {
     if (t.appOnly && !caps.app) continue;
     if (t.write && !caps.write) continue;
+    if (!inProfile(t)) continue;
     server.registerTool(t.name, { title: t.title, description: t.description, inputSchema: t.input, annotations: t.annotations }, async (args) => {
       try {
         const client = clientLabel?.() || server.server.getClientVersion()?.name || 'AI assistant';

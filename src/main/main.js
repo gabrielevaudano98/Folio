@@ -21,7 +21,7 @@ import { createMatting } from './matting.js';
 import { duplicate } from './duplicate.js';
 import { assertUnlocked, isLockedPage } from './locks.js';
 import { createReminders } from './reminders.js';
-import { buildServer, runTool, TOOLS } from './mcp-tools.js';
+import { buildServer, runTool, TOOLS, profileFilter } from './mcp-tools.js';
 import { startQa, pollQa, stopQa } from './qa.js';
 import { mayUse } from './permissions.js';
 import { assertPublicHost } from './netguard.js';
@@ -989,7 +989,9 @@ function startMcp() {
           if (req.method !== 'POST') return send(405, { error: 'Stateless server: POST only' });
           const body = await readBody(req);
           const label = String(req.headers['x-folio-client'] || '') || null;
-          const server = buildServer(appBackend, { clientLabel: () => label });
+          const profile = url.searchParams.get('profile') || undefined;
+          try { profileFilter(profile); } catch (e) { return send(400, { error: e.message }); }
+          const server = buildServer(appBackend, { clientLabel: () => label, profile });
           const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
           res.on('close', () => { transport.close(); server.close(); });
           await server.connect(transport);
