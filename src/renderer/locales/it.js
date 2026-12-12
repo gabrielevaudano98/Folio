@@ -241,6 +241,8 @@ export default {
   'app.exported-to-out': 'Esportato in {out}.',
   'app.exported-remote-left-out_one': 'Esportato in {out}. Un’immagine o un file multimediale esterno a questo computer è stato escluso; resta solo il suo link.',
   'app.exported-remote-left-out_other': 'Esportato in {out}. {n} immagini o file multimediali esterni a questo computer sono stati esclusi; restano solo i loro link.',
+  'app.exported-remote-left-out-word_one': 'Esportato in {out}. Un’immagine esterna a questo computer è stata esclusa; resta la sua descrizione.',
+  'app.exported-remote-left-out-word_other': 'Esportato in {out}. {n} immagini esterne a questo computer sono state escluse; restano le loro descrizioni.',
   'app.exported-to-out-folio-colour-and-align': 'Esportato in {out}. Colore e allineamento di Folio sono stati rimossi.',
   'app.file-type': 'Tipo di file',
   'app.files-in-your-pages': 'File nelle tue pagine',

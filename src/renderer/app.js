@@ -368,13 +368,26 @@ function exportSrcKind(src) {
   if (/^[a-z][a-z0-9+.-]*:/i.test(s)) return ['outside', s];
   return ['local', s];
 }
+// one pass over a style value: each url(…) whose address is not embedded, local or a #fragment becomes none (no regex backtracking on broken CSS)
+function cssLocalUrls(st) {
+  const low = st.toLowerCase(); let out = '', i = 0;
+  for (;;) {
+    const at = low.indexOf('url', i); if (at < 0) return out + st.slice(i);
+    let j = at + 3; while (j < st.length && /\s/.test(st[j])) j++;
+    if (st[j] !== '(') { out += st.slice(i, j); i = j; continue; }
+    const end = st.indexOf(')', j); if (end < 0) return out + st.slice(i, at) + 'none'; // unclosed: dropped
+    const addr = st.slice(j + 1, end).trim().replace(/^(['"])(.*)\1$/s, '$2');
+    const [kind] = exportSrcKind(addr);
+    out += st.slice(i, at) + (addr.startsWith('#') || kind === 'data' || kind === 'local' ? st.slice(at, end + 1) : 'none'); i = end + 1;
+  }
+}
 async function exportMedia(html, t) {
   const tpl = document.createElement('template'); tpl.innerHTML = html;
   let left = 0;
   const link = (src, label) => { const a = document.createElement('a'); a.href = src; a.className = 'remote-omitted'; a.textContent = label ? `${label} (${src})` : src; return a; };
   for (const img of tpl.content.querySelectorAll('img[srcset]:not([src])')) { const first = img.getAttribute('srcset').trim().split(/\s+/)[0]; if (first) img.setAttribute('src', first.replace(/,$/, '')); } // a picture given only as a candidate list keeps its first candidate, checked below
   for (const el of tpl.content.querySelectorAll('[srcset]')) el.removeAttribute('srcset'); // a candidate list cannot be checked address by address
-  for (const el of tpl.content.querySelectorAll('[style]')) { const st = el.getAttribute('style'); if (/url\s*\(/i.test(st)) el.setAttribute('style', st.replace(/url\s*\(\s*(?!['"]?\s*(?:data:|#))[^)]*\)/gi, 'none')); } // a background in the page's own HTML: only embedded data stays
+  for (const el of tpl.content.querySelectorAll('[style]')) { const st = el.getAttribute('style'); if (/url\s*\(/i.test(st)) el.setAttribute('style', cssLocalUrls(st)); } // a background in the page's own HTML: a web or outside address becomes none
   const jobs = [...tpl.content.querySelectorAll('img')].map(async (img) => {
     if (/^data:/i.test(img.getAttribute('src') || '')) { img.removeAttribute('data-remote-src'); return; } // already embedded by the Read view
     const [kind, src] = exportSrcKind(img.getAttribute('src') || img.dataset.remoteSrc || '');
@@ -394,10 +407,11 @@ async function exportMedia(html, t) {
   await Promise.all(jobs);
   return { html: tpl.innerHTML, left };
 }
-function exportedToast(t, out, left) {
-  const g = remoteGen; // the grant belongs to this folder: a toast still showing after a folder change does nothing
-  toast(left ? tr('app.exported-remote-left-out', { out: base(out), n: left }) : tr('app.exported-to-out', { out: base(out) }),
-    left ? { action: [tr('app.load-remote-images'), () => { if (g === remoteGen) allowRemote(t.path); }] } : {}); // allowing them now lets the next export embed them
+// g is the folder generation taken when the export started: the grant goes only to that note, in that folder, while its tab is open
+function exportedToast(t, out, left, g, word = false) {
+  const live = () => g === remoteGen && S.tabs.includes(t);
+  toast(left ? tr(word ? 'app.exported-remote-left-out-word' : 'app.exported-remote-left-out', { out: base(out), n: left }) : tr('app.exported-to-out', { out: base(out) }),
+    left && live() ? { action: [tr('app.load-remote-images'), () => { if (live()) allowRemote(t.path); }] } : {}); // allowing them now lets the next export embed them
 }
 // a file: address written in a note is shown only when it points inside the open folder, and main checks the real path again
 function fileUrlRel(src) {
@@ -2979,6 +2993,7 @@ async function pastePlain() {
 const dataUrlImage = (url) => new Promise((res) => { const i = new Image(); i.onload = () => res({ width: i.naturalWidth, height: i.naturalHeight }); i.onerror = () => res({ width: 0, height: 0 }); i.src = url; });
 function bytesOf(url) { const m = /^data:([^;,]+)(;base64)?,(.*)$/s.exec(url); if (!m) return null; const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]); const b = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) b[i] = raw.charCodeAt(i); return { data: b, mime: m[1] }; }
 async function exportWord(t, o) {
+  const g = remoteGen;
   const [{ toDocx }, { render: renderMd }] = [await import('./page-docx.js'), { render }];
   const text = exportText(t, o); const props = Object.fromEntries(parseProps(text).props.map((q) => [q.key, q.value]));
   const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-9999px;top:0;width:720px'; host.innerHTML = renderMd(text); document.body.appendChild(host);
@@ -2992,12 +3007,13 @@ async function exportWord(t, o) {
         if (isRemote(src) && !remoteAllowed(t)) { left++; return null; } // not allowed for this note: the document keeps its [alt] text, nothing is fetched
         const url = isRemote(src) ? await remoteImage(src, t) : await folio.dataUrl(src, t.path); const b = url && bytesOf(url);
         if (!b) { if (isRemote(src)) left++; return null; } // allowed but not loaded (or an earlier failure): counted, so the toast offers to try again
-        const type = /svg/.test(b.mime) ? null : b.mime.split('/')[1].replace('jpeg', 'jpg'); if (!/^(png|jpg|gif|bmp)$/.test(type || '')) return rasterUrl(url);
+        const type = /svg/.test(b.mime) ? null : b.mime.split('/')[1].replace('jpeg', 'jpg');
+        if (!/^(png|jpg|gif|bmp)$/.test(type || '')) return rasterUrl(url).catch(() => { left++; if (isRemote(src)) remoteCache.delete(src); return null; }); // unusable bytes: counted, and not kept for the next export
         return { data: b.data, type, ...(await dataUrlImage(url)) };
       },
       async rasterize(el) { const svg = el.querySelector('svg'); if (!svg) return null; const xml = new XMLSerializer().serializeToString(svg); const box = svg.getBoundingClientRect(); return rasterUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml), box.width, box.height); },
     });
-    const out = await folio.exportBinary(t.path, 'docx', bytes); if (out) exportedToast(t, out, left);
+    const out = await folio.exportBinary(t.path, 'docx', bytes); if (out) exportedToast(t, out, left, g, true);
   } finally { host.remove(); }
 }
 async function rasterUrl(url, w, h) {
@@ -3008,6 +3024,7 @@ async function rasterUrl(url, w, h) {
 }
 async function exportAs(kind, o = null) {
   const t = activeTab(); if (!t) return toast(tr('app.open-a-note-to-export-it'));
+  const g = remoteGen; // the folder this export belongs to
   if (!o && curType() === 'md' && (kind === 'pdf' || kind === 'docx')) o = exportPrefs();
   if (SURFACES[curType()]) { try { await loadSurface(curType()); } catch (e) { return toast(e.message, { kind: 'error' }); } } // its editor may still be loading
   if (kind === 'docx') { if (curType() !== 'md') return toast(tr('app.word-export-is-for-pages')); try { return await exportWord(t, o); } catch (e) { return toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); } }
@@ -3032,7 +3049,7 @@ async function exportAs(kind, o = null) {
   const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
   const media = await exportMedia(exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), t);
   const html = exportDocument(stem(t.path), media.html, css + apCss + page, apAttrs);
-  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left); }
+  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left, g); }
   catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
 }
 

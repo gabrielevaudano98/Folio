@@ -34,7 +34,7 @@ console.log('\nexports and web images');
   assert(fs.existsSync(path.join(w.out, 'Trip.pdf')) && fs.existsSync(path.join(w.out, 'Trip.docx')), fs.readdirSync(w.out).join());
   assert(!docxHasPicture(path.join(w.out, 'Trip.docx')), 'Word embedded a picture it was not allowed to fetch');
   assert.match(html, /<a href="\/\/fileserver\/share\/pic.png" class="remote-omitted">share/); assert.match(html, new RegExp(`<a href="${base}/set.png" class="remote-omitted">set`)); console.log('  ✓ a network-share address and a picture given only as a candidate list are left out as links too');
-  assert.deepEqual(said.map((t) => (t.match(/(One|\d+) pictures? or media files? from outside/) || [])[1]), ['3', '3', 'One'], JSON.stringify(said)); console.log('  ✓ each export says how many pictures were left out');
+  assert.deepEqual(said.map((t) => (t.match(/(One|\d+) pictures?(?: or media files?)? from outside/) || [])[1]), ['3', '3', 'One'], JSON.stringify(said)); assert.match(said[2], /its description is kept/); // Word keeps the alt text, not a link console.log('  ✓ each export says how many pictures were left out');
   assert.deepEqual(errs, [], JSON.stringify(errs));
 }
 
@@ -54,7 +54,7 @@ console.log('\nexports and web images');
   assert.match(html, /<img [^>]*src="data:image\/png;base64,/); assert(!new RegExp(`\\ssrcset="[^"]*${base}|\\ssrc="${base}|url\\(${base}`, 'i').test(html), 'a web address is still a source in the HTML'); console.log('  ✓ the exported HTML embeds the allowed pictures and keeps no web address as a source or candidate');
   assert(docxHasPicture(path.join(w.out, 'Trip.docx')), 'Word did not embed the allowed picture'); console.log('  ✓ Word embeds the allowed picture');
   assert.equal(hit('/set.png'), 1, JSON.stringify([...hits])); assert.match(html, /<a href="\/\/fileserver\/share\/pic.png" class="remote-omitted">/); console.log('  ✓ a candidate-list picture is embedded once allowed; a network share is never fetched');
-  assert.deepEqual(said.map((t) => (t.match(/(One|\d+) pictures? or media files? from outside/) || [])[1]), ['One', 'One', undefined], JSON.stringify(said)); // the network share in PDF and HTML; Word drops it as before
+  assert.deepEqual(said.map((t) => (t.match(/(One|\d+) pictures?(?: or media files?)? from outside/) || [])[1]), ['One', 'One', undefined], JSON.stringify(said)); // the network share in PDF and HTML; Word drops it as before
   assert.deepEqual(errs, [], JSON.stringify(errs));
 }
 server.close();
