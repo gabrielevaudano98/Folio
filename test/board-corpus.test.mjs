@@ -43,6 +43,26 @@ assert.deepEqual(damaged.errors.map((e) => e.line), [5, 6, 7], 'damaged.board.md
 assert.ok(damaged.errors.every((e) => e.fix), 'every error carries a fix');
 assert.deepEqual(damaged.warnings.filter((w) => w.kind === 'view').map((w) => w.line), [11], 'the truncated view is a warning with a line number');
 console.log('  ✓ a damaged board reports its errors and keeps every byte');
+// rule 5: any edit that writes closes a truncated view; a notes-only and a status-only edit too
+{
+  const text = fs.readFileSync(new URL('damaged.board.md', dir), 'utf8');
+  const d0 = parseBoardDoc(text);
+  assert.equal(d0.viewTruncated, true, 'damaged.board.md has a truncated view');
+  assert.equal(writeBoardDoc(d0, boardModel(d0)), text, 'untouched, the truncated file is written back byte for byte');
+  const m = boardModel(d0);
+  for (const [what, model] of [['a note', { ...m, notes: [{ on: ['a'], text: 'check this', kind: 'open' }] }], ['a status', { ...m, settings: { ...m.settings, status: 'Draft' } }]]) {
+    const out = writeBoardDoc(d0, model), d1 = parseBoardDoc(out);
+    assert.equal(d1.viewTruncated, false, `${what}-only edit closes the view`);
+    assert.equal(d1.warnings.filter((w) => w.kind === 'view').length, 0, `${what}-only edit leaves no view warning`);
+    if (what === 'a note') {
+      const close = out.indexOf('\n-->'), notes = out.indexOf('## Notes');
+      assert.ok(close > 0 && notes > close, 'the ## Notes heading comes after the closing -->');
+      assert.deepEqual(d1.notes.map((n) => [n.on, n.text, n.kind]), [[['a'], 'check this', 'open']], 'the note reads back');
+    }
+    assert.equal(writeBoardDoc(d1, boardModel(d1)), out, `${what}: the closed result round-trips`);
+  }
+  console.log('  ✓ a notes-only or status-only edit closes a truncated view');
+}
 // rule 2: moving one shape changes one line
 const checkout = fs.readFileSync(new URL('checkout.board.md', dir), 'utf8');
 const cdoc = parseBoardDoc(checkout);
