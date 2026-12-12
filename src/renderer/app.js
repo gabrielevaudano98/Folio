@@ -367,7 +367,7 @@ function resolveImg(src) {
   if (isRemote(src)) return remoteImage(src);
   if (/^file:/i.test(src)) { const rel = fileUrlRel(src); return rel ? folio.absUrl(rel).catch(() => null) : Promise.resolve(null); }
   const t = activeTab(); if (!t) return Promise.resolve(null);
-  let rel; try { rel = decodeURI(src).replace(/^\.\//, ''); } catch { return Promise.resolve(null); } // a malformed %-escape is a missing image, not an exception
+  let rel; try { rel = decodeURIComponent(src).replace(/^\.\//, ''); } catch { return Promise.resolve(null); } // a malformed %-escape is a missing image, not an exception
   const d = dirOf(t.path); return folio.absUrl(normalize(d ? `${d}/${rel}` : rel)).catch(() => null);
 }
 // the person allowed this note's web images (or all of them): forget earlier failures and redraw every view that shows images
