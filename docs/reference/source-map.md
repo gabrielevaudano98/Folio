@@ -230,6 +230,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-sequence.js` | core | Sequence diagram structure on a board: fragments (loop, alt, opt, par, break, critical), activate/deactivate and autonumber lines, their message-number structure and the lines a structure stands for. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
+| `board-layers.js` | core | Board layers: the layer a shape is on (its `layer` data), layers locked or hidden by the view, and the model without hidden layers. |
 | `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |
 | `board-legend.js` | core | The board's legend, derived and never stored: one entry per look (shape kind with fill, stroke and line; connector style), named by a shared tag, else the label or kind. |
 | `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |

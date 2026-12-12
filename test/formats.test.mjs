@@ -1869,6 +1869,59 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(snapToGuides({ x: 100, y: 0, w: 100, h: 40 }, { x: [240] }, 6), { dx: 0, dy: 0, x: null, y: null });
     ok('board guides: one view line that opens unchanged, a guides op that rewrites only it (undo, inline boards, new sections), merged per coordinate; ruler ticks and snapping');
   }
+  {
+    // layers: a shape's `layer` data, a `layer name hidden locked` view line, the layer op, undo, merge, export
+    const { withoutHiddenLayers, isLocked, layerNames, layerOf } = await import('../src/renderer/board-layers.js');
+    const { renderBoardSvg } = await import('../src/renderer/board-render.js');
+    const l0 = '# L\n\n```board\na: rect "A" {layer: drafts}\nb: rect "B"\nc: rect "C" {layer: drafts}\na -> b =e1\nb -> c\n```\n\n<!-- board-view\nlayout dagre 1 LR\nlayer drafts // notes\na @0,0\nb @200,0\nc @400,0\n-->\n';
+    assert.equal(writeBoardDoc(parseBoardDoc(l0), boardModel(parseBoardDoc(l0))), l0, 'opening writes nothing');
+    assert.deepEqual(loadBoard(l0).model.layers, { drafts: { hidden: false, locked: false } });
+    assert.deepEqual(layerNames(loadBoard(l0).model), ['drafts']);
+    // the op rewrites only its line, keeps the note, and undo brings the bytes back
+    const l1 = edit(l0, [{ op: 'layer', name: 'drafts', hidden: true }]);
+    assert.equal(l1, l0.replace('layer drafts // notes', 'layer drafts hidden // notes'));
+    assert.equal(edit(l1, [{ op: 'layer', name: 'drafts', hidden: false }]), l0.replace('layer drafts // notes\n', ''), 'both flags off: no line');
+    assert.equal(edit(l1, [{ op: 'layer', name: 'drafts', locked: true }]), l0.replace('layer drafts // notes', 'layer drafts hidden locked // notes'));
+    const d0 = parseBoardDoc(l0), r0 = applyOps(boardModel(d0), [{ op: 'layer', name: 'drafts', locked: true }]);
+    assert.equal(writeBoardDoc(d0, applyOps(r0.model, r0.inverse).model), l0);
+    assert.deepEqual(r0.model.layers.drafts, { hidden: false, locked: true });
+    // a layer new to the view goes after the layout record; a board with only code gets a view section; inline geometry moves to it
+    const plain = l0.replace('layer drafts // notes\n', '');
+    assert.equal(edit(plain, [{ op: 'layer', name: 'drafts', locked: true }]), l0.replace('layer drafts // notes', 'layer drafts locked'));
+    assert.match(edit('# C\n\n```board\na: rect "A" {layer: x}\n```\n', [{ op: 'layer', name: 'x', hidden: true }]), /<!-- board-view\nlayer x hidden\n-->/);
+    assert.match(edit('# I\n\n```board\na: rect "A" @10,10\n```\n', [{ op: 'layer', name: 'x', hidden: true }]), /```board\na: rect "A"\n```[\s\S]*<!-- board-view\nlayer x hidden\na @10,10\n-->/);
+    // removing a layer takes its shapes off it (one undo step); names are checked
+    const rm = loadBoard(edit(l0, [{ op: 'layer', name: 'drafts', remove: true }]));
+    assert.deepEqual(rm.model.layers, {}); assert.ok(rm.model.nodes.every((n) => layerOf(n) == null));
+    { const rr = applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'drafts', remove: true }]); assert.equal(writeBoardDoc(parseBoardDoc(l0), applyOps(rr.model, rr.inverse).model), l0, 'undo puts the layer and its shapes back'); }
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: '__proto__', hidden: true }]), /name is the layer/);
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'set_data', data: { layer: 'x' } }]), /name the shape/);
+    { const m = loadBoard(l0).model; assert.equal(isLocked({ ...m, layers: { null: { locked: true } } }, m.nodes[1]), false, 'no layer is no layer called null'); }
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'two words', hidden: true }]), /name is the layer/);
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'x', hidden: 'yes' }]), /hidden is true or false/);
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'set_data', id: 'b', data: { layer: 'two words' } }]), /layer name may use/);
+    assert.equal(loadBoard(edit(l0, [{ op: 'set_data', ids: ['a', 'b'], data: { layer: 'x' } }])).model.nodes.filter((n) => layerOf(n) === 'x').length, 2, 'set_data takes ids');
+    // a locked layer locks its shapes like `locked` does; force overrides; a locked shape is still unlocked by its own flag only
+    const lk = loadBoard(l1.replace('hidden', 'locked')).model;
+    assert.equal(isLocked(lk, lk.nodes[0]), true); assert.equal(isLocked(lk, lk.nodes[1]), false);
+    assert.throws(() => applyOps(lk, [{ op: 'move', id: 'a', x: 5, y: 5 }]), /a is locked/);
+    assert.throws(() => applyOps(lk, [{ op: 'remove', id: 'c' }]), /c is locked/);
+    assert.equal(applyOps(lk, [{ op: 'move', id: 'a', x: 5, y: 5 }], { force: true }).model.nodes[0].x, 5);
+    applyOps(lk, [{ op: 'move', id: 'b', x: 5, y: 5 }]);
+    // a hidden layer is not drawn or exported: its shapes, what is in them and the connectors on them; nothing is deleted
+    const hm = loadBoard(l1).model, shown = withoutHiddenLayers(hm);
+    assert.deepEqual(shown.nodes.map((n) => n.id), ['b']); assert.equal(shown.edges.length, 0); assert.equal(hm.nodes.length, 3);
+    { const m0 = loadBoard(l0).model; assert.equal(withoutHiddenLayers(m0), m0, 'nothing hidden: the same model'); }
+    const nest = loadBoard('# N\n\n```board\ng: group "G" {layer: x}\nk: rect "K" in g\n```\n<!-- board-view\nlayer x hidden\n-->\n').model;
+    assert.equal(withoutHiddenLayers(nest).nodes.length, 0, 'a container on a hidden layer takes its children with it');
+    const svg = renderBoardSvg(hm), svg0 = renderBoardSvg(loadBoard(l0).model);
+    assert.ok(!svg.includes('>A<') && svg.includes('>B<') && svg0.includes('>A<'), 'the SVG export leaves a hidden layer out');
+    // a merge keeps a layer changed on one side only, and the file's state when both changed it
+    const mine = edit(l0, [{ op: 'layer', name: 'drafts', hidden: true }]), theirs = edit(l0, [{ op: 'move', id: 'b', x: 210, y: 0 }]);
+    assert.match(mergeBoards(l0, mine, theirs).text, /layer drafts hidden/);
+    { const mc = mergeBoards(l0, mine, edit(l0, [{ op: 'layer', name: 'drafts', locked: true }])); assert.match(mc.text, /layer drafts locked\b(?! hidden)/); assert.equal(mc.conflicts.length, 1, 'a clash is reported'); }
+    ok('board layers: membership in data, hidden and locked in a view line (opens unchanged, rewritten alone, undone, merged), locked layers refuse moves, hidden layers are not drawn or exported');
+  }
   // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
   {
     const { boardIssues, describeBoard } = await import('../src/renderer/board-lint.js');

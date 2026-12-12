@@ -3,10 +3,11 @@
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
 import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
+import { LAYER_NAME, layerOf, isLocked, layerState } from './board-layers.js';
 import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, normGuides } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 /** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
 const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
@@ -51,6 +52,7 @@ export function applyOps(model, ops, opts = {}) {
   let notesBefore, statusBefore; // notes under the board and the board's status, for the inverse
   const touchNotes = () => { if (notesBefore === undefined) notesBefore = clone(model.notes || []); };
   const touchStatus = () => { if (statusBefore === undefined) statusBefore = model.settings?.status ?? null; };
+  let layersBefore; const touchLayers = () => { if (layersBefore === undefined) layersBefore = clone(model.layers || {}); };
   let seqBefore; const touchSeq = () => { if (seqBefore === undefined) seqBefore = clone(model.directives || []); };
   m.directives = m.directives || [];
   const created = [];
@@ -82,6 +84,7 @@ export function applyOps(model, ops, opts = {}) {
     const attrs = (patch, base = {}, what = 'style') => {
       const out = { ...base };
       for (const [k, v] of Object.entries(patch || {})) {
+        if (what === 'data' && k === 'layer' && v != null && v !== '' && v !== false && !(typeof v === 'string' && LAYER_NAME.test(v))) fail('a layer name may use letters, digits, - and _');
         if (!/^[A-Za-z_][\w-]*$/.test(k) || (typeof v === 'string' && BAD_ATTR.test(v))) fail(`${what} "${k}" has a character that is not allowed ({ } ; or a line break)`);
         if (v === null || v === false || v === '') delete out[k]; else out[k] = typeof v === 'number' ? String(v) : v;
       }
@@ -91,7 +94,7 @@ export function applyOps(model, ops, opts = {}) {
     const coord = (v) => (v == null ? v : (typeof v !== 'number' || !Number.isFinite(v) ? fail('x and y are numbers') : clamp(Math.round(v), -LIMITS.coord, LIMITS.coord)));
     const size = (v) => (v == null ? v : (typeof v !== 'number' || !Number.isFinite(v) ? fail('w and h are numbers') : clamp(Math.round(v), LIMITS.minW, LIMITS.maxW)));
     const tagList = (t) => { if (t == null) return t; const l = (Array.isArray(t) ? t : [t]).map((x) => String(x).replace(/^#/, '')); for (const x of l) if (!/^[\w-]+$/.test(x)) fail(`tag "${x}" may use letters, digits, - and _`); return [...new Set(l)]; };
-    const lockedGuard = (n, what) => { if (n.locked && !opts.force) fail(`${n.id} is locked; unlock it first, or pass force: true to ${what} it anyway`); };
+    const lockedGuard = (n, what) => { if (isLocked(m, n) && !opts.force) fail(`${n.id} is locked; unlock it first, or pass force: true to ${what} it anyway`); };
     const port = (p) => { if (p == null) return null; if (!PORTS.includes(p)) fail(`a port is one of ${PORTS.join(', ')}`); return p; };
     const parentOk = (id, parent) => {
       if (parent == null) return null;
@@ -269,7 +272,7 @@ export function applyOps(model, ops, opts = {}) {
       }
       case 'tidy': {
         // snap placed shapes to the grid, and line up the ones that nearly line up (centres within 12 px)
-        const list = (op.id ?? op.ids ? ids(op.id ?? op.ids).map((id) => nodeOf(id)) : m.nodes).filter((n) => !n.locked && !n.auto && n.x != null && n.y != null && !CONTAINERS.includes(n.shape));
+        const list = (op.id ?? op.ids ? ids(op.id ?? op.ids).map((id) => nodeOf(id)) : m.nodes).filter((n) => !isLocked(m, n) && !n.auto && n.x != null && n.y != null && !CONTAINERS.includes(n.shape));
         for (const n of list) touchN(n.id);
         for (const [c, pos] of [[(n) => n.x + n.w / 2, (n, v) => { n.x = gridSnap(v - n.w / 2); }], [(n) => n.y + n.h / 2, (n, v) => { n.y = gridSnap(v - n.h / 2); }]]) {
           const sorted = [...list].sort((a, b) => c(a) - c(b));
@@ -297,7 +300,7 @@ export function applyOps(model, ops, opts = {}) {
         for (const id of list) { const n = nodeOf(id); if (!CONTAINERS.includes(n.shape)) fail(`${id} is a ${n.shape}, not a container`); touchN(n.id); n.collapsed = op.collapsed !== false; }
         break;
       }
-      case 'set_data': { const n = nodeOf(op.id); touchN(n.id); n.data = op.replace ? attrs(op.data, {}, 'data') : attrs(op.data, n.data, 'data'); break; }
+      case 'set_data': if (!ids(op.id ?? op.ids).length) fail('name the shape: id, or ids'); for (const id of ids(op.id ?? op.ids)) { const n = nodeOf(id); touchN(n.id); n.data = op.replace ? attrs(op.data, {}, 'data') : attrs(op.data, n.data, 'data'); } break;
       case 'front': case 'back': {
         const pick = new Set(ids(op.id ?? op.ids).map((id) => nodeOf(id).id));
         for (const id of pick) touchN(id);
@@ -316,6 +319,18 @@ export function applyOps(model, ops, opts = {}) {
         m.guides = normGuides({ x: op.x ?? m.guides?.x ?? [], y: op.y ?? m.guides?.y ?? [] });
         break;
       }
+      // a layer's state, by name: hidden and locked are set as given; neither set removes its line; `remove: true` also takes its shapes off it
+      case 'layer': {
+        if (typeof op.name !== 'string' || !LAYER_NAME.test(op.name)) fail('name is the layer, letters, digits, - and _');
+        for (const k of ['hidden', 'locked']) if (op[k] != null && typeof op[k] !== 'boolean') fail(`${k} is true or false`);
+        touchLayers(); m.layers = m.layers || {};
+        const cur = layerState(m, op.name) || { hidden: false, locked: false }, next = { hidden: op.hidden ?? cur.hidden, locked: op.locked ?? cur.locked };
+        if (op.remove) { delete m.layers[op.name]; for (const n of m.nodes) if (layerOf(n) === op.name) { touchN(n.id); const d = { ...n.data }; delete d.layer; n.data = d; } }
+        else if (op.hidden == null && op.locked == null) m.layers[op.name] = cur;
+        else if (!next.hidden && !next.locked) delete m.layers[op.name];
+        else m.layers[op.name] = next;
+        break;
+      }
       case 'layout': {
         const dir = op.dir || m.settings?.direction || 'LR';
         if (!['LR', 'RL', 'TB', 'BT'].includes(dir)) fail('dir is LR, RL, TB or BT');
@@ -323,7 +338,7 @@ export function applyOps(model, ops, opts = {}) {
         if (!ENGINES[engine]) fail(`Unknown layout "${engine}"; use ${Object.keys(ENGINES).join(', ')}`, nearest(String(engine), Object.keys(ENGINES)));
         if (ENGINES[engine].ready && !ENGINES[engine].ready()) fail(`The ${engine} layout is not loaded yet; try again`);
         const all = op.scope !== 'auto';
-        const pinnedLocked = m.nodes.filter((n) => n.locked && !opts.force);
+        const pinnedLocked = m.nodes.filter((n) => isLocked(m, n) && !opts.force);
         for (const n of m.nodes) touchN(n.id);
         const keep = new Map(pinnedLocked.map((n) => [n.id, [n.x, n.y, n.auto, n.w, n.h]]));
         const wasAuto = new Set(m.nodes.filter((n) => n.auto || n.x == null).map((n) => n.id));
@@ -463,6 +478,7 @@ export function applyOps(model, ops, opts = {}) {
         m.edges = m.edges.filter((e) => !(op.edges || []).some((s) => s.key === e.key));
         for (const s of [...(op.edges || [])].filter((s) => s.before).sort((a, b) => a.index - b.index)) m.edges.splice(Math.min(s.index, m.edges.length), 0, clone(s.before));
         if ('layout' in op) m.layout = clone(op.layout);
+        if ('layers' in op) { touchLayers(); m.layers = clone(op.layers); }
         if ('guides' in op) { if (guidesBefore === undefined) guidesBefore = clone(model.guides || null); m.guides = clone(op.guides); }
         if (op.zTouched) m.zTouched = [...op.zTouched];
         break;
@@ -472,8 +488,8 @@ export function applyOps(model, ops, opts = {}) {
     if (m.directives.length && m.edges.length < edgesBefore.length) { const re = reanchor(m.directives, edgesBefore, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   });
   { const re = reanchor(m.directives, model.edges, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
-  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}) }];
-  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined } };
+  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}), ...(layersBefore !== undefined ? { layers: layersBefore } : {}) }];
+  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined, layers: layersBefore !== undefined } };
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
 const gridSnap = (v) => Math.round(v / 10) * 10; // the canvas grid
@@ -499,6 +515,7 @@ export function summarize(before, after) {
   if ((before.settings?.status ?? null) !== (after.settings?.status ?? null)) s.boardStatus = [after.settings?.status ?? 'none'];
   if (J((before.directives || []).map((d) => [seqText(d), d.after])) !== J((after.directives || []).map((d) => [seqText(d), d.after]))) s.sequence = ['sequence structure changed'];
   if (J(before.guides) !== J(after.guides)) s.guides = [`x ${(after.guides?.x || []).join(' ') || '-'}; y ${(after.guides?.y || []).join(' ') || '-'}`];
+  if (J(before.layers || {}) !== J(after.layers || {})) s.layers = Object.keys({ ...before.layers, ...after.layers }).filter((k) => J(before.layers?.[k]) !== J(after.layers?.[k])).map((k) => `${k}: ${after.layers?.[k] ? [after.layers[k].hidden && 'hidden', after.layers[k].locked && 'locked'].filter(Boolean).join(', ') || 'shown' : 'removed'}`);
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }
 
@@ -530,9 +547,10 @@ export function restoreOp(before, after) {
   const notes = noteSig(before.notes) !== noteSig(after.notes) ? { notes: clone(before.notes || []) } : {};
   const status = (before.settings?.status ?? null) !== (after.settings?.status ?? null) ? { status: before.settings?.status ?? null } : {};
   const guides = J(before.guides || null) !== J(after.guides || null) ? { guides: clone(before.guides || null) } : {};
+  const layers = J(before.layers || {}) !== J(after.layers || {}) ? { layers: clone(before.layers || {}) } : {};
   const dsig = (l) => J((l || []).map((d) => [seqText(d), d.after]));
   const directives = dsig(before.directives) !== dsig(after.directives) ? { directives: clone(before.directives || []) } : {};
-  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status, ...guides, ...directives };
+  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status, ...guides, ...layers, ...directives };
 }
 
 const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];
