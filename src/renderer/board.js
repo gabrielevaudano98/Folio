@@ -4,7 +4,7 @@
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
-import { splitPages, joinPages, addPage } from './board-pages.js';
+import { splitPages, joinPages, addPage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -141,7 +141,7 @@ export function mountBoard(host, ctx) {
   }
 
   let text = '', doc = parseBoardDoc(''), model = emptyModel();
-  let pages = [{ name: null, text: '' }], pageIdx = 0; // the file's pages; `text` is the one shown (board-pages.js)
+  let pages = [{ name: null, text: '' }], pageIdx = 0, fileReadOnly = false; // the file's pages; `text` is the one shown (board-pages.js)
   let ghosts = { nodes: [], edges: [] }; // elements whose line does not parse right now: drawn faded, never written
   let sel = new Set(); // node ids and 'e:<key>'
   let view = { x: 40, y: 40, k: 1 }, fitted = false;
@@ -165,6 +165,7 @@ export function mountBoard(host, ctx) {
   function load(t, { keepGhosts = true } = {}) {
     const prev = keepGhosts ? { nodes: [...model.nodes, ...ghosts.nodes], edges: [...model.edges, ...ghosts.edges] } : null;
     text = t; doc = parseBoardDoc(t); model = boardModel(doc);
+    if (fileReadOnly) doc.readOnly = true; // the file's version is in its first page's front matter
     placeAuto();
     ghosts = { nodes: [], edges: [] };
     if (prev && doc.errors.some((e) => !e.soft)) {
@@ -210,7 +211,8 @@ export function mountBoard(host, ctx) {
   function newPage() {
     if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); return; }
     flushPending(); emit();
-    const next = addPage(joinPages(pages));
+    let next;
+    try { next = addPage(joinPages(pages)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
     pages = splitPages(next); ctx.onChange(next, tabKey);
     gotoPage(pages.length - 1);
   }
@@ -1241,11 +1243,11 @@ export function mountBoard(host, ctx) {
   // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
   // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
   function layoutElk(dir) {
-    const key = ctx.docKey?.(), docText = () => ctx.docText?.() ?? text, before = docText();
+    const key = ctx.docKey?.(), page = pageIdx, docText = () => ctx.docText?.() ?? text, before = docText();
     const go = () => {
       if (drag) { setTimeout(go, 100); return; }
       if (ctx.docKey?.() === key) flushPending();
-      if (ctx.docKey?.() !== key || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
+      if (ctx.docKey?.() !== key || pageIdx !== page || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
       layoutAll(dir, 'elk');
     };
     loadEngine('elk').then(go, (e) => ctx.toast(e.message, { kind: 'error' }));
@@ -1624,9 +1626,11 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       if (key && key !== tabKey) { if (tabKey) flushPending(); tabKey = key; } // what the board shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
       // the file's pages: the one shown is the board (another board's file opens on its first page)
-      if (moved) pageIdx = 0;
+      const shown = moved ? null : pages[pageIdx]?.name ?? null, was = pageIdx;
       pages = splitPages(whole);
-      if (pageIdx >= pages.length) { pageIdx = pages.length - 1; undo.length = 0; redo.length = 0; } // the page shown was removed from outside
+      pageIdx = moved ? 0 : pageIndex(pages, shown, pageIdx); // the same page by name, even when pages moved or one was added
+      if (!moved && (pageIdx !== was || pages[pageIdx].name !== shown)) { undo.length = 0; redo.length = 0; } // another page than before: its history is not this one's
+      fileReadOnly = parseBoardDoc(pages[0].text).readOnly;
       const t = pages[pageIdx].text; renderPages();
       if (moved) { autoPos.clear(); changesBase = null; changesBar.hidden = true; activeView = null; } // changes and the view shown were another board's
       if (moved) cancelInk(); // a stroke or an erase begun on another board never lands here (A→B→A included); a reload of the same board does not stop it
@@ -1651,7 +1655,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     flush: flushPending,
     gotoNode(id) { if (model?.nodes.some((n) => n.id === id)) { sel = new Set([id]); render(); } },
     /** the code view's cursor moved to a line: select the shape or connector written there (code or view line) */
-    selectAtLine(line) {
+    selectAtLine(fileLine) {
+      const line = fileLine - pageLineOffset(pages, pageIdx); // the code view counts lines of the whole file
       const hit = (r) => r && line >= r[0] && line <= r[1];
       const n = model.nodes.find((x) => hit(x.src?.code) || hit(x.src?.view));
       const e = n ? null : model.edges.find((x) => hit(x.src?.code) || hit(x.src?.view));

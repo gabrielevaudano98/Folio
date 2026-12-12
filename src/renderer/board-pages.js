@@ -23,7 +23,7 @@ export function splitPages(text) {
     else {
       const m = FENCE.exec(t);
       if (m) fence = m[1];
-      else if (/^\s*<!--/.test(t) && !/--!?>/.test(t.slice(t.indexOf('<!--') + 4))) comment = true;
+      else if (t.includes('<!--') && !/--!?>/.test(t.slice(t.indexOf('<!--') + 4))) comment = true;
       else head = PAGE_HEAD.exec(t);
     }
     if (head) pages.push({ name: head[1], text: line });
@@ -37,10 +37,22 @@ export const joinPages = (pages) => pages.map((p) => (typeof p === 'string' ? p 
 /** the file with a new empty page at the end, named `Page N` (the first number no page has) unless a name is given */
 export function addPage(text, name) {
   const src = String(text ?? ''), pages = splitPages(src), used = new Set(pages.map((p) => p.name));
-  let n = pages.length + 1, title = String(name ?? '').replace(/\s+/g, ' ').trim();
+  let n = 2, title = String(name ?? '').replace(/\s+/g, ' ').trim();
   if (!title) { while (used.has(`Page ${n}`)) n++; title = `Page ${n}`; }
   else if (used.has(title)) throw new Error(`There is already a page called “${title}”`);
   const eol = /\r\n/.test(src) ? '\r\n' : '\n';
   const gap = !src ? '' : src.endsWith('\n') ? (src.endsWith('\n\n') ? '' : eol) : eol + eol;
-  return `${src}${gap}## Page: ${title}${eol}${eol}\`\`\`board${eol}\`\`\`${eol}`;
+  const out = `${src}${gap}## Page: ${title}${eol}${eol}\`\`\`board${eol}\`\`\`${eol}`;
+  // a file that ends inside a code fence or a comment would swallow the heading
+  if (splitPages(out).length !== pages.length + 1) throw new Error('The file ends inside a code block or a comment, so a page cannot be added after it');
+  return out;
 }
+
+/** the index of the page called `name` (null: the first page), else `fallback` kept inside the pages */
+export function pageIndex(pages, name, fallback = 0) {
+  const i = pages.findIndex((p) => p.name === name);
+  return i >= 0 ? i : Math.max(0, Math.min(fallback, pages.length - 1));
+}
+
+/** the number of lines before page `i` (a line number in the file is that plus one in the page) */
+export const pageLineOffset = (pages, i) => pages.slice(0, i).reduce((n, p) => n + (p.text.match(/\n/g) || []).length, 0);
