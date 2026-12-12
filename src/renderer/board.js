@@ -18,6 +18,7 @@ import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutlin
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 import { boardLegend } from './board-legend.js';
 import { boardSteps, viewShowing } from './board-present.js';
+import { framesToPptx } from './board-pptx.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
@@ -1398,7 +1399,7 @@ export function mountBoard(host, ctx) {
   ]);
   host.querySelector('[data-b="export"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
     { label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }, '-',
-    { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
+    { label: tr('board.export-pptx'), run: exportPptx }, { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
     { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') }, { label: tr('board.copy-as', { format: 'Structurizr DSL' }), run: () => copyAs((m) => boardToStructurizr(m, { title: doc.title, views: doc.settings.views }), 'Structurizr DSL') }, { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') }, '-',
     { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
     { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
@@ -1659,24 +1660,42 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   // PNG's text chunk) carries the board source: dropped back on a board, it gives the board again
   const hasContent = () => model.nodes.length > 0 || model.drawings.length > 0;
   // a standalone image cannot load the note's pictures by a relative path: they are embedded as data URLs
-  async function exportSvg(theme) {
-    if (!hasContent()) return null;
+  async function exportSvg(theme, extra = {}) {
+    const mdl = extra.model || model;
+    if (!mdl.nodes.length && !mdl.drawings.length) return null;
     const sketch = sketchOn, images = new Map();
-    const srcs = [...model.drawings.filter((d) => d.kind === 'image').map((d) => d.src), ...model.nodes.map(customSvgSrc).filter(Boolean)];
+    const srcs = [...mdl.drawings.filter((d) => d.kind === 'image').map((d) => d.src), ...mdl.nodes.map(customSvgSrc).filter(Boolean)];
     for (const src of srcs) if (!images.has(src)) { const u = await Promise.resolve(ctx.dataUrl?.(src)).catch(() => null); if (u) images.set(src, u); }
-    return renderBoardSvg(model, { sketch, images, theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
+    return renderBoardSvg(mdl, { ...extra, sketch, images, theme: theme || 'light', source: extra.region ? undefined : text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
   }
-  async function pngBytes() {
-    const out = await exportSvg();
-    if (!out) return null;
-    const w = Number(out.match(/width="(\d+)"/)[1]), h = Number(out.match(/height="(\d+)"/)[1]);
+  // an SVG drawn to a PNG at 2x; `text` goes into the PNG's text chunk (the board source), none for a slide
+  async function svgToPng(out, text) {
+    const w = Number(out.match(/width="([\d.]+)"/)[1]), h = Number(out.match(/height="([\d.]+)"/)[1]);
     const img = new Image();
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(out);
     await img.decode();
-    const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2;
+    const c = document.createElement('canvas'); c.width = Math.ceil(w * 2); c.height = Math.ceil(h * 2);
     const g = c.getContext('2d'); g.scale(2, 2); g.drawImage(img, 0, 0);
-    const blob = await new Promise((res) => c.toBlob(res, 'image/png'));
-    return pngWithText(new Uint8Array(await blob.arrayBuffer()), PNG_KEY, text);
+    const bytes = new Uint8Array(await (await new Promise((res) => c.toBlob(res, 'image/png'))).arrayBuffer());
+    return text == null ? bytes : pngWithText(bytes, PNG_KEY, text);
+  }
+  async function pngBytes() {
+    const out = await exportSvg();
+    return out ? svgToPng(out, text) : null;
+  }
+  // one slide per frame of the walkthrough, captured now: the note and the model may change during the awaits
+  async function exportPptx() {
+    const steps = stepsNow();
+    if (!steps.length) return ctx.toast(tr('board.no-frames-to-export'));
+    try {
+      const m0 = model, title = doc.title; // what the board is now: the awaits below may let it change
+      const bytes = await framesToPptx(steps, async (st) => {
+        const out = await exportSvg(undefined, { model: m0, region: { x: st.x, y: st.y, w: st.w, h: st.h } });
+        return out ? svgToPng(out) : null;
+      }, { title });
+      const r = await ctx.saveBinary('pptx', bytes);
+      if (r) ctx.toast(tr('board.board-exported-as-pptx'));
+    } catch (e) { ctx.toast(tr('board.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
   async function exportImage(kind) {
     if (!hasContent()) return ctx.toast(tr('board.the-board-is-empty'));
