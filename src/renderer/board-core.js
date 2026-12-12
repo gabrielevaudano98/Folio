@@ -44,12 +44,18 @@ export const LIBRARY = [
   ]],
   ['Containers', [['group', 'Group'], ['swimlane', 'Swimlane'], ['frame', 'Frame']]],
 ];
-export const SHAPES = [...new Set(LIBRARY.flatMap(([, l]) => l.map(([s]) => s)))];
+/** a custom shape: kind `custom` with the data key `svg` naming a picture in the folder (not in the library; written by hand, by an assistant or by an op) */
+export const CUSTOM_SHAPE = 'custom';
+export const SHAPES = [...new Set([...LIBRARY.flatMap(([, l]) => l.map(([s]) => s)), CUSTOM_SHAPE])];
+/** a picture inside the folder, by a relative path (no address, no leading `/`, no `..`); drawings and custom shapes share it */
+export const IMAGE_SRC_RE = /^(?![a-z][\w+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
+/** the SVG a custom shape draws, or null when its data names none that is allowed */
+export const customSvgSrc = (n) => { const v = n.shape === CUSTOM_SHAPE ? n.data?.svg : null; return typeof v === 'string' && IMAGE_SRC_RE.test(v) && /\.svg$/i.test(v) ? v : null; };
 const SIZE = {
   rect: [120, 60], rounded: [120, 60], ellipse: [120, 70], circle: [64, 64], diamond: [120, 80], triangle: [90, 80], hexagon: [120, 70],
   parallelogram: [130, 60], trapezoid: [130, 60], star: [80, 80], cloud: [150, 90], cylinder: [90, 100], document: [120, 80], note: [150, 110],
   callout: [150, 90], step: [120, 50], cube: [120, 90], cross: [70, 70], text: [120, 40], terminator: [130, 50], predefined: [140, 60],
-  manual: [130, 60], delay: [110, 60], connector: [40, 40], offpage: [70, 70], class: [190, 0], interface: [190, 0], actor: [40, 80],
+  custom: [100, 100], manual: [130, 60], delay: [110, 60], connector: [40, 40], offpage: [70, 70], class: [190, 0], interface: [190, 0], actor: [40, 80],
   usecase: [150, 70], package: [180, 120], component: [150, 70], lifeline: [130, 320], state: [130, 56], initial: [26, 26], final: [30, 30],
   activity: [140, 56], fork: [140, 8], frame: [300, 200], table: [210, 0], server: [70, 96], queue: [140, 54], browser: [180, 120],
   mobile: [74, 130], group: [340, 230], swimlane: [520, 200], task: [120, 70], 'event-start': [40, 40], 'event-intermediate': [40, 40],
@@ -585,6 +591,11 @@ export function shapeSvg(n, cls = 'b-shape') {
   const p = (d) => `<path ${a} d="${d}"/>`;
   const line = (d) => `<path class="b-line" d="${d}"/>`;
   switch (n.shape) {
+    case CUSTOM_SHAPE: { // the picture fills the box; until it loads (or with no valid svg) a dashed frame stands in; an invisible rect keeps the whole box clickable
+      const src = customSvgSrc(n);
+      const hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`;
+      return src && n.href !== '' ? `${hit}<image class="b-image" href="${String(n.href ?? src).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>` : `<rect class="b-image-wait" width="${w}" height="${h}"/>`;
+    }
     case 'rect': case 'predefined': case 'class': case 'interface': case 'table': case 'lifeline': {
       if (n.shape === 'predefined') return r(0, 0, w, h) + line(`M12,0 V${h} M${w - 12},0 V${h}`);
       if (n.shape === 'lifeline') return r(0, 0, w, 44, 4) + `<path class="b-line b-dash" d="M${w / 2},44 V${h}"/>`;

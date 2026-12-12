@@ -3,7 +3,7 @@
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
 import { reanchor } from './board-sequence.js';
-import { CONTAINERS, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox } from './board-core.js';
+import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox } from './board-core.js';
 import { statusOf } from './board-doc.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -221,7 +221,7 @@ export function renderBoardSvg(model, opts = {}) {
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }
   const title = opts.title ?? model.title ?? '';
   const desc = opts.description || describeForReaders({ nodes, edges });
-  const drawNode = (n) => { const s = effectiveStyle(m, n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}</g>`; };
+  const drawNode = (n) => { const s = effectiveStyle(m, n); const cs = customSvgSrc(n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(cs ? { ...n, href: opts.images?.get(cs) ?? cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}</g>`; };
   const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape)); // connectors are routed around the shapes
   const drawEdge = (e) => {
     const a = by.get(e.from), c = by.get(e.to); if (!a || !c) return '';

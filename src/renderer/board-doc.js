@@ -21,7 +21,7 @@
 //
 // Inline boards (positions and styles on the code lines, `@x,y WxH {fill: …}`) are read and written as they are; the
 // split form above is written only when a board has a view section, or has no positions at all.
-import { SHAPES, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from './board-core.js';
+import { SHAPES, IMAGE_SRC_RE, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from './board-core.js';
 import { parseSeqLine, seqText, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 export const FORMAT_VERSION = 1;
@@ -225,7 +225,7 @@ function parseCodeLine(raw) {
 
 // drawings live only in the view: `image id @x,y WxH "path" locked` and `pen id @x,y "path data" {stroke; width} locked`
 export const PEN_PATH_RE = /^[Mm][\d\s,.\-MmLl]*$/; // moves and straight segments, numbers only
-export const IMAGE_SRC_RE = /^(?![a-z][\w+.-]*:)(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i; // a relative path inside the folder
+export { IMAGE_SRC_RE }; // a relative path inside the folder (defined with the shapes that share it)
 function parseDrawing(raw, m) {
   const lx = lex(raw, m[0].length);
   if (lx.error) return { type: 'unknown', msg: lx.error.msg, fix: lx.error.fix };

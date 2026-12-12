@@ -3,7 +3,7 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -264,7 +264,8 @@ export function mountBoard(host, ctx) {
   function nodeMarkup(n) {
     const s = styleOf(n);
     const cls = ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', sel.has(n.id) ? 'selected' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : '', n.ghost ? 'b-ghost' : '', found.includes(n.id) ? 'b-found' : '', n.locked ? 'b-locked' : ''].filter(Boolean).join(' ');
-    let inner = shapeSvg({ ...n, style: s });
+    const cs = customSvgSrc(n);
+    let inner = shapeSvg({ ...n, style: s, href: cs ? imageUrl(cs) : undefined });
     const fs = Number(s.size) || (n.shape === 'text' ? 15 : 13);
     const font = `${s.bold || ['class', 'interface', 'table'].includes(n.shape) ? 600 : 400} ${fs}px -apple-system, "Segoe UI", system-ui, sans-serif`;
     if (['class', 'interface', 'table'].includes(n.shape)) {
@@ -1533,7 +1534,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   async function exportSvg(theme) {
     if (!hasContent()) return null;
     const images = new Map();
-    for (const d of model.drawings) if (d.kind === 'image' && !images.has(d.src)) { const u = await Promise.resolve(ctx.dataUrl?.(d.src)).catch(() => null); if (u) images.set(d.src, u); }
+    const srcs = [...model.drawings.filter((d) => d.kind === 'image').map((d) => d.src), ...model.nodes.map(customSvgSrc).filter(Boolean)];
+    for (const src of srcs) if (!images.has(src)) { const u = await Promise.resolve(ctx.dataUrl?.(src)).catch(() => null); if (u) images.set(src, u); }
     return renderBoardSvg(model, { images, theme: theme || 'light', source: text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
   }
   async function pngBytes() {
