@@ -417,7 +417,7 @@ export function mountBoard(host, ctx) {
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + sq.under;
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('') + sq.over;
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
-    drawG.innerHTML = (shown === model ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
+    drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
     applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend();
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
@@ -597,7 +597,7 @@ export function mountBoard(host, ctx) {
     view = { k, x: (r.width - (maxX - minX) * k) / 2 - minX * k, y: (r.height - (maxY - minY) * k) / 2 - minY * k };
     applyView(); drawOverlay();
   }
-  const fit = () => fitTo(model.nodes);
+  const fit = () => fitTo(model.nodes.filter((n) => !viewHidden.has(n.id))); // not what a view or a hidden layer leaves out
   function zoomAt(k, cx, cy) {
     k = Math.max(0.1, Math.min(4, k));
     view.x = cx - (cx - view.x) * (k / view.k); view.y = cy - (cy - view.y) * (k / view.k); view.k = k;

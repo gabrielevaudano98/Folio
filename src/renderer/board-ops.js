@@ -3,7 +3,7 @@
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
 import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
-import { LAYER_NAME, layerOf, isLocked } from './board-layers.js';
+import { LAYER_NAME, layerOf, isLocked, layerState } from './board-layers.js';
 import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, normGuides } from './board-doc.js';
 
@@ -300,7 +300,7 @@ export function applyOps(model, ops, opts = {}) {
         for (const id of list) { const n = nodeOf(id); if (!CONTAINERS.includes(n.shape)) fail(`${id} is a ${n.shape}, not a container`); touchN(n.id); n.collapsed = op.collapsed !== false; }
         break;
       }
-      case 'set_data': for (const id of ids(op.id ?? op.ids)) { const n = nodeOf(id); touchN(n.id); n.data = op.replace ? attrs(op.data, {}, 'data') : attrs(op.data, n.data, 'data'); } break;
+      case 'set_data': if (!ids(op.id ?? op.ids).length) fail('name the shape: id, or ids'); for (const id of ids(op.id ?? op.ids)) { const n = nodeOf(id); touchN(n.id); n.data = op.replace ? attrs(op.data, {}, 'data') : attrs(op.data, n.data, 'data'); } break;
       case 'front': case 'back': {
         const pick = new Set(ids(op.id ?? op.ids).map((id) => nodeOf(id).id));
         for (const id of pick) touchN(id);
@@ -324,7 +324,7 @@ export function applyOps(model, ops, opts = {}) {
         if (typeof op.name !== 'string' || !LAYER_NAME.test(op.name)) fail('name is the layer, letters, digits, - and _');
         for (const k of ['hidden', 'locked']) if (op[k] != null && typeof op[k] !== 'boolean') fail(`${k} is true or false`);
         touchLayers(); m.layers = m.layers || {};
-        const cur = m.layers[op.name] || { hidden: false, locked: false }, next = { hidden: op.hidden ?? cur.hidden, locked: op.locked ?? cur.locked };
+        const cur = layerState(m, op.name) || { hidden: false, locked: false }, next = { hidden: op.hidden ?? cur.hidden, locked: op.locked ?? cur.locked };
         if (op.remove) { delete m.layers[op.name]; for (const n of m.nodes) if (layerOf(n) === op.name) { touchN(n.id); const d = { ...n.data }; delete d.layer; n.data = d; } }
         else if (op.hidden == null && op.locked == null) m.layers[op.name] = cur;
         else if (!next.hidden && !next.locked) delete m.layers[op.name];

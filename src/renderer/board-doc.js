@@ -1072,7 +1072,8 @@ export function mergeBoards(base, mine, theirs) {
   // layers, per name: a layer changed here and not on disk takes the local state; changed on both, the file's stays
   for (const name of new Set([...Object.keys(B.model.layers || {}), ...Object.keys(M.model.layers || {})])) {
     const b = B.model.layers?.[name], m = M.model.layers?.[name], t = out.layers?.[name];
-    if (eq(m, b) || !eq(t, b)) continue;
+    if (eq(m, b) || eq(m, t)) continue;
+    if (!eq(t, b)) { conflicts.push({ id: name, field: 'layer', mine: m, theirs: t }); continue; }
     out.layers = { ...out.layers }; if (m) out.layers[name] = clone(m); else delete out.layers[name]; applied++;
   }
   return { text: writeBoardDoc(Th.doc, out), conflicts, applied };

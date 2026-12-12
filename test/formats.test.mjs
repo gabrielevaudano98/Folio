@@ -1893,6 +1893,10 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     // removing a layer takes its shapes off it (one undo step); names are checked
     const rm = loadBoard(edit(l0, [{ op: 'layer', name: 'drafts', remove: true }]));
     assert.deepEqual(rm.model.layers, {}); assert.ok(rm.model.nodes.every((n) => layerOf(n) == null));
+    { const rr = applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'drafts', remove: true }]); assert.equal(writeBoardDoc(parseBoardDoc(l0), applyOps(rr.model, rr.inverse).model), l0, 'undo puts the layer and its shapes back'); }
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: '__proto__', hidden: true }]), /name is the layer/);
+    assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'set_data', data: { layer: 'x' } }]), /name the shape/);
+    { const m = loadBoard(l0).model; assert.equal(isLocked({ ...m, layers: { null: { locked: true } } }, m.nodes[1]), false, 'no layer is no layer called null'); }
     assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'two words', hidden: true }]), /name is the layer/);
     assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'x', hidden: 'yes' }]), /hidden is true or false/);
     assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'set_data', id: 'b', data: { layer: 'two words' } }]), /layer name may use/);
@@ -1915,7 +1919,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     // a merge keeps a layer changed on one side only, and the file's state when both changed it
     const mine = edit(l0, [{ op: 'layer', name: 'drafts', hidden: true }]), theirs = edit(l0, [{ op: 'move', id: 'b', x: 210, y: 0 }]);
     assert.match(mergeBoards(l0, mine, theirs).text, /layer drafts hidden/);
-    assert.match(mergeBoards(l0, mine, edit(l0, [{ op: 'layer', name: 'drafts', locked: true }])).text, /layer drafts locked\b(?! hidden)/);
+    { const mc = mergeBoards(l0, mine, edit(l0, [{ op: 'layer', name: 'drafts', locked: true }])); assert.match(mc.text, /layer drafts locked\b(?! hidden)/); assert.equal(mc.conflicts.length, 1, 'a clash is reported'); }
     ok('board layers: membership in data, hidden and locked in a view line (opens unchanged, rewritten alone, undone, merged), locked layers refuse moves, hidden layers are not drawn or exported');
   }
   // third review round: writer, merge, cycles, style whitelist, Mermaid, SVG source
