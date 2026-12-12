@@ -232,7 +232,8 @@ function parseDrawioModel(gm, report) {
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
     if (er) Object.assign(out, er);
-    else if (op === '--' || op === '..') { out.start = null; out.end = null; }
+    // every other connector names both heads as drawn, so a head changed in draw.io (a custom end swapped back to a classic arrow) replaces the board's on a re-import
+    else if (!/^diamond/.test(startA)) { const head = (h, side) => (h === 'none' ? null : headInDrawio(h, st[side + 'Fill'])); const sw = out.from !== from; out.start = sw ? null : head(startA, 'start'); out.end = head(sw ? startA : endA, sw ? 'start' : 'end'); }
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;

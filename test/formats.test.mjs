@@ -2442,6 +2442,18 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual([de3.start, de3.end], [null, 'zeroMany'], 'a head removed in draw.io is cleared, not kept');
       const de4 = (await readDrawio(dx.replace('startArrow=ERmandOne', 'startArrow=none').replace('endArrow=ERzeroToMany', 'endArrow=none'))).edges[0];
       assert.deepEqual([de4.op, de4.start, de4.end], ['--', null, null], 'a line with no heads clears both ends');
+      // #363: a plain arrow whose custom end was swapped back to a classic arrow in draw.io loses the custom end on re-import
+      {
+        const psrc = '```board\na: rect\nb: rect\na -> b {end: open} =e1\n```\n';
+        const ptxt = edit(psrc, [{ op: 'layout' }]), pm0 = loadBoard(ptxt).model, pdx = boardToDrawio(pm0).text;
+        assert.match(pdx, /endArrow=open/);
+        const { mergeOpsFromMermaid: pmo } = await import('../src/renderer/board-mermaid.js');
+        assert.deepEqual(pmo(pm0, await readDrawio(pdx)), [], 'an unchanged re-import changes nothing');
+        const pops = pmo(pm0, await readDrawio(pdx.replace('endArrow=open', 'endArrow=classic')));
+        assert.equal(pops.length, 1, JSON.stringify(pops));
+        assert.equal(applyOps(pm0, pops).model.edges[0].end, 'arrow');
+        assert.doesNotMatch(writeBoardDoc(parseBoardDoc(ptxt), applyOps(pm0, pops).model), /\{end/, 'the default arrow is written as no custom end');
+      }
       const rv = applyOps(loadBoard(csrc).model, [{ op: 'update_connector', from: 'c', to: 'o', start: 'many', reverse: true }]).model.edges[0];
       assert.deepEqual([rv.from, rv.start, rv.end], ['o', 'many', 'onlyOne'], 'explicit ends are given as the connector ends up, after a reverse');
       const { boardToExcalidraw } = await import('../src/renderer/board-interop.js');
