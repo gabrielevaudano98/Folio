@@ -424,7 +424,7 @@ export function mountBoard(host, ctx) {
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('') + sq.over;
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
-    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); drawRanking(drawn);
+    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); drawRanking(drawn); if (presenting != null) showStep(presenting, false);
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
     if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
@@ -486,16 +486,16 @@ export function mountBoard(host, ctx) {
   rankingEl.onclick = (ev) => {
     const id = ev.target.closest?.('[data-rk]')?.dataset.rk, n = id && node(id);
     if (!n || viewHidden.has(id)) return;
-    stopLink(); sel = new Set([id]); view = viewShowing(view, n, canvas.getBoundingClientRect()); render(); revealSelection(); canvas.focus(); // an unfinished connection ends, as on a click in the canvas
+    stopLink(); sel = new Set([id]); view = viewShowing(view, vis.get(id) || n, canvas.getBoundingClientRect()); render(); revealSelection(); canvas.focus(); // an unfinished connection ends, as on a click in the canvas
   };
   // walkthrough: the frames of the shown board, one at a time (boardSteps); a viewing mode, nothing is written
   const presentEl = host.querySelector('.bd-present');
   let presenting = null; // the step shown, or null
   const stepsNow = () => boardSteps({ nodes: [...vis.values()] }, hiddenIds);
-  function showStep(i) { // i past either end stays on the first or last step; no frames ends the walkthrough
+  function showStep(i, refit = true) { // i past either end stays on the first or last step; no frames ends the walkthrough
     const st = stepsNow();
     presenting = st.length ? Math.max(0, Math.min(st.length - 1, i)) : null;
-    if (presenting != null) fitTo([st[presenting]], 2);
+    if (presenting != null && refit) fitTo([st[presenting]], 2);
     host.querySelector('[data-b="present"]').setAttribute('aria-pressed', String(presenting != null));
     presentEl.toggleAttribute('hidden', presenting == null);
     presentEl.querySelector('.bd-pr-n').textContent = presenting == null ? '' : `${presenting + 1} / ${st.length} ${st[presenting].label}`;
@@ -503,10 +503,10 @@ export function mountBoard(host, ctx) {
   function endPresent() { presenting = null; host.querySelector('[data-b="present"]').setAttribute('aria-pressed', 'false'); presentEl.hidden = true; canvas.focus(); }
   function presentKey(e) { // true when the key belonged to the walkthrough
     const d = { ArrowRight: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, PageUp: -1 }[e.key];
-    if (d) showStep(presenting + d); else if (e.key === 'Escape') endPresent(); else return false;
+    if (d) showStep(presenting + d); else if (e.key === 'Escape' || e.key === 'End') endPresent(); else return false;
     e.preventDefault(); return true;
   }
-  presentEl.onclick = (ev) => { const d = ev.target.closest?.('[data-pr]')?.dataset.pr; if (d === '0') endPresent(); else if (d) showStep(presenting + Number(d)); };
+  presentEl.onclick = (ev) => { const d = ev.target.closest?.('[data-pr]')?.dataset.pr; if (d === '0') endPresent(); else if (d) { showStep(presenting + Number(d)); canvas.focus(); } };
   host.querySelector('[data-b="present"]').onclick = () => { if (presenting != null) endPresent(); else { showStep(0); if (presenting != null) canvas.focus(); } };
   function applyView() {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
@@ -808,7 +808,7 @@ export function mountBoard(host, ctx) {
     let t = ev.target;
     if (t.classList.contains('bd-wp-hit')) t = overG.querySelector(`.bd-wp[data-i="${t.dataset.i}"]`) || t;
     if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
-    if (doc.readOnly && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
     const selE = bendEdge;
@@ -1062,6 +1062,7 @@ export function mountBoard(host, ctx) {
     const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     if (linking) return linkKey(e);
     if (presenting != null && !m && presentKey(e)) return;
+    if (presenting != null && e.key !== 'Tab') return; // a walkthrough only views: no key edits the board
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (e.key === 'Tab' && !m && !e.altKey) return walk(e);
     if (arrow && e.altKey && !e.shiftKey && !m) { e.preventDefault(); return selectToward(arrow); }

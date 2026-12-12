@@ -2364,6 +2364,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual(boardSteps(pm).map((x) => x.id), ['d', 'c', 'b', 'a'], JSON.stringify(boardSteps(pm)));
       assert.deepEqual(boardSteps(pm, new Set(['b'])).map((x) => x.id), ['d', 'c', 'a']);
       assert.deepEqual(boardSteps({ nodes: [{ id: 'g', shape: 'frame', x: 0, y: 0, w: 5, h: 5, ghost: true }] }), []);
+      assert.deepEqual(boardSteps({ nodes: [{ id: 'k', shape: 'frame', x: 0, y: 0, w: 5, h: 5, collapsed: true }, { id: 'p', shape: 'frame', x: 0, y: 9, w: 5, h: 5, data: { step: true } }, { id: 'q', shape: 'frame', x: 0, y: 3, w: 5, h: 5 }, { id: 'r', shape: 'frame', x: 0, y: 20, w: 5, h: 5, data: { step: '2' } }] }).map((x) => x.id), ['r', 'q', 'p'], 'collapsed skipped; a bare step is no number');
       const v = { x: 0, y: 0, k: 1 }, size = { width: 800, height: 600 };
       assert.equal(viewShowing(v, { x: 10, y: 10, w: 50, h: 50 }, size), v, 'on screen: the same view');
       assert.deepEqual(viewShowing(v, { x: 2000, y: 1000, w: 100, h: 100 }, size), { k: 1, x: 400 - 2050, y: 300 - 1050 });
