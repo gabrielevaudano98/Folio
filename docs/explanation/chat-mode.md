@@ -50,7 +50,7 @@ The classification is a pure function (`src/main/chat/policy.js`), tested on its
 |---|---|---|
 | Read, list, search, outline, links, versions | auto | no change |
 | Create a note, append, insert, edit text, comment, suggest, slide/board/sheet edits | auto | small, shown live, undo, kept in history |
-| `write_note` over an existing note, `replace_section`, `restore_version`, `apply_design_idea` | ask | replaces content |
+| `write_note` over an existing note, `replace_section`, `restore_version`, `restore_checkpoint`, `apply_design_idea` | ask | replaces content |
 | `remove_object` (slide) | ask, every time | removes content |
 | `delete_path` (note or folder; other file types are refused) | ask, every time | goes to the system Trash |
 | `remember` (one line into `FOLIO-memory.md`) | auto | a short note the person can read and edit; goes through the normal write path, so history, locks and the live highlight apply |

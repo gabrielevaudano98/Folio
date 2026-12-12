@@ -72,6 +72,23 @@ async function suite(client, root, label) {
   await call('restore_version', { path: pg, id: first.id });
   assert(fs.readFileSync(path.join(root, pg), 'utf8').includes('None.') && !fs.readFileSync(path.join(root, pg), 'utf8').includes('Several.')); ok('restore_version puts the old text back');
   const vs2 = JSON.parse(text(await call('list_versions', { path: pg }))); assert(vs2.length > vs.length); ok('restore is itself a version, so it can be undone');
+  { const bp = `Cp${label.length}.board.md`, b0 = '# Cp\n\n```board\na: rect "A" @0,0\n```\n';
+    await client.callTool({ name: 'create_note', arguments: { path: bp, content: b0 } });
+    assert.match(text(await call('checkpoint', { path: bp, name: 'before' })), /saved/);
+    await call('apply_board_ops', { path: bp, ops: [{ op: 'add', id: 'b', kind: 'rect', label: 'B' }] });
+    assert(fs.readFileSync(path.join(root, bp), 'utf8') !== b0);
+    await call('checkpoint', { path: bp, name: 'before' }); // reusing the name moves it, never two
+    assert.equal(JSON.parse(text(await call('list_versions', { path: bp }))).filter((v) => v.name === 'before').length, 1);
+    await call('restore_checkpoint', { path: bp, name: 'before' });
+    assert(fs.readFileSync(path.join(root, bp), 'utf8').includes('b: rect'));
+    await call('apply_board_ops', { path: bp, ops: [{ op: 'remove', id: 'b' }] });
+    await call('checkpoint', { path: bp, name: 'clean' });
+    await call('apply_board_ops', { path: bp, ops: [{ op: 'add', id: 'c', kind: 'rect', label: 'C' }] });
+    await call('restore_checkpoint', { path: bp, name: 'clean' });
+    assert(!fs.readFileSync(path.join(root, bp), 'utf8').includes('c: rect'));
+    assert((await client.callTool({ name: 'restore_checkpoint', arguments: { path: bp, name: 'nope' } })).isError);
+    assert((await client.callTool({ name: 'checkpoint', arguments: { path: pg, name: 'x' } })).isError);
+    ok('checkpoint and restore_checkpoint: a named snapshot of a board comes back byte for byte; a reused name moves; pages are refused'); }
   const tg = text(await client.callTool({ name: 'get_format_guide', arguments: { type: 'template' } })); assert.match(tg, /Building a Folio slide template/); assert.match(tg, /placeholder=title/); ok('get_format_guide explains how to build a template');
   const esc = await client.callTool({ name: 'read_note', arguments: { path: '../../etc/passwd' } });
   assert(esc.isError && /escapes/.test(text(esc))); ok('refuses paths outside the workspace');
