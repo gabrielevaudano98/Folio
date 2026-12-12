@@ -243,6 +243,8 @@ export default {
   'app.export-failed-message': 'Export failed. {message}',
   'app.export-title': 'Export “{name}”',
   'app.exported-to-out': 'Exported to {out}.',
+  'app.exported-remote-left-out_one': 'Exported to {out}. One image from the internet was left out; only its link is kept.',
+  'app.exported-remote-left-out_other': 'Exported to {out}. {n} images from the internet were left out; only their links are kept.',
   'app.exported-to-out-folio-colour-and-align': 'Exported to {out}. Folio colour and alignment were removed.',
   'app.file-type': 'File type',
   'app.files-in-your-pages': 'Files in your pages',

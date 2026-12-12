@@ -239,6 +239,8 @@ export default {
   'app.export-failed-message': 'Esportazione non riuscita. {message}',
   'app.export-title': 'Esporta «{name}»',
   'app.exported-to-out': 'Esportato in {out}.',
+  'app.exported-remote-left-out_one': 'Esportato in {out}. Un’immagine da internet è stata esclusa; resta solo il suo link.',
+  'app.exported-remote-left-out_other': 'Esportato in {out}. {n} immagini da internet sono state escluse; restano solo i loro link.',
   'app.exported-to-out-folio-colour-and-align': 'Esportato in {out}. Colore e allineamento di Folio sono stati rimossi.',
   'app.file-type': 'Tipo di file',
   'app.files-in-your-pages': 'File nelle tue pagine',

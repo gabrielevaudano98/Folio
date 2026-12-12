@@ -689,10 +689,11 @@ h('export:folder', async (rel) => {
   return { dest, pages: n };
 });
 h('export:html', async (rel, html) => {
-  const r = await dialog.showSaveDialog(win, { defaultPath: rel.replace(/\.\w+$/, '.html').split('/').pop(), filters: [{ name: 'HTML', extensions: ['html'] }] });
+  const htmlName = rel.replace(/\.\w+$/, '.html').split('/').pop();
+  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, htmlName) } : await dialog.showSaveDialog(win, { defaultPath: htmlName, filters: [{ name: 'HTML', extensions: ['html'] }] }); // tests: no dialog, as for PDF
   if (r.canceled || !r.filePath) return null;
   const out = await exportPath(r.filePath, 'html');
-  await fs.writeFile(out, html, 'utf8'); shell.showItemInFolder(out); return out;
+  await fs.writeFile(out, html, 'utf8'); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
 h('export:binary', async (rel, ext, bytes) => {
   // one extension (excalidraw) or a double one whose last part the save dialog filters by (drawio.svg)
@@ -750,6 +751,16 @@ h('fs:data-url', async (src, noteRel) => {
   const buf = await fs.readFile(abs);
   return `data:${mime};base64,${buf.toString('base64')}`;
 });
+// the hidden print window gets its own in-memory session that refuses every request that is not a local file or embedded
+// data, so no PDF export (pages, slides, boards, sheets) calls out, whatever the HTML holds (#380)
+let printSessionCache = null;
+function printSession() {
+  if (printSessionCache) return printSessionCache;
+  printSessionCache = session.fromPartition('folio-print', { cache: false });
+  printSessionCache.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|blob):/i.test(d.url) }));
+  printSessionCache.setPermissionRequestHandler((_wc, _p, cb) => cb(false)); printSessionCache.setPermissionCheckHandler(() => false); // a print page needs no permission
+  return printSessionCache;
+}
 h('export:pdf', async (rel, html, opts = {}) => {
   const suffix = /^[a-z-]{1,20}$/.test(opts.suffix || '') ? ` ${opts.suffix}` : '';
   const pdfName = rel.replace(/(\.(slides|board|sheet))?\.\w+$/, `${suffix}.pdf`).split('/').pop();
@@ -759,7 +770,7 @@ h('export:pdf', async (rel, html, opts = {}) => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-export-')); // owner-only, so nobody can plant a link where the file goes
   const tmp = path.join(tmpDir, 'export.html');
   await fs.writeFile(tmp, html, 'utf8');
-  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, session: printSession() } });
   let pdf;
   try {
     await pw.loadFile(tmp);

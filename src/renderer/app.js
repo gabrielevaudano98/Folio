@@ -353,6 +353,33 @@ function remoteImage(src) {
   }
   return remoteJobs.get(src);
 }
+// Exports follow the Read view's rule (#380): a web picture allowed for this note is embedded as data, any other web picture or
+// media becomes a plain link, so no export, and no exported HTML file wherever it is opened, calls out on its own.
+async function exportMedia(html, t) {
+  const tpl = document.createElement('template'); tpl.innerHTML = html;
+  let left = 0;
+  const link = (src, label) => { const a = document.createElement('a'); a.href = src; a.className = 'remote-omitted'; a.textContent = label ? `${label} (${src})` : src; return a; };
+  for (const el of tpl.content.querySelectorAll('[srcset]')) el.removeAttribute('srcset'); // a candidate list cannot be checked address by address
+  for (const el of tpl.content.querySelectorAll('[style*="url("]')) el.setAttribute('style', el.getAttribute('style').replace(/url\(\s*(['"]?)\s*https?:[^)]*\)/gi, 'none')); // a web background in the page's own HTML
+  const jobs = [...tpl.content.querySelectorAll('img')].map(async (img) => {
+    if (/^data:/i.test(img.getAttribute('src') || '')) { img.removeAttribute('data-remote-src'); return; } // already embedded by the Read view
+    const src = img.getAttribute('src') || img.dataset.remoteSrc || '';
+    if (!isRemote(src)) return;
+    const u = remoteAllowed(t) ? await remoteImage(src) : null; // the same guarded fetch and cache as the Read view
+    if (u) { img.setAttribute('src', u); img.removeAttribute('data-remote-src'); img.classList.remove('remote-blocked'); }
+    else { left++; img.replaceWith(link(src, img.getAttribute('alt'))); }
+  });
+  for (const m of tpl.content.querySelectorAll('video, audio')) {
+    const srcs = [m, ...m.querySelectorAll('source, track')].flatMap((e) => [e.getAttribute('src'), e.getAttribute('data-src')]);
+    const remote = srcs.find(isRemote);
+    if (remote) { left++; m.replaceWith(link(remote, '')); continue; }
+    if (isRemote(m.getAttribute('poster'))) m.removeAttribute('poster');
+  }
+  await Promise.all(jobs);
+  return { html: tpl.innerHTML, left };
+}
+const exportedToast = (t, out, left) => toast(left ? tr('app.exported-remote-left-out', { out: base(out), n: left }) : tr('app.exported-to-out', { out: base(out) }),
+  left ? { action: [tr('app.load-remote-images'), () => allowRemote(t.path)] } : {}); // allowing them now lets the next export embed them
 // a file: address written in a note is shown only when it points inside the open folder, and main checks the real path again
 function fileUrlRel(src) {
   if (!S.workspace) return null;
@@ -2938,16 +2965,19 @@ async function exportWord(t, o) {
   const host = document.createElement('div'); host.style.cssText = 'position:fixed;left:-9999px;top:0;width:720px'; host.innerHTML = renderMd(text); document.body.appendChild(host);
   try {
     await renderMermaid(host, false); await hydrateCharts(host, readRelative);
+    let left = 0;
     const bytes = await toDocx(host, {
       title: props.title || stem(t.path), author: S.settings.authorName || S.userName || 'Folio', props, page: o, reviewMarks: o?.review !== 'clean',
       async loadImage(src) {
-        if (!src) return null; const url = await folio.dataUrl(src, t.path); const b = bytesOf(url); if (!b) return null;
+        if (!src) return null;
+        if (isRemote(src) && !remoteAllowed(t)) { left++; return null; } // not allowed for this note: the document keeps its [alt] text, nothing is fetched
+        const url = isRemote(src) ? await remoteImage(src) : await folio.dataUrl(src, t.path); const b = url && bytesOf(url); if (!b) return null;
         const type = /svg/.test(b.mime) ? null : b.mime.split('/')[1].replace('jpeg', 'jpg'); if (!/^(png|jpg|gif|bmp)$/.test(type || '')) return rasterUrl(url);
         return { data: b.data, type, ...(await dataUrlImage(url)) };
       },
       async rasterize(el) { const svg = el.querySelector('svg'); if (!svg) return null; const xml = new XMLSerializer().serializeToString(svg); const box = svg.getBoundingClientRect(); return rasterUrl('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml), box.width, box.height); },
     });
-    const out = await folio.exportBinary(t.path, 'docx', bytes); if (out) toast(tr('app.exported-to-out', { out: base(out) }));
+    const out = await folio.exportBinary(t.path, 'docx', bytes); if (out) exportedToast(t, out, left);
   } finally { host.remove(); }
 }
 async function rasterUrl(url, w, h) {
@@ -2980,8 +3010,9 @@ async function exportAs(kind, o = null) {
   // the page's appearance (its own lines over the Settings defaults) styles the exported article as it does the Read view
   const ap = curType() === 'md' ? readAppearance(t.text, pageDefaults()) : {}; const apAttrs = `${ap.font ? ` data-font="${ap.font}"` : ''}${ap.small ? ' data-small-text' : ''}${ap.full ? ' data-full-width' : ''}`;
   const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
-  const html = exportDocument(stem(t.path), exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), css + apCss + page, apAttrs);
-  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) toast(tr('app.exported-to-out', { out: base(out) })); }
+  const media = await exportMedia(exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), t);
+  const html = exportDocument(stem(t.path), media.html, css + apCss + page, apAttrs);
+  try { const out = kind === 'pdf' ? await folio.exportPdf(t.path, html, o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined) : await folio.exportHtml(t.path, html); if (out) exportedToast(t, out, media.left); }
   catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
 }
 
