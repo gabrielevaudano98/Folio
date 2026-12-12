@@ -711,6 +711,8 @@ export default {
   'board.rulers-tip': 'Show rulers; drag from one to add a guide that shapes snap to',
   'board.ranking': 'Ranking',
   'board.ranking-tip': 'Show the shapes with votes, most votes first',
+  'board.sketch': 'Sketch',
+  'board.sketch-tip': 'Draw shapes and connectors with a hand-drawn look (this view and exports only)',
   'board.legend': 'Legend',
   'board.bpmn-task': 'Task',
   'board.bpmn-event-start': 'Start event',
