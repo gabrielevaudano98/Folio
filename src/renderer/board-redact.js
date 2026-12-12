@@ -4,14 +4,15 @@
 // sequence fragment labels, 'data' (data keys and tags of shapes and connectors, except a shape's layer), 'notes' (the notes under the board). Ids are kept: an
 // export needs them to keep its connectors, so name them neutrally when they spell out the content.
 
-import { layerOf } from './board-layers.js';
+import { layerOf, withoutHiddenLayers } from './board-layers.js';
 
 export const REDACT = ['labels', 'data', 'notes'];
 
 /** the model with the chosen parts masked (a deep enough copy; the input is untouched) */
-export function redactModel(model, what = []) {
+export function redactModel(src, what = []) {
   const on = new Set(what);
-  if (!on.size) return model;
+  if (!on.size) return src;
+  const model = withoutHiddenLayers(src); // hidden layers never reach a writer (CSV rows, draw.io cells), as in the preview
   const count = {};
   const nodes = model.nodes.map((n) => {
     const c = { ...n };
