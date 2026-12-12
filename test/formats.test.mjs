@@ -2736,6 +2736,24 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.match(dsE, /<association id="[^"]+" sourceRef="t1" targetRef="ds"\/>/);
       assert.ok(!/flowNodeRef>(ds|an)</.test(dsE));
     }
+    // Visio (.vsdx): a zip of XML parts; shapes (kind kept), glued connectors, arrows and dashes survive a round trip
+    {
+      const { parseVsdx, boardToVsdx } = await import('../src/renderer/board-vsdx.js');
+      const mod = loadBoard(F.boardFromImport({ direction: 'LR', report: [], nodes: [
+        { id: 'a', shape: 'diamond', label: 'Start', x: 10, y: 20, w: 120, h: 60 }, { id: 'b', shape: 'rect', label: 'Next & <end>', x: 300, y: 200, w: 100, h: 50 }, { id: 'c', shape: 'rect', label: 'Lonely', x: 0, y: 400, w: 120, h: 60 }],
+      edges: [{ from: 'a', to: 'b', op: '->', label: 'go' }, { from: 'b', to: 'c', op: '..', label: '', start: null, end: null }] }, { title: 'V' }).text).model;
+      const out = await boardToVsdx(mod);
+      assert.equal(out.bytes[0], 0x50, 'a zip');
+      const back = await parseVsdx(out.bytes);
+      assert.deepEqual(back.nodes.map((n) => [n.id, n.shape, n.label, n.x, n.y, n.w, n.h]), mod.nodes.map((n) => [n.id, n.shape, n.label, n.x, n.y, n.w, n.h]));
+      assert.deepEqual(back.edges.map((e) => [e.from, e.to, e.op, e.label]), [['a', 'b', '->', 'go'], ['b', 'c', '..', '']]);
+      const again = await parseVsdx((await boardToVsdx(loadBoard(F.boardFromImport(back, { title: 'V' }).text).model)).bytes);
+      assert.deepEqual(again.edges.map((e) => [e.from, e.to, e.op]), back.edges.map((e) => [e.from, e.to, e.op]));
+      await assert.rejects(() => parseVsdx(new Uint8Array([1, 2, 3])), /not a Visio file/);
+      const JSZip = (await import('jszip')).default, z = new JSZip();
+      z.file('x.txt', 'hi');
+      await assert.rejects(async () => parseVsdx(await z.generateAsync({ type: 'uint8array' })), /not Visio/);
+    }
     // Excalidraw: shapes with bound text, bound arrows, frames, freehand
     const base = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', isDeleted: false, groupIds: [] };
     const scene = { type: 'excalidraw', version: 2, elements: [
@@ -2826,7 +2844,6 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
 }
 // hand-drawn board look: render only, deterministic, nothing written to the file
 {
-  const { loadBoard } = await import('../src/renderer/board-doc.js');
   const { renderBoardSvg, sourceFromSvg } = await import('../src/renderer/board-render.js');
   const src = '```board\na: rect "A"\nb: rect "B"\na -> b\n```\n';
   const { model } = loadBoard(src);
