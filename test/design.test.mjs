@@ -1,4 +1,5 @@
 // Folio design test: template decks, masters, the Design pane and slide backgrounds, checked on screen and on disk.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -9,7 +10,7 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47591 }));
 const file = path.join(ws, 'Report.slides.md');
-const set = (k, v) => `(()=>{const el=document.querySelector('.sl-design [data-dk="${k}"]');el.value=${JSON.stringify(v)};el.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`;
+const set = (k, v) => `(()=>{const el=document.querySelector('.sl-design [data-dk="${k}"]');el.value=${lit(v)};el.dispatchEvent(new Event('change',{bubbles:true}));return 1})()`;
 const thumb = (n) => `document.querySelectorAll('.sl-thumb')[${n}].click();1`;
 const steps = [
   { size: [1500, 950], wait: 1200 },

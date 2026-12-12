@@ -1,4 +1,5 @@
 // Folio tables in the Write view: drag a row grip to reorder rows; the Header row switch leaves the header empty (valid GFM) and back.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -9,7 +10,7 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud'), pages = path.join(ws
 fs.mkdirSync(pages, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47596 }));
 fs.writeFileSync(path.join(pages, 'a.md'), '# T\n\n| Name | Qty |\n| --- | --- |\n| Pear | 3 |\n| Apple | 10 |\n| Fig | 2 |\n\nEnd.\n');
-const cell = (t) => `[...document.querySelectorAll('.rich-prose td, .rich-prose th')].find((c) => c.textContent === ${JSON.stringify(t)})`;
+const cell = (t) => `[...document.querySelectorAll('.rich-prose td, .rich-prose th')].find((c) => c.textContent === ${lit(t)})`;
 const hover = (t) => `(() => { const el = ${cell(t)}; const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 8, clientY: r.top + r.height / 2 })); return true; })()`;
 const dragRow = (from, to) => `(() => { const g = document.querySelector('.tbl-row'); const a = g.getBoundingClientRect(); const t = ${cell(to)}.getBoundingClientRect(); const o = (x, y) => ({ bubbles: true, cancelable: true, button: 0, pointerId: 1, clientX: x, clientY: y });
   g.dispatchEvent(new PointerEvent('pointerdown', o(a.left + 5, a.top + 5))); window.dispatchEvent(new PointerEvent('pointermove', o(a.left + 5, a.top + 20))); window.dispatchEvent(new PointerEvent('pointermove', o(t.left + 5, t.top + 2))); window.dispatchEvent(new PointerEvent('pointerup', o(t.left + 5, t.top + 2))); return true; })()`;

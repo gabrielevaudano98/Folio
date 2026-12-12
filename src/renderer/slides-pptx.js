@@ -19,7 +19,7 @@ export function cssColor(c) {
   if (!c || c === 'transparent' || c === 'none') return null;
   if (ccache.has(c)) return ccache.get(c);
   if (!cctx) { const cv = document.createElement('canvas'); cv.width = cv.height = 1; cctx = cv.getContext('2d', { willReadFrequently: true }); }
-  cctx.clearRect(0, 0, 1, 1); cctx.fillStyle = '#000'; cctx.fillStyle = c; cctx.fillRect(0, 0, 1, 1);
+  cctx.reset(); cctx.fillStyle = c; cctx.fillRect(0, 0, 1, 1); // reset() clears the pixel and puts fillStyle back to black, so a colour the canvas refuses reads as black
   const [r, g, b, a] = cctx.getImageData(0, 0, 1, 1).data;
   const out = a === 0 ? null : { hex: [r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase(), alpha: a / 255 };
   ccache.set(c, out); return out;
@@ -817,7 +817,7 @@ async function placed(ctx, el, out) {
   // box and shape: a native shape with its text
   const inner = kind === 'shape' ? el.querySelector('.sl-obj-text') : el;
   const paras = inner ? paragraphsOf(inner, { opacity: op }) : [];
-  let shape = 'rect', geom = {}, fillOpt, lineOpt;
+  let shape, geom = {}, fillOpt, lineOpt; // both branches below set the shape
   if (kind === 'shape') {
     const svg = el.querySelector('svg'); const fillEl = svg?.querySelector('.sl-shape-fill, path, rect, ellipse, circle, polygon');
     const pcs = fillEl ? getComputedStyle(fillEl) : null;

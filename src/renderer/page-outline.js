@@ -36,7 +36,7 @@ export function moveSection(text, from, before) {
   let at = before < 0 ? rest.length : before > s.line ? before - (s.end - s.line) : before;
   // keep one blank line around the moved section
   while (block.length && block.at(-1).trim() === '') block.pop();
-  if (before < 0) { while (rest.length && rest.at(-1).trim() === '') rest.pop(); at = rest.length; return [...rest, '', ...block, ''].join('\n'); }
+  if (before < 0) { while (rest.length && rest.at(-1).trim() === '') rest.pop(); return [...rest, '', ...block, ''].join('\n'); }
   const out = [...rest.slice(0, at), ...block, '', ...rest.slice(at)];
   return out.join('\n');
 }

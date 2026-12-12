@@ -1,4 +1,5 @@
 // Folio format test: the Format pane, picture tools, freeform drawing, editing points and merging shapes, checked on disk.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -13,7 +14,7 @@ const slideText = () => { const t = fs.readFileSync(file, 'utf8'); return t.slic
 const helpers = "window.__fire=(t,x,y,el,o={})=>{const tg=el||(t=='mousemove'||t=='mouseup'?document:document.elementFromPoint(x,y));tg.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,buttons:t=='mouseup'?0:1,view:window,...o}))};"
   + "window.__click=(sel,sh=false)=>{const r=document.querySelector(sel).getBoundingClientRect();const c=[r.x+r.width/2,r.y+r.height*0.25];__fire('mousedown',...c,null,{shiftKey:sh});setTimeout(()=>{__fire('mouseup',...c,null,{shiftKey:sh});document.elementFromPoint(...c).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:c[0],clientY:c[1],shiftKey:sh}));},40);};"
   + "window.__set=(k,v)=>{const el=document.querySelector(`.sl-format [data-fk=\"${k}\"]`);if(el.type==='checkbox')el.checked=v;else el.value=v;el.dispatchEvent(new Event('change',{bubbles:true}));};1";
-const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click();1`;
+const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === ${lit(label)}).click();1`;
 const steps = [
   { size: [1500, 950], wait: 1200 },
   { js: "document.querySelector('[data-file=\"Pitch.slides.md\"]').click()", wait: 900 },

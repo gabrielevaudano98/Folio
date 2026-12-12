@@ -1,6 +1,7 @@
 // Folio X1, X2, X4: page actions from the sidebar menu and the ••• menu. Duplicate writes "<name> copy.md" with its
 // own copy of the page's files and opens it; Undo removes it. Move to… picks a folder in the quick switcher and keeps
 // a link in another page correct. Copy link puts [[name]] on the clipboard. Checked on disk.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -17,7 +18,7 @@ fs.writeFileSync(path.join(ws, 'b.md'), '# Bravo\n\nGo to [[pages/a]].\n');
 fs.writeFileSync(path.join(ws, 'Archive', 'old.md'), '# Old\n');
 
 const menu = (sel) => `(() => { const r = document.querySelector('${sel}'); const b = r.getBoundingClientRect(); r.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: b.left + 10, clientY: b.top + 5 })); return [...document.querySelectorAll('#menu .menu-item')].map((x) => x.textContent); })()`;
-const pick = (label) => `(() => { const b = [...document.querySelectorAll('#menu .menu-item')].find((x) => x.textContent === ${JSON.stringify(label)}); b.click(); return true; })()`;
+const pick = (label) => `(() => { const b = [...document.querySelectorAll('#menu .menu-item')].find((x) => x.textContent === ${lit(label)}); b.click(); return true; })()`;
 const steps = [
   { size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-dir=\"pages\"]').click()", wait: 500 },

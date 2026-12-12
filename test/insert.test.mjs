@@ -1,4 +1,5 @@
 // Folio insert test: shapes, icons, tables, connectors and line end snapping on a slide, checked on disk.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -9,7 +10,7 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47593 }));
 const file = path.join(ws, 'Pitch.slides.md');
-const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === ${JSON.stringify(label)}).click();1`;
+const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim() === ${lit(label)}).click();1`;
 const openInsert = "document.querySelector('[data-sl=insert]').click();1";
 const fire = "window.__fire=(t,x,y,el)=>{const tg=el||(t=='mousemove'||t=='mouseup'?document:document.elementFromPoint(x,y));tg.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,buttons:t=='mouseup'?0:1,view:window,shiftKey:!!window.__shift}))};window.__click=(sel,fx=0.5,fy=0.5)=>{const r=document.querySelector(sel).getBoundingClientRect();const c=[r.x+r.width*fx,r.y+r.height*fy];const sh=!!window.__shift;__fire('mousedown',...c);setTimeout(()=>{window.__shift=sh;__fire('mouseup',...c);document.elementFromPoint(...c).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:c[0],clientY:c[1],shiftKey:sh}));window.__shift=false;},40);};";
 const steps = [

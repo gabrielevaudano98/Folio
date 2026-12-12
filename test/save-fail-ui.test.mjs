@@ -1,11 +1,12 @@
 // Folio: a failed save never throws away unsaved text (closing a tab, closing the folder, quitting).
 // Switching folder and the language reload share saveAllOrAsk() with closing the folder.
+import { lit } from './lit.mjs';
 import assert from 'node:assert/strict';
 import { workspace, runApp, open, errors, log, step } from './harness.mjs';
 
 const w = workspace('savefail', 47611);
-const run = (id, wait = 500) => step(`window.__folioRun(${JSON.stringify(id)})`, wait);
-const edit = (t) => step(`const v=window.__folioEditor.view;v.dispatch({changes:{from:0,insert:${JSON.stringify(t)}}})`, 900);
+const run = (id, wait = 500) => step(`window.__folioRun(${lit(id)})`, wait);
+const edit = (t) => step(`const v=window.__folioEditor.view;v.dispatch({changes:{from:0,insert:${lit(t)}}})`, 900);
 const tabs = "[...document.querySelectorAll('#tabs .tab')].map(e=>e.dataset.tab)";
 const closeX = step("document.querySelector('#tabs .tab-close[data-close=\"Onboarding.md\"]').click()", 1200);
 const breakWrite = { failWrites: true, wait: 100 };

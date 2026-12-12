@@ -1,5 +1,6 @@
 // Folio accessibility (D14): axe-core finds no serious or critical problem in the Write view, the dock tabs, an open menu
 // or the template gallery, in light and dark; menus follow the ARIA menu pattern; status, tags and links work from the keyboard.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -14,7 +15,7 @@ fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws,
 fs.writeFileSync(path.join(pages, 'a.md'), '---\ntags: [x]\n---\n# Title\n\nText with [status:: draft] and #tag and [[b]] and {==hl==}{>>Tester, 2026-11-20 10:00: hi<<} and {++add++}.\n\n> [!note] Callout\n> body\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] task\n');
 fs.writeFileSync(path.join(pages, 'b.md'), '# B\n');
 
-const audit = (label) => ({ js: `(async () => { const r = await axe.run(document, { resultTypes: ['violations'] }); return ${JSON.stringify(label)} + ': ' + JSON.stringify(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id + ' ' + v.nodes.map((n) => n.target.join(' ') + ' ' + (n.html || '').slice(0, 260) + ' ' + (n.failureSummary || '').slice(0, 200)).join(' | '))); })()`, log: true, wait: 100 });
+const audit = (label) => ({ js: `(async () => { const r = await axe.run(document, { resultTypes: ['violations'] }); return ${lit(label)} + ': ' + JSON.stringify(r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id + ' ' + v.nodes.map((n) => n.target.join(' ') + ' ' + (n.html || '').slice(0, 260) + ' ' + (n.failureSummary || '').slice(0, 200)).join(' | '))); })()`, log: true, wait: 100 });
 const caretIn = (sel, off = 2) => `(() => { document.querySelector('.rich-prose').focus(); const el = document.querySelector('.rich-prose ${sel}'); const t = el.firstChild; const r = document.createRange(); r.setStart(t, ${off}); r.collapse(true); const s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()`;
 const altEnter = "document.querySelector('.rich-prose').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', altKey: true, bubbles: true, cancelable: true })); true";
 const key = (k) => `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(k)}, bubbles: true, cancelable: true })); true`;

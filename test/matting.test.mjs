@@ -117,7 +117,7 @@ createMatting({ installer, h: (n, f) => { handlers[n] = f; }, utilityProcess, wo
   for (const [bw, bh] of [[5000, 4000], [20000, 10]]) {
     let closed = 0, canvases = 0;
     globalThis.fetch = async () => ({ blob: async () => ({}) });
-    globalThis.createImageBitmap = async () => ({ width: bw, height: bh, close: () => { closed++; } });
+    globalThis.createImageBitmap = async (_source) => ({ width: bw, height: bh, close: () => { closed++; } });
     globalThis.document = { createElement: () => { canvases++; throw new Error('no canvas expected'); } };
     const ctx = { getPath: () => 'n.md', dataUrl: async () => 'data:,', matting: { state: async () => ({ ready: true, parts: [], bytes: 0 }) }, confirm: async () => true, toast() {}, saveAsset: async () => { throw new Error('nothing to save'); } };
     await assert.rejects(removeBackground(ctx, 'a.png'), /too large/);

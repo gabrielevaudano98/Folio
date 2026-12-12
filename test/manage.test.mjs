@@ -1,4 +1,5 @@
 // Folio slide management test: sorter, hide, sections, outline titles, find and replace, comments, accessibility, reuse.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -10,9 +11,9 @@ fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mk
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47590 }));
 const file = path.join(ws, 'Deck.slides.md');
 fs.writeFileSync(file, '---\nmarp: true\n---\n\n# Alpha\n\nRed apples\n\n---\n\n## Beta\n\n- red one\n- two\n\n---\n\n## Gamma\n\n![](assets/cover.png)\n\n---\n\n## Delta\n');
-const answer = (v) => `(()=>{const i=document.querySelector('#prompt-input');i.value=${JSON.stringify(v)};i.closest('form').requestSubmit();return 1})()`;
-const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)})).click();1`;
-const click = (sel, extra = '') => `(()=>{const el=document.querySelector(${JSON.stringify(sel)});el.dispatchEvent(new MouseEvent('click',{bubbles:true,${extra}}));return 1})()`;
+const answer = (v) => `(()=>{const i=document.querySelector('#prompt-input');i.value=${lit(v)};i.closest('form').requestSubmit();return 1})()`;
+const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim().startsWith(${lit(label)})).click();1`;
+const click = (sel, extra = '') => `(()=>{const el=document.querySelector(${lit(sel)});el.dispatchEvent(new MouseEvent('click',{bubbles:true,${extra}}));return 1})()`;
 const steps = [
   { size: [1500, 950], wait: 1200 },
   { js: "document.querySelector('[data-file=\"Deck.slides.md\"]').click()", wait: 1200 },

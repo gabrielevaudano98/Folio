@@ -4,6 +4,7 @@
 // and installs the engine's optional components (DuckDB, Pyodide) from the pinned catalog (ADR 0005).
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { readCapped } from './read-capped.js';
 import { createInstaller } from './features/installer.js';
 import { COMPONENTS } from './features/catalog.js';
 import { componentsRoot } from './meeting/service.js';
@@ -12,21 +13,6 @@ const IMPORT_EXT = ['xlsx', 'xlsm', 'xltx', 'xltm', 'xls', 'xlsb', 'ods', 'csv',
 const IDLE_MS = 60_000;
 const MAX_IMPORT = 200 * 1024 * 1024;
 
-/** a file's bytes, refused once more than `cap` bytes are read (a size check before reading misses a file that grows) */
-async function readCapped(file, cap, tooBig) {
-  const fh = await fs.open(file, 'r');
-  try {
-    const chunks = []; let total = 0;
-    for (;;) {
-      const chunk = Buffer.allocUnsafe(Math.min(1 << 20, cap + 1 - total));
-      const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
-      if (!bytesRead) break;
-      chunks.push(chunk.subarray(0, bytesRead)); total += bytesRead;
-      if (total > cap) throw new Error(tooBig);
-    }
-    return Buffer.concat(chunks, total);
-  } finally { await fh.close(); }
-}
 export function createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin, notes, enginePath, wasmPath, env = process.env }) {
   const send = (ch, data) => getWin()?.webContents.send(ch, data);
   const root = componentsRoot(app, env);

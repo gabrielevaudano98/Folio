@@ -596,7 +596,7 @@ export function mountSlides(host, ctx) {
   }
   /* slide management (P8) */
   function editAt(i, fn) { const { fm, list } = chunks(); list[i] = fn(list[i]); commit(joinDeck(fm, list)); }
-  function editMany(idx, fn) { const { fm, list } = chunks(); for (const i of idx) list[i] = fn(list[i], i); commit(joinDeck(fm, list)); }
+  function editMany(idx, fn) { const { fm, list } = chunks(); for (const i of idx) list[i] = fn(list[i]); commit(joinDeck(fm, list)); }
   function hideSlides(idx, on) { editMany(idx, (c) => setFlag(c, 'hidden', on)); ctx.toast(on ? `${idx.length === 1 ? 'Slide' : idx.length + ' slides'} hidden in the presentation.` : 'Slide shown again.'); }
   async function sectionAt(i) {
     const name = await ctx.prompt({ title: deck.slides[i].section ? tl('slides', 'Rename section') : tl('slides', 'Add section'), label: tr('slides.section-name'), value: deck.slides[i].section || '', action: tr('slides.save') });

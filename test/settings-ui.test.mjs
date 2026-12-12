@@ -2,6 +2,7 @@
 // the search is an icon that opens on a click or as soon as you type, and closes when emptied with Escape; categories switch the pane; search looks across every category;
 // the Changed filter lists what differs from the defaults; Reset puts one setting back and Reset all every one;
 // Interface size and Reduce motion apply to the window. Checked on screen and in settings.json.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -12,10 +13,10 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.mkdirSync(ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47643 }));
 fs.writeFileSync(path.join(ws, 'a.md'), '# A\n');
-const set = (sel, v) => `(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (el.type === 'checkbox') el.checked = ${JSON.stringify(v)}; else el.value = ${JSON.stringify(String(v))}; el.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`;
+const set = (sel, v) => `(() => { const el = document.querySelector(${lit(sel)}); if (el.type === 'checkbox') el.checked = ${lit(v)}; else el.value = ${lit(String(v))}; el.dispatchEvent(new Event('change', { bubbles: true })); return 1; })()`;
 const panes = "[...document.querySelectorAll('.set-pane')].filter((p) => !p.hidden).map((p) => p.dataset.pane)";
 const rows = "[...document.querySelectorAll('#settings-body .row')].filter((r) => r.offsetParent).map((r) => r.dataset.key || r.querySelector('.row-title')?.textContent)";
-const search = (q) => `(() => { const i = document.querySelector('#settings-search'); i.value = ${JSON.stringify(String(q))}; i.dispatchEvent(new Event('input')); return [${panes}, ${rows}]; })()`;
+const search = (q) => `(() => { const i = document.querySelector('#settings-search'); i.value = ${lit(String(q))}; i.dispatchEvent(new Event('input')); return [${panes}, ${rows}]; })()`;
 const steps = [
   { size: [1400, 900], wait: 1500 },
   // 0: the gear is on screen and opens Settings on General

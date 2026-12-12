@@ -2,6 +2,7 @@
 // an end dragged onto another shape reconnects it; the pen draws a stroke that is saved as a view line; a sequence
 // draws its messages top to bottom with an activation bar; the minimap shows while part of the board is off screen;
 // rulers make guides by dragging, and a double-click removes one.
+import { lit } from './lit.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,7 +25,7 @@ const helpers = `window.__bd = {
   mid: (sel) => { const b = document.querySelector('${B} ' + sel).getBBox(); return [b.x + b.width / 2, b.y + b.height / 2]; },
   drag: (sel, to) => { const [x, y] = __bd.mid(sel); __bd.fire('pointerdown', x, y, sel); __bd.fire('pointermove', (x + to[0]) / 2, (y + to[1]) / 2); __bd.fire('pointermove', to[0], to[1]); __bd.fire('pointerup', to[0], to[1]); },
 }; 1`;
-const ck = (k) => `document.querySelector('${B} .bd-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true,cancelable:true}))`;
+const ck = (k) => `document.querySelector('${B} .bd-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${lit(k)},bubbles:true,cancelable:true}))`;
 const kc = (k, mods = '', wait = 250) => step(ck(k), wait);
 const count = (sel) => `document.querySelectorAll('${B} ${sel}').length`;
 
