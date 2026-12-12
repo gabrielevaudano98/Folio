@@ -49,6 +49,7 @@ const cdoc = parseBoardDoc(checkout);
 const edited = writeBoardDoc(cdoc, applyOps(boardModel(cdoc), [{ op: 'move', id: 'start', x: 777, y: 333 }]).model);
 const A = checkout.split('\n'), B = edited.split('\n');
 assert.equal(A.length, B.length, 'a move adds or removes no line');
-assert.equal(A.filter((l, i) => l !== B[i]).length, 1, 'a move changes exactly one line');
+assert.deepEqual(A.map((l, i) => (l !== B[i] ? i : -1)).filter((i) => i >= 0), [A.indexOf('start @40,60')], 'a move changes exactly the view line of the moved shape');
+assert.equal(B[A.indexOf('start @40,60')], 'start @777,333', 'the moved shape is at its new place');
 assert.ok(edited.includes('777,333'), 'the moved shape is at its new place');
 console.log('  ✓ an edit changes only its own line');
