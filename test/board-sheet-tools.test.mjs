@@ -297,6 +297,11 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.deepEqual((await run('get_board', { path: 'dx.board.md' })).shapes.map((s) => [s.id, s.shape]), [['x', 'rect'], ['y', 'document']]);
   const ds = await run('export_board', { path: 'canvas.board.md', format: 'drawio_svg' });
   assert.ok(ds.svg.includes('<svg content="&lt;mxfile host=&quot;Folio&quot;&gt;') && ds.svg.includes('<folio:board'), 'a .drawio.svg is both a Folio picture and a draw.io file');
+  // BPMN 2.0 XML: exported, detected without a format, and read back
+  const bp = (await run('export_board', { path: 'canvas.board.md', format: 'bpmn' })).text;
+  assert.match(bp, /<definitions [^>]*BPMN\/20100524\/MODEL/);
+  await run('import_diagram', { path: 'bp.board.md', source: bp, mode: 'new' });
+  assert.deepEqual((await run('get_board', { path: 'bp.board.md' })).shapes.map((s) => s.id).sort(), ['x', 'y']);
   const ex = (await run('export_board', { path: 'canvas.board.md', format: 'excalidraw' })).text;
   assert.equal(JSON.parse(ex).type, 'excalidraw');
   await run('import_diagram', { path: 'ex.board.md', source: ex, mode: 'new' });

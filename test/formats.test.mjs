@@ -2685,6 +2685,36 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(geo(loadBoard(F.boardFromImport(await I.readDrawio(svg)).text).model), geo(B));
     await assert.rejects(I.readDrawio('<svg></svg>'), /carries no draw.io diagram/);
     await assert.rejects(I.readDrawio('<html></html>'), /no mxGraphModel/);
+    // BPMN 2.0 XML: in (kinds, lanes, flows, DI bounds), out, and back in with the same meaning
+    {
+      const { parseBpmn, boardToBpmn } = await import('../src/renderer/board-bpmn.js');
+      const bx = `<?xml version="1.0"?><bpmn:definitions xmlns:bpmn="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" id="d"><bpmn:process id="p"><bpmn:laneSet id="ls"><bpmn:lane id="ln" name="Sales"><bpmn:flowNodeRef>t1</bpmn:flowNodeRef></bpmn:lane></bpmn:laneSet>
+<bpmn:startEvent id="s" name="Start"/><bpmn:userTask id="t1" name="Review &amp; sign"/><bpmn:exclusiveGateway id="g"/><bpmn:endEvent id="e" name="Done"/><bpmn:dataStoreReference id="ds" name="CRM"/><bpmn:textAnnotation id="an"><bpmn:text>note</bpmn:text></bpmn:textAnnotation>
+<bpmn:sequenceFlow id="f1" sourceRef="s" targetRef="t1"/><bpmn:sequenceFlow id="f2" name="ok" sourceRef="t1" targetRef="g"/><bpmn:sequenceFlow id="f3" sourceRef="g" targetRef="e"/><bpmn:association id="as" sourceRef="an" targetRef="t1"/><bpmn:sequenceFlow id="bad" sourceRef="g" targetRef="nope"/></bpmn:process>
+<bpmndi:BPMNDiagram id="di"><bpmndi:BPMNPlane id="pl" bpmnElement="p"><bpmndi:BPMNShape id="x" bpmnElement="t1"><dc:Bounds x="200" y="80" width="100" height="80"/></bpmndi:BPMNShape></bpmndi:BPMNPlane></bpmndi:BPMNDiagram></bpmn:definitions>`;
+      assert.equal(F.detectDiagram(bx), 'bpmn');
+      assert.equal(F.detectDiagram('<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"/>'), 'bpmn');
+      const BP = parseBpmn(bx);
+      assert.deepEqual(BP.nodes.map((n) => [n.id, n.shape, n.label, n.parent]), [['ln', 'swimlane', 'Sales', null], ['s', 'event-start', 'Start', null], ['t1', 'task', 'Review & sign', 'ln'], ['g', 'gateway', '', null], ['e', 'event-end', 'Done', null], ['ds', 'cylinder', 'CRM', null], ['an', 'note', 'note', null]]);
+      assert.deepEqual([BP.nodes[2].x, BP.nodes[2].y, BP.nodes[2].w, BP.nodes[2].h, BP.nodes[1].x], [200, 80, 100, 80, undefined]);
+      assert.deepEqual(BP.edges.map((e) => [e.from, e.op, e.to, e.label]), [['s', '->', 't1', ''], ['t1', '->', 'g', 'ok'], ['g', '->', 'e', ''], ['an', '..', 't1', '']]);
+      assert.equal(BP.report.length, 1);
+      assert.throws(() => parseBpmn('<x/>'), /not BPMN/);
+      const bm = loadBoard(F.boardFromImport(BP, { title: 'Flow' }).text).model;
+      const out = boardToBpmn(bm);
+      assert.match(out.text, /<startEvent id="s" name="Start"\/>/);
+      assert.match(out.text, /<lane id="ln" name="Sales">/);
+      const bm2 = loadBoard(F.boardFromImport(parseBpmn(out.text), { title: 'Flow' }).text).model;
+      // shapes without bounds were laid out on export: the second import has the places the file gave, the rest is the same
+      assert.deepEqual(bm2.nodes.map((n) => [n.id, n.shape, n.label, n.parent || null]).sort(), bm.nodes.map((n) => [n.id, n.shape, n.label, n.parent || null]).sort());
+      assert.deepEqual(bm2.nodes.find((n) => n.id === 't1').x, 200);
+      const lines = (t) => t.split('\n').sort();
+      assert.deepEqual(lines(boardToBpmn(bm2).text), lines(out.text));
+      // a message flow (dashed with an end) goes in a collaboration; a kind BPMN lacks is a task, with a warning
+      const mf = boardToBpmn({ ...bm, nodes: [...bm.nodes, { id: 'r', shape: 'rect', label: 'R', x: 0, y: 0, w: 10, h: 10 }], edges: [...bm.edges, { from: 'e', to: 'r', op: '-->', line: 'dashed', end: 'arrow', label: 'msg' }] });
+      assert.match(mf.text, /<collaboration[\s\S]*<messageFlow[^>]*sourceRef="e" targetRef="r"/);
+      assert.deepEqual(mf.warnings, ['r: rect drawn as a task']);
+    }
     // Excalidraw: shapes with bound text, bound arrows, frames, freehand
     const base = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', isDeleted: false, groupIds: [] };
     const scene = { type: 'excalidraw', version: 2, elements: [
