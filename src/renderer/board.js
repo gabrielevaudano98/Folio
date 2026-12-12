@@ -356,7 +356,7 @@ export function mountBoard(host, ctx) {
     if (notes) inner += `<g class="b-note-mark" transform="translate(${n.w - 6},-6)"><circle r="8"/><text text-anchor="middle" y="3.5" font-size="10">${notes}</text></g>`;
     if (n.hiddenCount) inner += countBadge(n);
     inner += statusBadge(n) + votesBadge(n);
-    const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n))}"`;
+    const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n) + (votesOf(n) ? `, ${tr('board.votes')} ${votesOf(n)}` : ''))}"`;
     return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
   }
   // pictures are loaded through the app (relative to this note); until then a dashed frame stands in
@@ -1408,7 +1408,7 @@ export function mountBoard(host, ctx) {
   let drawing = false; // the panel is being redrawn: a field leaving the page then is not the person leaving it
   function renderInspector() {
     const f = document.activeElement;
-    const key = inspector.contains(f) && f.matches?.('input, textarea') ? (f.dataset.nLabel !== undefined ? '[data-n-label]' : f.dataset.eLabel !== undefined ? '[data-e-label]' : f.dataset.geo ? `[data-geo="${f.dataset.geo}"]` : null) : null;
+    const key = inspector.contains(f) && f.matches?.('input, textarea') ? (f.dataset.nLabel !== undefined ? '[data-n-label]' : f.dataset.eLabel !== undefined ? '[data-e-label]' : f.dataset.geo ? `[data-geo="${f.dataset.geo}"]` : f.dataset.nVotes !== undefined ? '[data-n-votes]' : null) : null;
     const was = key && { sel: [...sel].join('\u0001'), value: f.value, a: f.selectionStart, b: f.selectionEnd, dir: f.selectionDirection };
     const inside = inspector.contains(f), other = inside && !key ? controlKey(f) : null;
     drawing = true; try { drawInspector(); nameFields(); } finally { drawing = false; }
@@ -1551,7 +1551,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (doc.readOnly) return;
     if (t.matches('[data-board-status]')) return run([{ op: 'set_status', status: t.value || null }]);
     if (t.matches('[data-n-layer]')) return run([{ op: 'set_data', id: selNodes().map((x) => x.id), data: { layer: t.value.trim().replace(/\s+/g, '-') || null } }]);
-    if (t.matches('[data-n-votes]')) { const v = Math.min(MAX_VOTES, Math.max(0, Math.floor(Number(t.value)) || 0)); return run([{ op: 'set_data', id: selNodes().map((x) => x.id), data: { votes: v || null } }]); }
+    if (t.matches('[data-n-votes]')) { const raw = t.value.trim(); if (raw !== '' && !/^\d{1,4}$/.test(raw)) { renderInspector(); return; } const v = Number(raw || 0); return run([{ op: 'set_data', id: selNodes().map((x) => x.id), data: { votes: v || null } }]); }
     if (t.matches('[data-n-status]')) return run([{ op: 'set_status', id: selNodes().map((x) => x.id), status: t.value || null }]);
     if (t.dataset.n === 'shape') { const n = selNodes()[0]; return run([{ op: 'update', id: n.id, kind: t.value }]); }
     if (t.matches('[data-n-parent]')) { const n = selNodes()[0]; return run([{ op: 'set_parent', id: n.id, parent: t.value || null }]); }

@@ -85,7 +85,8 @@ export function applyOps(model, ops, opts = {}) {
       const out = { ...base };
       for (const [k, v] of Object.entries(patch || {})) {
         if (what === 'data' && k === 'layer' && v != null && v !== '' && v !== false && !(typeof v === 'string' && LAYER_NAME.test(v))) fail('a layer name may use letters, digits, - and _');
-        if (what === 'data' && k === 'votes' && v != null && v !== '' && v !== false && !(/^\d{1,4}$/.test(String(v)) && Number(v) <= MAX_VOTES)) fail(`votes is a whole number from 0 to ${MAX_VOTES}`);
+        if (what === 'data' && k === 'votes' && v != null && v !== '' && v !== false && !((typeof v === 'number' || typeof v === 'string') && /^\d{1,4}$/.test(String(v)) && Number(v) <= MAX_VOTES)) fail(`votes is a whole number from 0 to ${MAX_VOTES}`);
+        if (what === 'data' && k === 'votes' && v !== null && v !== false && v !== '' && Number(v) === 0) { delete out[k]; continue; } // 0 votes is no key
         if (!/^[A-Za-z_][\w-]*$/.test(k) || (typeof v === 'string' && BAD_ATTR.test(v))) fail(`${what} "${k}" has a character that is not allowed ({ } ; or a line break)`);
         if (v === null || v === false || v === '') delete out[k]; else out[k] = typeof v === 'number' ? String(v) : v;
       }

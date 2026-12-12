@@ -33,8 +33,8 @@ export const statusOf = (v) => (v == null ? null : STATUSES.find((s) => s.toLowe
 /** a shape's dot votes (its data `votes`): a whole number from 1 to 9999, else 0 (no votes) */
 export const MAX_VOTES = 9999;
 export const votesOf = (n) => { const v = String(n?.data?.votes ?? '').trim(); return /^\d{1,4}$/.test(v) ? Number(v) : 0; };
-/** the shapes with votes, most votes first (ties keep file order): [{ id, label, votes }] */
-export const rankByVotes = (model) => model.nodes.map((n, i) => ({ id: n.id, label: n.label || n.id, votes: votesOf(n), i })).filter((x) => x.votes).sort((a, b) => b.votes - a.votes || a.i - b.i).map(({ i, ...x }) => x);
+/** the shapes with votes, most votes first (ties by id): [{ id, label, votes }] */
+export const rankByVotes = (model) => model.nodes.map((n) => ({ id: n.id, label: n.label || n.id, votes: votesOf(n) })).filter((x) => x.votes).sort((a, b) => b.votes - a.votes || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 export const NODE_STYLE_KEYS = new Set(['fill', 'stroke', 'color', 'line', 'dashed', 'dotted', 'width', 'size', 'bold', 'italic', 'align', 'valign', 'opacity', 'rounded']);
 export const EDGE_STYLE_KEYS = new Set(['route', 'stroke', 'width', 'color', 'opacity']);
 const EDGE_TYPE_KEYS = new Set(['line', 'start', 'end']);

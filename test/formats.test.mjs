@@ -1857,7 +1857,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const v1 = edit(v0, [{ op: 'set_data', id: 'a', data: { votes: 9 } }]);
     assert.equal(votesOf(loadBoard(v1).model.nodes[0]), 9); assert.equal(v1.split('\n').length, v0.split('\n').length);
     assert.equal(edit(v1, [{ op: 'set_data', id: 'a', data: { votes: null } }]), v0.replace(' {votes: 2}', ''), 'clearing the key leaves the line without it');
-    for (const bad of [-1, 1.5, 'many', 10000]) assert.throws(() => edit(v0, [{ op: 'set_data', id: 'a', data: { votes: bad } }]), /votes is a whole number/);
+    assert.equal(edit(v0, [{ op: 'set_data', id: 'a', data: { votes: 0 } }]), v0.replace(' {votes: 2}', ''), '0 clears the key');
+    for (const bad of [-1, 1.5, 'many', 10000, [7]]) assert.throws(() => edit(v0, [{ op: 'set_data', id: 'a', data: { votes: bad } }]), /votes is a whole number/);
     assert.equal(edit(v0, [{ op: 'move', id: 'a', x: 1, y: 2 }]).split('\n').slice(0, 7).join('\n'), v0.split('\n').slice(0, 7).join('\n'));
     ok('board dot votes: round-trip, badge in the export, set_data validation, rank by votes');
   }
