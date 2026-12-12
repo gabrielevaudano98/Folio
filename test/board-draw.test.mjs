@@ -16,6 +16,7 @@ fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifelin
 fs.writeFileSync(path.join(w.ws, 'Ink.board.md'), '# Ink\n\n```board\na: rect "A"\n```\n\n<!-- board-view\na @40,40\npen keep @400,300 "M0,0 l30,0"\npen old @100,500 "M0,0 l60,0"\npen lock @100,504 "M0 0 L60 0" locked\n-->\n');
 const VOTES = '# Votes\n\n```board\na: rect "A" {votes: 2}\nb: rect "B" {votes: 7}\nc: rect "C"\n```\n\n<!-- board-view\na @40,40\nb @300,40\nc @500,40\n-->\n';
 fs.writeFileSync(path.join(w.ws, 'Votes.board.md'), VOTES);
+fs.writeFileSync(path.join(w.ws, 'VotesCol.board.md'), '# VotesCol\n\n```board\ng: group "G" {votes: 1}\nh: rect "Hidden" in g {votes: 9}\nc: rect "C" {votes: 3}\n```\n\n<!-- board-view\ng @0,0 400x200 collapsed\nh @20,40\nc @500,40\n-->\n');
 const FRAG = '# Frag\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nautonumber\nu ->> api "login"\nalt "ok"\napi -->> u "token"\nelse "no"\napi -->> u "error"\nend\n```\n';
 fs.writeFileSync(path.join(w.ws, 'Frag.board.md'), FRAG);
 const B = '.surface-board';
@@ -124,14 +125,19 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   open('Votes.board.md'), { js: '1', wait: 1000 },
   step(`document.querySelector('${B} [data-b="ranking"]').click()`, 300),
   step(`const rk = document.querySelector('${B} .bd-ranking'); window.__rk = [!rk.hasAttribute('hidden'), [...rk.querySelectorAll('.bd-rk-label')].map((x) => x.textContent).join(), document.querySelector('${B} [data-b="ranking"]').getAttribute('aria-pressed')]; rk.querySelectorAll('.bd-rk-row')[1].click()`, 300),
-  log(`[...__rk, document.querySelectorAll('${B} .b-node.selected').length]`), // 17
+  log(`[...__rk, document.querySelectorAll('${B} .b-node.selected').length, [...document.querySelectorAll('${B} .b-node.selected')].map((g) => g.dataset.id).join()]`), // 17
   step(`document.querySelector('${B} [data-b="ranking"]').click()`, 300),
   log(`document.querySelector('${B} .bd-ranking').hasAttribute('hidden')`), // 18
+  // a voted shape inside a collapsed container is not drawn, so it has no row; the container itself does
+  open('VotesCol.board.md'), { js: '1', wait: 1000 },
+  step(`document.querySelector('${B} [data-b="ranking"]').click()`, 300),
+  log(`[...document.querySelectorAll('${B} .bd-rk-label')].map((x) => x.textContent).join()`), // 19
+  step(`document.querySelector('${B} [data-b="ranking"]').click()`, 200),
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 20, fail);
+assert.equal(j.length, 21, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -181,8 +187,10 @@ assert.deepEqual(j[16], [1, 'alt[ok][no]', 3, 1], JSON.stringify(j[16]));
 assert.equal(w.read('Frag.board.md'), FRAG, 'opening a sequence with fragments writes nothing');
 console.log('  ✓ a sequence fragment is drawn as a frame with its operands, the messages are numbered, and opening writes nothing');
 assert.deepEqual(j[17].slice(0, 3), [true, 'B,A', 'true'], JSON.stringify(j[17]));
+assert.deepEqual(j[17].slice(3), [1, 'a'], 'the second row selects its own shape, A: ' + JSON.stringify(j[17]));
+assert.equal(j[19], 'C,G', 'a shape hidden in a collapsed container is not ranked: ' + JSON.stringify(j[19]));
 assert.equal(j[18], true, 'its button hides it again'); assert.equal(w.read('Votes.board.md'), VOTES, 'the ranking is never written');
 console.log('  ✓ the Ranking button lists the shapes by votes, a row selects its shape, and nothing is written');
-assert.deepEqual(j[19], [], 'no errors in the page');
+assert.deepEqual(j[20], [], 'no errors in the page');
 console.log('\n12 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

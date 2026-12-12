@@ -420,7 +420,7 @@ export function mountBoard(host, ctx) {
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('') + sq.over;
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
-    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); drawRanking(shown);
+    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); drawRanking(drawn);
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
     if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
@@ -464,13 +464,13 @@ export function mountBoard(host, ctx) {
       ...lg.connectors.map((c) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><path class="bd-lg-line" d="M1,8 H23"${dash(c.line)}${paint(null, c.stroke)}/></svg><span>${esc(c.label)}</span><span class="bd-lg-n">${c.count}</span></div>`),
     ].join('');
   }
-  // the ranked view of the dot votes: the shapes of the board as shown (a view, no hidden layer), most votes first
+  // the ranked view of the dot votes: the shapes of the board as drawn (a view, no hidden layer, nothing inside a collapsed container), most votes first
   // (rankByVotes); derived, never written; a row selects its shape; showing it is a per-viewer choice
   const RANKING_KEY = 'folio.board.ranking', rankingEl = host.querySelector('.bd-ranking');
   let rankingOn = (() => { try { return localStorage.getItem(RANKING_KEY) === 'on'; } catch { return false; } })();
-  function drawRanking(shown) {
+  function drawRanking(drawn) { // the shapes as drawn (view, hidden layers and collapse applied), not the ghosts of the page before
     host.querySelector('[data-b="ranking"]').setAttribute('aria-pressed', String(rankingOn));
-    const rows = rankingOn ? rankByVotes(shown) : [];
+    const rows = rankingOn ? rankByVotes({ nodes: drawn.nodes.filter((n) => !n.ghost) }) : [];
     rankingEl.toggleAttribute('hidden', !rows.length);
     rankingEl.innerHTML = rows.length ? `<ol>${rows.map((r) => `<li><button class="bd-rk-row" type="button" data-rk="${esc(r.id)}"><span class="bd-rk-label">${esc(r.label)}</span><span class="bd-lg-n">${r.votes}</span></button></li>`).join('')}</ol>` : '';
   }
