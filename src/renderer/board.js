@@ -477,7 +477,7 @@ export function mountBoard(host, ctx) {
   rankingEl.onclick = (ev) => {
     const id = ev.target.closest?.('[data-rk]')?.dataset.rk, n = id && node(id);
     if (!n || viewHidden.has(id)) return;
-    sel = new Set([id]); render(); revealSelection(); canvas.focus();
+    stopLink(); sel = new Set([id]); render(); revealSelection(); canvas.focus(); // an unfinished connection ends, as on a click in the canvas
   };
   function applyView() {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
