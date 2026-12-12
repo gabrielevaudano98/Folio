@@ -2868,7 +2868,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     // an embedded board draws its container shapes first, the sequence frames over them
     const { boardSvg } = await import('../src/renderer/refs.js');
     const svg = boardSvg('```board\nu: lifeline\nv: lifeline\ng: group "Group"\nu ->> v "go"\nloop "x"\nv -->> u "back"\nend\n```\n');
-    assert.ok(svg.indexOf('Group') > -1 && svg.indexOf('Group') < svg.indexOf('class="b-seq-frame') || !svg.includes('b-seq-frame'), 'containers are drawn before the sequence frames');
+    assert.ok(svg.includes('b-seq-frame') && svg.indexOf('Group') > -1 && svg.indexOf('Group') < svg.indexOf('b-seq-frame'), 'containers are drawn before the sequence frames');
     ok('board-md v1: follow-ups of #363: draw.io heads, nested empty fragments, fragment label quotes, fan-out anchors, pen paths and embeds');
   }
   }
