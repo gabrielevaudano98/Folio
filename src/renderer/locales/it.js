@@ -770,7 +770,7 @@ export default {
   'board.delete-page-title': 'Eliminare la pagina “{name}”?',
   'board.delete-page-body': 'Forme e note della pagina vengono tolte dal file.',
   'board.delete-page': 'Elimina pagina',
-  'board.page-changed': 'Il file è cambiato mentre sceglievi, quindi la pagina è rimasta com’è.',
+  'board.page-changed': 'La board o il file sono cambiati mentre sceglievi, quindi la pagina è rimasta com’è.',
   'board.separated': 'Layout spostato sotto il blocco. Annulla lo rimette com’era.',
   'board.tags': 'Tag',
   'board.undo-unavailable': 'Questo passaggio non si può più annullare.',

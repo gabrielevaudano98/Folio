@@ -208,8 +208,9 @@ export function mountBoard(host, ctx) {
     load(pages[i].text, { keepGhosts: false }); renderPages(); render(); fitted = false; requestAnimationFrame(() => { if (canvas.clientWidth) { fitted = true; fit(); } });
     canvas.focus();
   }
+  const locked = () => doc.readOnly || fileReadOnly; // this page or the file (its first page) is read-only
   function newPage() {
-    if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); return; }
+    if (locked()) { ctx.toast(tr('board.read-only-toast')); return; }
     flushPending(); emit();
     let next;
     try { next = addPage(joinPages(pages)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
@@ -219,7 +220,7 @@ export function mountBoard(host, ctx) {
   /** rename or remove the page shown (never the first, which has no heading). The page, the tab and the file are captured
    *  before the dialog: a tab switch or an outside edit while it is open means nothing is changed */
   async function changePage(kind) {
-    if (doc.readOnly || fileReadOnly) { ctx.toast(tr('board.read-only-toast')); return; }
+    if (locked()) { ctx.toast(tr('board.read-only-toast')); return; }
     const name = pages[pageIdx]?.name, key = tabKey; if (name == null) return;
     flushPending(); emit(); const before = joinPages(pages);
     let to = null;
@@ -229,7 +230,9 @@ export function mountBoard(host, ctx) {
     let next;
     try { next = kind === 'rename' ? renamePage(before, name, to) : removePage(before, name); } catch (e) { ctx.toast(e.message, { kind: 'error' }); return; }
     const was = pageIdx; pages = splitPages(next); ctx.onChange(next, tabKey);
-    if (kind === 'rename') { renderPages(); return; }
+    if (kind === 'rename') { // the page shown is the renamed one: reload it, so the next edit writes the new heading; its history is of the old text
+      undo.length = 0; redo.length = 0; load(pages[pageIdx].text, { keepGhosts: false }); renderPages(); render(); return;
+    }
     gotoPage(Math.min(was - 1, pages.length - 1), { dropped: true });
   }
   /** save the model: only changed elements are rewritten; returns false when nothing could be written */
@@ -1329,7 +1332,7 @@ export function mountBoard(host, ctx) {
     ...(boardViews(doc.settings).length ? [{ head: tr('board.views') }, { label: (activeView == null ? '✓ ' : '') + tr('board.view-all'), run: () => showView(null) },
       ...boardViews(doc.settings).map((v) => ({ label: (activeView === v.name ? '✓ ' : '') + v.name, run: () => showView(v.name) })), '-'] : []),
     { label: tr('board.add-page'), run: newPage },
-    ...(pageIdx > 0 && !doc.readOnly ? [{ label: tr('board.rename-page'), run: () => changePage('rename') }, { label: tr('board.delete-page'), run: () => changePage('delete') }] : []), '-',
+    ...(pageIdx > 0 && !locked() ? [{ label: tr('board.rename-page'), run: () => changePage('rename') }, { label: tr('board.delete-page'), run: () => changePage('delete') }] : []), '-',
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
     { label: tr('board.align-top'), run: () => align('top') }, { label: tr('board.align-middle'), run: () => align('middle') }, { label: tr('board.align-bottom'), run: () => align('bottom') }, '-',
     { label: tr('board.distribute-horizontally'), run: () => align('hdist') }, { label: tr('board.distribute-vertically'), run: () => align('vdist') }, '-',

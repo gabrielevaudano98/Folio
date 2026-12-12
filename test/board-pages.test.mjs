@@ -60,5 +60,5 @@ const r2 = await runApp(w2, [{ size: [1400, 900], wait: 1200 },
   errors]);
 assert.deepEqual(r2.js[1], [], `no errors: ${JSON.stringify(r2.js[1])}`);
 assert.deepEqual(r2.js[0], [['Page 1*'], 1, true], r2.log.slice(-2500));
-assert.equal(fs.readFileSync(file2, 'utf8'), SRC.slice(0, SRC.indexOf('## Page: Second') - 1), 'the page is gone, the first page is as it was');
+assert.equal(fs.readFileSync(file2, 'utf8'), SRC.slice(0, SRC.indexOf('## Page: Second')), 'the page is gone, the first page is as it was');
 console.log('  ✓ a page is deleted after the confirm, and the board goes back to one page');

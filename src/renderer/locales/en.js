@@ -774,7 +774,7 @@ export default {
   'board.delete-page-title': 'Delete the page “{name}”?',
   'board.delete-page-body': 'Its shapes and notes are removed from the file.',
   'board.delete-page': 'Delete page',
-  'board.page-changed': 'The file changed while you were choosing, so the page was left as it is.',
+  'board.page-changed': 'The board or the file changed while you were choosing, so the page was left as it is.',
   'board.separated': 'Layout moved under the block. Undo puts it back.',
   'board.tags': 'Tags',
   'board.undo-unavailable': 'This step cannot be undone any more.',
