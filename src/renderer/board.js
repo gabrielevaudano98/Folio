@@ -16,6 +16,7 @@ import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from './board-data.js';
 import { minimapGeometry, viewAtMinimap } from './board-minimap.js';
 import { boardLegend } from './board-legend.js';
+import { boardSteps, viewShowing } from './board-present.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
 import { rulerTicks, snapToGuides } from './board-guides.js';
@@ -71,6 +72,7 @@ export function mountBoard(host, ctx) {
       <button class="btn" type="button" data-b="minimap" aria-pressed="true" data-tip="${tr('board.minimap-tip')}">${tr('board.minimap')}</button>
       <button class="btn" type="button" data-b="rulers" aria-pressed="false" data-tip="${tr('board.rulers-tip')}">${tr('board.rulers')}</button>
       <button class="btn" type="button" data-b="legend" aria-pressed="false" data-tip="${tr('board.legend-tip')}">${tr('board.legend')}</button>
+      <button class="btn" type="button" data-b="present" aria-pressed="false" data-tip="${tr('board.present-tip')}">${tr('board.present')}</button>
       <button class="btn" type="button" data-b="sketch" aria-pressed="false" data-tip="${tr('board.sketch-tip')}">${tr('board.sketch')}</button>
       <button class="btn" type="button" data-b="ranking" aria-pressed="false" data-tip="${tr('board.ranking-tip')}">${tr('board.ranking')}</button>
       <div class="sf-spacer"></div>
@@ -102,6 +104,7 @@ export function mountBoard(host, ctx) {
         <svg class="bd-minimap" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <div class="bd-legend" role="note" aria-label="${tr('board.legend')}" hidden></div>
         <div class="bd-ranking" role="region" aria-label="${tr('board.ranking')}" hidden></div>
+        <div class="bd-present" role="group" aria-label="${tr('board.present')}" hidden><button class="btn" type="button" data-pr="-1">${tr('board.present-prev')}</button><span class="bd-pr-n" role="status" aria-live="polite"></span><button class="btn" type="button" data-pr="1">${tr('board.present-next')}</button><button class="btn" type="button" data-pr="0">${tr('board.present-exit')}</button></div>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
         <div class="bd-pages" role="group" aria-label="${tr('board.pages')}" hidden></div>
@@ -483,8 +486,28 @@ export function mountBoard(host, ctx) {
   rankingEl.onclick = (ev) => {
     const id = ev.target.closest?.('[data-rk]')?.dataset.rk, n = id && node(id);
     if (!n || viewHidden.has(id)) return;
-    stopLink(); sel = new Set([id]); render(); revealSelection(); canvas.focus(); // an unfinished connection ends, as on a click in the canvas
+    stopLink(); sel = new Set([id]); view = viewShowing(view, n, canvas.getBoundingClientRect()); render(); revealSelection(); canvas.focus(); // an unfinished connection ends, as on a click in the canvas
   };
+  // walkthrough: the frames of the shown board, one at a time (boardSteps); a viewing mode, nothing is written
+  const presentEl = host.querySelector('.bd-present');
+  let presenting = null; // the step shown, or null
+  const stepsNow = () => boardSteps({ nodes: [...vis.values()] }, hiddenIds);
+  function showStep(i) { // i past either end stays on the first or last step; no frames ends the walkthrough
+    const st = stepsNow();
+    presenting = st.length ? Math.max(0, Math.min(st.length - 1, i)) : null;
+    if (presenting != null) fitTo([st[presenting]], 2);
+    host.querySelector('[data-b="present"]').setAttribute('aria-pressed', String(presenting != null));
+    presentEl.toggleAttribute('hidden', presenting == null);
+    presentEl.querySelector('.bd-pr-n').textContent = presenting == null ? '' : `${presenting + 1} / ${st.length} ${st[presenting].label}`;
+  }
+  function endPresent() { presenting = null; host.querySelector('[data-b="present"]').setAttribute('aria-pressed', 'false'); presentEl.hidden = true; canvas.focus(); }
+  function presentKey(e) { // true when the key belonged to the walkthrough
+    const d = { ArrowRight: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, PageUp: -1 }[e.key];
+    if (d) showStep(presenting + d); else if (e.key === 'Escape') endPresent(); else return false;
+    e.preventDefault(); return true;
+  }
+  presentEl.onclick = (ev) => { const d = ev.target.closest?.('[data-pr]')?.dataset.pr; if (d === '0') endPresent(); else if (d) showStep(presenting + Number(d)); };
+  host.querySelector('[data-b="present"]').onclick = () => { if (presenting != null) endPresent(); else { showStep(0); if (presenting != null) canvas.focus(); } };
   function applyView() {
     viewG.setAttribute('transform', `translate(${view.x},${view.y}) scale(${view.k})`);
     host.querySelector('#bd-grid')?.setAttribute('patternTransform', `translate(${view.x},${view.y}) scale(${view.k})`);
@@ -1038,6 +1061,7 @@ export function mountBoard(host, ctx) {
     if (e.target !== canvas) return;
     const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     if (linking) return linkKey(e);
+    if (presenting != null && !m && presentKey(e)) return;
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
     if (e.key === 'Tab' && !m && !e.altKey) return walk(e);
     if (arrow && e.altKey && !e.shiftKey && !m) { e.preventDefault(); return selectToward(arrow); }

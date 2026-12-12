@@ -2355,6 +2355,20 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual(er.map((c) => [c.label, c.line]), [['#async', 'dashed'], ['->', 'solid']], 'a rule by tag that dashes connectors is its own look: ' + JSON.stringify(er));
       assert.equal(edit(lsrc, []), lsrc, 'the legend is derived: opening the board writes nothing');
     }
+    // presentation: the frames are the steps (a numeric `step` first, then reading order); skipped ones and shapes that
+    // are no frame are left out; nothing is written; the view only moves when the shape is off screen
+    {
+      const { boardSteps, viewShowing } = await import('../src/renderer/board-present.js');
+      const psrc = '```board\nc: frame "C" {step: 4}\na: frame "A"\nb: frame "B"\nd: frame "D" {step: 1}\nx: rect "X"\n```\n\n<!-- board-view\nc @0,400 200x100\na @300,0 200x100\nb @0,0 200x100\nd @600,0 200x100\nx @0,200\n-->\n';
+      const pm = loadBoard(psrc).model;
+      assert.deepEqual(boardSteps(pm).map((x) => x.id), ['d', 'c', 'b', 'a'], JSON.stringify(boardSteps(pm)));
+      assert.deepEqual(boardSteps(pm, new Set(['b'])).map((x) => x.id), ['d', 'c', 'a']);
+      assert.deepEqual(boardSteps({ nodes: [{ id: 'g', shape: 'frame', x: 0, y: 0, w: 5, h: 5, ghost: true }] }), []);
+      const v = { x: 0, y: 0, k: 1 }, size = { width: 800, height: 600 };
+      assert.equal(viewShowing(v, { x: 10, y: 10, w: 50, h: 50 }, size), v, 'on screen: the same view');
+      assert.deepEqual(viewShowing(v, { x: 2000, y: 1000, w: 100, h: 100 }, size), { k: 1, x: 400 - 2050, y: 300 - 1050 });
+      assert.equal(edit(psrc, []), psrc, 'presenting is derived: opening the board writes nothing');
+    }
     // BPMN: task, events and gateways are kinds of their own, in the library, drawn with their markers, labelled below
     // the small ones, round-tripping through the file and through draw.io
     {
