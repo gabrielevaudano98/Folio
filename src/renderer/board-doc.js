@@ -255,6 +255,8 @@ function parseViewLine(raw, codeIds) {
   if (t.startsWith('//') || t.startsWith('%%')) return { type: 'comment' };
   let m;
   if ((m = raw.match(/^\s*#([\w-]+)\s*(\{[^}]*\})\s*(\/\/.*)?$/))) return { type: 'rule', match: '#' + m[1], style: parseAttrs(m[2].slice(1, -1)) };
+  // `when status = blocked {fill: #ddd}`: a style for every shape whose data (or `connections`) matches; a shape named `when` has `when @x,y`, never this
+  if ((m = raw.match(/^\s*when\s+([A-Za-z_][\w-]*)\s*(>=|<=|!=|=|>|<)\s*("[^"]*"|[^\s{}"]+)\s*(\{[^}]*\})\s*(\/\/.*)?$/))) return { type: 'rule', match: 'when', when: { key: m[1], op: m[2], value: m[3].replace(/^"|"$/g, '') }, style: parseAttrs(m[4].slice(1, -1)) };
   if ((m = raw.match(/^\s*layer\s+([\w-]+)((?:\s+(?:hidden|locked))*)\s*(\/\/.*)?$/))) return { type: 'layer', name: m[1], hidden: /hidden/.test(m[2]), locked: /locked/.test(m[2]) };
   if ((m = raw.match(/^\s*layout\s+([a-z][\w-]*)(?:\s+([\w.+-]+))?(?:\s+(LR|RL|TB|BT))?\s*(\/\/.*)?$/)) && !codeIds.has('layout')) return { type: 'layout', engine: m[1], version: m[2] || null, dir: m[3] || null };
   // guides: `guides x 240 480 y 120`, lines across the board at those coordinates that shapes snap to
@@ -435,7 +437,7 @@ export function parseBoardDoc(text) {
       } else if (st.type === 'drawing') {
         if (drawings.has(st.id) || codeIds.has(st.id)) { item.type = 'orphan'; warnings.push({ line: i + 1, msg: `The id “${st.id}” is already used; this drawing is kept, not drawn`, kind: 'orphan', id: st.id }); }
         else { const { type, ...d } = st; drawings.set(st.id, { ...d, line: i + 1 }); item.ref = { drawing: st.id }; }
-      } else if (st.type === 'rule') rules.push({ match: st.match, style: st.style });
+      } else if (st.type === 'rule') rules.push(st.when ? { match: st.match, when: st.when, style: st.style } : { match: st.match, style: st.style });
       else if (st.type === 'layer') layers[st.name] = { hidden: st.hidden, locked: st.locked };
       else if (st.type === 'layout') layout = { engine: st.engine, version: st.version, dir: st.dir };
       else if (st.type === 'guides') guides = normGuides({ x: [...(guides?.x || []), ...st.guides.x], y: [...(guides?.y || []), ...st.guides.y] }); // two guides lines read as one
