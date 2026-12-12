@@ -343,8 +343,8 @@ function cacheRemote(src, u) {
   for (const [k, v] of remoteCache) { if (remoteBytes <= REMOTE_CACHE_MAX) break; remoteCache.delete(k); remoteBytes -= v.length; }
 }
 // one download per address at a time; a failure is not retried until the folder changes or the person asks again
-function remoteImage(src) {
-  const t = activeTab(); if (!remoteAllowed(t)) return Promise.resolve(null);
+function remoteImage(src, t = activeTab()) {
+  if (!remoteAllowed(t)) return Promise.resolve(null);
   if (remoteCache.has(src)) { const u = remoteCache.get(src); remoteCache.delete(src); remoteCache.set(src, u); return Promise.resolve(u); } // most recently used last
   if (remoteFailed.has(src)) return Promise.resolve(null);
   if (!remoteJobs.has(src)) {
@@ -355,31 +355,47 @@ function remoteImage(src) {
 }
 // Exports follow the Read view's rule (#380): a web picture allowed for this note is embedded as data, any other web picture or
 // media becomes a plain link, so no export, and no exported HTML file wherever it is opened, calls out on its own.
+// what an exported picture source points at: embedded data, a web address, a place outside this computer (a network share,
+// written as //host/…, \\\\host\\… or file://host/…, or any other scheme), or a local file. Tabs and line breaks are dropped first, as browsers do.
+function exportSrcKind(src) {
+  const s = String(src || '').replace(/[\t\n\r]/g, '').trim();
+  if (/^(data|blob):/i.test(s)) return ['data', s];
+  if (/^https?:/i.test(s)) return ['web', s];
+  if (/^(\/\/|\\\\)/.test(s)) return ['outside', s];
+  if (/^file:/i.test(s)) { let h = ''; try { h = new URL(s).hostname; } catch { return ['outside', s]; } return [!h || h.toLowerCase() === 'localhost' ? 'local' : 'outside', s]; }
+  if (/^[a-z][a-z0-9+.-]+:/i.test(s)) return ['outside', s]; // two letters or more: C:/… is a drive, not a scheme
+  return ['local', s];
+}
 async function exportMedia(html, t) {
   const tpl = document.createElement('template'); tpl.innerHTML = html;
   let left = 0;
   const link = (src, label) => { const a = document.createElement('a'); a.href = src; a.className = 'remote-omitted'; a.textContent = label ? `${label} (${src})` : src; return a; };
+  for (const img of tpl.content.querySelectorAll('img[srcset]:not([src])')) { const first = img.getAttribute('srcset').trim().split(/\s+/)[0]; if (first) img.setAttribute('src', first.replace(/,$/, '')); } // a picture given only as a candidate list keeps its first candidate, checked below
   for (const el of tpl.content.querySelectorAll('[srcset]')) el.removeAttribute('srcset'); // a candidate list cannot be checked address by address
-  for (const el of tpl.content.querySelectorAll('[style*="url("]')) el.setAttribute('style', el.getAttribute('style').replace(/url\(\s*(['"]?)\s*https?:[^)]*\)/gi, 'none')); // a web background in the page's own HTML
+  for (const el of tpl.content.querySelectorAll('[style]')) { const st = el.getAttribute('style'); if (/url\s*\(/i.test(st)) el.setAttribute('style', st.replace(/url\s*\(\s*(?!['"]?\s*data:)[^)]*\)/gi, 'none')); } // a background in the page's own HTML: only embedded data stays
   const jobs = [...tpl.content.querySelectorAll('img')].map(async (img) => {
     if (/^data:/i.test(img.getAttribute('src') || '')) { img.removeAttribute('data-remote-src'); return; } // already embedded by the Read view
-    const src = img.getAttribute('src') || img.dataset.remoteSrc || '';
-    if (!isRemote(src)) return;
-    const u = remoteAllowed(t) ? await remoteImage(src) : null; // the same guarded fetch and cache as the Read view
+    const [kind, src] = exportSrcKind(img.getAttribute('src') || img.dataset.remoteSrc || '');
+    if (kind === 'local' || kind === 'data') return;
+    const u = kind === 'web' && remoteAllowed(t) ? await remoteImage(src, t) : null; // the same guarded fetch and cache as the Read view
     if (u) { img.setAttribute('src', u); img.removeAttribute('data-remote-src'); img.classList.remove('remote-blocked'); }
     else { left++; img.replaceWith(link(src, img.getAttribute('alt'))); }
   });
   for (const m of tpl.content.querySelectorAll('video, audio')) {
-    const srcs = [m, ...m.querySelectorAll('source, track')].flatMap((e) => [e.getAttribute('src'), e.getAttribute('data-src')]);
-    const remote = srcs.find(isRemote);
-    if (remote) { left++; m.replaceWith(link(remote, '')); continue; }
-    if (isRemote(m.getAttribute('poster'))) m.removeAttribute('poster');
+    const srcs = [m, ...m.querySelectorAll('source, track')].flatMap((e) => [e.getAttribute('src'), e.getAttribute('data-src')]).filter(Boolean).map(exportSrcKind);
+    const away = srcs.find(([k]) => k === 'web' || k === 'outside');
+    if (away) { left++; m.replaceWith(link(away[1], '')); continue; }
+    const [pk] = exportSrcKind(m.getAttribute('poster'));
+    if (m.hasAttribute('poster') && (pk === 'web' || pk === 'outside')) m.removeAttribute('poster');
   }
   await Promise.all(jobs);
   return { html: tpl.innerHTML, left };
 }
-const exportedToast = (t, out, left) => toast(left ? tr('app.exported-remote-left-out', { out: base(out), n: left }) : tr('app.exported-to-out', { out: base(out) }),
-  left ? { action: [tr('app.load-remote-images'), () => allowRemote(t.path)] } : {}); // allowing them now lets the next export embed them
+function exportedToast(t, out, left) {
+  const g = remoteGen; // the grant belongs to this folder: a toast still showing after a folder change does nothing
+  toast(left ? tr('app.exported-remote-left-out', { out: base(out), n: left }) : tr('app.exported-to-out', { out: base(out) }),
+    left ? { action: [tr('app.load-remote-images'), () => { if (g === remoteGen) allowRemote(t.path); }] } : {}); // allowing them now lets the next export embed them
+}
 // a file: address written in a note is shown only when it points inside the open folder, and main checks the real path again
 function fileUrlRel(src) {
   if (!S.workspace) return null;
@@ -2971,7 +2987,7 @@ async function exportWord(t, o) {
       async loadImage(src) {
         if (!src) return null;
         if (isRemote(src) && !remoteAllowed(t)) { left++; return null; } // not allowed for this note: the document keeps its [alt] text, nothing is fetched
-        const url = isRemote(src) ? await remoteImage(src) : await folio.dataUrl(src, t.path); const b = url && bytesOf(url); if (!b) return null;
+        const url = isRemote(src) ? await remoteImage(src, t) : await folio.dataUrl(src, t.path); const b = url && bytesOf(url); if (!b) return null;
         const type = /svg/.test(b.mime) ? null : b.mime.split('/')[1].replace('jpeg', 'jpg'); if (!/^(png|jpg|gif|bmp)$/.test(type || '')) return rasterUrl(url);
         return { data: b.data, type, ...(await dataUrlImage(url)) };
       },

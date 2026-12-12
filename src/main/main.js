@@ -757,7 +757,8 @@ let printSessionCache = null;
 function printSession() {
   if (printSessionCache) return printSessionCache;
   printSessionCache = session.fromPartition('folio-print', { cache: false });
-  printSessionCache.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !/^(file|data|blob):/i.test(d.url) }));
+  const local = (url) => { try { const u = new URL(url); return /^(data|blob):$/.test(u.protocol) || (u.protocol === 'file:' && (!u.hostname || u.hostname.toLowerCase() === 'localhost')); } catch { return false; } }; // file://host/… is a network share
+  printSessionCache.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !local(d.url) }));
   printSessionCache.setPermissionRequestHandler((_wc, _p, cb) => cb(false)); printSessionCache.setPermissionCheckHandler(() => false); // a print page needs no permission
   return printSessionCache;
 }
