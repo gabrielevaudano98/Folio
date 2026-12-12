@@ -100,6 +100,7 @@ const sheetNames = (text) => new Set([...prose(text).matchAll(/^##\s+(.+?)\s*$/g
 export async function boardConsistency(root, boardRelIn, files, readText, clock = () => createClock(root), { capped = false } = {}) {
   const boardRel = path.posix.normalize(String(boardRelIn).replace(/\\/g, '/')).replace(/^\.\//, ''); // ./Arch.board.md is Arch.board.md
   const text = await readText(boardRel), mine = boardTargets(text), issues = [];
+  let clockOnce; const theClock = () => (clockOnce ||= clock()); // one clock for every page: git is asked once
   const cache = new Map(); const textOf = async (p) => { if (!cache.has(p)) cache.set(p, await readText(p).catch(() => '')); return cache.get(p); };
   // the file's prose, and what its shapes say (labels, member lines, data): the code block is skipped by findRefs
   const refs = findRefs(text).map((r) => ({ ...r, line: lineAt(text, r.start) }));
@@ -129,6 +130,6 @@ export async function boardConsistency(root, boardRelIn, files, readText, clock 
       if (!mine.has(r.part)) issues.push({ path: f, line: lineAt(t, r.start), severity: 'error', code: 'missing-shape', message: `${r.raw}: this board has no shape, connector or page "${r.part}"` });
     }
   }
-  for (const { model, offset } of mine.pages) for (const w of await checkSources(root, boardRel, model, clock)) issues.push({ ...w, line: w.line + (w.line ? offset : 0), severity: 'warning' });
+  for (const { model, offset } of mine.pages) for (const w of await checkSources(root, boardRel, model, theClock)) issues.push({ ...w, line: w.line + (w.line ? offset : 0), severity: 'warning' });
   return { issues };
 }

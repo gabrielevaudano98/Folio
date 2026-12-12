@@ -46,7 +46,7 @@ export async function checkFolder(root) {
     if (/\.board\.md$/i.test(f)) {
       for (const { doc, model, offset } of boardOf(f).pages) {
         for (const i of boardIssues(doc, model, { layout: false })) {
-          const item = { path: f, line: (i.line || 0) + (i.line ? offset : 0), code: i.code, message: i.message };
+          const item = { path: f, line: (i.line || 0) + (i.line ? offset : 0), code: i.code, message: offset ? i.message.replace(/^Line (\d+)/, (_, n) => `Line ${Number(n) + offset}`) : i.message }; // the message names a line of the page; the file's line is what an editor jumps to
           if (i.severity === 'error') errors.push(item);
           else if (i.severity === 'warning') warnings.push(item);
         }

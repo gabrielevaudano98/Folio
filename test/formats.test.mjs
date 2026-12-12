@@ -1580,6 +1580,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(boardTargets('```board\na: rect "A"\n```\n').has('Page 1'), false, 'a one-page board has no page to link to');
     assert.equal(pageSlice(lk, 'Second').join('X'), lk.slice(0, lk.indexOf('## Page')) + 'X', 'join puts the page back'); assert.equal(pageSlice(lk).i, 0); assert.throws(() => pageSlice(lk, 'x'), /no page called/);
     assert.deepEqual([pageForPart(lk, 'b').part, pageForPart(lk, 'b').text.startsWith('## Page: Second'), pageForPart(lk, 'Second').part, pageForPart(lk, 'Page 1').text.includes('a: rect')], ['b', true, '', true]);
+    assert.equal(pageForPart(lk, 'e1').text.startsWith('## Page: Second'), true, 'a connector id on a later page'); assert.equal(pageForPart(lk, 'page 1').text.includes('a: rect'), true);
     const env2 = { files: ['L.board.md'], from: 'N.md', read: async () => lk };
     assert.match((await resolveRef('L.board#Second', env2)).html, /<svg/); assert.match((await resolveRef('L.board#b', env2)).html, /ref-hit/);
   }

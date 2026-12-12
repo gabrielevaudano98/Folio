@@ -49,7 +49,7 @@ let n = 0;
   w('Page.md', '# P\n\n[[Flow.board#b]] [[Flow.board#Second]] [[Flow.board#second]] [[Flow.board#Page 1]]\n');
   let r = folio(['check', dir, '--json'], os.tmpdir()), j = JSON.parse(r.stdout);
   assert.deepEqual(j.errors.map((e) => [e.path, e.code]), [['Flow.board.md', 'syntax']], r.stdout);
-  assert.equal(j.errors[0].line, 12, 'the line is in the file, not in the page');
+  assert.equal(j.errors[0].line, 12, 'the line is in the file, not in the page'); assert.match(j.errors[0].message, /^Line 12/, 'and so is the line in the message');
   w('Page.md', '# P\n\n[[Flow.board#Third]] [[Flow.board#b]]\n');
   r = folio(['check', dir, '--json'], os.tmpdir()); j = JSON.parse(r.stdout);
   assert.deepEqual(j.errors.filter((e) => e.path === 'Page.md').map((e) => [e.line, e.code]), [[3, 'missing-shape']]);

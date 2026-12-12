@@ -14,7 +14,7 @@ import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from '../renderer/board-data.js';
-import { pageSlice, pageLabel } from '../renderer/board-pages.js';
+import { pageSlice, pageLabel, splitPages, PAGE_HEAD } from '../renderer/board-pages.js';
 import { boardConsistency } from './board-consistency.js';
 import { structureOf } from '../renderer/board-sequence.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
@@ -271,6 +271,8 @@ async function boardWriteNow(notes, a, wrote, verb, make, { create = false, titl
   try { const ops = await make(before, doc); await loadEnginesFor(ops); res = applyOps(before, ops, { force: forceOps || !!a.force }); }
   catch (e) { if (e instanceof BoardOpError) throw new Error(e.message); throw e; }
   const outPage = writeBoardDoc(doc, res.model), out = slice.join(outPage);
+  // a change that writes outside the page (the board status goes to the front matter, which only the first page has) would turn the heading into something else
+  if (slice.i) { const back = splitPages(out); if (back.length !== slice.pages.length || back.some((p, k) => p.text !== (k === slice.i ? outPage : slice.pages[k].text))) throw new Error(`This change cannot be written on page “${slice.pages[slice.i].name}”: board-wide settings such as the status belong to the first page; make it there.`); }
   const afterDoc = parseBoardDoc(outPage), after = boardModel(afterDoc);
   const was = new Set(boardIssues(doc, before).map(issueKey));
   const issues = boardIssues(afterDoc, after).filter((i) => !was.has(issueKey(i)));
@@ -406,7 +408,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         model = viewModel(whole, viewFilter);
       }
       // an image of a view carries no source: the full board would give the hidden shapes back
-      const embedded = viewFilter == null ? text : undefined;
+      const embedded = viewFilter == null ? (slice.i ? text.replace(/^## Page:.*\r?\n?/, '') : text) : undefined; // a later page is embedded as a board of its own, without its heading
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
       if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }

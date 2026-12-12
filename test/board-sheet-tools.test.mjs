@@ -371,12 +371,14 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   const ex = await run('export_board', { path: P, page: 'Second', format: 'mermaid' }); assert.match(ex.text, /B/); assert.doesNotMatch(ex.text, /A"/);
   const dry = await run('apply_board_ops', { path: P, page: 'Second', dry_run: true, ops: [{ op: 'add', id: 'd', label: 'D', x: 5, y: 5 }] });
   assert.equal(files.get(P), first + second, 'a dry run writes nothing'); assert.match(dry.diff, /\+d: rect "D"/);
-  const w = await run('apply_board_ops', { path: P, page: 'Second', base_revision: g2.revision, ops: [{ op: 'add', id: 'd', label: 'D', x: 5, y: 5 }] });
+  await run('apply_board_ops', { path: P, page: 'Second', base_revision: g2.revision, ops: [{ op: 'add', id: 'd', label: 'D', x: 5, y: 5 }] });
   assert.equal(files.get(P), first + second.replace('c: rect "C" @200,0\n', 'c: rect "C" @200,0\nd: rect "D" @5,5\n'), 'only page 2 changed, byte for byte');
   await assert.rejects(run('apply_board_ops', { path: P, page: 'Second', base_revision: g2.revision, ops: [{ op: 'remove', id: 'd' }] }), /Conflict.*Changed since/, 'a stale revision names the changes on that page');
   await assert.rejects(run('apply_board_ops', { path: P, page: 'Second', ops: [{ op: 'remove', id: 'a' }] }), /No shape "a"/, 'ids are per page');
   await run('apply_board_ops', { path: P, ops: [{ op: 'add', id: 'e', label: 'E', x: 9, y: 9 }] });
   assert.equal(files.get(P), first.replace('a: rect "A" @0,0\n', 'a: rect "A" @0,0\ne: rect "E" @9,9\n') + second.replace('c: rect "C" @200,0\n', 'c: rect "C" @200,0\nd: rect "D" @5,5\n'), 'no page: the first page, the rest kept');
+  await assert.rejects(run('apply_board_ops', { path: P, page: 'Second', ops: [{ op: 'set_status', status: 'Approved' }] }), /belong to the first page/, 'a board-wide setting is not written in the middle of the file');
+  const sv = await run('export_board', { path: P, page: 'Second', format: 'svg' }); assert.ok(!/## Page:/.test(sv.svg) && sv.svg.includes('b: rect'), 'the embedded source has no page heading');
   await assert.rejects(run('apply_board_ops', { path: P, page: 'Third', ops: [{ op: 'add', id: 'z' }] }), /no page called/); assert.ok(!files.get(P).includes('z:'));
   files.set('new.board.md', '# N\n\n```board\n```\n'); await assert.rejects(run('apply_board_ops', { path: 'new.board.md', page: 'Second', ops: [{ op: 'add', id: 'z' }] }), /no page called/);
   files.set('newer.board.md', '---\nboard:\n  version: 99\n---\n\n```board\n```\n\n' + second);

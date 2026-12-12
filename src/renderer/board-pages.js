@@ -106,6 +106,9 @@ export function pageSlice(text, name) {
   return { pages, i, text: pages[i].text, join: (t) => joinPages(pages.map((p, k) => (k === i ? t : p))) };
 }
 
+/** the ids a link can name on one page: shapes, connectors with an id, drawings */
+const modelIds = (m) => [...m.nodes.map((n) => n.id), ...m.edges.map((e) => e.id).filter(Boolean), ...m.drawings.map((d) => d.id)];
+
 /**
  * What a `[[Board#part]]` link can name in a whole file: the ids of the shapes, connectors and drawings on every page,
  * and (with two pages or more) the page names. `pages` keeps each page's parsed board and its line offset, for lint.
@@ -115,9 +118,7 @@ export function boardTargets(text) {
   let offset = 0;
   for (const p of pages) {
     const doc = parseBoardDoc(p.text), model = boardModel(doc);
-    for (const n of model.nodes) ids.add(n.id);
-    for (const e of model.edges) if (e.id) ids.add(e.id);
-    for (const d of model.drawings) ids.add(d.id);
+    for (const id of modelIds(model)) ids.add(id);
     parsed.push({ name: p.name, doc, model, offset }); offset += (p.text.match(/\n/g) || []).length;
   }
   if (pages.length > 1) for (const p of pages) names.add(nameKey(pageLabel(p)));
@@ -131,7 +132,6 @@ export function boardTargets(text) {
 export function pageForPart(text, part) {
   const pages = splitPages(text);
   if (!part || pages.length < 2) return { text, part };
-  for (const p of pages) if (boardModel(parseBoardDoc(p.text)).nodes.some((n) => n.id === part)) return { text: p.text, part };
-  const hit = pages.find((p) => nameKey(pageLabel(p)) === nameKey(part));
-  return hit ? { text: hit.text, part: '' } : { text: pages[0].text, part };
+  for (const p of pages) if (modelIds(boardModel(parseBoardDoc(p.text))).includes(part)) return { text: p.text, part };
+  try { const hit = pageSlice(text, part); return { text: hit.text, part: '' }; } catch { return { text: pages[0].text, part }; } // the same page naming as the tools
 }
