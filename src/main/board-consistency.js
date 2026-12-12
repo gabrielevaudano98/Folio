@@ -7,7 +7,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { findRefs, resolveTarget } from '../renderer/refs-syntax.js';
-import { parseBoardDoc, boardModel } from '../renderer/board-doc.js';
+import { boardTargets } from '../renderer/board-pages.js';
 
 const lineAt = (text, at) => text.slice(0, at).split('\n').length;
 // a real date ([[2026-11-23]]) is a daily note made when first opened; 2026-02-30 is no date, so an ordinary link
@@ -91,7 +91,6 @@ const slug = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
 const prose = (text) => { let fence = null; return String(text).split('\n').filter((l) => { const f = /^\s*(`{3,}|~{3,})/.exec(l); if (f) { if (!fence) fence = f[1]; else if (l.trim().startsWith(fence)) fence = null; return false; } return !fence; }).join('\n'); };
 const headings = (text) => new Set([...prose(text).matchAll(/^#{1,6}\s+(.+?)\s*#*\s*$/gm)].map((m) => slug(m[1])));
 const sheetNames = (text) => new Set([...prose(text).matchAll(/^##\s+(.+?)\s*$/gm)].map((m) => slug(m[1])));
-const boardIds = (text) => { const m = boardModel(parseBoardDoc(text)); return new Set([...m.nodes.map((n) => n.id), ...m.edges.map((e) => e.id).filter(Boolean), ...m.drawings.map((d) => d.id)]); };
 
 /**
  * A board against its folder: { issues: [{ path, line, code, severity, message }] }. files: every path in the folder;
@@ -100,12 +99,15 @@ const boardIds = (text) => { const m = boardModel(parseBoardDoc(text)); return n
  */
 export async function boardConsistency(root, boardRelIn, files, readText, clock = () => createClock(root), { capped = false } = {}) {
   const boardRel = path.posix.normalize(String(boardRelIn).replace(/\\/g, '/')).replace(/^\.\//, ''); // ./Arch.board.md is Arch.board.md
-  const text = await readText(boardRel), model = boardModel(parseBoardDoc(text)), issues = [];
+  const text = await readText(boardRel), mine = boardTargets(text), issues = [];
   const cache = new Map(); const textOf = async (p) => { if (!cache.has(p)) cache.set(p, await readText(p).catch(() => '')); return cache.get(p); };
   // the file's prose, and what its shapes say (labels, member lines, data): the code block is skipped by findRefs
   const refs = findRefs(text).map((r) => ({ ...r, line: lineAt(text, r.start) }));
-  for (const n of model.nodes) for (const s of [n.label, ...(n.body || []), ...Object.values(n.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: lineOf(n) });
-  for (const e of model.edges) for (const s of [e.label, ...Object.values(e.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: e.src?.code?.[0] || 0 });
+  for (const { model, offset } of mine.pages) {
+    const at = (n) => (n ? n + offset : 0);
+    for (const n of model.nodes) for (const s of [n.label, ...(n.body || []), ...Object.values(n.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: at(lineOf(n)) });
+    for (const e of model.edges) for (const s of [e.label, ...Object.values(e.data || {})]) for (const r of findRefs(String(s ?? ''))) refs.push({ ...r, line: at(e.src?.code?.[0] || 0) });
+  }
   for (const r of refs) {
     if (!r.target || isDayRef(r.target)) continue;
     const at = { path: boardRel, line: r.line, severity: 'error' };
@@ -114,20 +116,19 @@ export async function boardConsistency(root, boardRelIn, files, readText, clock 
     if (!to) { issues.push({ ...at, code: 'broken-link', message: `${r.raw} points at a document that is not there` }); continue; }
     if (!r.part || r.part.startsWith('^')) continue;
     const t = await textOf(to);
-    if (/\.board\.md$/i.test(to)) { if (!boardIds(t).has(r.part)) issues.push({ ...at, code: 'missing-shape', message: `${r.raw}: ${to} has no shape or connector "${r.part}"` }); }
+    if (/\.board\.md$/i.test(to)) { if (!boardTargets(t).has(r.part)) issues.push({ ...at, code: 'missing-shape', message: `${r.raw}: ${to} has no shape, connector or page "${r.part}"` }); }
     else if (/\.sheet\.md$/i.test(to)) { const name = r.part.split('!')[0]; if (!/^\$?[A-Z]+\$?\d+(:\$?[A-Z]+\$?\d+)?$/i.test(r.part) && !sheetNames(t).has(slug(name.replace(/^'|'$/g, '')))) issues.push({ ...at, code: 'missing-sheet', message: `${r.raw}: ${to} has no sheet "${name}"` }); }
     else if (/\.md$/i.test(to) && !/\.slides\.md$/i.test(to) && !headings(t).has(slug(r.part))) issues.push({ ...at, code: 'missing-heading', message: `${r.raw}: ${to} has no heading "${r.part}"` });
   }
   // links into this board: the shape they name must be here
-  const mine = boardIds(text);
   for (const f of files) {
     if (f === boardRel || !/\.md$/i.test(f)) continue;
     const t = await textOf(f);
     for (const r of findRefs(t)) {
       if (!r.target || !r.part || r.part.startsWith('^') || resolveTarget(r.target, files, f) !== boardRel) continue;
-      if (!mine.has(r.part)) issues.push({ path: f, line: lineAt(t, r.start), severity: 'error', code: 'missing-shape', message: `${r.raw}: this board has no shape or connector "${r.part}"` });
+      if (!mine.has(r.part)) issues.push({ path: f, line: lineAt(t, r.start), severity: 'error', code: 'missing-shape', message: `${r.raw}: this board has no shape, connector or page "${r.part}"` });
     }
   }
-  for (const w of await checkSources(root, boardRel, model, clock)) issues.push({ ...w, severity: 'warning' });
+  for (const { model, offset } of mine.pages) for (const w of await checkSources(root, boardRel, model, clock)) issues.push({ ...w, line: w.line + (w.line ? offset : 0), severity: 'warning' });
   return { issues };
 }

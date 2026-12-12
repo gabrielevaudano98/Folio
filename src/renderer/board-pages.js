@@ -2,6 +2,7 @@
 // notes); every further page is a section that starts with `## Page: Name` and holds its own `board` block, view and
 // notes. A page is read and written as a board file of its own (board-doc.js), so nothing else changes; the pieces
 // always join back to the exact bytes they were split from.
+import { parseBoardDoc, boardModel } from './board-doc.js';
 
 /** a page heading: `## Page: Name` (outside a code fence) */
 export const PAGE_HEAD = /^## Page:[ \t]*(\S.*?)[ \t]*$/;
@@ -84,3 +85,53 @@ export function pageIndex(pages, name, fallback = 0) {
 
 /** the number of lines before page `i` (a line number in the file is that plus one in the page) */
 export const pageLineOffset = (pages, i) => pages.slice(0, i).reduce((n, p) => n + (p.text.match(/\n/g) || []).length, 0);
+
+/** how a page is named to people and tools: the first page has no heading and is called "Page 1" */
+export const pageLabel = (p) => p.name ?? 'Page 1';
+const nameKey = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+
+/**
+ * The page a tool or link means: `name` (omitted: the first page; "Page 1" is the first page unless a page is called that).
+ * Returns { pages, i, text, join(pageText) }: `join` is the whole file with that page replaced, every other byte as it was.
+ */
+export function pageSlice(text, name) {
+  const pages = splitPages(text);
+  let i = 0;
+  if (name != null && String(name).trim() !== '') {
+    const hits = pages.map((p, k) => (p.name != null && nameKey(p.name) === nameKey(name) ? k : -1)).filter((k) => k >= 0);
+    if (hits.length > 1) throw new Error(`Two pages are called “${name}”; give one of them another name in the file first`);
+    if (hits.length) i = hits[0];
+    else if (nameKey(name) !== 'page 1') throw new Error(`There is no page called “${name}”; the pages are ${pages.map((p) => `“${pageLabel(p)}”`).join(', ')}`);
+  }
+  return { pages, i, text: pages[i].text, join: (t) => joinPages(pages.map((p, k) => (k === i ? t : p))) };
+}
+
+/**
+ * What a `[[Board#part]]` link can name in a whole file: the ids of the shapes, connectors and drawings on every page,
+ * and (with two pages or more) the page names. `pages` keeps each page's parsed board and its line offset, for lint.
+ */
+export function boardTargets(text) {
+  const pages = splitPages(text), ids = new Set(), names = new Set(), parsed = [];
+  let offset = 0;
+  for (const p of pages) {
+    const doc = parseBoardDoc(p.text), model = boardModel(doc);
+    for (const n of model.nodes) ids.add(n.id);
+    for (const e of model.edges) if (e.id) ids.add(e.id);
+    for (const d of model.drawings) ids.add(d.id);
+    parsed.push({ name: p.name, doc, model, offset }); offset += (p.text.match(/\n/g) || []).length;
+  }
+  if (pages.length > 1) for (const p of pages) names.add(nameKey(pageLabel(p)));
+  return { ids, names, pages: parsed, has: (part) => ids.has(part) || names.has(nameKey(part)) };
+}
+
+/**
+ * The page a reference draws: `[[Board#part]]` where part is a shape on some page (that page, the shape marked), else a page
+ * name (that page), else the first page as before. Returns { text, part } for boardSvg.
+ */
+export function pageForPart(text, part) {
+  const pages = splitPages(text);
+  if (!part || pages.length < 2) return { text, part };
+  for (const p of pages) if (boardModel(parseBoardDoc(p.text)).nodes.some((n) => n.id === part)) return { text: p.text, part };
+  const hit = pages.find((p) => nameKey(pageLabel(p)) === nameKey(part));
+  return hit ? { text: hit.text, part: '' } : { text: pages[0].text, part };
+}

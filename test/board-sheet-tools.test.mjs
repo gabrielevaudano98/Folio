@@ -358,4 +358,29 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.equal((await run('diff_board_versions', { path: P, from: 'current' })).summary, 'No changes.');
   ok('diff_board_versions: one move, one label change and one new connector are exactly three changes; versions from a revision, the host or git');
 }
+// pages: the MCP board tools take an optional page (## Page: Name); the others stay byte for byte
+{
+  const P = 'pg.board.md', first = '# Pg\n\n```board\na: rect "A" @0,0\n```\n\n', second = '## Page: Second\n\n```board\nb: rect "B" @0,0\nc: rect "C" @200,0\n```\n';
+  files.set(P, first + second);
+  const g1 = await run('get_board', { path: P }), g2 = await run('get_board', { path: P, page: 'second' });
+  assert.deepEqual([g1.shapes.map((x) => x.id), g1.pages, g1.page], [['a'], ['Page 1', 'Second'], 'Page 1'], 'no page: the first page, and the pages are listed');
+  assert.deepEqual([g2.shapes.map((x) => x.id), g2.page], [['b', 'c'], 'Second']);
+  assert.deepEqual((await run('get_board', { path: P, page: 'Page 1' })).shapes.map((x) => x.id), ['a']);
+  await assert.rejects(run('get_board', { path: P, page: 'Nope' }), /no page called “Nope”.*“Page 1”, “Second”/);
+  assert.match((await run('render_board', { path: P, page: 'Second' })), /<svg/); assert.equal((await run('render_board', { path: P, page: 'Second', format: 'text' })).shapes.length, 2);
+  const ex = await run('export_board', { path: P, page: 'Second', format: 'mermaid' }); assert.match(ex.text, /B/); assert.doesNotMatch(ex.text, /A"/);
+  const dry = await run('apply_board_ops', { path: P, page: 'Second', dry_run: true, ops: [{ op: 'add', id: 'd', label: 'D', x: 5, y: 5 }] });
+  assert.equal(files.get(P), first + second, 'a dry run writes nothing'); assert.match(dry.diff, /\+d: rect "D"/);
+  const w = await run('apply_board_ops', { path: P, page: 'Second', base_revision: g2.revision, ops: [{ op: 'add', id: 'd', label: 'D', x: 5, y: 5 }] });
+  assert.equal(files.get(P), first + second.replace('c: rect "C" @200,0\n', 'c: rect "C" @200,0\nd: rect "D" @5,5\n'), 'only page 2 changed, byte for byte');
+  await assert.rejects(run('apply_board_ops', { path: P, page: 'Second', base_revision: g2.revision, ops: [{ op: 'remove', id: 'd' }] }), /Conflict.*Changed since/, 'a stale revision names the changes on that page');
+  await assert.rejects(run('apply_board_ops', { path: P, page: 'Second', ops: [{ op: 'remove', id: 'a' }] }), /No shape "a"/, 'ids are per page');
+  await run('apply_board_ops', { path: P, ops: [{ op: 'add', id: 'e', label: 'E', x: 9, y: 9 }] });
+  assert.equal(files.get(P), first.replace('a: rect "A" @0,0\n', 'a: rect "A" @0,0\ne: rect "E" @9,9\n') + second.replace('c: rect "C" @200,0\n', 'c: rect "C" @200,0\nd: rect "D" @5,5\n'), 'no page: the first page, the rest kept');
+  await assert.rejects(run('apply_board_ops', { path: P, page: 'Third', ops: [{ op: 'add', id: 'z' }] }), /no page called/); assert.ok(!files.get(P).includes('z:'));
+  files.set('new.board.md', '# N\n\n```board\n```\n'); await assert.rejects(run('apply_board_ops', { path: 'new.board.md', page: 'Second', ops: [{ op: 'add', id: 'z' }] }), /no page called/);
+  files.set('newer.board.md', '---\nboard:\n  version: 99\n---\n\n```board\n```\n\n' + second);
+  await assert.rejects(run('apply_board_ops', { path: 'newer.board.md', page: 'Second', ops: [{ op: 'add', id: 'z' }] }), /newer version/, 'a newer first page makes every page read-only');
+  ok('MCP board tools take a page: reads, dry run, write (only that page changes), stale revision, unknown page, read-only first page');
+}
 console.log(`\n${n} board and sheet tool checks passed`);

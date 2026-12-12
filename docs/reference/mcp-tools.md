@@ -556,6 +556,7 @@ Read a .board.md note. detail "full" (default): shapes with id, shape (the kind)
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
+| `page` | string | no | The page of a board file that has several (## Page: Name); the first page when left out. The same name as get_board lists in pages |
 | `detail` | `concise`, `full` | no |  |
 | `ids` | array | no |  |
 | `tag` | string | no |  |
@@ -607,6 +608,7 @@ Draw a board to check your work: format "svg" returns an SVG image as text (ligh
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
+| `page` | string | no | The page of a board file that has several (## Page: Name); the first page when left out. The same name as get_board lists in pages |
 | `format` | `svg`, `text` | no |  |
 | `ids` | array | no |  |
 | `region` | object | no |  |
@@ -622,6 +624,7 @@ Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
+| `page` | string | no | The page of a board file that has several (## Page: Name); the first page when left out. The same name as get_board lists in pages |
 | `format` | `mermaid`, `d2`, `dot`, `canvas`, `drawio`, `drawio_svg`, `excalidraw`, `structurizr`, `csv`, `sql`, `outline`, `svg` | yes |  |
 | `theme` | `light`, `dark` | no |  |
 | `view` | string | no |  |
@@ -633,6 +636,7 @@ Change a board with a batch of operations on ids (add, update, remove, connect, 
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
+| `page` | string | no | The page of a board file that has several (## Page: Name); the first page when left out. The same name as get_board lists in pages |
 | `ops` | array | yes |  |
 | `dry_run` | boolean | no |  |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |

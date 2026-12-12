@@ -5,7 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { findRefs, resolveTarget } from '../renderer/refs-syntax.js';
-import { parseBoardDoc, boardModel } from '../renderer/board-doc.js';
+import { boardTargets } from '../renderer/board-pages.js';
 import { boardIssues } from '../renderer/board-lint.js';
 import { sourceFromSvg, pngText, PNG_KEY } from '../renderer/board-render.js';
 import { checkSources, createClock } from './board-consistency.js';
@@ -40,17 +40,19 @@ export async function checkFolder(root) {
   const texts = new Map();
   for (const f of md) texts.set(f, (await read(f)).toString('utf8'));
   const boards = new Map(); let clock = null;
-  const boardOf = (f) => { if (!boards.has(f)) { const doc = parseBoardDoc(texts.get(f)); boards.set(f, { doc, model: boardModel(doc) }); } return boards.get(f); };
+  const boardOf = (f) => { if (!boards.has(f)) boards.set(f, boardTargets(texts.get(f))); return boards.get(f); }; // every page of the file
   for (const f of md) {
     // board lint: errors fail, warnings are shown
     if (/\.board\.md$/i.test(f)) {
-      const { doc, model } = boardOf(f);
-      for (const i of boardIssues(doc, model, { layout: false })) {
-        if (i.severity === 'error') errors.push({ path: f, line: i.line || 0, code: i.code, message: i.message });
-        else if (i.severity === 'warning') warnings.push({ path: f, line: i.line || 0, code: i.code, message: i.message });
+      for (const { doc, model, offset } of boardOf(f).pages) {
+        for (const i of boardIssues(doc, model, { layout: false })) {
+          const item = { path: f, line: (i.line || 0) + (i.line ? offset : 0), code: i.code, message: i.message };
+          if (i.severity === 'error') errors.push(item);
+          else if (i.severity === 'warning') warnings.push(item);
+        }
+        // shapes that name source paths: gone, or changed after the board was last edited
+        for (const w of await checkSources(root, f, model, () => (clock ||= createClock(root)))) warnings.push({ path: w.path, line: w.line + (w.line ? offset : 0), code: w.code, message: w.message });
       }
-      // shapes that name source paths: gone, or changed after the board was last edited
-      for (const w of await checkSources(root, f, model, () => (clock ||= createClock(root)))) warnings.push({ path: w.path, line: w.line, code: w.code, message: w.message });
     }
     // links and references: the document must exist; on a board, the part must be one of its shapes or connectors
     const text = texts.get(f);
@@ -59,9 +61,7 @@ export async function checkFolder(root) {
       const to = resolveTarget(r.target, files, f);
       if (!to) { errors.push({ path: f, line: lineAt(text, r.start), code: 'broken-link', message: `${r.raw} points at a document that is not there` }); continue; }
       if (r.part && /\.board\.md$/i.test(to) && texts.has(to)) {
-        const { model } = boardOf(to);
-        const ids = new Set([...model.nodes.map((n) => n.id), ...model.edges.map((e) => e.id).filter(Boolean), ...model.drawings.map((d) => d.id)]);
-        if (!ids.has(r.part)) errors.push({ path: f, line: lineAt(text, r.start), code: 'missing-shape', message: `${r.raw}: ${to} has no shape or connector "${r.part}"` });
+        if (!boardOf(to).has(r.part)) errors.push({ path: f, line: lineAt(text, r.start), code: 'missing-shape', message: `${r.raw}: ${to} has no shape, connector or page "${r.part}"` });
       }
     }
   }
