@@ -62,7 +62,7 @@ const backend = {
   },
 };
 
-const profile = arg('--profile') || process.env.FOLIO_MCP_PROFILE || undefined;
-try { profileFilter(profile); } catch (e) { console.error(e.message); process.exit(2); }
+const profile = argv.includes('--profile') ? arg('--profile') : process.env.FOLIO_MCP_PROFILE || undefined; // a bare --profile is refused, not read as the default
+try { if (!profile && argv.includes('--profile')) throw new Error('--profile needs a name.'); profileFilter(profile); } catch (e) { console.error(e.message); process.exit(2); }
 const server = buildServer(backend, { profile });
 await server.connect(new StdioServerTransport());

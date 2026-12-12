@@ -82,7 +82,7 @@ ok('locked pages are kept per workspace folder and refuse MCP writes to the page
   assert.deepEqual(await withProfile('read-only'), readOnly);
   const author = await withProfile('diagram-author');
   assert(author.includes('apply_board_ops') && author.includes('checkpoint') && author.includes('read_note'));
-  assert(!author.includes('write_note') && !author.includes('get_sheet_values') && !author.includes('add_object') && author.length < all.length);
+  assert(!author.includes('write_note') && !author.includes('get_sheet_values') && !author.includes('add_object') && !author.includes('set_cells') && [...author].every((n) => TOOLS.some((t) => t.name === n)) && author.length < all.length);
   const authorRo = await withProfile('diagram-author', { app: true, write: false });
   assert(!authorRo.includes('apply_board_ops') && authorRo.includes('get_board'), 'a profile never widens the write setting');
   assert.throws(() => profileFilter('nope'), /Unknown MCP profile "nope"/);
