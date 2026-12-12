@@ -1784,10 +1784,10 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(loadBoard(added).model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['rect', null], ['custom', '.asset/abcdef12-logo.svg']]);
     assert.equal(writeBoardDoc(loadBoard(added).doc, loadBoard(added).model), added);
     ok('board-md v1: a custom shape added by an op keeps its SVG path and round-trips');
-    // the picture path rule: no leading blank/control char, no scheme, no `..` (also newline-split or %2e-encoded)
+    // the picture path rule: no leading blank/control char, no scheme, no `..` (also newline-split, %2e-encoded or double-encoded %25)
     const { IMAGE_SRC_RE } = await import('../src/renderer/board-core.js');
-    for (const bad of [' a.svg', '\ta.svg', '\na.svg', 'javascript:x.svg', 'a/../b.svg', 'a/%2e%2e/b.svg', '%2E./b.svg', 'x\n../b.svg', 'x/\n../b.svg', '../b.svg', 'a/..']) assert.ok(!IMAGE_SRC_RE.test(bad), JSON.stringify(bad));
-    for (const good of ['a.svg', '.asset/abcdef12-logo.svg', 'a/b..c/d.png', 'a/..b/c.png']) assert.ok(IMAGE_SRC_RE.test(good), good);
+    for (const bad of [' a.svg', '\ta.svg', '\na.svg', 'javascript:x.svg', 'a/../b.svg', 'a/%2e%2e/b.svg', '%2E./b.svg', 'x\n../b.svg', 'x/\n../b.svg', '../b.svg', 'a/..', 'a/%252e%252e/b.svg', '%252e./b.svg', 'a/%25252e%25252e/b.svg', 'a/%5c../b.svg', 'a%2fb/%2e%2e/c.png']) assert.ok(!IMAGE_SRC_RE.test(bad), JSON.stringify(bad));
+    for (const good of ['a.svg', '.asset/abcdef12-logo.svg', 'a/b..c/d.png', 'a/..b/c.png', 'my%20pic.png', 'a%20b/c%20d.svg']) assert.ok(IMAGE_SRC_RE.test(good), good);
     // export: with an images map a custom shape whose picture did not load draws the dashed frame, never the bare path; the standalone CSS styles it
     const miss = loadBoard('# C\n\n```board\nlogo: custom "Logo" {svg: icons/logo.svg}\n```\n').model;
     const withMap = renderBoardSvg(miss, { images: new Map() });
