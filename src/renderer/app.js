@@ -38,7 +38,11 @@ import { openAppearance, openCoverPicker, mountToc, paintCover } from './page-ap
 import { clean as cleanCm } from './page-critic.js';
 import { createSearchWindow } from './search-window.js';
 import { createRecents } from './recents.js';
-import { askRoute } from './chat-route.js';
+import { askRoute, chatReady } from './chat-route.js';
+import { createWriterUI } from './write-ai-ui.js';
+import { richWriter } from './write-ai-rich.js';
+import { codeWriter } from './write-ai-code.js';
+import { refusal as writerRefusal, CLIENT as WRITER } from './write-ai.js';
 import { renderSettings, bindSettings, resetPatch } from './settings-view.js';
 import tokensCss from './tokens.css';
 import stylesCss from './styles.css';
@@ -148,7 +152,7 @@ const keyLabel = (k) => k.replace(/Mod\+/g, mod()).replace(/Shift\+/g, shift());
 
 /* ============ boot ============ */
 const app = $('#app');
-let editor, rich;
+let editor, rich, writerUI, richAdapter, codeAdapter;
 const isRich = () => app.dataset.modeView === 'edit';
 
 async function boot() {
@@ -176,6 +180,7 @@ async function boot() {
   editor.setSpellcheck(S.settings.spellcheck);
 
   rich = createRich($('#pane-rich'), {
+    onWriteAi: (a) => writerUI?.open(a),
     keyLabel,
     onCopyCode: (text) => { folio.copy(text); toast(tr('app.copied')); },
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
@@ -228,6 +233,15 @@ async function boot() {
     onBlockDeleted: (undo, n = 1) => { const path = S.active; toast(tr('app.blocks-deleted', { n }), { action: [tr('app.undo'), () => { if (S.active === path && isRich()) undo(); }] }); }, // only for the page and view it came from
     onCopyBlockLink: (id) => { if (!S.active) return; const t = `[[${refName(S.active)}#^${id}]]`; folio.copy(t); toast(tr('app.copied-t-paste-it-anywhere-to-link-to', { t })); },
     onLink: (prev) => prompt({ title: tr(prev ? 'app.edit-link' : 'app.add-link'), label: tr('app.address'), value: prev || 'https://', hint: tr('app.leave-empty-to-remove-the-link'), action: tr('app.apply'), allowEmpty: true, validate: false }),
+  });
+  writerUI = createWriterUI({
+    folio, tr, locale,
+    adapter: () => { const t = activeTab(); if (!t || curType() !== 'md' || app.dataset.modeView === 'preview') return null; return isRich() ? (richAdapter ||= richWriter(rich.editor)) : (codeAdapter ||= codeWriter(editor.view)); },
+    context: () => ({ path: S.active, title: stem(S.active || ''), workspace: S.workspace, uiLang: locale() }),
+    refusal: async (action) => { const st = await folio.chat.state().catch(() => null); return writerRefusal({ action, allowWrite: !!st?.allowWrite, locked: isLocked(S.active), ready: chatReady(st) }); },
+    toast, openSetup: () => openSettings('chat'), menu: (items, at) => showMenu(null, items, at || { x: Math.round(innerWidth / 2 - 100), y: 140 }),
+    ask: (o) => prompt({ ...o, validate: false }),
+    applied: async () => { const t = activeTab(); if (!t) return; t.aiNext = true; flushSurface({ keepEditing: true }); await saveTab(t); t.aiNext = null; },
   });
   $('#pane-rich').addEventListener('paste', async (e) => {
     const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
@@ -663,6 +677,7 @@ async function openFile(p, { line, background = false } = {}) {
 function activate(p, { line } = {}) {
   const prev = activeTab();
   if (prev && prev.path !== p) {
+    writerUI?.drop(); // an AI Writer preview belongs to the page it was made for
     flushSurface();
     // the tab being left is written now: autosave waits for a pause and then saves the active tab, so edits made just
     // before switching would otherwise stay in memory until the tab is shown again or Folio closes
@@ -792,9 +807,17 @@ function saveTab(t) { return (t.saving = (t.saving || Promise.resolve()).then(()
 async function saveTabNow(t) {
   if (t.text === t.saved) return true;
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
-  const text = t.text, before = t.saved;
-  try { await folio.write(t.path, text); t.saved = text; if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
+  const text = t.text, before = t.saved, ai = t.aiNext; t.aiNext = null; // an accepted AI Writer change is saved once as an AI edit (version history), by whichever save runs first
+  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) noteAiWrite(t, before, text); if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
   catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
+}
+/** an AI Writer change was saved as an AI edit: light it in the margin and offer the banner, like an assistant's edit (onAiEdit) */
+function noteAiWrite(t, before, after) {
+  const p = t.path; const prior = S.aiEdits.get(p);
+  const rec = { before: prior && Date.now() - prior.at < 10 * 60e3 ? prior.before : before, after, client: WRITER, at: Date.now(), created: false };
+  rec.stats = lineChanges(rec.before, after); S.aiEdits.set(p, rec);
+  if (p === S.active) { highlightAi(p, { fresh: true }); showAiBanner(p); renderPreview(); renderOutline(); }
+  renderTree(); renderTabs();
 }
 /** save every open tab before they go away (close folder, switch folder, reload, quit); when some write fails, ask before dropping the unsaved text */
 async function saveAllOrAsk() {
@@ -2609,6 +2632,7 @@ async function askAi() {
 
 const COMMANDS = [
   { id: 'ask-ai', title: 'Ask AI about this note…', run: () => askAi() },
+  { id: 'write-ai', title: 'AI Writer…', key: 'Mod+J', run: () => writerUI?.open() },
   { id: 'undo', title: 'Undo', key: 'Mod+Z', run: () => editUndo('undo') },
   { id: 'redo', title: 'Redo', key: 'Mod+Shift+Z', run: () => editUndo('redo') },
   { id: 'undo-file', title: 'Undo last file action', key: 'Mod+Alt+Z', run: () => fileUndo('undo') },
@@ -3522,6 +3546,7 @@ function bindChrome() {
     if (m && e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); insertRef('link'); }
     if (m && e.altKey && e.shiftKey && e.code === 'KeyT') { e.preventDefault(); toggleAllToggles(); } // B8: Notion's Ctrl+Alt+T is Insert template here
     else if (m && e.altKey && !e.shiftKey && e.code === 'KeyT' && curType() === 'md') { e.preventDefault(); insertTemplateCmd(); } // shown in the palette, was never bound
+    if (m && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j' && S.active && curType() === 'md' && appMode() === 'work' && $('#palette').hidden && !settingsOpen()) { e.preventDefault(); writerUI?.open(); } // AI Writer
     if (m && e.key === 'Enter' && curType() === 'slides' && !searchWin.isOpen()) { e.preventDefault(); curSurface()?.present(); }
     if (e.key === 'Escape' && app.classList.contains('focus') && $('#palette').hidden) toggleFocus();
   });

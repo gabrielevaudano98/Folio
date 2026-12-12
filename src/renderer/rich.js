@@ -36,6 +36,7 @@ import hljs from 'highlight.js/lib/common';
 import { pageExtensions, FolioRaw } from './page-schema.js';
 import { InlineMath, BlockMath, FootnoteRef, FootnoteInline, FootnoteDef, COLORS, Align, PageImage, mediaKind, webProvider } from './page-syntax.js';
 import { createPageCodec } from './page-core.js';
+import { AiWriterTarget } from './write-ai-rich.js';
 
 /* code blocks: mermaid and chart blocks show the drawing, the source opens on demand */
 const VISUAL = ['mermaid', 'chart', 'template-button'];
@@ -965,7 +966,7 @@ function btn(id, label, icon, key) {
   return `<button type="button" class="rb" data-cmd="${id}" aria-label="${label}" data-tip="${label}${key ? ` (${key})` : ''}">${icon}</button>`;
 }
 
-export function createRich(host, { onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, onPeek = null, onFetchBookmark = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
+export function createRich(host, { onWriteAi = null, onStatus, onPropType, onChange, resolveImage, onPickImage, onLink, onWikiLink, resolveValue, readNote, isDark = () => false, keyLabel = (k) => k, smartTypography = () => true, pickRef = null, onCopyBlockLink = null, breadcrumb = () => '', createDoc = null, openMedia = null, pickMedia = null, askUrl = null, mentions = null, linkKind = null, preview = null, onCommand = null, isOn = () => false, onStats = null, onTag = null, onTemplate = null, author = () => '', saveImage = null, onError = null, reviewDock = null, onReviewCount = null, onRemoteBlocked = null, onDate = null, dateStyle = () => 'relative', onBlockDeleted = null, onCopyCode = null, onUnlock = null, onTurnIntoPage = null, onTurnIntoPages = null, onPeek = null, onFetchBookmark = null, appearanceDefaults = () => ({}), downloadMedia = null }) {
   host.innerHTML = `
     ${buildRibbon({ icons, keyLabel, styleOptions: STYLES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('') })}
     <div class="rich-lock" hidden><span class="rich-lock-badge">${icons.lock}<span>${tr('rich.locked')}</span></span><button type="button" class="btn btn-quiet rich-unlock">${tr('rich.unlock')}</button></div>
@@ -976,6 +977,8 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       <span class="bubble-sep"></span>
       ${btn('bold', tl('rich', 'Bold'), icons.bold)}${btn('italic', tl('rich', 'Italic'), icons.italic)}${btn('underline', tl('rich', 'Underline'), icons.underline)}${btn('strike', tl('rich', 'Strikethrough'), icons.strike)}
       ${btn('highlight', tl('rich', 'Highlight'), icons.highlighter)}${btn('code', tl('rich', 'Inline code'), icons.codeInline)}${btn('linkInline', tl('rich', 'Link'), icons.link)}${btn('comment', tl('rich', 'Comment'), icons.comment)}
+      <span class="bubble-sep"></span>
+      ${btn('writeAi', tr('writer.title'), icons.sparkles, keyLabel('Mod+J'))}
       <span class="bubble-sep"></span>
       ${btn('superscript', tl('rich', 'Superscript'), icons.superscript)}${btn('subscript', tl('rich', 'Subscript'), icons.subscript)}${btn('colour', tl('rich', 'Text colour'), icons.palette)}${btn('inlineMath', tl('rich', 'Maths'), icons.sigma)}${btn('hiddenComment', tl('rich', 'Hidden comment'), icons.commentHidden)}
       <div class="bubble-link" hidden>
@@ -999,7 +1002,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   // web images and media held back until the person allows them; the app shows a notice with their count
   const blockedViews = new Set();
   const blocked = { add(fn) { blockedViews.add(fn); onRemoteBlocked?.(blockedViews.size); }, delete(fn) { if (blockedViews.delete(fn)) onRemoteBlocked?.(blockedViews.size); } };
-  const insertCtx = () => ({ appCommand: (id) => onCommand?.(id), addProperty: () => props.add(), pickImage: onPickImage, pickRef, createDoc, pickMedia, askUrl, footnote: (e) => pageCmd.footnote(e) });
+  const insertCtx = () => ({ appCommand: (id) => onCommand?.(id), addProperty: () => props.add(), pickImage: onPickImage, pickRef, createDoc, pickMedia, askUrl, footnote: (e) => pageCmd.footnote(e), writeAi: (a) => onWriteAi?.(a) });
   const editor = new Editor({
     element: page,
     extensions: [
@@ -1026,7 +1029,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
       Markdown.configure({ markedOptions: { gfm: true } }),
       Placeholder.configure({ placeholder: ({ node }) => (node.type.name === 'heading' ? 'Heading' : tl('rich', 'Write, or press / for commands')) }),
       BubbleMenu.configure({ element: bubble, shouldShow: ({ editor: e, state }) => !state.selection.empty && !e.isActive('codeBlock') && !e.isActive('image') && !(state.selection instanceof NodeSelection) }),
-      WordKeys,
+      WordKeys, AiWriterTarget,
     ],
     editorProps: { attributes: { class: 'prose rich-prose', spellcheck: 'true', 'aria-label': 'Document' } },
     onUpdate: () => { if (!silent) emit(); },
@@ -1119,7 +1122,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
   function flushEmit() { if (!emitTimer) return; clearTimeout(emitTimer); emitTimer = 0; onChange?.(api.getMarkdown()); }
 
   host.querySelector('.rich-unlock').addEventListener('click', () => onUnlock?.());
-  const LOCK_OK = /^(find|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note))$/;
+  const LOCK_OK = /^(find|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note))$/;
   const run = (id, btn) => {
     if (!id) return false;
     if (editor.storage.pageLock?.on && !LOCK_OK.test(id)) return false; // a locked page changes through no command
@@ -1129,6 +1132,7 @@ export function createRich(host, { onStatus, onPropType, onChange, resolveImage,
     if (id.startsWith('width:')) return setWidth(id.slice(6));
     const c = editor.chain().focus();
     switch (id) {
+      case 'writeAi': return onWriteAi?.(null);
       case 'painter': return painter.toggle(false);
       case 'addProperty': return props.add();
       case 'comment': return review.comment();

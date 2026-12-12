@@ -88,6 +88,10 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `mcpStatus` | request | `mcp:status` | `src/main/main.js` |
 | `mcpToken` | request | `mcp:token` | `src/main/main.js` |
 | `askAi` | request | `ai:ask` | `src/main/main.js` |
+| `writer.start` | request | `ai:assist` | **missing** |
+| `writer.stop` | request | `ai:assist-stop` | **missing** |
+| `writer.accept` | request | `ai:assist-accept` | `src/main/main.js` |
+| `writer.onEvent` | event | `ai:assist-event` | — |
 | `rotateToken` | request | `mcp:rotate-token` | `src/main/main.js` |
 | `connections` | request | `connections:list` | `src/main/main.js` |
 | `install` | request | `connections:install` | `src/main/main.js` |

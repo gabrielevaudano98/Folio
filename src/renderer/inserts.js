@@ -158,6 +158,8 @@ export const INSERTS = [
   { id: 'today', label: tl('ins', 'Today'), cat: tl('ins', 'Links and embeds'), icon: 'calendar', desc: tl('ins', 'A link to today’s daily note'), aliases: ['date', 'now', 'daily note', 'journal', 'day'], get md() { return dayLink(0); }, run: (e) => putText(e, dayLink(0)) },
   { id: 'tomorrow', label: tl('ins', 'Tomorrow'), cat: tl('ins', 'Links and embeds'), icon: 'calendar', desc: tl('ins', 'A link to tomorrow’s daily note'), aliases: ['date', 'next day', 'daily note', 'journal'], get md() { return dayLink(1); }, run: (e) => putText(e, dayLink(1)) },
   { id: 'status', label: tl('ins', 'Status chip'), cat: tl('ins', 'Links and embeds'), icon: 'status', desc: '[status:: In progress], or type @status', aliases: ['status', 'chip', 'badge', 'label', 'progress', 'done', 'inline field'], md: '[status:: In progress]', run: (e) => putText(e, '[status:: In progress]') },
+  { id: 'ai-continue', label: tr('writer.act-continue'), cat: 'AI', emptyOnly: true, icon: 'sparkles', desc: tr('writer.title'), aliases: ['ai', 'write', 'continue', 'ai writer'], run: (e, c) => c.writeAi?.('continue') },
+  { id: 'ai-custom', label: tr('writer.act-custom'), cat: 'AI', emptyOnly: true, icon: 'sparkles', desc: tr('writer.title'), aliases: ['ai', 'ask', 'prompt', 'instruction', 'ai writer'], run: (e, c) => c.writeAi?.('custom') },
   { id: 'embed', label: tl('ins', 'Embed'), cat: tl('ins', 'Links and embeds'), icon: 'doc', desc: tl('ins', 'Show part of another document'), aliases: ['![[', 'transclude', 'synced block', 'include'],
     run: async (e, c) => { const t = await c.pickRef?.({ kind: 'embed' }); if (t) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: t }] }); } },
 ];
@@ -211,7 +213,7 @@ export function filterInserts(query, { recent = recentIds(), hasText = false } =
   /* /turn, /trasforma: every block this line can become (Notion) */
   const ql = q.toLowerCase();
   if (hasText && ql.length >= 3 && ['turn into', tr('blk.turn-into').toLowerCase()].some((w) => w.startsWith(ql) || ql.startsWith(w))) return INSERTS.filter((i) => TURNABLE.has(i.id)).map((i) => turnRow(i));
-  let hits = [...INSERTS, ...BLOCK_ITEMS].map((item) => ({ item, f: fuzzyItem(q, item.label, item.aliases) }))
+  let hits = [...INSERTS, ...BLOCK_ITEMS].filter((item) => !(item.emptyOnly && hasText)).map((item) => ({ item, f: fuzzyItem(q, item.label, item.aliases) }))
     .filter((x) => x.f);
   /* scattered letters only count when nothing matches better: /red is not Breadcrumb */
   const top = Math.max(0, ...hits.map((x) => x.f.score));

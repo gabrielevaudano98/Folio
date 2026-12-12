@@ -73,6 +73,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/local/catalog.js` | core | Open models the chat can run locally (llama.cpp); an entry is offered only once its revision, size and SHA-256 are pinned. |
 | `chat/local/service.js` | main | Local models for the chat: download with consent through the shared installer, and the llama.cpp server on 127.0.0.1 (on demand, idle stop). |
 | `chat/local/system.js` | main | Reads cores, memory and free disk; decides which local models fit and which to recommend. |
+| `chat/writer.js` | main | AI Writer: one completion with no tools on the chat provider (`ai:assist`, streamed on `ai:assist-event`, `ai:assist-stop`); validates and bounds every request, refuses up front (editing off, locked page, local model while recording). See [chat mode](../explanation/chat-mode.md#ai-writer). |
 | `chat/service.js` | main | Chat mode in the main process: settings, keys, runs, IPC. See [chat mode](../explanation/chat-mode.md). |
 | `meeting/service.js` | main | Optional-features service: installs, the meeting session, the memory guard; IPC for Settings. |
 | `meeting/asr-worker.js` | utilityProcess | Voice detection (Silero) and transcription (Whisper via sherpa-onnx) for one recording, or for live captions (`mode: 'captions'`: microphone only, short segments, bounded queue); bundled as `dist/meeting-asr.cjs`. |
@@ -106,6 +107,10 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `index.html` | markup | The window's static layout: title bar, sidebar, tabs, panes, docks, sheets. |
 | `app.js` | surface (~2,600 lines) | The shell: boot, theme, tree and tabs, view switch (Write/Split/Read, Visual/Code), open and save, surfaces' host context, AI edit banner and undo, command palette, settings, export, templates, back/forward, undo routing, assets prompts, toasts and menus. |
 | `editor.js` | surface | CodeMirror 6 tuned for prose: the source view of every document type. |
+| `write-ai.js` | core | AI Writer's pure part: the actions, request checks and bounds, the prompt (the text quoted as data), answer cleaning, the preview rows (same split as `ai-hunks.js`), and when a request is refused. |
+| `write-ai-ui.js` | surface | AI Writer's surface: the action menu, the panel under the text (Accept, Try again, Discard), the Explain popover, the request's life. |
+| `write-ai-rich.js` | surface | AI Writer in the Write view: finds and tracks the text in TipTap, draws the panel as a widget, writes the answer in one transaction. |
+| `write-ai-code.js` | surface | AI Writer in the code view: the same adapter on CodeMirror, with a block widget under the text. |
 | `ai-hunks.js` | core | Per-change review of an AI edit, for every document type: split a diff into changes, accept, reject or edit one (line endings kept), keys that keep a draft across redraws. |
 | `markdown.js` | core-ish | Markdown to sanitised HTML (markdown-it + DOMPurify) for the Read view and exports, with source-line anchors and AI-edit marks; Mermaid, KaTeX, charts. |
 | `history.js` | core | Per-document undo stacks for the surfaces and the file-action undo stack. |
