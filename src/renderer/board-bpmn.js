@@ -27,9 +27,10 @@ export function parseBpmn(source) {
   const kids = (el) => el.children.map((c) => ({ ...c, name: local(c.name) }));
   const nameOf = (el) => String(el.attrs.name || '').trim();
   const add = (el, shape, label, parent) => { const id = makeId(el.attrs.id || shape); idOf.set(el.attrs.id, id); refOf.set(id, el.attrs.id); nodes.push({ id, shape, label, parent: parent || null }); return id; };
+  const refOfNew = (el) => idOf.get(el.attrs.id);
   const walk = (proc, parent) => {
     for (const c of kids(proc)) {
-      if (IN[c.name]) { add(c, IN[c.name], c.name === 'textAnnotation' ? String(deep(c, 'text')?.text ?? '').trim() : nameOf(c), parent); if (c.name === 'subProcess') walk(c, null); }
+      if (IN[c.name]) { add(c, IN[c.name], c.name === 'textAnnotation' ? String(deep(c, 'text')?.text ?? '').trim() : nameOf(c), parent); if (c.name === 'subProcess') walk(c, refOfNew(c)); }
       else if (c.name === 'sequenceFlow') pending.push({ el: c, kind: 'seq' });
       else if (c.name === 'association') pending.push({ el: c, kind: 'assoc' });
     }
@@ -89,15 +90,18 @@ function edgePoint(n, tx, ty) {
 export function boardToBpmn(model) {
   const warnings = [], m = placed(model), home = containerMap(m.nodes), byId = new Map(m.nodes.map((n) => [n.id, n]));
   const used = new Set(m.nodes.map((n) => n.id)), fresh = (base) => { let id = base, i = 2; while (used.has(id)) id = `${base}_${i++}`; used.add(id); return id; };
+  const ids = uniqueEdgeIds(m, 'flow');
+  for (const id of ids) used.add(id);
   const proc = fresh('Process'), collab = fresh('Collaboration'), plane = fresh('Plane');
   const lanes = m.nodes.filter((n) => n.shape === 'swimlane'), flow = m.nodes.filter((n) => n.shape !== 'swimlane');
+  const isFlowNode = (n) => n && !['swimlane', 'document', 'cylinder', 'note'].includes(n.shape); // data objects, stores and annotations take associations, not sequence flows
   const items = [];
   const laneXml = (l, pad) => {
-    const refs = flow.filter((n) => home.get(n.id) === l.id).map((n) => `${pad}  <flowNodeRef>${xmlEsc(n.id)}</flowNodeRef>`);
+    const refs = flow.filter((n) => isFlowNode(n) && home.get(n.id) === l.id).map((n) => `${pad}  <flowNodeRef>${xmlEsc(n.id)}</flowNodeRef>`);
     const subs = lanes.filter((k) => home.get(k.id) === l.id);
     return `${pad}<lane id="${xmlEsc(l.id)}" name="${xmlEsc(l.label || '')}">${refs.length || subs.length ? `\n${refs.join('\n')}${subs.length ? `\n${pad}  <childLaneSet id="${xmlEsc(fresh(`${l.id}_lanes`))}">\n${subs.map((s) => laneXml(s, pad + '    ')).join('\n')}\n${pad}  </childLaneSet>` : ''}\n${pad}` : ''}</lane>`;
   };
-  const top = lanes.filter((l) => !byId.has(home.get(l.id)));
+  const top = lanes.filter((l) => byId.get(home.get(l.id))?.shape !== 'swimlane');
   if (top.length) items.push(`    <laneSet id="${xmlEsc(fresh('LaneSet'))}">\n${top.map((l) => laneXml(l, '      ')).join('\n')}\n    </laneSet>`);
   for (const n of flow) {
     const tag = OUT[n.shape] || 'task';
@@ -105,12 +109,13 @@ export function boardToBpmn(model) {
     const name = [n.label, ...(n.body || [])].join('\n');
     items.push(tag === 'textAnnotation' ? `    <textAnnotation id="${xmlEsc(n.id)}"><text>${xmlEsc(name)}</text></textAnnotation>` : `    <${tag} id="${xmlEsc(n.id)}"${name ? ` name="${xmlEsc(name)}"` : ''}/>`);
   }
-  const ids = uniqueEdgeIds(m, 'flow'), msgs = [];
+  const msgs = [];
   m.edges.forEach((e, i) => {
     const dashed = e.line === 'dashed' || e.line === 'dotted', hasEnd = !!e.end, nm = e.label ? ` name="${xmlEsc(e.label)}"` : '';
     const ends = `sourceRef="${xmlEsc(e.from)}" targetRef="${xmlEsc(e.to)}"`;
-    if (!dashed) items.push(`    <sequenceFlow id="${xmlEsc(ids[i])}"${nm} ${ends}/>`);
-    else if (hasEnd) msgs.push(`    <messageFlow id="${xmlEsc(ids[i])}"${nm} ${ends}/>`);
+    const plain = isFlowNode(byId.get(e.from)) && isFlowNode(byId.get(e.to));
+    if (!dashed && plain) items.push(`    <sequenceFlow id="${xmlEsc(ids[i])}"${nm} ${ends}/>`);
+    else if (hasEnd && plain) msgs.push(`    <messageFlow id="${xmlEsc(ids[i])}"${nm} ${ends}/>`);
     else items.push(`    <association id="${xmlEsc(ids[i])}" ${ends}/>`);
     if (e.start && !dashed) warnings.push(`${ids[i]}: a start arrow is not exported`);
   });

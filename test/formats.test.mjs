@@ -2714,6 +2714,9 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const mf = boardToBpmn({ ...bm, nodes: [...bm.nodes, { id: 'r', shape: 'rect', label: 'R', x: 0, y: 0, w: 10, h: 10 }], edges: [...bm.edges, { from: 'e', to: 'r', op: '-->', line: 'dashed', end: 'arrow', label: 'msg' }] });
       assert.match(mf.text, /<collaboration[\s\S]*<messageFlow[^>]*sourceRef="e" targetRef="r"/);
       assert.deepEqual(mf.warnings, ['r: rect drawn as a task']);
+      const dsE = boardToBpmn({ ...bm, edges: [...bm.edges, { from: 't1', to: 'ds', op: '->', line: 'solid', end: 'arrow' }] }).text;
+      assert.match(dsE, /<association id="[^"]+" sourceRef="t1" targetRef="ds"\/>/);
+      assert.ok(!/flowNodeRef>(ds|an)</.test(dsE));
     }
     // Excalidraw: shapes with bound text, bound arrows, frames, freehand
     const base = { angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', isDeleted: false, groupIds: [] };
