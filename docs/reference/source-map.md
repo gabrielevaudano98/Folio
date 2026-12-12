@@ -233,6 +233,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
 | `board-layers.js` | core | Board layers: the layer a shape is on (its `layer` data), layers locked or hidden by the view, and the model without hidden layers. |
 | `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |
+| `board-redact.js` | core | Redacted export: a copy of a board model with chosen labels, data or notes masked. |
 | `board-present.js` | core | Walkthrough steps (the shown board's frames: a numeric `step` data key first, then reading order) and the view that brings an off-screen shape into sight. Derived, never stored. |
 | `board-legend.js` | core | The board's legend, derived and never stored: one entry per look (shape kind with fill, stroke and line; connector style), named by a shared tag, else the label or kind. |
 | `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
