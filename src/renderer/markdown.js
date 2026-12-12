@@ -21,7 +21,8 @@ import container from 'markdown-it-container';
 
 const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-export const slugify = (s) => s.toLowerCase().trim().replace(/<[^>]+>/g, '').replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
+const stripTags = (s) => { let prev; do { prev = s; s = s.replace(/<[^>]+>/g, ''); } while (s !== prev); return s; };
+export const slugify = (s) => stripTags(s.toLowerCase().trim()).replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
 
 const md = new MarkdownIt({
   html: true, linkify: true, typographer: true, breaks: false,
@@ -131,7 +132,7 @@ md.core.ruler.push('folio_toc', (state) => {
   const tk = state.tokens;
   const heads = [];
   for (let i = 0; i < tk.length; i++) if (tk[i].type === 'heading_open') heads.push({ level: +tk[i].tag.slice(1), id: tk[i].attrGet('id'), text: tk[i + 1].children.filter((c) => c.type === 'text' || c.type === 'code_inline' || c.type === 'folio_tag' || c.type === 'folio_field').map((c) => c.content).join('') });
-  for (let i = 0; i < tk.length; i++) {
+  for (let i = tk.length - 1; i >= 0; i--) { // from the end: replacing three tokens by one never moves a token still to visit
     let content = null;
     if (soloLine(tk, i, /^\[TOC\]$/i)) {
       const top = Math.min(...heads.map((h) => h.level), 6);

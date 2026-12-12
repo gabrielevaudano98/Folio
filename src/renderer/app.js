@@ -24,14 +24,14 @@ import { t as tr, setLocale, locale, applyStatic, LOCALES, tl } from './i18n.js'
 import { helpSections } from './page-help.js';
 import { renameTag, setTypeOverrides, setProp, removeProp } from './page-props.js';
 import { openEmojiPicker } from './page-icon.js';
-import { listTemplates, fillTemplate, askVars, splitTemplate, intoPage, mergeProps, buttonSource, TEMPLATE_DIR, DAILY, CURSOR, STARTERS, templateMeta, withoutMeta, setMeta, communityItems, templateFileName } from './page-templates.js';
+import { listTemplates, fillTemplate, askVars, splitTemplate, intoPage, mergeProps, buttonSource, TEMPLATE_DIR, DAILY, CURSOR, templateMeta, withoutMeta, setMeta, communityItems, templateFileName } from './page-templates.js';
 import { openGallery } from './template-gallery.js';
 import { popupMenu } from './page-table.js';
 import { render, headings, renderMermaid, exportDocument, slugify, hydrateCharts } from './markdown.js';
 import { icons } from './icons.js';
 import { mountHistory } from './history-view.js';
 import { htmlToMarkdown } from './page-paste.js';
-import { pageSetup, pdfOptions, pageCss } from './page-docx.js';
+import { pdfOptions, pageCss } from './page-docx.js';
 import { parseProps } from './page-props.js';
 import { readAppearance, setAppearance } from './page-appearance.js';
 import { openAppearance, openCoverPicker, mountToc, paintCover } from './page-appearance-ui.js';
@@ -170,7 +170,7 @@ async function boot() {
     onCursor: (c) => { S.cursor = c; renderStatus(); },
     onScroll: () => syncFromEditor(),
     onPasteImage: pasteImage,
-    onSave: () => saveActive(true),
+    onSave: () => saveActive(),
     resolveImage: (src) => resolveImg(src),
   });
   editor.setSpellcheck(S.settings.spellcheck);
@@ -281,18 +281,12 @@ async function boot() {
   else showWelcome();
 }
 
-function applyTheme(dark, accent) {
+function applyTheme(dark, _accent) {
   S.dark = dark;
   document.documentElement.dataset.mode = dark ? 'dark' : 'light';
   const root = document.documentElement.style;
-  if (false) { // grayscale palette by design: the OS accent colour is not used
-    root.setProperty('--color-accent', accent);
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(accent.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    root.setProperty('--color-accent-ink', lum > 0.42 ? 'var(--color-ink-on-accent-dark)' : 'var(--color-ink-on-accent-light)');
-  } else {
-    root.removeProperty('--color-accent'); root.removeProperty('--color-accent-ink');
-  }
+  // grayscale palette by design: the OS accent colour (`_accent`) is not used
+  root.removeProperty('--color-accent'); root.removeProperty('--color-accent-ink');
   if (S.tabs.length) renderPreview();
 }
 

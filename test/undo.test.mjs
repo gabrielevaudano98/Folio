@@ -1,14 +1,15 @@
 // Folio history test: undo and redo in every kind of document, per tab, back and forward between notes, and file actions.
+import { lit } from './lit.mjs';
 import assert from 'node:assert/strict';
 import { workspace, runApp, open, errors, log, step } from './harness.mjs';
 
 const w = workspace('undo', 47595);
-const answer = (v) => step(`const i=document.querySelector('#prompt-input');i.value=${JSON.stringify(v)};i.closest('form').requestSubmit()`, 900);
+const answer = (v) => step(`const i=document.querySelector('#prompt-input');i.value=${lit(v)};i.closest('form').requestSubmit()`, 900);
 const yes = step("document.querySelector('#sheet-prompt [data-yes]').click()", 1000);
-const run = (id, wait = 500) => step(`window.__folioRun(${JSON.stringify(id)})`, wait);
+const run = (id, wait = 500) => step(`window.__folioRun(${lit(id)})`, wait);
 const files = log("[...document.querySelectorAll('[data-file]')].map(e=>e.dataset.file).sort()", 200);
 const activeTab = "document.querySelector('.tab[aria-selected=true]')?.dataset.tab";
-const edit = (t) => step(`const v=window.__folioEditor.view;v.dispatch({changes:{from:0,insert:${JSON.stringify(t)}}})`, 900);
+const edit = (t) => step(`const v=window.__folioEditor.view;v.dispatch({changes:{from:0,insert:${lit(t)}}})`, 900);
 const head = log("window.__folioEditor.text.slice(0,10)");
 const btns = log("['#btn-undo','#btn-redo','#btn-back','#btn-forward'].map(s=>document.querySelector(s).disabled)");
 const r = await runApp(w, [

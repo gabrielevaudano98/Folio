@@ -91,7 +91,7 @@ export function parseProps(text) {
 /* the YAML lines for one property */
 function lines(key, value, type, style) {
   if (type === 'list' || type === 'tags') {
-    const items = (Array.isArray(value) ? value : String(value).split(',')).map((x) => String(x).trim().replace(type === 'tags' ? /^#/ : /^$/, '')).filter(Boolean);
+    const items = (Array.isArray(value) ? value : String(value).split(',')).map((x) => (type === 'tags' ? String(x).trim().replace(/^#/, '') : String(x).trim())).filter(Boolean);
     if (!items.length) return [`${key}: []`];
     if (style === 'inline') return [`${key}: [${items.map(quote).join(', ')}]`];
     return [`${key}:`, ...items.map((x) => `  - ${quote(x)}`)];

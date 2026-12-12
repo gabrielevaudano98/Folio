@@ -1,4 +1,5 @@
 // Folio templates test: new deck from a template, colour scheme, change template, save as template.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -8,8 +9,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-templates-'));
 const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47588 }));
-const pick = (name) => `(()=>{const c=[...document.querySelectorAll('.tp-card')].find(c=>c.querySelector('.tp-name')?.textContent.startsWith(${JSON.stringify(name)}));c.querySelector('input').checked=true;document.querySelector('#sheet-prompt form').requestSubmit();return 1})()`;
-const answer = (v) => `(()=>{const i=document.querySelector('#prompt-input');i.value=${JSON.stringify(v)};i.closest('form').requestSubmit();return 1})()`;
+const pick = (name) => `(()=>{const c=[...document.querySelectorAll('.tp-card')].find(c=>c.querySelector('.tp-name')?.textContent.startsWith(${lit(name)}));c.querySelector('input').checked=true;document.querySelector('#sheet-prompt form').requestSubmit();return 1})()`;
+const answer = (v) => `(()=>{const i=document.querySelector('#prompt-input');i.value=${lit(v)};i.closest('form').requestSubmit();return 1})()`;
 const steps = [
   { size: [1500, 950], wait: 1200 },
   { js: "document.querySelector('#btn-new').click();1", wait: 600 },

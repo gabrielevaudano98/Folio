@@ -1,4 +1,5 @@
 // Folio pages test: edit a page in the Write view and check on disk that only the edited lines changed.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -50,11 +51,11 @@ fs.writeFileSync(path.join(ws, 'pages', 'd10.md'), '# Review\n\nNormal paragraph
 const html = read('html.md'), obs = read('obsidian.md');
 const tomorrow = (() => { const d = new Date(); d.setDate(d.getDate() + 1); const p2 = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`; })();
 
-const typeAtEnd = (text, add) => `(() => { const p = [...document.querySelectorAll('.rich-prose p, .rich-prose h1')].find((x) => x.textContent === ${JSON.stringify(text)}); if (!p) return false;
+const typeAtEnd = (text, add) => `(() => { const p = [...document.querySelectorAll('.rich-prose p, .rich-prose h1')].find((x) => x.textContent === ${lit(text)}); if (!p) return false;
   document.querySelector('.rich-prose').focus(); const r = document.createRange(); r.selectNodeContents(p); r.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-  document.execCommand('insertText', false, ${JSON.stringify(add)}); return true; })()`;
+  document.execCommand('insertText', false, ${lit(add)}); return true; })()`;
 // select characters [a, b) of the paragraph or heading whose text starts with `text`
-const select = (text, a, b) => `(() => { const el = [...document.querySelectorAll('.rich-prose p, .rich-prose h1')].find((x) => x.textContent.startsWith(${JSON.stringify(text)}));
+const select = (text, a, b) => `(() => { const el = [...document.querySelectorAll('.rich-prose p, .rich-prose h1')].find((x) => x.textContent.startsWith(${lit(text)}));
   document.querySelector('.rich-prose').focus(); const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); const nodes = []; while (w.nextNode()) nodes.push(w.currentNode);
   const at = (n) => { for (const t of nodes) { if (n <= t.length) return [t, n]; n -= t.length; } const l = nodes.at(-1); return [l, l.length]; };
   const r = document.createRange(); r.setStart(...at(${a})); r.setEnd(...at(${b})); const s = getSelection(); s.removeAllRanges(); s.addRange(r); })();`;
@@ -62,15 +63,15 @@ const select = (text, a, b) => `(() => { const el = [...document.querySelectorAl
 const key = (k) => `document.querySelector('.rich-prose').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true }));`;
 const slash = (q, text) => [
   { js: `document.execCommand('insertParagraph'); document.execCommand('insertText', false, '/${q}'); true`, wait: 350 },
-  { js: `(() => { const n = document.querySelectorAll('.slash-menu .slash-item').length; ${key('Enter')} ${text ? `document.execCommand('insertText', false, ${JSON.stringify(text)});` : ''} return n > 0; })()`, log: true, wait: 400 },
+  { js: `(() => { const n = document.querySelectorAll('.slash-menu .slash-item').length; ${key('Enter')} ${text ? `document.execCommand('insertText', false, ${lit(text)});` : ''} return n > 0; })()`, log: true, wait: 400 },
 ];
 // type a trigger ([[ @ # :) on a new line, check the menu offers `needle`, then choose that item as a click would
 const pick = (typed, needle, wait = 500) => [
   { js: `document.execCommand('insertParagraph'); document.execCommand('insertText', false, ${JSON.stringify(typed)}); true`, wait },
-  { js: `(() => { const it = [...document.querySelectorAll('.slash-menu .slash-item')].find((i) => i.textContent.includes(${JSON.stringify(needle)})); if (!it) return false; it.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); return true; })()`, log: true, wait: 700 },
+  { js: `(() => { const it = [...document.querySelectorAll('.slash-menu .slash-item')].find((i) => i.textContent.includes(${lit(needle)})); if (!it) return false; it.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); return true; })()`, log: true, wait: 700 },
 ];
 const keyDown = (k, mods) => `document.querySelector('.rich-prose').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true, ...${JSON.stringify(mods)} })); true`;
-const findEl = (text) => `[...document.querySelectorAll('.rich-prose p, .rich-prose h1, .rich-prose h2, .rich-prose li')].find((x) => x.textContent.startsWith(${JSON.stringify(text)}))`;
+const findEl = (text) => `[...document.querySelectorAll('.rich-prose p, .rich-prose h1, .rich-prose h2, .rich-prose li')].find((x) => x.textContent.startsWith(${lit(text)}))`;
 const hover = (text) => `(() => { const el = ${findEl(text)}; const r = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 20, clientY: r.top + 6 })); return true; })()`;
 // drag the block under the handle and drop it just below the element starting with `to`
 const drag = (from, to) => `(() => { const dt = new DataTransfer(); const grip = document.querySelector('.block-grip');
@@ -126,7 +127,7 @@ const steps = [
   { js: keyDown('d', { ctrlKey: true }), wait: 200 },
   { js: typeAtEnd('Last paragraph.', ''), wait: 200 },
   { js: keyDown('l', { ctrlKey: true, altKey: true }), wait: 300 },
-  { js: hover('Last paragraph.', true), wait: 300 },
+  { js: hover('Last paragraph.'), wait: 300 },
   { js: "document.querySelector('.block-plus').click(); true", wait: 400 },
   { js: "(() => { const open = !!document.querySelector('.slash-menu .slash-item'); " + key('Escape') + " document.execCommand('delete'); return open; })()", log: true, wait: 300 },
   { js: hover('First paragraph.'), wait: 300 },

@@ -149,7 +149,6 @@ export function nextId(text, prefix = 'box') {
 }
 
 /* ---------- arrange (P2): pure geometry helpers ---------- */
-const box = (g) => ({ l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h });
 export const locked = (o) => ['true', '1', 'yes'].includes(String(o.attrs.lock || '').toLowerCase());
 export const groupOf = (o) => o.attrs.group || null;
 

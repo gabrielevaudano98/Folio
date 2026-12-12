@@ -7,7 +7,7 @@ import { readCell, writeText, cellValue } from '../src/sheets/core/cell-text.js'
 import { findRefs, resolveTarget, rewriteRefs } from '../src/renderer/refs-syntax.js';
 import { resolveRef } from '../src/renderer/refs.js';
 import { parseDeck, splitSlides, joinDeck, setDirective, setNotes, parseFrontmatter, zoomTarget, relocateSlide } from '../src/renderer/slides-core.js';
-import { scanObjects, extractObjects, setObjectAttrs, setMany, removeObject, addObject, nextId, geometry, alignPatches, distributePatches, zPatches, retarget, nextGroup, locked, groupOf, setObjectBody, inlineSafe, textStyle, linePoints, linePath, parseFill, fillCss, fillSvg, adjustCss, frameCss, safeColor, replaceImageSrc, pathBlock, polygonsBlock, simplify, pointsPath, parsePoints } from '../src/renderer/slides-objects.js';
+import { scanObjects, setObjectAttrs, setMany, removeObject, addObject, nextId, geometry, alignPatches, distributePatches, zPatches, retarget, nextGroup, locked, groupOf, setObjectBody, inlineSafe, textStyle, linePoints, linePath, fillCss, fillSvg, adjustCss, frameCss, safeColor, replaceImageSrc, pathBlock, polygonsBlock, simplify, pointsPath, parsePoints } from '../src/renderer/slides-objects.js';
 import { getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { pageExtensions } from '../src/renderer/page-schema.js';
@@ -492,6 +492,8 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
     const { mediaKind, webProvider } = await import('../src/renderer/page-syntax.js');
     assert.deepEqual(imgs.map((a) => mediaKind(a.src)), ['image', 'image', 'video', 'audio', 'pdf', 'web']);
     assert.equal(webProvider('https://youtu.be/dQw4w9WgXcQ').thumb, 'https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg'); assert.equal(webProvider('https://example.com'), null);
+    for (const u of ['https://other.example/?youtube.com/watch?v=dQw4w9WgXcQ', 'https://other.example/youtu.be/dQw4w9WgXcQ', 'https://notyoutube.com/watch?v=dQw4w9WgXcQ', 'https://google.other.com/maps', 'javascript:alert(1)//youtube.com/watch?v=dQw4w9WgXcQ']) assert.equal(webProvider(u), null, u); // the site is matched on the real host
+    assert.equal(webProvider('https://m.youtube.com/shorts/abcdefg').name, 'YouTube'); assert.equal(webProvider('https://www.google.co.uk/maps').name, 'Google Maps');
     const k = md.kids.findIndex((n) => n.type.name === 'image' && n.attrs.size === '400');
     const resized = codec.save(md.m, withKids(md.kids.map((n, i) => (i === k ? n.type.create({ ...n.attrs, size: '250', title: 'New caption' }) : n))));
     assert.equal(resized, fx('pages/media.md').replace('![Team photo|400](assets/team.png "The team in Turin")', '![Team photo|250](assets/team.png "New caption")'));
@@ -629,7 +631,7 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
     const reo = open(res); assert.equal(codec.save(reo.m, reo.doc), res); assert.equal(docReview(reo.doc).at(-1).resolved, true, 'resolved survives a reload');
     let s2 = EditorState.create({ doc: reo.doc }); s2 = s2.apply(reopenThread(s2, docReview(s2.doc).at(-1))); assert.equal(codec.save(reo.m, s2.doc), src); assert.equal(docReview(s2.doc).at(-1).resolved, false);
     s2 = EditorState.create({ doc: reo.doc }); s2 = s2.apply(s2.tr.insert(docReview(s2.doc).at(-1).end, s2.schema.nodes.criticComment.create({ body: commentBody('Ada', 'Not yet', '2026-11-27 11:00') })));
-    assert.equal(docReview(s2.doc).at(-1).resolved, false, 'a reply after [resolved] reopens'); s2 = s2.apply(s2.tr.insert(docReview(s2.doc).at(-1).end, s2.schema.nodes.criticComment.create({ body: commentBody('Ada', '👍', '2026-11-27 11:00') })));
+    assert.equal(docReview(s2.doc).at(-1).resolved, false, 'a reply after [resolved] reopens'); s2 = s2.apply(s2.tr.insert(docReview(s2.doc).at(-1).end, s2.schema.nodes.criticComment.create({ body: commentBody('Ada', '👍', '2026-11-27 11:00') }))); assert.equal(docReview(s2.doc).at(-1).resolved, false, 'a second reply keeps the thread open');
     assert.equal(threadResolved([{ text: 'a' }, { text: '[resolved]' }, { text: '👍' }]), true); assert.equal(threadResolved([{ text: '[resolved]' }]), false);
     ok('Resolve keeps the comments and adds a [resolved] reply (lossless, survives reload); Reopen and a new reply reopen; Delete removes'); }
   const empty = codec.load(''); const ed = schema.nodeFromJSON({ type: 'doc', content: [{ type: 'paragraph' }] }); codec.bind(empty, ed);
@@ -806,7 +808,7 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
 // SmartArt and Design ideas (P9)
 {
   const { parseItems, smartArt, SMART_TYPES } = await import('../src/renderer/slides-smartart.js');
-  const { designIdeas, analyse, BLOCKS } = await import('../src/renderer/slides-designer.js');
+  const { designIdeas, BLOCKS } = await import('../src/renderer/slides-designer.js');
   const { parseDeck: pd } = await import('../src/renderer/slides-core.js');
   assert.deepEqual(parseItems('- A\n  - a1\n- B\n1. C'), [{ text: 'A', depth: 0, children: [{ text: 'a1', depth: 2, children: [] }] }, { text: 'B', depth: 0, children: [] }, { text: 'C', depth: 0, children: [] }]); ok('diagram lists keep their nesting');
   for (const [t] of SMART_TYPES) { const h = smartArt(t, '- One\n- Two\n  - sub\n- <b>Three</b>', 800, 400); assert.match(h, /<svg class="sm-svg"/, t); assert.match(h, /One/); assert.doesNotMatch(h, /<b>Three<\/b>/, `${t} escapes text`); }
@@ -927,7 +929,7 @@ assert.match(chartSvg(s, spec), /<svg class="chart"/); ok('chart renders to SVG'
   const word = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{}</style></head><body><p class=MsoTitle>Quarterly plan<o:p></o:p></p><p class=MsoNormal>We <b>ship</b> the <i>new</i> editor and <span style='background:yellow;mso-highlight:yellow'>hit</span> targets.</p><p class=MsoListParagraphCxSpFirst style='mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span>&nbsp;&nbsp;</span></span><![endif]>First</p><p class=MsoListParagraphCxSpMiddle style='mso-list:l0 level2 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>o<span>&nbsp;&nbsp;</span></span><![endif]>Nested</p><p class=MsoListParagraphCxSpLast style='mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>·<span>&nbsp;</span></span><![endif]>Second</p><p class=MsoNormal><o:p>&nbsp;</o:p></p><table class=MsoTableGrid><tr><td><p>Name</p></td><td><p>Score</p></td></tr><tr><td><p>Ada</p></td><td><p align=right>10</p></td></tr></table></body></html>`;
   const w = htmlToMarkdown(word);
   assert.equal(w.source, 'word');
-  assert.equal(w.markdown, '# Quarterly plan\n\nWe **ship** the *new* editor and ==hit== targets.\n\n- First\n  - Nested\n- Second\n\n| Name | Score |\n| --- | ---: |\n| Ada | 10 |'.replace('---: |\n| Ada | 10 |', '--- |\n| Ada | 10  |').replace('| --- | --- |', '| --- | --- |'), w.markdown);
+  assert.equal(w.markdown, '# Quarterly plan\n\nWe **ship** the *new* editor and ==hit== targets.\n\n- First\n  - Nested\n- Second\n\n| Name | Score |\n| --- | ---: |\n| Ada | 10 |'.replace('---: |\n| Ada | 10 |', '--- |\n| Ada | 10  |'), w.markdown);
   const gd = htmlToMarkdown('<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-abc"><h1><span style="font-size:20pt">Title</span></h1><p><span style="font-weight:700">Bold</span><span> and </span><span style="font-style:italic">it</span><span> </span><a href="https://x.com"><span>link</span></a><span style="text-decoration:line-through"> gone</span></p><ul><li><p>a</p></li><li><p>b</p></li></ul></b>');
   assert.equal(gd.source, 'gdocs'); assert.equal(gd.markdown, '# Title\n\n**Bold** and *it* [link](https://x.com) ~~gone~~\n\n- a\n- b');
   const web = htmlToMarkdown('<article><h2>Hi</h2><p>Text <code>x</code> H<sub>2</sub>O</p><pre><code class="language-js">let a = 1;\nlet b;</code></pre><button>x</button><figure><img src="data:image/png;base64,AAAA" alt="A"><figcaption>Cap</figcaption></figure></article>');

@@ -1,5 +1,5 @@
 // Folio — the slide show: build steps, transitions, Morph, and the controls around them.
-import { buildSteps, hiddenAtStart, keyframes, transitionFrames, parseTransition, withFragments, FRAGMENTS } from './slides-motion.js';
+import { buildSteps, hiddenAtStart, keyframes, transitionFrames, parseTransition, withFragments } from './slides-motion.js';
 import { fragmentsIn, targetsOf } from './slides-targets.js';
 export { targetsOf };
 

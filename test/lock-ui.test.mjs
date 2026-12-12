@@ -1,4 +1,5 @@
 // X3 lock page, code block tools (Copy, Wrap) and B8 expand/collapse all toggles, in the Write view. Files checked on disk.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -25,7 +26,7 @@ const steps = [
   { js: "document.querySelector('.rich-code-tool[data-tool=wrap]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); document.querySelector('.rich-code').classList.contains('is-wrapped')", log: true, wait: 100 },
   { js: "document.querySelector('.rich-code-tool[data-tool=copy]').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); true", wait: 400 },
   { js: "[...document.querySelectorAll('.toast')].some((n) => n.textContent.includes('Copied'))", log: true, wait: 100 },
-  { js: `${disk}.then((t) => t === ${JSON.stringify(SRC)})`, log: true, wait: 100 },
+  { js: `${disk}.then((t) => t === ${lit(SRC)})`, log: true, wait: 100 },
   // 2. expand all: both toggles open, the file says so; one Ctrl+Z puts it back
   { js: "window.__folioRun('expand-toggles'); true", wait: 1200 },
   { js: `${disk}.then((t) => (t.match(/<details open>/g) || []).length)`, log: true, wait: 100 },

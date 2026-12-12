@@ -158,7 +158,6 @@ export const FolioColor = Mark.create({
 
 /* alignment: TipTap's TextAlign attribute, written as a Pandoc-style attribute; text direction (right to left) joins it:
    {align=center}, {dir=rtl}, {align=right dir=rtl}. Without a direction a block reads its direction from its text (dir="auto"). */
-const ALIGN_ALT = ALIGNS.join('|');
 const ATTRS = `\\{(?:align=(${ALIGNS.join('|')})(?:[ \\t]+dir=(rtl|ltr))?|dir=(rtl|ltr))\\}`;
 const attrsOf = (m) => ({ align: m[1] || null, dir: m[2] || m[3] || null });
 const attrText = (a) => { const s = [a.textAlign && `align=${a.textAlign}`, a.dir && `dir=${a.dir}`].filter(Boolean).join(' '); return s ? `{${s}}` : ''; };
@@ -474,15 +473,25 @@ export function mediaKind(src = '') {
   if (/^https?:/i.test(src)) return webProvider(src) ? 'web' : 'image';
   return 'file';
 }
+// [name, host (the whole hostname), path+query, thumbnail]. The host is matched on the parsed URL, so a known site
+// named anywhere else in an address (`https://other.example/?youtube.com/watch?v=…`) is not taken for that site.
 const PROVIDERS = [
-  ['YouTube', /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{6,})/i, (id) => `https://img.youtube.com/vi/${id}/hqdefault.jpg`],
-  ['Vimeo', /vimeo\.com\/(\d+)/i], ['Loom', /^https?:\/\/(?:www\.)?loom\.com\/(?:share|embed)\/(\w+)(?:[/?#]|$)/i], ['Figma', /figma\.com\/(?:file|design|proto|board)\//i],
-  ['Google Maps', /(?:google\.[a-z.]+\/maps|maps\.app\.goo\.gl)/i], ['Google Drive', /(?:docs|drive)\.google\.com\//i], ['Miro', /miro\.com\/app\/board/i],
-  ['X', /(?:twitter|x)\.com\/\w+\/status\/\d+/i], ['CodePen', /codepen\.io\/[\w-]+\/pen\//i], ['GitHub Gist', /gist\.github\.com\//i], ['Spotify', /open\.spotify\.com\//i],
-  ['SoundCloud', /soundcloud\.com\//i], ['Excalidraw', /excalidraw\.com\//i], ['Canva', /canva\.com\/design\//i],
+  ['YouTube', /^(?:[\w-]+\.)*youtube\.com$/i, /^\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/)([\w-]{6,})/i, (id) => `https://img.youtube.com/vi/${id}/hqdefault.jpg`],
+  ['YouTube', /^youtu\.be$/i, /^\/([\w-]{6,})/i, (id) => `https://img.youtube.com/vi/${id}/hqdefault.jpg`],
+  ['Vimeo', /^(?:[\w-]+\.)*vimeo\.com$/i, /^\/(\d+)/i], ['Loom', /^(?:www\.)?loom\.com$/i, /^\/(?:share|embed)\/(\w+)(?:[/?#]|$)/i], ['Figma', /^(?:[\w-]+\.)*figma\.com$/i, /^\/(?:file|design|proto|board)\//i],
+  ['Google Maps', /^(?:[\w-]+\.)*google\.(?:com|[a-z]{2}|co\.[a-z]{2}|com\.[a-z]{2})$/i, /^\/maps(?:[/?#]|$)/i], ['Google Maps', /^maps\.app\.goo\.gl$/i, /^\//], ['Google Drive', /^(?:docs|drive)\.google\.com$/i, /^\//], ['Miro', /^(?:[\w-]+\.)*miro\.com$/i, /^\/app\/board/i],
+  ['X', /^(?:[\w-]+\.)*(?:twitter|x)\.com$/i, /^\/\w+\/status\/\d+/i], ['CodePen', /^(?:[\w-]+\.)*codepen\.io$/i, /^\/[\w-]+\/pen\//i], ['GitHub Gist', /^gist\.github\.com$/i, /^\//], ['Spotify', /^open\.spotify\.com$/i, /^\//],
+  ['SoundCloud', /^(?:[\w-]+\.)*soundcloud\.com$/i, /^\//], ['Excalidraw', /^(?:[\w-]+\.)*excalidraw\.com$/i, /^\//], ['Canva', /^(?:[\w-]+\.)*canva\.com$/i, /^\/design\//i],
 ];
 export function webProvider(url = '') {
-  for (const [name, re, thumb] of PROVIDERS) { const m = re.exec(url); if (m) return { name, thumb: thumb && m[1] ? thumb(m[1]) : null, host: url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') }; }
+  let u; try { u = new URL(url); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol)) return null;
+  const rest = u.pathname + u.search + u.hash;
+  for (const [name, hostRe, pathRe, thumb] of PROVIDERS) {
+    if (!hostRe.test(u.hostname)) continue;
+    const m = pathRe.exec(rest);
+    if (m) return { name, thumb: thumb && m[1] ? thumb(m[1]) : null, host: url.replace(/^https?:\/\/(?:www\.)?([^/]+).*$/i, '$1') };
+  }
   return null;
 }
 /* the text in ![…]: alt, then an optional |width (Obsidian) and an optional |left, |center or |right (Folio) */

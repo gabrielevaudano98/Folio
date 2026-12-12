@@ -1,6 +1,7 @@
 // Accessibility of the board canvas (#6, WCAG 2.2 AA): axe-core finds no serious or critical problem on the board or the
 // sheet surface; shapes and lines have names; shapes are created, selected, moved, resized and connected from the
 // keyboard only; Tab never traps the keyboard; the format panel keeps focus where it was.
+import { lit } from './lit.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -11,7 +12,7 @@ const w = workspace('a11y-bs', 47641);
 const audit = (sel) => log(`(async () => { const r = await axe.run(document.querySelector('${sel}'), { resultTypes: ['violations'] }); return r.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id + ' ' + v.nodes.slice(0, 3).map((n) => n.target.join(' ') + ' ' + (n.html || '').slice(0, 160)).join(' | ')); })()`);
 const B = '.surface-board', C = `${B} .bd-canvas`;
 // a key on the canvas; logs whether the page let it through (true: not cancelled, so Tab moves focus on)
-const ck = (k, mods = '') => `document.querySelector('${C}').dispatchEvent(new KeyboardEvent('keydown',{key:${JSON.stringify(k)},bubbles:true,cancelable:true${mods}}))`;
+const ck = (k, mods = '') => `document.querySelector('${C}').dispatchEvent(new KeyboardEvent('keydown',{key:${lit(k)},bubbles:true,cancelable:true${mods}}))`;
 const kc = (k, mods = '', wait = 250) => step(ck(k, mods), wait);
 const selIds = `[...document.querySelectorAll('${B} .b-node.selected')].map(e=>e.dataset.id)`;
 const edges = `document.querySelectorAll('${B} .b-edge').length`;

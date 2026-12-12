@@ -2,6 +2,7 @@
 import { app, BrowserWindow, ipcMain, safeStorage, dialog, shell, nativeTheme, systemPreferences, Menu, clipboard, net, screen, session, utilityProcess, MessageChannelMain, desktopCapturer, Notification, Tray, nativeImage } from 'electron';
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
+import { readCapped as readFileCapped } from './read-capped.js';
 import path from 'node:path';
 import os from 'node:os';
 import http from 'node:http';
@@ -531,8 +532,8 @@ h('fs:pick-office', async () => {
   if (r.canceled || !r.filePaths?.[0]) return null;
   const file = r.filePaths[0];
   if (!/\.(pptx|potx)$/i.test(file)) throw new Error('Choose a .pptx or .potx file.');
-  const st = await fs.stat(file); if (st.size > 300 * 1024 * 1024) throw new Error('This file is too large to import (over 300 MB).');
-  return { name: path.basename(file).replace(/\.(pptx|potx)$/i, ''), ext: path.extname(file).slice(1).toLowerCase(), bytes: new Uint8Array(await fs.readFile(file)) };
+  const bytes = await readFileCapped(file, 300 * 1024 * 1024, 'This file is too large to import (over 300 MB).'); // one handle: the limit holds for what is read
+  return { name: path.basename(file).replace(/\.(pptx|potx)$/i, ''), ext: path.extname(file).slice(1).toLowerCase(), bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length) };
 });
 h('fs:pick-media', async (noteRel, kind) => {
   const FILTERS = {
@@ -634,7 +635,7 @@ h('templates:import-files', async () => {
   const r = await dialog.showOpenDialog(win, { title: tl('dlg', 'Import templates'), properties: ['openFile', 'multiSelections'], filters: [{ name: tl('dlg', 'Markdown'), extensions: ['md', 'markdown', 'txt'] }] });
   if (r.canceled) return [];
   const out = [];
-  for (const f of r.filePaths.slice(0, 50)) { const st = await fs.stat(f); if (st.size > TEMPLATE_MAX) continue; out.push({ name: path.basename(f).replace(/\.(md|markdown|txt)$/i, ''), text: await fs.readFile(f, 'utf8') }); }
+  for (const f of r.filePaths.slice(0, 50)) { const buf = await readFileCapped(f, TEMPLATE_MAX, 'too big').catch((e) => (e.message === 'too big' ? null : Promise.reject(e))); if (!buf) continue; out.push({ name: path.basename(f).replace(/\.(md|markdown|txt)$/i, ''), text: buf.toString('utf8') }); } // a file over the limit is skipped, as before
   return out;
 });
 /* Download in a picture's or media file's options: a copy of a workspace file, where the person chooses (FOLIO_EXPORT_DIR in tests) */

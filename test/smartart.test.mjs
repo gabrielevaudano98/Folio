@@ -1,4 +1,5 @@
 // Folio diagrams and design ideas test: insert a diagram, change its type, apply a design idea, convert to shapes.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -10,7 +11,7 @@ fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mk
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47589 }));
 const file = path.join(ws, 'Ideas.slides.md');
 fs.writeFileSync(file, '---\nmarp: true\n---\n\n## Our plan\n\n- Research\n- Design\n- Build\n- Launch\n\n<!--\nSay it slowly\n-->\n\n---\n\n## Diagram\n');
-const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim().startsWith(${JSON.stringify(label)})).click();1`;
+const menu = (label) => `[...document.querySelectorAll('#menu .menu-item')].find((b) => b.textContent.trim().startsWith(${lit(label)})).click();1`;
 const steps = [
   { size: [1500, 950], wait: 1200 },
   { js: "document.querySelector('[data-file=\"Ideas.slides.md\"]').click()", wait: 1200 },

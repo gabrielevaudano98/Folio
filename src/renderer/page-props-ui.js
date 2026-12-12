@@ -91,7 +91,7 @@ export function mountProps(page, { icons, get, set, tags = async () => [], onLin
     commit((t) => setProp(t, key, v, p.type));
   };
   const addChip = (inp) => {
-    const key = keyOf(inp); const p = propOf(key); const vals = inp.value.split(',').map((x) => x.trim().replace(p.type === 'tags' ? /^#/ : /^$/, '').replace(p.type === 'tags' ? /\s+/g : /^$/, '-')).filter(Boolean);
+    const key = keyOf(inp); const p = propOf(key); const vals = inp.value.split(',').map((x) => (p.type === 'tags' ? x.trim().replace(/^#/, '').replace(/\s+/g, '-') : x.trim())).filter(Boolean);
     if (!vals.length) return;
     const list = [...(p.value || []), ...vals.filter((v) => !(p.value || []).includes(v))];
     commit((t) => setProp(t, key, list, p.type));

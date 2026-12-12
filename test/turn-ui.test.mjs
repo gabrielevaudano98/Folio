@@ -1,6 +1,7 @@
 // Shortcut and sidebar fixes, checked on screen and on disk: Mod+Alt+C fires only the Format painter (not a code block),
 // a sidebar item dropped on a note goes into that note's folder (on a folder, into the folder), and the / menu and the
 // block menu mark the current block type with a check and aria-current.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import electron from 'electron';
@@ -15,12 +16,12 @@ fs.writeFileSync(path.join(ws, 'r1.md'), 'one\n'); fs.writeFileSync(path.join(ws
 fs.writeFileSync(path.join(ws, 'docs', 'a.md'), 'a\n'); fs.writeFileSync(path.join(ws, 'other', 'b.md'), 'b\n');
 fs.mkdirSync(path.join(ws, 'other', 'sub'));
 const P = "document.querySelector('.rich-prose')";
-const caretIn = (sel, n) => `(() => { const p = ${P}; p.focus(); const el = p.querySelectorAll(${JSON.stringify(sel)})[${n}]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`;
+const caretIn = (sel, n) => `(() => { const p = ${P}; p.focus(); const el = p.querySelectorAll(${lit(sel)})[${n}]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return true; })()`;
 const type = (t) => `document.execCommand('insertText', false, ${JSON.stringify(t)}); true`;
 const key = (k) => `${P}.dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true })); true`;
 const drop = (from, onSel) => `(() => { const src = document.querySelector('[data-file="${from}"]'); const dt = new DataTransfer();
   src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
-  const t = document.querySelector(${JSON.stringify(onSel)}); t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  const t = document.querySelector(${lit(onSel)}); t.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
   const hl = [...document.querySelectorAll('.drop-target')].map((x) => x.dataset.dir);
   t.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt })); return hl; })()`;
 const current = "[...document.querySelectorAll('.slash-item[aria-current=\"true\"]')].map((n) => n.querySelector('.slash-label').textContent + '|' + !!n.querySelector('.slash-check svg'))";
@@ -60,7 +61,7 @@ child.on('exit', () => {
   const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nturn ui'); if (process.env.DEBUG) console.log(logs, out.slice(-800));
   assert.equal(logs.length, 7, out.slice(-1500));
-  const [d1, d2, painter, slash, block, listBlock, errors] = logs;
+  const [, , painter, slash, block, listBlock, errors] = logs; // the first two logs are not checked here
   assert.deepEqual(errors, []);
   assert(fs.existsSync(path.join(ws, 'docs', 'r1.md')) && !fs.existsSync(path.join(ws, 'r1.md')), 'r1.md should be in docs/');
   console.log('  ✓ a note dropped on a note row goes into that note\'s folder, not the root');

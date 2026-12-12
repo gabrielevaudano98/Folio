@@ -1,5 +1,6 @@
 // Folio search window in the real app (Ctrl+P): recent pages grouped by day, results by title and by content with a
 // highlighted snippet, the preview pane, Title only, the sort chip, Enter opens the page, Esc closes; files unchanged.
+import { lit } from './lit.mjs';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
 import crypto from 'node:crypto';
@@ -21,7 +22,7 @@ const sha = () => Object.keys(files).map((p) => crypto.createHash('sha256').upda
 const before = sha();
 
 const ctrlP = "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'p', ctrlKey: true, metaKey: " + String(process.platform === 'darwin') + ", bubbles: true, cancelable: true })); true";
-const type = (v) => `(() => { const i = document.querySelector('#search-input'); i.value = ${JSON.stringify(v)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
+const type = (v) => `(() => { const i = document.querySelector('#search-input'); i.value = ${lit(v)}; i.dispatchEvent(new Event('input', { bubbles: true })); return true; })()`;
 const key = (k) => `document.querySelector('#search-input').dispatchEvent(new KeyboardEvent('keydown', { key: '${k}', bubbles: true, cancelable: true })); true`;
 const rows = "[...document.querySelectorAll('#search-list .search-item')].map((li) => [li.querySelector('.search-title').textContent, li.querySelector('.search-dir')?.textContent || '', li.querySelector('.search-snippet mark')?.textContent || '', li.querySelector('.search-emoji')?.textContent || ''])";
 const steps = [

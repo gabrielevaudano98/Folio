@@ -131,9 +131,9 @@ export function createNotes(getRoot) {
 
   async function write(rel, content, { overwrite = true, expect } = {}) { // expect: write only if the note still holds exactly that text (checked by writeAtomic right before the replace)
     const abs = resolve(rel, { mustBeNote: true });
-    const exists = await fs.stat(abs).then(() => true, () => false);
+    const before = await fs.readFile(abs, 'utf8').catch((e) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e))); // one read, no exists-then-read gap
+    const exists = before !== null;
     if (exists && !overwrite) throw new NotesError(`A note already exists at ${rel}.`);
-    const before = exists ? await fs.readFile(abs, 'utf8') : null;
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await writeAtomic(abs, content, typeof expect === 'string' ? { expect } : {});
     return { path: relOf(abs), before, after: content, created: !exists };
@@ -215,9 +215,20 @@ export function createNotes(getRoot) {
     const c = textCache.map.get(abs);
     if (c && c.m === st.mtimeMs && c.s === st.size) return c;
     if (c) { textCache.bytes -= c.text.length * 4; textCache.map.delete(abs); }
+    return readEntry(abs);
+  }
+  /** stat and text from one handle, so the size and date stored with the text belong to that text */
+  async function readEntry(abs) {
+    const fh = await fs.open(abs, 'r').catch(() => null);
+    if (!fh) return null;
+    let st, text = '';
+    try {
+      st = await fh.stat().catch(() => null);
+      if (st && st.size <= CACHE_FILE_MAX * 4) text = await fh.readFile('utf8').catch(() => '');
+    } finally { await fh.close().catch(() => {}); }
+    if (!st) return null;
     const created = Math.min(st.birthtimeMs > 0 ? st.birthtimeMs : st.mtimeMs, st.mtimeMs); // a copy that kept its old mtime was created no later than that
     if (st.size > CACHE_FILE_MAX * 4) return { m: st.mtimeMs, s: st.size, c: created, text: '', low: '', icon: '' }; // a huge file is listed, not searched
-    const text = await fs.readFile(abs, 'utf8').catch(() => '');
     const e = { m: st.mtimeMs, s: st.size, c: created, text, low: text.toLowerCase(), icon: iconOf(text) };
     const prev = textCache.map.get(abs); if (prev) { textCache.bytes -= prev.text.length * 4; textCache.map.delete(abs); } // a concurrent find may have stored it meanwhile
     if (st.size <= CACHE_FILE_MAX && textCache.bytes + text.length * 4 <= CACHE_MAX) { textCache.map.set(abs, e); textCache.bytes += text.length * 4; }

@@ -22,9 +22,11 @@ function readBridge() {
 
 async function relay(name, args, ctx) {
   const b = readBridge();
-  if (!b.port || !b.token) return null;
+  // the bridge file is Folio's own, but only a port number and a plain token may reach the request
+  const port = Number(b.port);
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || typeof b.token !== 'string' || !/^[\w-]{1,256}$/.test(b.token)) return null;
   try {
-    const res = await fetch(`http://127.0.0.1:${b.port}/api/tool`, {
+    const res = await fetch(`http://127.0.0.1:${port}/api/tool`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${b.token}` },
       body: JSON.stringify({ name, args, client: ctx.client }),
