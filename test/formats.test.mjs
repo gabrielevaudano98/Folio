@@ -2370,6 +2370,24 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual(viewShowing(v, { x: 2000, y: 1000, w: 100, h: 100 }, size), { k: 1, x: 400 - 2050, y: 300 - 1050 });
       assert.equal(edit(psrc, []), psrc, 'presenting is derived: opening the board writes nothing');
     }
+    // PowerPoint from frames: one slide per step, each the frame's image fitted and centred; a step with no image is skipped
+    {
+      const { framesToPptx, fitOnSlide } = await import('../src/renderer/board-pptx.js');
+      const { boardSteps } = await import('../src/renderer/board-present.js');
+      const { default: JSZip } = await import('jszip');
+      const pm = loadBoard('```board\nb: frame "B"\na: frame "A" {step: 1}\nc: frame "C"\nx: rect "X"\n```\n\n<!-- board-view\nb @0,0 400x300\na @500,0 200x300\nc @0,400 100x100\nx @0,200\n-->\n').model;
+      const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+      const seen = [];
+      const bytes = await framesToPptx(boardSteps(pm), async (st) => { seen.push(st.id); return st.id === 'c' ? null : png; }, { title: 'T' });
+      assert.deepEqual(seen, ['a', 'b', 'c'], 'step order');
+      const zip = await JSZip.loadAsync(bytes);
+      const slides = Object.keys(zip.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f));
+      assert.equal(slides.length, 2, 'a frame with no image has no slide');
+      const descr = async (i) => (await zip.file(`ppt/slides/slide${i}.xml`).async('string')).match(/descr="([^"]*)"/)?.[1];
+      assert.deepEqual([await descr(1), await descr(2)], ['A', 'B'], 'slides are the step 1 frame, then B; the frame with no image has none');
+      assert.deepEqual(fitOnSlide(200, 300), { x: 4.167, y: 0, w: 5, h: 7.5 }, 'fits the height, centred');
+      assert.deepEqual(boardSteps({ nodes: [] }), [], 'no frames: nothing to export');
+    }
     // BPMN: task, events and gateways are kinds of their own, in the library, drawn with their markers, labelled below
     // the small ones, round-tripping through the file and through draw.io
     {
