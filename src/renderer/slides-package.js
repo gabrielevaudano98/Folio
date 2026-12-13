@@ -1,0 +1,41 @@
+// Folio — opening an untrusted template package (.potx .potm .otp .odp) safely.
+// The file is data: limits on size, entries and expansion (zip bombs), no path that leaves the package, and a report of
+// what is not imported. Macros (vbaProject.bin, ODF Basic and scripts) and embedded objects are never read, let alone run.
+import JSZip from 'jszip';
+
+export const LIMITS = { entries: 4000, entryBytes: 64 * 1024 * 1024, totalBytes: 400 * 1024 * 1024, ratio: 200 };
+
+/** a zip read with limits; throws a plain message when the package is unsafe */
+export async function loadPackage(buf) {
+  const size = buf.byteLength ?? buf.length ?? 0;
+  const zip = await JSZip.loadAsync(buf);
+  const names = Object.keys(zip.files);
+  if (names.length > LIMITS.entries) throw new Error('This template has too many parts to import safely.');
+  let total = 0;
+  for (const n of names) {
+    if (/^(\/|[a-z]:)|(^|\/)\.\.(\/|$)|\\|\0/i.test(n)) throw new Error('This template has a part with an unsafe path, so it was not imported.');
+    const e = zip.files[n]; if (e.dir) continue;
+    const u = e._data?.uncompressedSize;
+    if (typeof u === 'number') {
+      if (u > LIMITS.entryBytes) throw new Error('A part of this template is too large to import safely.');
+      total += u;
+    }
+  }
+  if (total > LIMITS.totalBytes || (size && total / size > LIMITS.ratio && total > 20 * 1024 * 1024)) throw new Error('This template expands to too much data (possible zip bomb), so it was not imported.');
+  return zip;
+}
+
+/** things a package carries that Folio never imports or runs, as lines for the report */
+export function scanPackage(zip, kind) {
+  const names = Object.keys(zip.files), report = [];
+  const has = (re) => names.filter((n) => re.test(n));
+  if (kind === 'pptx') {
+    if (has(/vbaProject\.bin$/i).length || has(/\.bin$/i).some((n) => /vba/i.test(n))) report.push('Macros were found and ignored. Folio never runs them.');
+    if (has(/^ppt\/embeddings\//i).length) report.push('Embedded objects (OLE) were left out.');
+    if (has(/^ppt\/(activeX|ctrlProps)\//i).length) report.push('ActiveX controls were left out.');
+  } else {
+    if (has(/^(Basic|Scripts)\//i).length) report.push('Macros were found and ignored. Folio never runs them.');
+    if (has(/^Object \d+\/|^ObjectReplacements\//i).length) report.push('Embedded objects were left out.');
+  }
+  return report;
+}

@@ -567,12 +567,12 @@ h('qa:stop', () => stopQa());
 let importN = 0;
 h('fs:pick-office', async () => {
   const dev = !app.isPackaged && process.env.FOLIO_IMPORT_FILE;
-  const r = dev ? { filePaths: [process.env.FOLIO_IMPORT_FILE.split('|')[importN++ % process.env.FOLIO_IMPORT_FILE.split('|').length]] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Import PowerPoint'), properties: ['openFile'], filters: [{ name: 'PowerPoint', extensions: ['pptx', 'potx'] }] });
+  const r = dev ? { filePaths: [process.env.FOLIO_IMPORT_FILE.split('|')[importN++ % process.env.FOLIO_IMPORT_FILE.split('|').length]] } : await dialog.showOpenDialog(win, { title: tl('dlg', 'Import PowerPoint'), properties: ['openFile'], filters: [{ name: 'PowerPoint', extensions: ['pptx', 'potx', 'potm', 'otp', 'odp'] }] });
   if (r.canceled || !r.filePaths?.[0]) return null;
   const file = r.filePaths[0];
-  if (!/\.(pptx|potx)$/i.test(file)) throw new Error('Choose a .pptx or .potx file.');
+  if (!/\.(pptx|potx|potm|otp|odp)$/i.test(file)) throw new Error('Choose a .pptx, .potx, .potm, .otp or .odp file.');
   const bytes = await readFileCapped(file, 300 * 1024 * 1024, 'This file is too large to import (over 300 MB).'); // one handle: the limit holds for what is read
-  return { name: path.basename(file).replace(/\.(pptx|potx)$/i, ''), ext: path.extname(file).slice(1).toLowerCase(), bytes: new Uint8Array(bytes) }; // an owned copy: a small Buffer can be a view on Node's shared pool
+  return { name: path.basename(file).replace(/\.(pptx|potx|potm|otp|odp)$/i, ''), ext: path.extname(file).slice(1).toLowerCase(), bytes: new Uint8Array(bytes) }; // an owned copy: a small Buffer can be a view on Node's shared pool
 });
 h('fs:pick-media', async (noteRel, kind) => {
   const FILTERS = {
