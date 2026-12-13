@@ -1869,7 +1869,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     // guides: one view line, read and written back as it is, changed by the guides op, merged per coordinate
     const { normGuides } = await import('../src/renderer/board-doc.js');
-    const { rulerTicks, snapToGuides } = await import('../src/renderer/board-guides.js');
+    const { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide } = await import('../src/renderer/board-guides.js');
+    // the Guides dialog and the keyboard share one text form with the view line
+    assert.equal(guidesText({ x: [240, 480], y: [120] }), 'x 240 480 y 120'); assert.equal(guidesText(null), '');
+    assert.deepEqual(parseGuidesText('x 240, 480 y 120'), { x: [240, 480], y: [120] }); assert.deepEqual(parseGuidesText(' '), { x: [], y: [] });
+    for (const bad of ['240', 'z 1', 'x 1.5', 'x a']) assert.equal(parseGuidesText(bad), null, bad);
+    assert.deepEqual(moveGuide([10, 20], 10, 50), [20, 60]); assert.deepEqual(moveGuide([10, 20], 10, null), [20]); assert.deepEqual(moveGuide([10, 20], 10, 10), [20], 'onto another guide: one');
     const g0 = '# G\n\n```board\na: rect "A"\nb: rect "B"\n```\n\n<!-- board-view\nlayout dagre 1 LR\nguides x 240 480 y 120\na @0,0\nb @300,0\n-->\n';
     assert.equal(writeBoardDoc(parseBoardDoc(g0), boardModel(parseBoardDoc(g0))), g0, 'opening writes nothing');
     assert.deepEqual(loadBoard(g0).model.guides, { x: [240, 480], y: [120] });

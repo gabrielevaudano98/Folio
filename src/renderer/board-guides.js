@@ -34,3 +34,20 @@ export function snapToGuides(box, guides, tol) {
   const hx = best(guides?.x, [box.x, box.x + box.w / 2, box.x + box.w]), hy = best(guides?.y, [box.y, box.y + box.h / 2, box.y + box.h]);
   return { dx: hx ? hx.d : 0, dy: hy ? hy.d : 0, x: hx ? hx.g : null, y: hy ? hy.g : null };
 }
+
+/** a guides list as text, the view line without its keyword: `x 240 480 y 120` ('' for none) */
+export const guidesText = (g) => [g?.x?.length ? 'x ' + g.x.join(' ') : '', g?.y?.length ? 'y ' + g.y.join(' ') : ''].filter(Boolean).join(' ');
+
+/** the guides typed in the Guides dialog (`x 240 480 y 120`; '' clears): { x, y }, or null when the words are not that */
+export function parseGuidesText(text) {
+  const out = { x: [], y: [] }; let axis = null;
+  for (const w of String(text ?? '').trim().split(/[\s,]+/).filter(Boolean)) {
+    if (w === 'x' || w === 'y') axis = w;
+    else if (axis && /^-?\d+$/.test(w)) out[axis].push(Number(w));
+    else return null;
+  }
+  return out;
+}
+
+/** the guide at `v` moved by `d` (or removed when `d` is null): the side's new list, sorted, once each */
+export const moveGuide = (list, v, d) => [...new Set((list || []).filter((x) => x !== v).concat(d == null ? [] : [v + d]))].sort((a, b) => a - b);
