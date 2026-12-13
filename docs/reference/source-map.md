@@ -337,7 +337,7 @@ the window.
 | `ui/protection.js` | surface | Sheet protection. |
 | `ui/ribbon.js` | data | The ribbon's tabs, groups and controls. |
 | `ui/sheets.css` | styles | Univer's styles, then Folio's. |
-| `ui/shortcuts.js` | surface | Excel shortcuts Univer lacks: Ctrl+T/L table, Ctrl+; date and time, Alt+= AutoSum. |
+| `ui/shortcuts.js` | surface | Excel shortcuts Univer lacks: Ctrl+T table, Ctrl+; date and time, Alt+= AutoSum. |
 | `ui/surface.js` | surface | The sheet surface: ribbon, grid, side panel; load, save, first-screen preview. |
 | `ui/univer.js` | surface | Univer in the window, and the formula worker's start. |
 | `ui/value-cache.js` | surface | Computed values of big workbooks kept between sessions. |

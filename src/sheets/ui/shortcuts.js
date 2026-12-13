@@ -3,7 +3,7 @@
 /** the action for a key press on the grid, or null. `mod`: Ctrl on Windows and Linux, Cmd on macOS */
 export function shortcutFor(e, mac = false) {
   const mod = mac ? e.metaKey : e.ctrlKey;
-  if (mod && !e.altKey && !e.shiftKey && (e.code === 'KeyT' || e.code === 'KeyL')) return 'table'; // Excel: Ctrl+T and Ctrl+L
+  if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyT') return 'table'; // Excel: Ctrl+T (Ctrl+L is the app's checklist accelerator)
   if (mod && !e.altKey && e.code === 'Semicolon') return e.shiftKey ? 'time' : 'date'; // Ctrl+; today, Ctrl+Shift+; (Ctrl+:) now
   if (e.altKey && !mod && !e.shiftKey && e.code === 'Equal') return 'autosum'; // Alt+=
   return null;

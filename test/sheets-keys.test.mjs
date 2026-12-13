@@ -8,11 +8,11 @@ import { currentRegion } from '../src/sheets/core/region.js';
 let n = 0; const ok = (m) => { n++; console.log('ok', m); };
 // pure: which key press means what
 const key = (code, o = {}) => ({ code, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...o });
-assert.equal(shortcutFor(key('KeyT', { ctrlKey: true })), 'table'); assert.equal(shortcutFor(key('KeyL', { ctrlKey: true })), 'table');
+assert.equal(shortcutFor(key('KeyT', { ctrlKey: true })), 'table'); assert.equal(shortcutFor(key('KeyL', { ctrlKey: true })), null);
 assert.equal(shortcutFor(key('KeyT', { metaKey: true }), true), 'table'); assert.equal(shortcutFor(key('KeyT', { metaKey: true })), null);
 assert.equal(shortcutFor(key('Semicolon', { ctrlKey: true })), 'date'); assert.equal(shortcutFor(key('Semicolon', { ctrlKey: true, shiftKey: true })), 'time');
 assert.equal(shortcutFor(key('Equal', { altKey: true })), 'autosum'); assert.equal(shortcutFor(key('Equal')), null); assert.equal(shortcutFor(key('KeyT', { ctrlKey: true, shiftKey: true })), null);
-assert.match(todayText(new Date(2026, 0, 5)), /^2026-01-05$/); assert.equal(nowText(new Date(2026, 0, 5, 9, 7)), '09:07'); ok('shortcut table: Ctrl+T/L, Ctrl+; and Ctrl+Shift+;, Alt+=');
+assert.match(todayText(new Date(2026, 0, 5)), /^2026-01-05$/); assert.equal(nowText(new Date(2026, 0, 5, 9, 7)), '09:07'); ok('shortcut table: Ctrl+T, Ctrl+; and Ctrl+Shift+;, Alt+=');
 // pure: Excel's current region
 const grid = [['a', 'b', null], ['c', 'd', null], [null, null, null], [null, null, 'z']];
 assert.deepEqual(currentRegion(grid, 1, 1), { startRow: 0, endRow: 1, startColumn: 0, endColumn: 1 });
