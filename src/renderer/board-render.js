@@ -368,7 +368,7 @@ export function renderBoardSvg(model, opts = {}) {
     const s = effectiveStyle(m, e);
     const p = edgeParts(e, a, c, s, obstacles, prior, measure);
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}>${titleTag(e)}<path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${p.d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${p.labels}</g>`;
+    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}>${titleTag(e)}<path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${p.d}"${e.start ? ` marker-start="url(#m-${esc(e.start)}-s)"` : ''}${e.end ? ` marker-end="url(#m-${esc(e.end)}-e)"` : ''}/>${p.labels}</g>`;
   };
   const meta = opts.source != null ? `<metadata><folio:board xmlns:folio="${SOURCE_NS}" version="1"><![CDATA[${String(opts.source).replace(/]]>/g, ']]]]><![CDATA[>')}]]></folio:board></metadata>` : '';
   return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" ${opts.sketch ? ' class="b-sketch"' : ''} role="img" aria-labelledby="board-title board-desc">`

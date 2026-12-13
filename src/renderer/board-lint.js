@@ -3,6 +3,7 @@
 import { CONTAINERS, LABEL_BELOW, autoLayout, containerMap, labelBox } from './board-core.js';
 import { charWidth, wrapText, effectiveStyle, cleanStyle, THEMES } from './board-render.js';
 import { contrast, over } from './contrast.js';
+import { layerOf } from './board-layers.js';
 import { quote, attrsText } from './board-doc.js';
 
 const box = (n) => ({ x: n.x, y: n.y, w: n.w, h: n.h });
@@ -47,6 +48,18 @@ export function boardIssues(doc, model, opts = {}) {
     if (!d.in && !d.out && !NO_EDGES_EXPECTED.has(n.shape) && !model.nodes.some((c) => c.parent === n.id) && model.edges.length) add('orphan-shape', 'info', `${n.id} has no connectors`, [n.id]);
     if (n.shape === 'diamond' && d.out < 2 && model.edges.length) add('decision-exits', 'warning', `Decision ${n.id} has ${d.out} way${d.out === 1 ? '' : 's'} out; a decision needs at least two`, [n.id]);
     if (n.parent && ids.has(n.parent) && !CONTAINERS.includes(ids.get(n.parent).shape)) add('parent-not-container', 'info', `${n.id} is in ${n.parent}, which is a ${ids.get(n.parent).shape}, not a container`, [n.id, n.parent]);
+  }
+  // architecture rules: `forbid #ui -> #db` / `forbid layer app -> layer data` in the view; a connector means its `from` depends on its `to`
+  // (`<->`, `--` and `..` both ways). Checked on the shapes as the file has them: collapsed containers and hidden layers still count.
+  for (const r of model.forbids || []) {
+    const has = (n, side) => (side[0] === '#' ? (n.tags || []).includes(side.slice(1)) : layerOf(n) === side.slice(6));
+    const both = new Set(['<->', '--', '..']);
+    for (const e of model.edges) {
+      const a = ids.get(e.from), b = ids.get(e.to);
+      if (!a || !b) continue;
+      const hit = (x, y) => has(x, r.from) && has(y, r.to);
+      if (hit(a, b) || (both.has(e.op) && hit(b, a))) add('architecture-rule', 'error', `Rule “forbid ${r.from} -> ${r.to}” broken: ${e.from} ${e.op} ${e.to}`, [e.from, e.to]);
+    }
   }
   if (!doc.title) add('missing-title', 'info', 'The board has no title: add a # heading above the block (or title: in the board settings)');
   const unlabeled = model.edges.filter((e) => !e.label);
