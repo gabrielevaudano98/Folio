@@ -1584,6 +1584,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const { partTarget } = await import('../src/renderer/board-pages.js'), lkp = pageSlice(lk).pages;
     assert.deepEqual([partTarget(lkp, 'a'), partTarget(lkp, 'b'), partTarget(lkp, 'e1'), partTarget(lkp, 'second'), partTarget(lkp, 'Page 1'), partTarget(lkp, 'nope'), partTarget(lkp, '')], [{ i: 0, id: 'a' }, { i: 1, id: 'b' }, { i: 1, id: 'e1' }, { i: 1, id: null }, { i: 0, id: null }, null, null]);
     assert.equal(partTarget(pageSlice('```board\na: rect "A"\n```\n').pages, 'Page 1'), null, 'a one-page board has no page to jump to');
+    assert.deepEqual(partTarget(pageSlice(lk.replace('Page: Second', 'Page: Page 1')).pages, 'page 1'), { i: 1, id: null }, 'a page really called Page 1 wins over the first page label');
     const env2 = { files: ['L.board.md'], from: 'N.md', read: async () => lk };
     assert.match((await resolveRef('L.board#Second', env2)).html, /<svg/); assert.match((await resolveRef('L.board#b', env2)).html, /ref-hit/);
   }

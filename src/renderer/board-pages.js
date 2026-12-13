@@ -134,8 +134,9 @@ export function partTarget(pages, part) {
   if (!key) return null;
   for (let i = 0; i < pages.length; i++) if (modelIds(boardModel(parseBoardDoc(pages[i].text))).includes(key)) return { i, id: key };
   if (pages.length < 2) return null;
-  const hits = pages.map((p, k) => (nameKey(pageLabel(p)) === nameKey(key) ? k : -1)).filter((k) => k >= 0);
-  return hits.length ? { i: hits[0], id: null } : null;
+  const hits = pages.map((p, k) => (p.name != null && nameKey(p.name) === nameKey(key) ? k : -1)).filter((k) => k >= 0);
+  if (hits.length) return { i: hits[0], id: null };
+  return nameKey(key) === 'page 1' ? { i: 0, id: null } : null; // as pageSlice: a page really called "Page 1" wins over the first page's label
 }
 
 /**

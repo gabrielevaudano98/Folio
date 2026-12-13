@@ -1770,8 +1770,11 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const hit = partTarget(pages.map((p, k) => (k === pageIdx ? { ...p, text } : p)), part);
       if (!hit) return;
       if (hit.i !== pageIdx) gotoPage(hit.i);
-      const n = hit.id && model?.nodes.find((x) => x.id === hit.id);
-      if (n) { sel = new Set([n.id]); render(); reveal(vis.get(n.id) || n); }
+      if (!hit.id || !model) return;
+      const e = model.edges.find((x) => x.id === hit.id), d = model.drawings.find((x) => x.id === hit.id), n = model.nodes.find((x) => x.id === hit.id);
+      const key = n ? n.id : e ? 'e:' + e.key : d ? 'd:' + d.id : null;
+      if (!key || hiddenIds.has(key)) return; // a shape a collapsed container, a view or a hidden layer leaves out has nothing to select
+      sel = new Set([key]); render(); if (n) reveal(vis.get(n.id) || n);
     },
     /** the code view's cursor moved to a line: select the shape or connector written there (code or view line) */
     selectAtLine(fileLine) {
