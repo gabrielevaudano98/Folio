@@ -36,6 +36,7 @@ assert.deepEqual(preview('E.sheet.md', '| a \\| b | c |\n|--|--|\n').lines, ['a 
 assert.deepEqual(preview('H.md', '# H\n\n<!--\nsecret\n-->\nshown').lines, ['shown']);
 assert.deepEqual(preview('I.md', 'Visible <!--\nsecret\n--> more\n%%hidden%% tail').lines, ['Visible more', 'tail']);
 assert.equal(preview('T.slides.md', '# A\n```\n~~~\n---\n~~~\n```\n---\n# B').count, 2);
+assert.deepEqual(preview('J.md', '# H\n<!-- hidden --!>\nshown\nProgress: 20%%\nNext steps').lines, ['shown', 'Progress: 20%%', 'Next steps']);
 ok('numbers stay, rules are not lines, fences hold their dashes, escaped pipes stay in the cell');
 
 console.log(`\n${n} chat artifact checks passed`);
