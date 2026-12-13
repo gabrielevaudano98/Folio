@@ -1,6 +1,8 @@
 // Folio format tests: round-trips must be lossless, formulas and charts must compute.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fitShape } from '../src/renderer/board-autoshape.js';
+import { iconOf, iconPath, iconNames } from '../src/renderer/board-icons.js';
 import { customSvgSrc, parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, applyEdgeStyle, autoLayout } from '../src/renderer/board-core.js';
 import { parseWorkbook, serializeWorkbook, evaluator, shiftFormula } from '../src/renderer/sheet-core.js';
 import { readCell, writeText, cellValue } from '../src/sheets/core/cell-text.js';
@@ -1429,6 +1431,15 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   out = edit(split, [{ op: 'front', ids: ['start'] }]);
   assert.equal(changed(split, out).length, 3); assert.match(out, /ok @430,45 \{fill: #e3e3e3\}\nstart @40,60\n/);
   ok('board-md v1: bring to front moves one view line');
+  // architecture rules: `forbid` lines are kept as written, with their trailing comment, through opening and unrelated edits
+  const arch = '# Architecture\n\n```board\nweb: rect "Web" #ui\napi: rect "API" #service\ndb: cylinder "Database" #data\ncache: rect "Cache" {layer: data}\n\nweb -> api -> db\nweb -> db "shortcut"\napi -- cache\n```\n\n<!-- board-view\nlayout dagre 3.1.3 LR\nforbid #ui -> #data // the UI goes through the API\nforbid #service -> layer data\n-->\n';
+  { const d = parseBoardDoc(arch); assert.equal(writeBoardDoc(d, boardModel(d)), arch); assert.deepEqual(loadBoard(arch).model.forbids, [{ from: '#ui', to: '#data' }, { from: '#service', to: 'layer data' }]); }
+  out = edit(arch, [{ op: 'update', id: 'web', label: 'Website' }]);
+  assert.deepEqual(changed(arch, out).length, 1); assert.match(out, /^web: rect "Website" #ui$/m);
+  for (const l of ['forbid #ui -> #data // the UI goes through the API', 'forbid #service -> layer data']) assert.ok(out.split('\n').includes(l), l);
+  out = edit(arch, [{ op: 'move', id: 'api', x: 300, y: 40 }]);
+  assert.ok(out.includes('forbid #ui -> #data // the UI goes through the API\nforbid #service -> layer data\n-->'), 'a move leaves the rules and their comment alone');
+  ok('board-md v1: forbid rules round-trip unchanged, comment included, through opening and unrelated edits');
   // auto shapes are not pinned by an edit elsewhere
   const unplaced = split.replace(/\n<!-- board-view[\s\S]*?-->\n/, '');
   out = edit(unplaced, [{ op: 'update', id: 'start', label: 'Begin' }]);
@@ -1581,6 +1592,10 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(pageSlice(lk, 'Second').join('X'), lk.slice(0, lk.indexOf('## Page')) + 'X', 'join puts the page back'); assert.equal(pageSlice(lk).i, 0); assert.throws(() => pageSlice(lk, 'x'), /no page called/);
     assert.deepEqual([pageForPart(lk, 'b').part, pageForPart(lk, 'b').text.startsWith('## Page: Second'), pageForPart(lk, 'Second').part, pageForPart(lk, 'Page 1').text.includes('a: rect')], ['b', true, '', true]);
     assert.equal(pageForPart(lk, 'e1').text.startsWith('## Page: Second'), true, 'a connector id on a later page'); assert.equal(pageForPart(lk, 'page 1').text.includes('a: rect'), true);
+    const { partTarget } = await import('../src/renderer/board-pages.js'), lkp = pageSlice(lk).pages;
+    assert.deepEqual([partTarget(lkp, 'a'), partTarget(lkp, 'b'), partTarget(lkp, 'e1'), partTarget(lkp, 'second'), partTarget(lkp, 'Page 1'), partTarget(lkp, 'nope'), partTarget(lkp, '')], [{ i: 0, id: 'a' }, { i: 1, id: 'b' }, { i: 1, id: 'e1' }, { i: 1, id: null }, { i: 0, id: null }, null, null]);
+    assert.equal(partTarget(pageSlice('```board\na: rect "A"\n```\n').pages, 'Page 1'), null, 'a one-page board has no page to jump to');
+    assert.deepEqual(partTarget(pageSlice(lk.replace('Page: Second', 'Page: Page 1')).pages, 'page 1'), { i: 1, id: null }, 'a page really called Page 1 wins over the first page label');
     const env2 = { files: ['L.board.md'], from: 'N.md', read: async () => lk };
     assert.match((await resolveRef('L.board#Second', env2)).html, /<svg/); assert.match((await resolveRef('L.board#b', env2)).html, /ref-hit/);
   }
@@ -1779,6 +1794,16 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal((svg.match(/<image /g) || []).length, 1, 'only the valid svg is drawn as a picture');
     assert.equal((svg.match(/class="b-image-wait"/g) || []).length, 4); assert.equal((svg.match(/class="b-shape" style="fill:transparent/g) || []).length, 5, "every custom shape keeps a hit area");
     ok('board-md v1: a custom shape draws the SVG its data names (round-trips; addresses, .. and non-SVG pictures are not drawn)');
+    // icon packs: kind `icon` and the data key `icon` round-trip, draw a glyph (canvas shapeSvg and standalone export), unknown names draw a frame
+    const itext = '# I\n\n```board\ndb: icon "DB" {icon: database}\nbad: icon "Bad" {icon: nope}\napi: rect "API" {icon: Cloud}\nplain: rect "Plain"\nodd: rect "Odd" {icon: nope}\n```\n';
+    const im = loadBoard(itext);
+    assert.equal(writeBoardDoc(im.doc, im.model), itext);
+    assert.deepEqual(im.model.nodes.map((n) => [n.shape, iconOf(n)]), [['icon', 'database'], ['icon', null], ['rect', 'cloud'], ['rect', null], ['rect', null]]);
+    const isvg = renderBoardSvg(im.model);
+    assert.equal((isvg.match(/<g transform="translate\([^)]*\) scale\([^)]*\)" stroke-linecap="round"/g) || []).length, 2, 'the icon shape and the corner glyph');
+    assert.equal((isvg.match(/class="b-image-wait"/g) || []).length, 1, 'an unknown icon name draws the dashed frame on the icon shape only');
+    assert.ok(iconNames().includes('database') && iconPath(' DATABASE ') && !iconPath('nope') && !iconPath(null));
+    ok('board-md v1: icon packs draw a glyph by kind icon or data icon (round-trips; unknown name is a dashed frame)');
     // the library button adds the shape through one `add` op: the SVG path lands in the data and survives a reload
     const added = edit('# C\n\n```board\na: rect "A"\n```\n', [{ op: 'add', kind: 'custom', label: 'logo', x: 40, y: 40, w: 120, h: 80, data: { svg: '.asset/abcdef12-logo.svg' } }]);
     assert.deepEqual(loadBoard(added).model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['rect', null], ['custom', '.asset/abcdef12-logo.svg']]);
@@ -1865,7 +1890,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     // guides: one view line, read and written back as it is, changed by the guides op, merged per coordinate
     const { normGuides } = await import('../src/renderer/board-doc.js');
-    const { rulerTicks, snapToGuides } = await import('../src/renderer/board-guides.js');
+    const { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide } = await import('../src/renderer/board-guides.js');
+    // the Guides dialog and the keyboard share one text form with the view line
+    assert.equal(guidesText({ x: [240, 480], y: [120] }), 'x 240 480 y 120'); assert.equal(guidesText(null), '');
+    assert.deepEqual(parseGuidesText('x 240, 480 y 120'), { x: [240, 480], y: [120] }); assert.deepEqual(parseGuidesText(' '), { x: [], y: [] });
+    for (const bad of ['240', 'z 1', 'x 1.5', 'x a', 'x', 'x 1 y', 'x ' + Array.from({ length: 51 }, (_, i) => i).join(' ')]) assert.equal(parseGuidesText(bad), null, bad);
+    assert.deepEqual(moveGuide([10, 20], 10, 50), [20, 60]); assert.deepEqual(moveGuide([10, 20], 10, null), [20]); assert.deepEqual(moveGuide([10, 20], 10, 10), [20], 'onto another guide: one');
     const g0 = '# G\n\n```board\na: rect "A"\nb: rect "B"\n```\n\n<!-- board-view\nlayout dagre 1 LR\nguides x 240 480 y 120\na @0,0\nb @300,0\n-->\n';
     assert.equal(writeBoardDoc(parseBoardDoc(g0), boardModel(parseBoardDoc(g0))), g0, 'opening writes nothing');
     assert.deepEqual(loadBoard(g0).model.guides, { x: [240, 480], y: [120] });
@@ -2067,6 +2097,37 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(!boardIssues(L.doc, L.model).some((i) => i.code === 'duplicate-connector'), 'a message sent twice is not a duplicate');
     const svg = renderBoardSvg(L.model); assert.ok(svg.includes('login') && (svg.match(/class="b-shape" x=/g) || []).length >= 3, 'activation bars in the export');
     ok('board-md v1: sequence messages (->>, -->>) round-trip; lifelines in a row, messages top to bottom, activation bars, lifelines grow');
+  }
+  // autoshape: a closed rough pen stroke becomes the best-fitting shape; one undo step; open strokes are refused
+  {
+    const ring = (n, f) => Array.from({ length: n }, (_, i) => f((i / n) * 2 * Math.PI));
+    const jig = (p, i) => [p[0] + ((i * 7) % 5) - 2, p[1] + ((i * 11) % 5) - 2];
+    const circle = ring(40, (a) => [100 + 50 * Math.cos(a), 100 + 30 * Math.sin(a)]).map(jig);
+    assert.equal(fitShape([...circle, circle[0]]).kind, 'ellipse');
+    assert.equal(fitShape([[0, 0], [60, 2], [118, -1], [120, 40], [121, 80], [60, 82], [0, 79], [1, 40], [0, 3]]).kind, 'rect');
+    assert.equal(fitShape([[50, 0], [100, 40], [50, 80], [0, 40], [50, 1]]).kind, 'diamond');
+    assert.equal(fitShape([[50, 0], [100, 80], [0, 80], [50, 2]]).kind, 'triangle');
+    assert.equal(fitShape(ring(30, (a) => [100 + 50 * Math.cos(a), 100 + 50 * Math.sin(a)]).slice(0, 24)), null, 'a C-shaped arc is open');
+    assert.equal(fitShape([[0, 0], [50, 10], [100, 40], [150, 90]]), null, 'an open stroke is not a shape');
+    const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
+    const drawn = edit(base, [{ op: 'draw', kind: 'pen', id: 'p', x: 200, y: 50, src: 'M0,0 l60,2 58,-3 2,40 1,40 -61,2 -60,-3 1,-40 -1,-38', style: { stroke: '#333', width: 3 } }]);
+    const D = loadBoard(drawn), r = applyOps(D.model, [{ op: 'autoshape', id: 'p', as: 'box' }]);
+    assert.ok(!r.model.drawings.some((d) => d.id === 'p'));
+    const box = r.model.nodes.find((n) => n.id === 'box');
+    assert.deepEqual([box.shape, box.x, box.y, box.style.stroke, box.style.width], ['rect', 200, 49, '#333', '3']);
+    const out = writeBoardDoc(D.doc, r.model), O = loadBoard(out);
+    assert.equal(writeBoardDoc(O.doc, O.model), out, 'round-trips');
+    assert.equal(writeBoardDoc(D.doc, applyOps(r.model, r.inverse).model), drawn, 'one undo gives the stroke back');
+    assert.throws(() => applyOps(D.model, [{ op: 'autoshape', id: 'nope' }]), /No pen stroke/);
+    const k = applyOps(D.model, [{ op: 'autoshape', id: 'p', kind: 'ellipse' }]).model.nodes.find((n) => n.id === 'ellipse'); assert.equal(k.shape, 'ellipse', 'kind forces the shape');
+    assert.throws(() => applyOps(D.model, [{ op: 'autoshape', id: 'p', as: 'a' }]), /cannot be used/);
+    const wd = applyOps(D.model, [{ op: 'draw', kind: 'pen', id: 'w', x: 0, y: 0, src: 'M0,0 l60,0 0,40 -60,0 0,-40', style: { width: 4 } }, { op: 'draw', kind: 'pen', id: 'two', x: 0, y: 0, src: 'M0,0 L100,0 M100,100 L0,100 M0,0' }]).model;
+    assert.equal(applyOps(wd, [{ op: 'autoshape', id: 'w' }]).model.nodes.find((n) => n.id === 'rect').style.width, '4', 'width alone is kept');
+    assert.throws(() => applyOps(applyOps(D.model, [{ op: 'draw', kind: 'pen', id: 'big', x: 0, y: 0, src: 'M0,0 l10000,0 0,100 -10000,0 0,-100' }]).model, [{ op: 'autoshape', id: 'big' }]), /bigger than a shape/);
+    assert.throws(() => applyOps(wd, [{ op: 'autoshape', id: 'two' }]), /not a closed shape/);
+    assert.ok(applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }], { force: true }).model.nodes.some((n) => n.id === 'rect'), 'force converts a locked stroke');
+    assert.throws(() => applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }]), /locked/);
+    ok('autoshape: a closed rough stroke becomes the best-fitting rect, ellipse, diamond or triangle; open and locked strokes are refused; one undo');
   }
   // a highlighter stroke is a pen stroke with a wide, see-through look: nothing new in the format
   {
@@ -2442,6 +2503,22 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.deepEqual([de3.start, de3.end], [null, 'zeroMany'], 'a head removed in draw.io is cleared, not kept');
       const de4 = (await readDrawio(dx.replace('startArrow=ERmandOne', 'startArrow=none').replace('endArrow=ERzeroToMany', 'endArrow=none'))).edges[0];
       assert.deepEqual([de4.op, de4.start, de4.end], ['--', null, null], 'a line with no heads clears both ends');
+      // #363: a plain arrow whose custom end was swapped back to a classic arrow in draw.io loses the custom end on re-import
+      {
+        const psrc = '```board\na: rect\nb: rect\na -> b {end: open} =e1\n```\n';
+        const ptxt = edit(psrc, [{ op: 'layout' }]), pm0 = loadBoard(ptxt).model, pdx = boardToDrawio(pm0).text;
+        assert.match(pdx, /endArrow=open/);
+        const { mergeOpsFromMermaid: pmo } = await import('../src/renderer/board-mermaid.js');
+        assert.deepEqual(pmo(pm0, await readDrawio(pdx)), [], 'an unchanged re-import changes nothing');
+        const cm0 = loadBoard(edit(psrc.replace('end: open', 'end: circle'), [{ op: 'layout' }])).model;
+        assert.deepEqual(pmo(cm0, await readDrawio(boardToDrawio(cm0).text)), [], 'a circle end survives an unchanged re-import');
+        const lp = await readDrawio(pdx.replace('endArrow=open', 'endArrow=none;startArrow=classic').replace(/source="a"|target="b"/g, 'source="a" target="a"').replace(/(source="a" target="a") source="a" target="a"/, '$1'));
+        assert.deepEqual([lp.edges[0].op, lp.edges[0].start, lp.edges[0].end], ['->', null, 'arrow'], 'a start-only self-loop is reversed like any other');
+        const pops = pmo(pm0, await readDrawio(pdx.replace('endArrow=open', 'endArrow=classic')));
+        assert.equal(pops.length, 1, JSON.stringify(pops));
+        assert.equal(applyOps(pm0, pops).model.edges[0].end, 'arrow');
+        assert.doesNotMatch(writeBoardDoc(parseBoardDoc(ptxt), applyOps(pm0, pops).model), /\{end/, 'the default arrow is written as no custom end');
+      }
       const rv = applyOps(loadBoard(csrc).model, [{ op: 'update_connector', from: 'c', to: 'o', start: 'many', reverse: true }]).model.edges[0];
       assert.deepEqual([rv.from, rv.start, rv.end], ['o', 'many', 'onlyOne'], 'explicit ends are given as the connector ends up, after a reverse');
       const { boardToExcalidraw } = await import('../src/renderer/board-interop.js');
@@ -2703,6 +2780,35 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(geo(loadBoard(F.boardFromImport(await I.readDrawio(svg)).text).model), geo(B));
     await assert.rejects(I.readDrawio('<svg></svg>'), /carries no draw.io diagram/);
     await assert.rejects(I.readDrawio('<html></html>'), /no mxGraphModel/);
+    // Terraform state (JSON): resources tagged by type, dependencies as connectors, round-trips through the board writer
+    {
+      const { parseTfstate } = await import('../src/renderer/board-terraform.js');
+      const st = JSON.stringify({ version: 4, terraform_version: '1.9.0', serial: 1, resources: [
+        { mode: 'managed', type: 'aws_vpc', name: 'main', provider: 'provider["registry.terraform.io/hashicorp/aws"]', instances: [{ attributes: {} }] },
+        { mode: 'managed', type: 'aws_instance', name: 'web', instances: [{ dependencies: ['aws_vpc.main', 'aws_vpc.main', 'data.aws_ami.u', 'module.x'] }, { dependencies: [] }] },
+        { mode: 'data', type: 'aws_ami', name: 'u', instances: [{}] }, { module: 'module.net', mode: 'managed', type: 'aws_subnet', name: 's', instances: [{ dependencies: ['module.net.aws_vpc.v'] }] }, { name: 'bad' }] });
+      assert.equal(F.detectDiagram(st), 'tfstate');
+      assert.equal(F.detectDiagram('{"resources":[]}'), null);
+      const T = parseTfstate(st);
+      assert.deepEqual(T.nodes.map((n) => [n.id, n.tags, n.shape]), [['aws_vpc_main', ['aws_vpc'], 'rect'], ['aws_instance_web', ['aws_instance'], 'rect'], ['data_aws_ami_u', ['aws_ami'], 'rounded'], ['module_net_aws_subnet_s', ['aws_subnet'], 'rect']]);
+      assert.deepEqual(T.nodes[0].data, { type: 'aws_vpc', provider: 'aws' });
+      assert.equal(T.nodes[1].data.instances, '2');
+      assert.deepEqual(T.edges.map((e) => [e.from, e.to]), [['aws_instance_web', 'aws_vpc_main'], ['aws_instance_web', 'data_aws_ami_u']]);
+      assert.equal(T.report.length, 3, 'a loose resource and two dependencies outside the state are listed');
+      assert.throws(() => parseTfstate('{"a":1}'), /not Terraform state/);
+      assert.throws(() => parseTfstate('nope'), /not valid JSON/);
+      const text = F.boardFromImport(T, { title: 'Infra' }).text;
+      assert.equal(edit(text, []), text, 'the imported board writes back unchanged');
+      const m = loadBoard(text).model;
+      const byId = (a, b) => (a[0] < b[0] ? -1 : 1);
+      assert.deepEqual(m.nodes.map((n) => [n.id, n.tags.join(), n.data.type]).sort(byId), T.nodes.map((n) => [n.id, n.tags.join(), n.data.type]).sort(byId));
+      assert.deepEqual(m.edges.map((e) => [e.from, e.to]).sort((a, b) => (a[1] < b[1] ? -1 : 1)), [['aws_instance_web', 'aws_vpc_main'], ['aws_instance_web', 'data_aws_ami_u']].sort((a, b) => (a[1] < b[1] ? -1 : 1)));
+      // keyed modules, aliased providers, characters data cannot hold
+      const K = parseTfstate(JSON.stringify({ serial: 1, resources: [{ module: 'module.net["a;b"]', mode: 'managed', type: 'aws_vpc', name: 'v', provider: 'provider["registry.terraform.io/hashicorp/aws"].east', instances: [{}] }, { module: 'module.net["a;b"]', mode: 'managed', type: 'aws_subnet', name: 's', instances: [{ dependencies: ['module.net.aws_vpc.v'] }] }] }));
+      assert.equal(K.edges.length, 1); assert.equal(K.report.length, 0);
+      assert.deepEqual([K.nodes[0].data.provider, K.nodes[0].data.module], ['aws', 'module.net["a b"]']);
+      assert.doesNotThrow(() => F.boardFromImport(K, { title: 'k' }));
+    }
     // BPMN 2.0 XML: in (kinds, lanes, flows, DI bounds), out, and back in with the same meaning
     {
       const { parseBpmn, boardToBpmn } = await import('../src/renderer/board-bpmn.js');

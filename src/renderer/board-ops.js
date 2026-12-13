@@ -5,9 +5,10 @@ import { ENGINES } from './board-layout.js';
 import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout, containerMap } from './board-core.js';
 import { LAYER_NAME, layerOf, isLocked, layerState } from './board-layers.js';
 import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
+import { fitShape, drawingPoints, AUTOSHAPE_KINDS } from './board-autoshape.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, MAX_VOTES, normGuides } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'pin', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'pin', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'autoshape', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 /** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
 const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
@@ -454,6 +455,22 @@ export function applyOps(model, ops, opts = {}) {
           for (const id of gone) { const d = drawingOf(id); if (d.locked && !opts.force) fail(`${d.id} is locked; unlock it first`); }
           m.drawings = list.filter((d) => !gone.includes(d.id));
         }
+        break;
+      }
+      case 'autoshape': {
+        // a closed pen stroke becomes the library shape that fits it best (the stroke goes, one undo step); kind picks the shape yourself
+        touchD();
+        const d = (m.drawings || []).find((x) => x.id === op.id && x.kind === 'pen') || fail(`No pen stroke "${op.id}"`, nearest(String(op.id), m.drawings.filter((x) => x.kind === 'pen').map((x) => x.id)));
+        if (d.locked && !opts.force) fail(`${d.id} is locked; unlock it first`);
+        const pts = drawingPoints(d), fit = pts && fitShape(pts);
+        if (!fit) fail(`${d.id} is not a closed shape that looks like ${AUTOSHAPE_KINDS.join(', ')}; draw it closed, or add the shape yourself`);
+        if (fit.w > LIMITS.maxW || fit.h > LIMITS.maxW || [fit.x, fit.y].some((v) => Math.abs(v) > LIMITS.coord)) fail(`${d.id} is bigger than a shape can be (at most ${LIMITS.maxW} wide or high)`);
+        const shape = kindOf(op.kind) || fit.kind, id = op.as ?? makeId(m, shape);
+        if (!ID_RE.test(id) || m.nodes.some((n) => n.id === id) || m.edges.some((e) => e.id === id) || (id !== d.id && m.drawings.some((x) => x.id === id))) fail(`the id "${id}" cannot be used`);
+        touchN(id);
+        const n = { id, kind: shape, shape, label: id, parent: null, tags: [], data: {}, body: [], x: coord(fit.x), y: coord(fit.y), w: size(fit.w), h: size(fit.h), sized: true, auto: false, style: {}, locked: false, codeStyle: {}, codePos: null, codeSize: null, src: { code: null, view: null } };
+        n.style = attrs({ stroke: d.style?.stroke, width: d.style?.width }, {}, 'style'); // each only when the stroke has it (null drops a key)
+        m.drawings = m.drawings.filter((x) => x !== d); m.nodes.push(n); created.push(id);
         break;
       }
       case 'add_note': case 'resolve_note': case 'remove_note': {
