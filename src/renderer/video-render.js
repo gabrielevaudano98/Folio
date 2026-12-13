@@ -87,10 +87,10 @@ async function run(job) {
 
   // the file: video track, and one audio track when any slide has narration
   const mp4 = job.format === 'mp4';
-  const size = { width: outW, height: outH, frameRate: job.fps };
+  const probe = { width: outW, height: outH, frameRate: job.fps, bitrate: job.bitrate }; // the very config the encoder gets below: a size-only probe can pass where this bitrate does not
   let vcodec;
-  if (mp4) { if (await canEncodeVideo('avc', size)) vcodec = 'avc'; else throw new Error('This computer cannot make MP4 video. Choose WebM.'); }
-  else vcodec = (await canEncodeVideo('vp9', size)) ? 'vp9' : (await canEncodeVideo('vp8', size)) ? 'vp8' : null;
+  if (mp4) { if (await canEncodeVideo('avc', probe)) vcodec = 'avc'; else throw new Error('This computer cannot make MP4 video. Choose WebM.'); }
+  else vcodec = (await canEncodeVideo('vp9', probe)) ? 'vp9' : (await canEncodeVideo('vp8', probe)) ? 'vp8' : null;
   if (!vcodec) throw new Error('This computer cannot make video files.');
   const channels = clips.some((c) => c.buffer.numberOfChannels > 1) ? 2 : 1;
   let acodec = null;
@@ -138,7 +138,7 @@ async function run(job) {
     if (!(st.key != null && last && last.key === st.key)) {
       show(st); await nextPaint();
       const shot = await bridge.capture();
-      if (shot.width !== outW || shot.height !== outH) throw new Error('The picture of the slide has an unexpected size.');
+      if (shot.width !== outW || shot.height !== outH || shot.data.length !== outW * outH * 4) throw new Error('The picture of the slide has an unexpected size.');
       last = { key: st.key, data: shot.data };
     }
     const sample = new VideoSample(last.data, { format: 'BGRA', codedWidth: outW, codedHeight: outH, timestamp: n / tl.fps, duration: 1 / tl.fps });
