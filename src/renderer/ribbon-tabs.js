@@ -27,7 +27,8 @@ export function ribbonTabs(bar, { key, tabs, assign, label, onSelect }) {
     for (const b of btns) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); if (on) bar.setAttribute('aria-labelledby', b.id); }
     onSelect?.(id);
   };
-  const collapse = (on) => { bar.hidden = on; fold.setAttribute('aria-expanded', String(!on)); store(`folio.ribbon.${key}.folded`, on ? '1' : '0'); };
+  const collapse = (on) => { bar.hidden = on; bar.dataset.folded = on ? '1' : ''; // other code that re-shows the surface reads this
+    fold.setAttribute('aria-expanded', String(!on)); store(`folio.ribbon.${key}.folded`, on ? '1' : '0'); };
   let wasFolded = false; // the fold state before this click gesture, so a double-click toggles that and not what the first click did
   strip.querySelector('.rb-tablist').addEventListener('click', (e) => { const b = e.target.closest('.rb-tab'); if (!b) return; if (e.detail <= 1) wasFolded = bar.hidden; select(b.dataset.tab); if (bar.hidden) collapse(false); });
   strip.querySelector('.rb-tablist').addEventListener('dblclick', (e) => { if (e.target.closest('.rb-tab')) collapse(!wasFolded); });
