@@ -7,6 +7,7 @@ import { t as tr } from './i18n.js';
 
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* storage unavailable */ } return null; };
 
+let seq = 0;
 /** @param {HTMLElement} bar the .sf-toolbar  @param {{key:string, tabs:string[], assign:Record<string,string[]>, label:string, onSelect?:(id:string)=>void}} o */
 export function ribbonTabs(bar, { key, tabs, assign, label, onSelect }) {
   const tag = (sel, id) => { for (const el of bar.querySelectorAll(sel)) { const c = el.closest('label') || el; c.dataset.rt = ((c.dataset.rt || '') + ' ' + id).trim(); } };
@@ -16,7 +17,7 @@ export function ribbonTabs(bar, { key, tabs, assign, label, onSelect }) {
   strip.className = 'rb-tabs rb-tabs-bar';
   strip.innerHTML = `<div class="rb-tablist" role="tablist" aria-label="${label}">${tabs.map((id) => `<button type="button" role="tab" class="rb-tab" data-tab="${id}" aria-selected="false" tabindex="-1">${tr('ribbon.' + id)}</button>`).join('')}</div><span class="rb-spacer"></span><button type="button" class="rb rb-fold" aria-expanded="true" aria-label="${tr('ribbon.collapse')}" data-tip="${tr('ribbon.collapse')}">⌃</button>`;
   bar.before(strip);
-  const uid = `rb-${key}-${Math.random().toString(36).slice(2, 7)}`;
+  const uid = `rb-${key}-${++seq}`;
   bar.id = bar.id || `${uid}-panel`; bar.setAttribute('role', 'tabpanel');
   const btns = [...strip.querySelectorAll('.rb-tab')]; for (const b of btns) { b.id = `${uid}-${b.dataset.tab}`; b.setAttribute('aria-controls', bar.id); }
   const fold = strip.querySelector('.rb-fold');
