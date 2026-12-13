@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import assert from 'node:assert/strict';
 import { classify } from '../src/main/chat/policy.js';
 import { createProvider, supportsEffort, EFFORTS } from '../src/main/chat/providers.js';
-import { workspace, runApp, open, errors, log, step } from './harness.mjs';
+import { workspace, runApp, errors, log, step } from './harness.mjs';
 
 let n = 0; const ok = (m) => { n++; console.log('ok', m); };
 
