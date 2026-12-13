@@ -10,6 +10,7 @@ const dir = new URL("../test/board-corpus/", new URL("../", import.meta.url)); /
 // what each fixture must read as: shapes, connectors, pages, errors (code lines), read-only
 const WANT = {
   'minimal.board.md': { nodes: 3, edges: 2, pages: 1, errors: 0, readOnly: false },
+  'architecture.board.md': { nodes: 4, edges: 4, pages: 1, errors: 0, readOnly: false },
   'checkout.board.md': { nodes: 5, edges: 5, pages: 1, errors: 0, readOnly: false },
   'sequence.board.md': { nodes: 2, edges: 3, pages: 1, errors: 0, readOnly: false },
   'pages.board.md': { nodes: 1, edges: 0, pages: 2, errors: 0, readOnly: false },
@@ -42,6 +43,13 @@ const damaged = parseBoardDoc(fs.readFileSync(new URL('damaged.board.md', dir), 
 assert.deepEqual(damaged.errors.map((e) => e.line), [5, 6, 7], 'damaged.board.md reports its broken lines by line number');
 assert.ok(damaged.errors.every((e) => e.fix), 'every error carries a fix');
 assert.deepEqual(damaged.warnings.filter((w) => w.kind === 'view').map((w) => w.line), [11], 'the truncated view is a warning with a line number');
+{
+  const { boardIssues } = await import('../src/renderer/board-lint.js');
+  const { doc, model } = loadBoard(fs.readFileSync(new URL('architecture.board.md', dir), 'utf8'));
+  assert.deepEqual(model.forbids, [{ from: '#ui', to: '#data' }, { from: '#service', to: 'layer data' }], 'forbid lines are read');
+  assert.deepEqual(boardIssues(doc, model, { layout: false }).filter((i) => i.code === 'architecture-rule').map((i) => [i.severity, i.ids.join()]), [['error', 'web,db'], ['error', 'api,cache']], 'a connector against a rule is an error');
+  assert.equal(doc.warnings.length, 0, 'forbid is a known view line');
+}
 console.log('  ✓ a damaged board reports its errors and keeps every byte');
 // rule 5: any edit that writes closes a truncated view; a notes-only and a status-only edit too
 {
