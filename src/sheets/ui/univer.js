@@ -196,6 +196,6 @@ export function startUniver(container, { lang = 'en', dark = false, worker: useW
     open(data) { return univer.createUnit(UniverInstanceType.UNIVER_SHEET, data); },
     close(unitId) { api.disposeUnit?.(unitId); },
     setDark(on) { api.toggleDarkMode?.(on); univer.setTheme?.(folioTheme(on)); },
-    dispose() { clearInterval(heartbeat); univer.dispose(); worker?.terminate(); port?.close(); },
+    dispose() { container.removeEventListener('pointerdown', release, true); container.removeEventListener('keydown', release, true); clearInterval(heartbeat); univer.dispose(); worker?.terminate(); port?.close(); },
   };
 }

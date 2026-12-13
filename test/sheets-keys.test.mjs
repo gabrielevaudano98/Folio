@@ -39,15 +39,16 @@ const steps = [{ wait: 2500 }, open('sheets/Rich.sheet.md'), { wait: 4000 },
   ev(`${S}.ws().getRange('H2').activate(); ${S}.focusGrid(); return 1`), { keys: ['Control+;'], wait: 300 }, ev(`return typeof ${S}.ws().getRange('H2').getValue()`),
   ev(`${S}.ws().getRange('F6').activate(); ${S}.focusGrid(); return 1`), { keys: ['Alt+='], wait: 500 }, ev(`return ${S}.ws().getRange('F6').getFormula()`),
   // Univer's own: Ctrl+B / Ctrl+Z
-  ev(`${S}.ws().getRange('B2').activate(); ${S}.focusGrid(); return 1`), { keys: ['Control+b'], wait: 300 }, { keys: ['Control+z'], wait: 300 }, ev(`return ${S}.wb().isCellEditing()`),
+  { click: [330, 330], wait: 300 }, { keys: ['Control+b'], wait: 300 }, ev(`const cd = ${S}.ws().getActiveRange().getCellData(); const st = typeof cd.s === 'string' ? (${S}.wb().save().styles || {})[cd.s] : cd.s; return !!st?.bl`), { keys: ['Control+z'], wait: 300 }, ev(`const cd = ${S}.ws().getActiveRange().getCellData(); const st = typeof cd.s === 'string' ? (${S}.wb().save().styles || {})[cd.s] : cd.s; return !!st?.bl`),
   errors,
 ];
 const r = await runApp(w, steps);
- const [typing, typed, escaped, tbl, tbl2, , date, , sum, , errs] = [...r.js.slice(0, 10), r.js.at(-1)]; // each ev step logs its result, the cell-select steps log 1
+ const [typing, typed, escaped, tbl, tbl2, , date, , sum, bold, unbold, errs] = [...r.js.slice(0, 11), r.js.at(-1)]; // each ev step logs its result, the cell-select steps log 1
 assert.deepEqual(typing, [true], JSON.stringify(r.js)); assert.deepEqual(typed, ['hi', 'A3', false], JSON.stringify(typed)); ok('a click on a cell then typing replaces its text, with no double click; Enter commits and moves down');
 assert.equal(escaped, 'hi'); ok('F2 then Escape leaves the text as it was');
 assert.deepEqual(tbl, [1, '{"startRow":0,"endRow":4,"startColumn":0,"endColumn":5}', true], JSON.stringify(tbl)); assert.equal(tbl2, 1); ok('Ctrl+T makes a table of the data block, saved with the file; a second one is refused');
 assert.equal(date, 'number'); ok('Ctrl+; writes a date');
 assert.equal(sum, '=SUM(F2:F5)'); ok('Alt+= sums the numbers above');
+assert.equal(bold, true); assert.equal(unbold, false); ok("Univer's own Ctrl+B bolds the cell and Ctrl+Z undoes it");
 assert.deepEqual(errs, []); ok('no errors in the window');
 console.log(`\n${n} sheets keyboard checks passed`);

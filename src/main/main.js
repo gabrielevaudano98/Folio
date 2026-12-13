@@ -1272,6 +1272,7 @@ async function devShot(w) {
           await d.sendCommand('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, text });
           await d.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...base }); await wait(60);
         }
+        try { d.detach(); } catch { /* already gone */ } // a later profile step attaches it again
       }
       if (s.js) { try { const v = await w.webContents.executeJavaScript(s.js); if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { console.error('[folio-error] shot js', e.message); } }
       if (s.metrics) { // memory of every process, in MB (private bytes on Windows and macOS, working set on Linux)

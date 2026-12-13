@@ -60,7 +60,7 @@ export function mountSheet(host, ctx) {
   const incrementalOff = (() => { try { return localStorage.getItem('folio.sheets.incremental') === 'off'; } catch { return false; } })();
   let udfImpl = null; // set below, once the surface exists
   // before Univer starts: its own window listener must see these keys after ours (Alt+= is one it handles itself)
-  bindShortcuts(gridEl, { run: (c) => cmds.run(c), isEditing: () => !!wb()?.isCellEditing?.(), activeRange: () => api.getActiveWorkbook()?.getActiveRange?.(), autoSum: (f) => autoSum(f), mac: /Mac/.test(navigator.platform) });
+  const unbindShortcuts = bindShortcuts(gridEl, { run: (c) => cmds.run(c), isEditing: () => !!wb()?.isCellEditing?.(), activeCell: () => { const r = wb()?.getActiveRange?.(); const c = r?.getCurrentCell?.(); return r && ws().getRange(c?.actualRow ?? r.getRow(), c?.actualColumn ?? r.getColumn()); }, autoSum: (f) => autoSum(f), mac: /Mac/.test(navigator.platform) });
   const U = startUniver(gridEl, { lang: locale(), dark: !!ctx.isDark?.(), worker: !workerOff, incremental: !incrementalOff, udf: (name, args) => udfImpl?.(name, args) ?? '#NAME?',
     onWorkerFailed: () => { try { localStorage.setItem('folio.sheets.worker', 'off'); } catch { /* private storage */ } ctx.toast(L('Formulas could not be computed in the background. Close and reopen the workbook to compute them here.'), { kind: 'error' }); } });
   const { api } = U;
@@ -537,7 +537,7 @@ export function mountSheet(host, ctx) {
     selectAtLine() {},
     setDark(on) { U.setDark(on); charts.refresh(); },
     surface,
-    dispose() { clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); U.dispose(); },
+    dispose() { clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); unbindShortcuts(); U.dispose(); },
   };
 }
 

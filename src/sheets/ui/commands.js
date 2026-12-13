@@ -41,7 +41,7 @@ export function createCommands(env) {
 
   /** Ctrl+T / Format as table: the selection, or the block of data around the active cell (Excel's current region), becomes a
    *  Univer table with its default style, a header row and filter buttons. The range is Univer's own (rows and columns), not an A1 string. */
-  function asTable() {
+  async function asTable() {
     const sheet = ws(); const r = rg();
     if (!sheet || !r) return;
     try {
@@ -50,7 +50,7 @@ export function createCommands(env) {
       const tables = (wb()?.getTableList?.() || []).filter((t) => t.subUnitId === sheet.getSheetId());
       if (tables.some((t) => t.range && t.range.startRow <= endRow && t.range.endRow >= startRow && t.range.startColumn <= endColumn && t.range.endColumn >= startColumn)) return ctx.toast(L('These cells are already in a table.'), { kind: 'error' });
       const n = (wb()?.getTableList?.()?.length || 0) + 1;
-      const ok = sheet.addTable(`Table${n}`, { startRow, endRow, startColumn, endColumn }, `t-${Date.now().toString(36)}`);
+      const ok = await sheet.addTable(`Table${n}`, { startRow, endRow, startColumn, endColumn }, `t-${Date.now().toString(36)}`);
       if (ok === false) ctx.toast(L('The table could not be created here.'), { kind: 'error' });
     } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }

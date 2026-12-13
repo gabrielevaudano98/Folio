@@ -13,14 +13,14 @@ export const todayText = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMont
 export const nowText = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** run the shortcuts on `gridEl` while no cell is being edited (a cell editor keeps its own keys) */
-export function bindShortcuts(gridEl, { run, isEditing, activeRange, autoSum, mac = false }) {
+export function bindShortcuts(gridEl, { run, isEditing, activeCell, autoSum, mac = false }) {
   const on = (e) => {
     if (e.isComposing || !gridEl.contains(e.target) || isEditing()) return;
     const a = shortcutFor(e, mac); if (!a) return;
     e.preventDefault(); e.stopPropagation();
     if (a === 'table') run('x:asTable');
     else if (a === 'autosum') autoSum('SUM');
-    else activeRange()?.setValue(a === 'date' ? todayText() : nowText());
+    else activeCell()?.setValue(a === 'date' ? todayText() : nowText()); // the active cell only, as Excel does
   };
   // on the window, in the capture phase: Univer's own key handling (it owns Alt+= and stops the event) must not get there first
   window.addEventListener('keydown', on, true);
