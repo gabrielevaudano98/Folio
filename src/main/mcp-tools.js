@@ -14,6 +14,7 @@ import { createPatch, diffWords } from 'diff';
 import { sections, findSection, findBlock, readSection, replaceSection, insertAfter, addComment, suggestEdit } from './page-tools.js';
 import { SLIDE_TOOLS, runSlideTool } from './mcp-slides.js';
 import { BOARD_TOOLS, BOARD_SHEET_TOOLS, isBoardSheetTool, runBoardSheetTool } from './mcp-board-sheet.js';
+import { BOARD_PROMPTS } from './mcp-prompts.js';
 import { createHash } from 'node:crypto';
 import pkg from '../../package.json' with { type: 'json' };
 
@@ -170,6 +171,7 @@ const BOARD_CHECKLIST = (write) => `Check your work like a reader, not like the 
 5. get_board_issues has nothing left about unreadable colours, unlabeled connectors or shapes without a connector.
 ${write ? 'Fix what fails with another apply_board_ops batch (pass the revision you read as base_revision) and look again; stop after three rounds and say what is still wrong.' : 'You cannot change the board here: report each failure and the change you would make.'}`;
 export const PROMPTS = [
+  ...BOARD_PROMPTS,
   { name: 'diagram_repo', title: 'Diagram this repo', needs: 'apply_board_ops',
     description: 'Read a code repository and draw its architecture as a Folio board with apply_board_ops, then check the picture.',
     args: { path: z.string().optional().describe('The board note to write (default Architecture.board.md)'), focus: z.string().optional().describe('What to show: the whole system, one service, a data flow') },

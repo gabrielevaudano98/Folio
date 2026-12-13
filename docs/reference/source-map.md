@@ -30,6 +30,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `critic-text.js` | core | CriticMarkup (comments, suggestions) on plain text, shared by the editor, the Read view and MCP tools. |
 | `page-tools.js` | core | Section-level Markdown edits for AI tools: find a section by heading or `^block-id`, replace, insert after. |
 | `mcp-tools.js` | core | The MCP tool table (zod schemas, descriptions, read/write flags) and `runTool()`; one table for both hosts. See [MCP tools](mcp-tools.md). |
+| `mcp-prompts.js` | core | MCP prompts for boards (Diagram this repository, Diagram this note, Review architecture, Cluster stickies and more): instructions that use the board tools; offered only with write access. |
 | `mcp-slides.js` | core | Slide-specific MCP tools (objects, motion, links, alt text, notes, design ideas). |
 | `open-guard.js` | core | Which workspace files "Open" may hand to the system (documents and media; never programs, scripts or shortcuts). |
 | `mcp-board-sheet.js` | core | Structured MCP tools for boards (shapes, connectors, layout) and sheets (cells, sheets). |
@@ -242,6 +243,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
 | `board-layers.js` | core | Board layers: the layer a shape is on (its `layer` data), layers locked or hidden by the view, and the model without hidden layers. |
 | `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |
+| `board-arch.js` | core | Architecture rules in a board's front matter (`forbid A -> B`, `require A -> B`) and their check for `get_board_issues`. |
+| `board-templates.js` | core | Starter boards (flowchart, C4 context, org chart, mind map, sequence) as ops on ids; `create_board` writes one. |
 | `board-redact.js` | core | Redacted export: a copy of a board model with chosen labels, data or notes masked. |
 | `board-pptx.js` | core | PowerPoint from a board's frames: one slide per walkthrough step, each an image of the frame, fitted and centred (pptxgenjs). |
 | `board-present.js` | core | Walkthrough steps (the shown board's frames: a numeric `step` data key first, then reading order) and the view that brings an off-screen shape into sight. Derived, never stored. |
