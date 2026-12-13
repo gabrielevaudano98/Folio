@@ -36,3 +36,19 @@ try {
   assert.equal(windows, 1, 'the next export gets as far as its window');
   console.log('  ok: the next export is not affected by the earlier cancel');
 } finally { fs.open = realOpen; await fs.rm(dir, { recursive: true, force: true }); }
+
+// captureStage: an empty snapshot is retried, not encoded; one that stays empty is a readable error
+{
+  const { captureStage } = await import('../src/main/video-export.js');
+  const img = (w, h, empty = false) => ({ isEmpty: () => empty, getSize: () => ({ width: w, height: h }), resize: ({ width, height }) => img(width, height), toBitmap: () => Buffer.alloc(w * h * 4) });
+  const seq = (...imgs) => { let n = 0; return { calls: () => n, capturePage: async () => imgs[Math.min(n++, imgs.length - 1)] }; };
+  const fast = { wait: 0, sleep: async () => {} };
+  const a = seq(img(0, 0, true), img(0, 0, true), img(4, 2));
+  const r = await captureStage(a, 4, 2, fast);
+  assert.equal(r.data.length, 32); assert.equal(a.calls(), 3, 'two empty snapshots were retried');
+  const c = seq(img(2, 1), img(4, 2)); await captureStage(c, 4, 2, fast); assert.equal(c.calls(), 2, 'an undersized snapshot is retried, not stretched');
+  const b = seq(img(8, 4)); // a high-density screen captures more pixels: scaled down to the asked size
+  assert.equal((await captureStage(b, 4, 2, fast)).data.length, 32);
+  await assert.rejects(captureStage(seq(img(0, 0, true)), 4, 2, { ...fast, tries: 3 }), /no picture of the slide/);
+  console.log('  ok: an empty snapshot is retried; one that stays empty fails with a readable error');
+}

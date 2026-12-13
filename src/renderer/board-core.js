@@ -10,6 +10,7 @@
 //
 // Connectors:  ->  -->  --  ..  <->  -|>  ..|>  *--  o--  ..>   (UML: inheritance, realization, composition, aggregation, dependency)
 import { ENGINES } from './board-layout.js';
+import { iconOf, iconGlyph } from './board-icons.js';
 import { structureOf, FRAME } from './board-sequence.js';
 
 export const LIBRARY = [
@@ -46,7 +47,9 @@ export const LIBRARY = [
 ];
 /** a custom shape: kind `custom` with the data key `svg` naming a picture in the folder (not in the library; written by hand, by an assistant or by an op) */
 export const CUSTOM_SHAPE = 'custom';
-export const SHAPES = [...new Set([...LIBRARY.flatMap(([, l]) => l.map(([s]) => s)), CUSTOM_SHAPE])];
+/** an icon: kind `icon` with the data key `icon` naming a glyph of an icon pack (board-icons.js); any other shape may carry the key too and draws a small glyph in its corner */
+export const ICON_SHAPE = 'icon';
+export const SHAPES = [...new Set([...LIBRARY.flatMap(([, l]) => l.map(([s]) => s)), CUSTOM_SHAPE, ICON_SHAPE])];
 /** a picture inside the folder, by a relative path (no address, no leading `/`, no `..`, no `%25`, `%5c` or `%2f` escape so nothing decodes twice); drawings and custom shapes share it */
 export const IMAGE_SRC_RE = /^(?![\s\x00-\x1f])(?![\s\S]*[\x00-\x1f])(?![a-z][\w+.-]*:)(?!\/)(?![\s\S]*%(?:25|5c|2f))(?!(?:[\s\S]*\/)?(?:\.|%2e){2}(?:\/|$))[^"\\<>]+\.(?:png|jpe?g|gif|webp|svg|avif)$/i;
 /** the SVG a custom shape draws, or null when its data names none that is allowed */
@@ -55,7 +58,7 @@ const SIZE = {
   rect: [120, 60], rounded: [120, 60], ellipse: [120, 70], circle: [64, 64], diamond: [120, 80], triangle: [90, 80], hexagon: [120, 70],
   parallelogram: [130, 60], trapezoid: [130, 60], star: [80, 80], cloud: [150, 90], cylinder: [90, 100], document: [120, 80], note: [150, 110],
   callout: [150, 90], step: [120, 50], cube: [120, 90], cross: [70, 70], text: [120, 40], terminator: [130, 50], predefined: [140, 60],
-  custom: [100, 100], manual: [130, 60], delay: [110, 60], connector: [40, 40], offpage: [70, 70], class: [190, 0], interface: [190, 0], actor: [40, 80],
+  custom: [100, 100], icon: [48, 48], manual: [130, 60], delay: [110, 60], connector: [40, 40], offpage: [70, 70], class: [190, 0], interface: [190, 0], actor: [40, 80],
   usecase: [150, 70], package: [180, 120], component: [150, 70], lifeline: [130, 320], state: [130, 56], initial: [26, 26], final: [30, 30],
   activity: [140, 56], fork: [140, 8], frame: [300, 200], table: [210, 0], server: [70, 96], queue: [140, 54], browser: [180, 120],
   mobile: [74, 130], group: [340, 230], swimlane: [520, 200], task: [120, 70], 'event-start': [40, 40], 'event-intermediate': [40, 40],
@@ -63,7 +66,7 @@ const SIZE = {
 };
 export const CONTAINERS = ['group', 'swimlane', 'frame', 'package'];
 /** kinds whose label is drawn below the shape, on what is behind it: labelBox, the export bounds and the lint all use this */
-export const LABEL_BELOW = new Set(['actor', 'server', 'mobile', 'initial', 'final', 'fork', 'event-start', 'event-intermediate', 'event-end', 'gateway', 'gateway-parallel', 'gateway-inclusive']);
+export const LABEL_BELOW = new Set(['icon', 'actor', 'server', 'mobile', 'initial', 'final', 'fork', 'event-start', 'event-intermediate', 'event-end', 'gateway', 'gateway-parallel', 'gateway-inclusive']);
 export const ARROWS = {
   '->': { line: 'solid', end: 'arrow' }, '-->': { line: 'dashed', end: 'arrow' }, '--': { line: 'solid' }, '..': { line: 'dashed' },
   '<->': { line: 'solid', start: 'arrow', end: 'arrow' }, '-|>': { line: 'solid', end: 'triangle' }, '..|>': { line: 'dashed', end: 'triangle' },
@@ -596,12 +599,20 @@ export function edgePath(a, b, e, obstacles) {
 
 /* ---------- shape outlines (SVG markup inside a group translated to x,y) ---------- */
 export function shapeSvg(n, cls = 'b-shape') {
+  const ic = n.shape !== ICON_SHAPE && iconOf(n);
+  return shapeBody(n, cls) + (ic ? iconGlyph(ic, 6, 6, 16) : '');
+}
+function shapeBody(n, cls) {
   const { w, h } = n; const s = n.style;
   const a = `class="${cls}"${s.fill ? ` style="fill:${s.fill}"` : ''}`;
   const r = (x, y, ww, hh, rx = 0) => `<rect ${a} x="${x}" y="${y}" width="${ww}" height="${hh}" rx="${rx}"/>`;
   const p = (d) => `<path ${a} d="${d}"/>`;
   const line = (d) => `<path class="b-line" d="${d}"/>`;
   switch (n.shape) {
+    case ICON_SHAPE: { // the glyph fills the box (square, centred); an unknown or missing name draws a dashed frame; an invisible rect keeps the whole box clickable
+      const ic = iconOf(n), hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`, k = Math.min(w, h);
+      return ic ? hit + iconGlyph(ic, (w - k) / 2, (h - k) / 2, k) : `${hit}<rect class="b-image-wait" width="${w}" height="${h}"/>`;
+    }
     case CUSTOM_SHAPE: { // the picture fills the box; until it loads (or with no valid svg) a dashed frame stands in; an invisible rect keeps the whole box clickable
       const src = customSvgSrc(n);
       const hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`;

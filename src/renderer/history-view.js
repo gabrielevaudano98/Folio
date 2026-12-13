@@ -2,6 +2,7 @@
 // Works for every document type: it compares the Markdown text. Restore is always undoable (the current text is kept first).
 import { t as tr, tl } from './i18n.js';
 import { diffWords } from 'diff';
+import { stepId } from './board-replay.js';
 import { wordParts, revertHunk, countHunks } from '../main/history-diff.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -44,6 +45,7 @@ export function mountHistory(host, api) {
     await folio.historySnapshot(st.path, st.live, 'edit', false).catch(() => {}); // the text on screen is always in the list
     st.versions = await loadVersions(); st.deleted = []; st.texts.clear();
     st.sel = st.versions[0]?.id ?? null; st.compare = 'current'; st.view = 'changes'; st.side = 'versions'; st.onlyNamed = false; st.open = true;
+    if (api.renderBoard) st.view = 'version'; // a board is read as a picture first, the word diff of its source is one click away
     host.hidden = false; render(); await showVersion(); host.querySelector('.hv-versions button[aria-current]')?.focus();
   }
   function close() { if (!st.open) return; st.open = false; host.hidden = true; host.innerHTML = ''; api.onClose?.(); }
@@ -117,12 +119,12 @@ export function mountHistory(host, api) {
     const seq = ++showSeq;
     const bar = host.querySelector('[data-bar]'), doc = host.querySelector('[data-doc]'); if (!bar || !doc) return;
     const v = selVersion();
-    if (st.sel === 'current' || !v) { bar.innerHTML = `<span class="hv-bar-text">${tr('hist.this-is-the-current-text-pick-an-earli')}</span>`; doc.innerHTML = body(st.live); return; }
+    if (st.sel === 'current' || !v) { bar.innerHTML = `<span class="hv-bar-text">${tr('hist.this-is-the-current-text-pick-an-earli')}</span>`; doc.innerHTML = body(st.live); bar.innerHTML += stepper(); return; }
     const text = await textOf(v);
     if (seq !== showSeq) return; // another version was picked while this one was loading
     const opts = [['current', tl('hist', 'Current version')], ['previous', tl('hist', 'Previous version')], ...st.versions.filter((x) => x.id !== v.id).map((x) => [x.id, `${x.name || dayLabel(x.t) + ', ' + timeOf(x.t)}`])];
     const cmp = `<label class="hv-cmp">${tr('hist.compare-with')} <select data-compare>${opts.map(([id, l]) => `<option value="${esc(id)}" ${st.compare === id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
-    if (st.view === 'version') { bar.innerHTML = `<span class="hv-bar-text">${esc(dayLabel(v.t))}, ${esc(timeOf(v.t))} · ${esc(who(v))}</span>`; doc.innerHTML = body(text); return; }
+    if (st.view === 'version') { bar.innerHTML = `<span class="hv-bar-text">${esc(dayLabel(v.t))}, ${esc(timeOf(v.t))} · ${esc(who(v))}</span>${stepper()}`; doc.innerHTML = body(text); return; }
     const b = await baseFor();
     if (seq !== showSeq) return;
     if (b.old === b.new) { bar.innerHTML = `<span class="hv-bar-text">${tr('hist.no-differences')}</span>${cmp}`; doc.innerHTML = body(b.new); return; }
@@ -143,14 +145,26 @@ export function mountHistory(host, api) {
       <span class="hv-legend"><ins>${tr('hist.added')}</ins> <del>${tr('hist.removed')}</del></span>${cmp}`;
     if (st.hunks) go(0);
   }
-  const body = (text) => (api.isPage() ? api.renderMd(text) : `<pre class="hv-src">${esc(text)}</pre>`);
+  const body = (text) => {
+    if (api.renderBoard) { const r = api.renderBoard(text); if (r?.svg) return `<div class="hv-board" role="img" aria-label="${esc(tl('hist', 'Board as it was in this version'))}">${r.svg}</div>${r.pages > 1 ? `<p class="hv-v-sub">${esc(tl('hist', 'First page of') + ' ' + r.pages)}</p>` : ''}`; }
+    return api.isPage() ? api.renderMd(text) : `<pre class="hv-src">${esc(text)}</pre>`;
+  };
+  // replay: prev/next and a slider over the saved revisions, oldest to newest; the list's own selection does the work (read-only, nothing is written)
+  const replayIds = () => ['current', ...st.versions.filter((x) => !st.onlyNamed || x.name).map((x) => x.id)];
+  const stepper = () => {
+    if (!api.renderBoard) return '';
+    const ids = replayIds(); const n = ids.length; const at = Math.max(0, ids.indexOf(st.sel));
+    return `<span class="hv-step"><button class="icon-btn" type="button" data-step="-1" aria-label="${esc(tl('hist', 'Older version'))}" ${at >= n - 1 ? 'disabled' : ''}>${icons.arrowLeft || '←'}</button>
+      <input type="range" data-replay min="0" max="${Math.max(0, n - 1)}" value="${n - 1 - at}" aria-label="${esc(tl('hist', 'Replay versions'))}" aria-valuetext="${at + 1} / ${n}">
+      <button class="icon-btn" type="button" data-step="1" aria-label="${esc(tl('hist', 'Newer version'))}" ${at <= 0 ? 'disabled' : ''}>${icons.arrowRight || '→'}</button></span>`;
+  };
   function go(step) {
     const doc = host.querySelector('[data-doc]'); const marks = [...doc.querySelectorAll('.hv-mark')]; if (!marks.length) return;
     st.hunk = (st.hunk + step + marks.length) % marks.length; doc.querySelectorAll('.hv-cur-chg').forEach((x) => x.classList.remove('hv-cur-chg'));
     doc.querySelectorAll(`[data-h="${st.hunk}"]`).forEach((x) => x.classList.add('hv-cur-chg')); marks[st.hunk].scrollIntoView({ block: 'center', behavior: (document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
   }
 
-  async function select(id) { st.sel = id; st.hunk = 0; if (id === 'current') st.view = 'changes'; renderList(); host.querySelectorAll('[data-act=name],[data-act=copy],[data-act=restore]').forEach((b) => (b.disabled = id === 'current')); host.querySelectorAll('[data-act=name]').forEach((b) => { if (st.versions.find((x) => x.id === id)?.git) b.disabled = true; }); await showVersion(); }
+  async function select(id) { st.sel = id; st.hunk = 0; if (id === 'current' && !api.renderBoard) st.view = 'changes'; renderList(); host.querySelectorAll('[data-act=name],[data-act=copy],[data-act=restore]').forEach((b) => (b.disabled = id === 'current')); host.querySelectorAll('[data-act=name]').forEach((b) => { if (st.versions.find((x) => x.id === id)?.git) b.disabled = true; }); await showVersion(); }
 
   async function restoreWhole() {
     const v = selVersion(); if (!v) return; const text = await textOf(v); const path = st.path; const before = st.live;
@@ -185,6 +199,7 @@ export function mountHistory(host, api) {
       const t = e.target;
       const v = t.closest('.hv-v'); if (v) return select(v.dataset.id);
       const put = t.closest('[data-put]'); if (put) return putBack(+put.dataset.put);
+      const stp = t.closest('[data-step]'); if (stp) { const id = stepId(replayIds(), st.sel, +stp.dataset.step); if (id) { await select(id); host.querySelector('[data-step]:not(:disabled)')?.focus(); } return; }
       const nav = t.closest('[data-nav]'); if (nav) return go(+nav.dataset.nav);
       const view = t.closest('[data-view]'); if (view) { st.view = view.dataset.view; host.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-checked', String(b.dataset.view === st.view))); return showVersion(); }
       const side = t.closest('[data-side]'); if (side) { st.side = side.dataset.side; if (st.side === 'deleted') await loadDeleted(); render(); return; }
@@ -196,7 +211,8 @@ export function mountHistory(host, api) {
       ]);
     };
     host.onchange = (e) => {
-      if (e.target.matches('[data-only]')) { st.onlyNamed = e.target.checked; renderList(); }
+      if (e.target.matches('[data-replay]')) { const ids = replayIds(); const id = ids[ids.length - 1 - +e.target.value]; if (id) select(id); }
+      else if (e.target.matches('[data-only]')) { st.onlyNamed = e.target.checked; renderList(); showVersion(); }
       else if (e.target.matches('[data-compare]')) { st.compare = e.target.value; st.hunk = 0; showVersion(); }
     };
     host.onkeydown = (e) => {
