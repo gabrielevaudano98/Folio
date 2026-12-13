@@ -614,7 +614,19 @@ const J = (v) => JSON.stringify(v);
  * rewritten; every other byte (comments, blank lines, spacing, line endings, unreadable lines, the text around the
  * block) is copied. Returns the new text, === doc.text when nothing changed.
  */
-export function writeBoardDoc(doc, model) { return writeNotesAndStatus(writeCore(doc, model), doc, model); }
+export function writeBoardDoc(doc, model) {
+  const out = writeCore(doc, model);
+  // every write path ends here: a text that changes and still has a view section without its `-->` gets it closed first,
+  // so nothing written later (notes, status, view lines) lands inside the unclosed comment
+  return writeNotesAndStatus(out === doc.text ? out : closeTruncatedView(out, /\n$/.test(doc.text)), doc, model);
+}
+
+/** The text with an unclosed `<!-- board-view` section closed by a `-->` line at the end (ending with a newline when `nl` says so, by default as the text does); any other text is returned as it is. */
+export function closeTruncatedView(text, nl = /\n$/.test(text)) {
+  const d = parseBoardDoc(text);
+  if (!d.viewTruncated) return text;
+  return text + (/\n$/.test(text) ? '' : d.eol) + '-->' + (nl ? d.eol : '');
+}
 
 const noteKey = (n) => J({ on: n.on, text: n.text, kind: n.kind });
 export const noteText = (n) => `${n.on.length ? `[${n.on.join(', ')}] ` : ''}${n.text}${n.kind && n.kind !== 'note' ? ` (${n.kind})` : ''}`;
@@ -628,6 +640,7 @@ function writeNotesAndStatus(out, doc, model) {
   const notesSame = notes.length === was.length && notes.every((n, i) => n.line === was[i].line && noteKey(n) === noteKey(was[i]));
   const status = model.settings?.status ?? null, statusSame = status === (doc.settings?.status ?? null);
   if (notesSame && statusSame) return out;
+  out = closeTruncatedView(out);
   const d = parseBoardDoc(out), L = d.lines.map((l) => ({ ...l })), eol = d.eol, T = (t) => ({ t, e: eol });
   if (!notesSame) {
     // the tail is as it was, so the notes found now are the ones read before, in the same order. Each note of the model
@@ -921,11 +934,10 @@ function writeCore(doc, model) {
     res.push(...L.slice(doc.bc, doc.vo + 1), ...viewLines);
     if (doc.viewTruncated) {
       // nothing changed: the file stays as it is (the empty line after a final newline is not a view line); otherwise
-      // the section that was never closed is closed
+      // writeBoardDoc closes the section (closeTruncatedView)
       const tail = L.length && L.at(-1).t === '' && L.at(-1).e === '' ? [L.at(-1)] : [];
       const kept = [...res, ...tail];
       if (kept.length === L.length && kept.every((l, i) => l.t === L[i].t && l.e === L[i].e)) return doc.text;
-      res.push({ t: '-->', e: /\n$/.test(doc.text) ? eol : '' });
     }
     else res.push(...L.slice(doc.vc));
   } else if (viewLines.length) {

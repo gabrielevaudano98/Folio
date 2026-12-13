@@ -63,6 +63,8 @@ jobs:
           These builds are not code-signed yet, so Windows SmartScreen / Smart App Control and macOS Gatekeeper may warn.
           Updates: the Windows installer updates itself from these releases (Settings → Updates). On macOS, Linux and the Windows portable exe Folio tells you when a new version is out; download it here.
           NOTES
+          # Version-specific notes (previews, known issues), when the version has them.
+          if [ -f "docs/release-notes/v$VERSION.md" ]; then printf '\n' >> notes.md; cat "docs/release-notes/v$VERSION.md" >> notes.md; fi
           if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
               # A later package.json change that kept the version (a dependency bump): never touch
