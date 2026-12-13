@@ -79,10 +79,10 @@ assert(deck.slides.length >= 7); assert.equal(deck.slides[0].layout, 'title'); o
 assert.equal(deck.slides[3].layout, 'image-right'); ok('layout directives do not leak to the next slide');
 {
   // a deck title with a colon, a quote or a $ is written as valid YAML and reads back the same
-  for (const title of ['Q1: Results', 'Say "hi" \\ now', 'Cost $& plan', '#1 pick', '#\\\\ two', 'He said "hi"', "it's", 'Plain title']) {
+  for (const title of ['Q1: Results', 'Say "hi" \\ now', 'Cost $& plan', '#1 pick', '#\\\\ two', 'He said "hi"', "it's", '? odd', 'null', 'yes', '2026', 'Plain title']) {
     const raw = setGlobal('---\nmarp: true\n---\n', 'title', title);
     assert.equal(parseFrontmatter(raw + 'x').data.title, title, title);
-    if (/[:#"'\\]/.test(title)) assert.match(raw, /\ntitle: ".*"\n/, 'quoted: ' + title);
+    if (/[:#"'\\]|^\?|^(null|yes|\d+)$/.test(title)) assert.match(raw, /\ntitle: ".*"\n/, 'quoted: ' + title);
   }
   ok('a deck title with a colon, quote or $ is written as quoted YAML and reads back unchanged');
 }

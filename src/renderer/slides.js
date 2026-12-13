@@ -304,7 +304,7 @@ export function mountSlides(host, ctx) {
     }
     host.querySelector('[data-sl-layout]').value = s.layout;
     host.querySelector('[data-sl-theme]').value = deck.theme;
-    { const ti = host.querySelector('[data-sl-title]'); if (document.activeElement !== ti) ti.value = deck.global.title || ''; }
+    { const ti = host.querySelector('[data-sl-title]'); const shown = deck.global.title || ''; if (document.activeElement !== ti || ti.value.trim() !== shown) ti.value = shown; } // a focused field keeps what is being typed, but never another deck's title
     host.querySelector('[data-sl-size]').value = SIZES[deck.global.size] ? deck.global.size : '16:9';
     host.querySelector('[data-sl-paginate]').checked = deck.global.paginate === 'true';
     host.querySelector('.sl-cur-label').innerHTML = s.master ? `Master${s.master !== 'all' ? ` for <b>${esc(s.master)}</b> slides` : ' for <b>all</b> slides'}` : `Slide <b class="sl-cur">${s.number}</b> content`;
