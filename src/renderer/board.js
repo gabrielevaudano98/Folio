@@ -553,8 +553,8 @@ export function mountBoard(host, ctx) {
     guidesG.innerHTML = h;
     if (had) focusGuide(had.axis, Number(had.v));
   }
-  const guideName = (axis, v) => (axis === 'x' ? tr('board.guide-name-x', { v }) : tr('board.guide-name-y', { v }));
-  const focusGuide = (axis, v) => { const el = [...guidesG.querySelectorAll('.bd-guide-hit')].find((x) => x.dataset.axis === axis && Number(x.dataset.v) === v); if (el) el.focus(); else canvas.focus(); };
+  function guideName(axis, v) { return axis === 'x' ? tr('board.guide-name-x', { v }) : tr('board.guide-name-y', { v }); }
+  function focusGuide(axis, v) { const el = [...guidesG.querySelectorAll('.bd-guide-hit')].find((x) => x.dataset.axis === axis && Number(x.dataset.v) === v); if (el) el.focus(); else canvas.focus(); }
   // from the keyboard: Enter or Space on a ruler adds a guide across the middle of what is shown (focused, to move with
   // the arrows); on a guide the arrows move it (Shift 50, Alt 1), Delete removes it, Escape returns to the canvas
   function addGuideAt(axis) {
