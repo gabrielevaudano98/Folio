@@ -1,7 +1,7 @@
 // Folio — draw.io (diagrams.net) and Excalidraw in and out of board-md. The readers return the import shape the other
 // formats share ({ direction, nodes, edges, drawings?, report }), so merging by id and the report work the same; both
 // formats carry places and sizes, so nothing needs a layout. Writers return { text, warnings }.
-import { CONTAINERS, ER_MARKERS, ARROWS, penPoints, containerMap, autoLayout, penFromTrace } from './board-core.js';
+import { CONTAINERS, ER_MARKERS, penPoints, containerMap, autoLayout, penFromTrace } from './board-core.js';
 import { idMaker, opFor, HEX } from './board-formats.js';
 
 /* ---------- a small XML reader: indexOf scans only, so no input makes it backtrack ---------- */
@@ -228,18 +228,11 @@ function parseDrawioModel(gm, report) {
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
     else op = opFor({ line: dashed ? 'dashed' : 'solid', start: startA !== 'none' && endA !== 'none', end: endA !== 'none' });
     let a = from, b = to, fp = SIDE_OF(st.exitX, st.exitY), tp = SIDE_OF(st.entryX, st.entryY);
-    let rev = false;
-    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); rev = true; }
+    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
     if (er) Object.assign(out, er);
     else if (op === '--' || op === '..') { out.start = null; out.end = null; }
-    else if (!/^diamond/.test(startA)) {
-      // an ordinary arrow keeps its own heads where they differ from the operator's (a reversed one carries its start head at the end)
-      const hs = (x, f) => (x === 'none' ? null : headInDrawio(x, f));
-      const sH = rev ? null : hs(startA, st.startFill), eH = rev ? hs(startA, st.startFill) : hs(endA, st.endFill), k = ARROWS[op] || {};
-      if (sH !== (k.start || null) || eH !== (k.end || null)) { out.start = sH; out.end = eH; }
-    }
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;

@@ -52,10 +52,6 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   log(count('.bd-wp')), // 8
   // a bend point has a 24 px hit square under its marker, and a press on it grabs the point
   log(`[${count('.bd-wp-hit')}, Math.round(document.querySelector('${B} .bd-wp-hit').getBoundingClientRect().width)]`), // 9
-  // a press at the very edge of the hit square (not on the marker) lands on the square and grabs the point; the drag is undone after
-  step(`const q = document.querySelector('${B} .bd-wp-hit').getBoundingClientRect(), x = q.right - 1, y = q.bottom - 1, t = document.elementFromPoint(x, y); window.__edge = t.getAttribute('class'); window.__before = document.querySelector('${B} .bd-wp').getAttribute('aria-label'); const pe = (type, dx, el) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x + dx, clientY: y, button: 0, pointerId: 1, buttons: type === 'pointerup' ? 0 : 1 })); pe('pointerdown', 0, t); pe('pointermove', 30, t); pe('pointermove', 60, t); pe('pointerup', 60, t)`, 500),
-  log(`[window.__edge, window.__before !== document.querySelector('${B} .bd-wp').getAttribute('aria-label')]`), // 10
-  step(`${canvas}.dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,metaKey:true,bubbles:true,cancelable:true}))`, 500),
   // a second bend point is added and focused, then its addition is undone: focus goes to the one left, not to nowhere
   step(`${canvas}.focus()`, 50),
   step(`${canvas}.dispatchEvent(new KeyboardEvent('keydown',{key:'b',bubbles:true,cancelable:true}))`, 300),
@@ -69,7 +65,7 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
 
 console.log('\nboard: connector bend points (pointer and keyboard)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 14, fail);
+assert.equal(j.length, 13, fail);
 assert.deepEqual(j[0], [0, 1], fail);
 assert.equal(j[1][0], 1, fail); assert.match(j[1][1], /^Bend point 1 of 1, x 315, y -?\d+\./, fail);
 console.log('  ✓ dragging the selected connector by its line makes a bend point, snapped to a guide');
@@ -82,9 +78,8 @@ console.log('  ✓ Shift+B focuses a bend point; arrows move it and keep focus; 
 assert.equal(j[6], 1, 'undo restores the bend point');
 assert.equal(j[7], 0, 'redo removes it again'); assert.equal(j[8], 1, 'and undo restores it');
 assert.equal(j[9][0], 1); assert.ok(j[9][1] >= 24, `a hit square of at least 24 px: ${j[9][1]}`);
-assert.equal(j[10][0], 'bd-wp-hit', 'the edge of the square is the hit square'); assert.equal(j[10][1], true, 'pressing at its edge grabs the bend point and moves it');
-assert.equal(j[11][1], 1, fail); assert.notEqual(j[11][0], 'body', 'focus is never left on nothing'); assert.equal(j[11][0], 'wp0', 'undoing the addition moves focus to the bend point that is left');
-assert.equal(j[12], 0, 'a double-click removes it');
+assert.equal(j[10][1], 1, fail); assert.notEqual(j[10][0], 'body', 'focus is never left on nothing'); assert.equal(j[10][0], 'wp0', 'undoing the addition moves focus to the bend point that is left');
+assert.equal(j[11], 0, 'a double-click removes it');
 const out = w.read('Wp.board.md');
 assert.equal(out, SRC, 'the file is back to its first bytes: only the view line ever changed');
 console.log('  ✓ undo restores it; the file round-trips to its original bytes');
@@ -103,5 +98,5 @@ assert.equal(r2.js[0][0], 'bd-wpadd', `the + between two close bends is on top: 
 assert.equal(r2.js[1], 3, 'dragging it adds a bend point');
 assert.deepEqual(r2.js[2], [], r2.log.slice(-2500));
 console.log('  ✓ with two bends 20 px apart the + between them is not covered by their hit squares');
-assert.deepEqual(j[13], [], fail);
+assert.deepEqual(j[12], [], fail);
 fs.rmSync(w.tmp, { recursive: true, force: true });

@@ -2837,12 +2837,6 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const { boardFromMermaid, boardToMermaid } = await import('../src/renderer/board-mermaid.js');
     const { structureOf } = await import('../src/renderer/board-sequence.js');
     const edit = (text, ops) => { const doc = parseBoardDoc(text); return writeBoardDoc(doc, applyOps(boardModel(doc), ops).model); };
-    // draw.io: an ordinary arrow with its own heads comes back with the same heads on the same ends, not swapped or dropped
-    const two = (e) => ({ direction: null, settings: {}, nodes: [{ id: 'a', shape: 'rect', label: 'A', x: 0, y: 0, w: 100, h: 60 }, { id: 'b', shape: 'rect', label: 'B', x: 300, y: 0, w: 100, h: 60 }], edges: [{ from: 'a', to: 'b', op: '->', label: '', ...e }] });
-    for (const [e, want] of [[{ end: 'open' }, ['a', 'b', '->', null, 'open']], [{ op: '<->', start: 'open', end: 'triangle' }, ['a', 'b', '<->', 'open', 'triangle']], [{ op: '<->', start: 'triangle', end: 'open' }, ['a', 'b', '<->', 'triangle', 'open']], [{ start: 'open', end: null }, ['b', 'a', '->', null, 'open']], [{ end: 'triangle' }, ['a', 'b', '-|>', null, null]]]) {
-      const back = (await I.readDrawio(I.boardToDrawio(two(e)).text)).edges.map((x) => [x.from, x.to, x.op, x.start ?? null, x.end ?? null])[0];
-      assert.deepEqual(back, want, JSON.stringify(e));
-    }
     // sequence: an empty fragment written inside the last slot of its parent stays inside it, through Mermaid and through the op
     const nestedMm = 'sequenceDiagram\n  A->>B: hi\n  loop x\n    B->>A: m\n    opt y\n    end\n  end\n';
     const nested = boardFromMermaid(nestedMm, {}).text;
