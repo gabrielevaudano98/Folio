@@ -2728,7 +2728,7 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .chat-archive-open { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; color: inherit; padding: var(--space-xs) var(--space-sm); font: inherit; cursor: pointer; display: flex; flex-direction: column; gap: var(--space-3xs); }
 .chat-archive-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-archive-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--color-muted); }
-.chat-archive-acts { display: flex; opacity: 0; gap: var(--space-3xs); padding-right: var(--space-3xs); }
+.chat-archive-acts { display: flex; opacity: 0; gap: var(--space-xs); padding-right: var(--space-3xs); }
 .chat-archive-row:hover .chat-archive-acts, .chat-archive-row:focus-within .chat-archive-acts { opacity: 1; }
 @media (hover: none) { .chat-archive-acts { opacity: 1; } }
 .chat-archive-more { margin: var(--space-xs); }

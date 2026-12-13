@@ -38,6 +38,9 @@ const raw = JSON.parse(await fs.readFile(path.join(dir, 'conv-0005.json'), 'utf8
 assert.equal((await store.load('conv-0006')).archived, undefined);
 ok('pin, rename and archive change the file but not its last activity; the rest of the conversation is untouched');
 
+// overlapping changes to one conversation both stay
+await Promise.all([store.patch('conv-0006', { pinned: true }), store.patch('conv-0006', { archived: true })]);
+{ const c = JSON.parse(await fs.readFile(path.join(dir, 'conv-0006.json'), 'utf8')); assert.ok(c.pinned && c.archived); ok('pin and archive at the same time both stay'); }
 // a conversation file that is a link is never rewritten
 {
   const outside = path.join(root, 'outside.json'); await fs.writeFile(outside, JSON.stringify(conv(99)));

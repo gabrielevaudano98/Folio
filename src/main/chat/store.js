@@ -23,7 +23,8 @@ export function createChatStore(getRoot) {
   // a conversation belongs to the folder it was made or opened in: a late save after a folder switch never lands in the new folder
   const own = (c) => { Object.defineProperty(c, '_root', { value: getRoot(), enumerable: false, writable: true }); return c; };
   const cache = new Map(); // file → { key, summary }
-  return {
+  const patching = new Map(); // id → the change in flight
+  const store = {
     /** the chat folder, after checking that .folio is a real folder (turn undo files live beside the conversations) */
     folder() { const r = getRoot(); if (!r) return null; plain(r); return dirOf(r); },
     create() { return own({ id: crypto.randomUUID(), title: '', created: Date.now(), updated: Date.now(), grants: {}, messages: [] }); },
@@ -46,7 +47,7 @@ export function createChatStore(getRoot) {
       for (const n of names.filter((x) => x.endsWith('.json'))) {
         const f = path.join(dir(), n); seen.add(f);
         try {
-          const fh = await fs.open(f, 'r'); let st, raw; // one handle: the size and time stamp are those of the bytes read
+          const fh = await fs.open(f, fss.constants.O_RDONLY | (fss.constants.O_NOFOLLOW || 0)); let st, raw; // one handle: the size and time stamp are those of the bytes read
           try { st = await fh.stat(); const key0 = `${st.size}:${st.mtimeMs}`, hit0 = cache.get(f); if (hit0 && hit0.key === key0) { out.push(hit0.sum); continue; } raw = await fh.readFile('utf8'); } finally { await fh.close(); }
           const key = `${st.size}:${st.mtimeMs}`;
           const c = JSON.parse(raw); if (!Array.isArray(c.messages)) continue;
@@ -61,7 +62,8 @@ export function createChatStore(getRoot) {
       return out.sort((a, b) => b.updated - a.updated);
     },
     /** rename, pin or archive a stored conversation without changing its last-activity time */
-    async patch(id, p) {
+    patch(id, p) { const run = (patching.get(id) || Promise.resolve()).catch(() => {}).then(() => store.patchNow(id, p)); patching.set(id, run); return run.finally(() => { if (patching.get(id) === run) patching.delete(id); }); }, // one change at a time per conversation, so pin then archive keep both
+    async patchNow(id, p) {
       const r = getRoot(); plain(r); const f = file(id, r);
       let raw; // opened without following a link, so a link in place of the file is refused rather than read or changed
       try { const fh = await fs.open(f, fss.constants.O_RDONLY | (fss.constants.O_NOFOLLOW || 0)); try { raw = await fh.readFile('utf8'); } finally { await fh.close(); } } catch (e) { throw e.code === 'ELOOP' ? new Error('That conversation file is a link, so Folio will not change it.') : e; }
@@ -78,4 +80,5 @@ export function createChatStore(getRoot) {
       await fs.rm(file(id, r), { force: true }); await fs.rm(path.join(u, id + '.json'), { force: true });
     },
   };
+  return store;
 }

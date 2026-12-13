@@ -246,7 +246,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!ready()) { openSettings(); return; }
     log.querySelector('.chat-empty')?.remove();
     if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
-    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); } bubble = null; closeMention();
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
     try { const r = again ? await folio.chat.resend(again.index, again.text) : await folio.chat.send(text); convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       line(e.message, 'chat-sys chat-error');
@@ -329,7 +329,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       if (!r.total) list.innerHTML = `<p class="chat-menu-empty">${esc(tr(q.value.trim() ? 'chat.no-match' : tab === 'archived' ? 'chat.no-archived' : 'chat.no-conversations'))}</p>`;
       m.querySelector('[data-tab=archived]').textContent = `${tr('chat.tab-archived')}${r.archivedCount ? ` (${r.archivedCount})` : ''}`;
     }
-    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history') == null) closeArchive(); };
+    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
     m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(true), 200); });
     more.onclick = () => load(false);
@@ -387,7 +387,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { drafts.clear(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
