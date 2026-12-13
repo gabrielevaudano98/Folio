@@ -56,10 +56,11 @@ async function* sse(res, signal) {
   }
 }
 
-async function post(fetchImpl, url, headers, body, signal, secret) {
+async function post(fetchImpl, url, headers, body, signal, secret, seen) {
   let res;
   try { res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal, redirect: 'error' /* a redirect would carry the key's header to another host */ }); }
   catch (e) { if (signal?.aborted) throw e; throw new ProviderError(`Could not reach the provider: ${e.cause?.code || e.message}`); }
+  try { seen?.((name) => res.headers.get(name)); } catch { /* a reader that fails never stops the answer */ }
   if (!res.ok) {
     let detail = ''; try { const j = await res.json(); detail = j?.error?.message || j?.message || ''; } catch { /* not json */ }
     const hint = res.status === 401 || res.status === 403 ? 'The key was refused. Check it in Settings → AI.' : res.status === 429 ? 'The provider says you are over a limit. Try again in a moment.' : res.status === 404 ? 'The provider does not know that model. Check the model name in Settings → AI.' : '';
@@ -87,7 +88,7 @@ const keepable = (m) => m.role !== 'assistant' || !!m.text || !!m.toolCalls?.len
 const userText = (m) => (m.context ? `${m.context}\n\n${m.text}` : m.text);
 const parseArgs = (s) => { if (!s) return {}; try { return JSON.parse(s); } catch { return { _unparsed: s }; } };
 
-function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
+function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192, seen }) {
   const host = baseUrl || PROVIDERS.anthropic.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
     if (m.role === 'user') return { role: 'user', content: userText(m) };
@@ -105,7 +106,7 @@ function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
       const last = wireMessages[wireMessages.length - 1];
       if (last) last.content = typeof last.content === 'string' ? [{ type: 'text', text: last.content, ...cache }] : last.content.map((b, i, a) => (i === a.length - 1 ? { ...b, ...cache } : b));
       const body = { model, max_tokens: maxTokens, stream: true, system: [{ type: 'text', text: system, ...cache }], messages: wireMessages, ...(wireTools ? { tools: wireTools } : {}) };
-      const res = await post(fetchImpl, `${host}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body, signal, key);
+      const res = await post(fetchImpl, `${host}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body, signal, key, seen);
       let text = ''; const blocks = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
         if (ev.type === 'message_start') { const u = ev.message?.usage || {}; usage.input = u.input_tokens; if (u.cache_read_input_tokens) usage.cacheRead = u.cache_read_input_tokens; if (u.cache_creation_input_tokens) usage.cacheWrite = u.cache_creation_input_tokens; }
@@ -121,7 +122,7 @@ function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
   };
 }
 
-function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort }) {
+function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort, seen }) {
   const host = baseUrl ? checkEndpoint(baseUrl) : PROVIDERS.openai.host;
   const toWire = (system, messages) => {
     const out = [{ role: 'system', content: system }];
@@ -138,7 +139,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort }) {
       // answer's cap leaves room for it. Compatible services (OpenRouter, xAI, local servers) take max_tokens.
       const cap = !maxTokens ? {} : host === PROVIDERS.openai.host ? { max_completion_tokens: maxTokens * 4 } : { max_tokens: maxTokens };
       const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, ...(effort && host === PROVIDERS.openai.host && supportsEffort('openai', model) ? { reasoning_effort: effort } : {}), messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
-      const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key);
+      const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key, seen);
       let text = ''; const calls = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
         if (ev.error) throw new ProviderError(ev.error.message || 'The provider stopped the answer.');
@@ -236,12 +237,12 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
 }
 
 /** @param {{provider:string,key:string,model:string,baseUrl?:string,fetchImpl?:typeof fetch,maxTokens?:number}} o — `maxTokens` caps the answer */
-export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch, maxTokens, effort }) {
+export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch, maxTokens, effort, seen }) {
   if (!PROVIDERS[provider]) throw new ProviderError('Unknown provider.');
   if (!model) throw new ProviderError('Choose a model in Settings → AI.');
   if (!key && !(provider === 'openai' && baseUrl)) throw new ProviderError('Add an API key in Settings → AI.');
   const wire = PROVIDERS[provider].wire || provider;
-  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(maxTokens ? { maxTokens } : {}), ...(EFFORTS.includes(effort) ? { effort } : {}) };
+  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(seen ? { seen } : {}), ...(maxTokens ? { maxTokens } : {}), ...(EFFORTS.includes(effort) ? { effort } : {}) };
   return wire === 'anthropic' ? anthropic(o) : wire === 'google' ? google(o) : wire === 'responses' ? responses(o) : openai(o);
 }
 

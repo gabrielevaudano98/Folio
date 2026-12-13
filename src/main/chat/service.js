@@ -18,6 +18,7 @@ import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMent
 import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
 import { costBy, cleanPrice } from './usage.js';
+import { fromHeaders, fromKey, tightest } from './limits.js';
 import { assertUnlocked, lockedTarget } from '../locks.js';
 import { createWriter } from './writer.js';
 import { chatReady } from '../../renderer/chat-route.js';
@@ -49,7 +50,29 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const readOrNull = async (p) => { try { notes.resolve(p); return await notes.read(p); } catch { return null; } };
   const modelKey = () => `${settings.chat.provider}/${settings.chat.models[settings.chat.provider]}`;
   const priceOf = () => settings.chat.prices[modelKey()];
-  const meter = (c) => ({ total: c?.usage || null, cost: costBy(c?.usageBy, settings.chat.prices) }); // priced per model; null when any model used has no price // total: tokens used by the whole chat; cost: only with a price the person entered
+  /** what each provider last said about the limits of the person's key (#434): in memory only, numbers and a time, never a key */
+  const limits = new Map(); let creditAt = 0, creditGen = 0, creditFlight = null;
+  const limitOf = (p) => { const l = limits.get(p); const t = l && tightest(l); return t ? { ...t, provider: p, kind: l.kind, resets: l.resets || null, at: l.at } : null; };
+  const seenGen = new Map(); // per provider: a late answer made with the old key or server is not noted
+  const forget = (p) => { limits.delete(p); seenGen.set(p, (seenGen.get(p) || 0) + 1); if (p === 'openrouter') { creditGen++; creditAt = 0; creditFlight = null; } }; // another key or server: what was said before is not about it
+  const noteHeaders = (p) => (p === 'anthropic' || (p === 'openai' && (!settings.chat.openaiBase || settings.chat.openaiBase === PROVIDERS.openai.host)) ? ((g) => (get) => { const l = fromHeaders(p, get); if (l && g === (seenGen.get(p) || 0)) limits.set(p, { ...l, at: Date.now() }); })(seenGen.get(p) || 0) : undefined);
+  /** OpenRouter's one call for a key (at most one a minute, callers share it); the answer is dropped when the key has no limit or was replaced meanwhile */
+  function refreshCredit() {
+    if (creditFlight) return creditFlight;
+    if (Date.now() - creditAt < 60000) return Promise.resolve();
+    const gen = creditGen; creditAt = Date.now();
+    const flight = creditFlight = (async () => {
+      try {
+        const key = await keys.get('openrouter'); if (!key) { if (gen === creditGen) limits.delete('openrouter'); return; }
+        const res = await (fetchImpl || globalThis.fetch)(`${PROVIDERS.openrouter.host}/key`, { headers: { authorization: `Bearer ${key}`, accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
+        const l = res.ok ? fromKey(await res.json().catch(() => null)) : null;
+        if (gen !== creditGen) return;
+        if (l) limits.set('openrouter', { ...l, at: Date.now() }); else limits.delete('openrouter');
+      } catch { if (gen === creditGen) limits.delete('openrouter'); /* not reachable now: nothing is shown */ }
+    })().finally(() => { if (creditFlight === flight) creditFlight = null; });
+    return creditFlight;
+  }
+  const meter = (c) => ({ limit: limitOf(c?.select?.provider || settings.chat.provider), total: c?.usage || null, cost: costBy(c?.usageBy, settings.chat.prices) }); // priced per model; null when any model used has no price // total: tokens used by the whole chat; cost: only with a price the person entered
   const isDir = async (p) => { try { return (await fs.stat(notes.resolve(p))).isDirectory(); } catch { return false; } };
   const exists = async (p) => { try { notes.resolve(p); return !!(await notes.read(p).then(() => true, () => false)); } catch { return false; } };
   const readOrMissing = async (p) => { let abs; try { abs = notes.resolve(p); } catch { return null; } try { return await notes.read(p); } catch (e) { if (await fs.stat(abs).then((st) => st.isDirectory(), (er) => er?.code === 'ENOENT')) return null; throw e; } }; // a folder or a missing path is not a note (capture then takes its folder branch) // the undo record must tell a missing note from one it could not read
@@ -118,7 +141,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const agent = createAgent({
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
-    emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
+    emit: (ev) => { send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev); if (ev.type === 'done' && (cur?.select?.provider || settings.chat.provider) === 'openrouter') { const id = cur?.id; refreshCredit().then(() => { if (cur?.id === id) send(id, { type: 'limit', limit: limitOf('openrouter') }); }); } }, save: (c) => store.save(c),
     allowWrite: () => !!settings.allowWrite, web: webOn, offered, exists, isDir, usageKey: () => run?.key || modelKey(),
   });
 
@@ -134,7 +157,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (!model) throw new Error('Choose a model in Settings → AI.');
       return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl, effort }).stream(a) };
     }
-    return createProvider({ provider: p, key, model: pick || settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens, effort });
+    return createProvider({ provider: p, key, model: pick || settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens, effort, seen: noteHeaders(p) });
   }
   async function needKey(p = settings.chat.provider) {
     if (PROVIDERS[p].local) return '';
@@ -161,11 +184,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return out;
   }
   const page = async (opts) => pageOf(await store.list(), opts);
-  const state = async () => ({
+  const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan }])),
     config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
     usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
-    busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
+    limit: limitOf(settings.chat.provider), busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
   });
   h('chat:state', state);
   h('chat:config', async (patch = {}) => {
@@ -176,13 +199,13 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     const base = patch.openaiBase !== undefined ? (patch.openaiBase ? checkEndpoint(patch.openaiBase) : '') : undefined;
     if (patch.provider !== undefined) c.provider = patch.provider;
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
-    if (base !== undefined) c.openaiBase = base;
+    if (base !== undefined) { if (base !== c.openaiBase) forget('openai'); c.openaiBase = base; }
     if (patch.web !== undefined) c.web = !!patch.web;
     if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });
-  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local || PROVIDERS[provider].plan) throw new Error('Unknown provider.'); await keys.set(provider, key); onConfig?.(); return state(); });
-  h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); onConfig?.(); return state(); });
+  h('chat:key-set', async (provider, key) => { if (!Object.hasOwn(PROVIDERS, provider) || PROVIDERS[provider].local || PROVIDERS[provider].plan) throw new Error('Unknown provider.'); await keys.set(provider, key); forget(provider); onConfig?.(); return state(); });
+  h('chat:key-remove', async (provider) => { if (!Object.hasOwn(PROVIDERS, provider)) throw new Error('Unknown provider.'); await keys.remove(provider); forget(provider); onConfig?.(); return state(); });
   h('chat:plan-signin', async () => { try { await plan.signIn(); } catch (e) { throw e instanceof PlanError ? e : new Error(`Sign-in failed: ${e.message}`); } onConfig?.(); return state(); });
   h('chat:plan-cancel', async () => { plan.cancelSignIn(); return true; });
   h('chat:plan-signout', async () => { await plan.signOut(); onConfig?.(); return state(); });
