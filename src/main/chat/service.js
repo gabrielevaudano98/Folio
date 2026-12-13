@@ -77,13 +77,22 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if ([FOLIO_MD, FOLIO_MEMORY_MD].some((n) => n.toLowerCase() === top.toLowerCase())) throw new Error(`${top} is the folder's own note for the chat and is not written from the internet.`);
     return abs;
   };
-  const sameRun = () => { const r = run, root = r?.root; return () => { if (!r || run !== r || r.ctrl.signal.aborted || settings.workspace !== root) throw new Error('The folder or the chat changed while the file was coming, so nothing was saved.'); }; };
+  /** run just before the write: the chat, the folder, the permission to edit and the place are still what the person approved */
+  const sameRun = (rel) => {
+    const r = run, root = r?.root, abs = newFile(rel);
+    return () => {
+      if (!r || run !== r || r.ctrl.signal.aborted || settings.workspace !== root) throw new Error('The folder or the chat changed while the file was coming, so nothing was saved.');
+      if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI, so nothing was saved.');
+      assertUnlocked({ write: true }, { path: rel }, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace });
+      if (newFile(rel) !== abs) throw new Error('The place for the file changed while it was coming, so nothing was saved.');
+    };
+  };
   const webTools = {
     search: (q) => webSvc.search(q), page: (u) => webSvc.fetchPage(u),
-    download: (url, rel) => webSvc.download(url, newFile(rel), sameRun()),
+    download: (url, rel) => { const still = sameRun(rel); return webSvc.download(url, newFile(rel), still); },
     image: async (prompt, rel) => {
       if (!/\.png$/i.test(String(rel))) throw new Error('Save the image as a .png file.');
-      const still = sameRun(); const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch });
+      const still = sameRun(rel); const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch });
       await saveNew(abs, bytes, still); return { bytes: bytes.length };
     },
   };
