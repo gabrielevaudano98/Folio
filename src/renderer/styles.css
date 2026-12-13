@@ -2758,3 +2758,8 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .chat-plus-menu[hidden] { display: none; }
 .chat-plus-menu button { text-align: left; border: 0; background: none; padding: 6px 10px; border-radius: var(--radius-md); cursor: pointer; color: inherit; font: inherit; }
 .chat-plus-menu button:hover, .chat-plus-menu button:focus-visible { background: var(--color-paper-2); }
+
+/* chat composer: model, provider, effort and mode (#431, #435) */
+.chat-sel { display: flex; flex-wrap: wrap; gap: var(--space-xs); flex: 1 0 100%; order: 3; }
+.chat-sel select { max-width: 100%; padding: 2px var(--space-xs); border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-paper); color: var(--color-muted); font: inherit; font-size: var(--text-sm); }
+.chat-sel select:focus-visible { color: var(--color-ink); }

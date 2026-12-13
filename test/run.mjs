@@ -102,6 +102,7 @@ const RAW = [
   ['test/chat-ui.test.mjs', 'ui'],
   ['test/chat-ask-ui.test.mjs', 'ui'],
   ['test/chat-context-ui.test.mjs', 'ui'],
+  ['test/chat-models-ui.test.mjs', 'ui'],
   ['test/write-ai-ui.test.mjs', 'ui'],
   ['test/tab-switch-save.test.mjs', 'ui'],
   ['test/ai-review-ui.test.mjs', 'ui'],

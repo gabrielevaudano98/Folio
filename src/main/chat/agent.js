@@ -101,7 +101,7 @@ export function createAgent(d) {
               const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${picked.length < steps.length ? ` Not approved, so leave alone: ${steps.map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`)).filter(Boolean).join('; ')}.` : ''} Do only the approved steps.`;
               d.emit({ ...base, status: 'done', detail: `${picked.length} of ${steps.length} steps approved` }); results.push(res(out)); continue;
             }
-            const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites });
+            const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites, mode: conv.select?.mode });
             if (verdict.decision === 'deny') { d.emit({ ...base, status: 'denied', detail: verdict.reason }); results.push(res(`Not allowed: ${verdict.reason}`, true)); continue; }
             if (verdict.decision === 'ask') {
               d.emit({ ...base, status: 'waiting', detail: verdict.reason });

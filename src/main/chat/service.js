@@ -3,7 +3,7 @@
 // "Let AI edit notes", version history, the live ai:edit highlight and undo) applies unchanged.
 import fs from 'node:fs/promises';
 import { z } from 'zod';
-import { PROVIDERS, PLAN_MODELS, chatModelIds, DEFAULT_MODEL, createProvider, checkEndpoint, meetingProviderInfo } from './providers.js';
+import { PROVIDERS, PLAN_MODELS, chatModelIds, DEFAULT_MODEL, createProvider, checkEndpoint, meetingProviderInfo, supportsEffort, EFFORTS } from './providers.js';
 import { createKeyStore } from './keystore.js';
 import { createChatStore, pageOf } from './store.js';
 import { createAgent } from './agent.js';
@@ -83,22 +83,22 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
-    allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
+    allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: () => run?.key || modelKey(),
   });
 
-  async function providerNow(key, p = settings.chat.provider, { maxTokens } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
+  async function providerNow(key, p = settings.chat.provider, { maxTokens, model: pick, effort } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
     if (PROVIDERS[p].local) { // a model on this computer: the server is started on first use
-      const model = settings.chat.models.local;
+      const model = pick || settings.chat.models.local;
       if (!local || !model) throw new Error('Choose a model on this computer in Settings → AI.');
       const { baseUrl, key: k } = await local.ensure(model);
       return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl, maxTokens });
     }
     if (PROVIDERS[p].plan) { // the access token lasts an hour: read it again for every request, so a long turn (or one waiting for approval) never uses an expired one
-      const model = settings.chat.models[p];
+      const model = pick || settings.chat.models[p];
       if (!model) throw new Error('Choose a model in Settings → AI.');
-      return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl }).stream(a) };
+      return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl, effort }).stream(a) };
     }
-    return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
+    return createProvider({ provider: p, key, model: pick || settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens, effort });
   }
   async function needKey(p = settings.chat.provider) {
     if (PROVIDERS[p].local) return '';
@@ -108,10 +108,27 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return key || '';
   }
 
+  /** the providers the chat can use right now: a key (or a custom address) was added, a plan is signed in, or a model on this computer is chosen */
+  async function usableNow() {
+    const k = await keys.status(), out = {};
+    for (const [id, info] of Object.entries(PROVIDERS)) out[id] = info.local ? !!(local && settings.chat.models.local) : info.plan ? !!(await plan.signedIn()) && !!settings.chat.models[id] : !!settings.chat.models[id] && (!!k[id]?.has || (id === 'openai' && !!settings.chat.openaiBase)); // a model is needed too
+    return out;
+  }
+  /** what the composer may choose for a conversation: provider, model, effort, mode (#431, #435); anything else is refused */
+  function cleanSelect(o) {
+    if (!o || typeof o !== 'object') return {};
+    const out = {};
+    if (o.provider !== undefined) { if (!Object.hasOwn(PROVIDERS, o.provider)) throw new Error('Unknown provider.'); out.provider = o.provider; }
+    if (o.model !== undefined) out.model = String(o.model || '').trim().slice(0, 120);
+    if (o.effort !== undefined) { if (o.effort !== '' && !EFFORTS.includes(o.effort)) throw new Error('Unknown effort.'); out.effort = o.effort; }
+    if (o.mode !== undefined) { if (o.mode !== 'auto' && o.mode !== 'manual') throw new Error('Unknown mode.'); out.mode = o.mode; }
+    return out;
+  }
   const page = async (opts) => pageOf(await store.list(), opts);
   const state = async () => ({
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan }])),
     config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
+    usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
     busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
   });
   h('chat:state', state);
@@ -146,7 +163,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
-  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
+  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', select: c.select || null, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
   h('chat:new', async () => { if (run) throw new Error('Wait for the answer to finish, or stop it.'); cur = null; return state(); });
   h('chat:open', async (id) => {
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
@@ -178,15 +195,21 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, select, fresh = false } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
-    let provider; try { const p = settings.chat.provider; provider = await providerNow(await needKey(p), p); } catch (e) { run = null; throw e; }
+    let provider, want = {}, p, model; try {
+      want = { ...(fresh ? {} : cur?.select || {}), ...cleanSelect(select) }; // this conversation's own choice, else the default of Settings
+      p = want.provider || settings.chat.provider; model = want.model || settings.chat.models[p]; const effort = supportsEffort(p, model) ? want.effort || undefined : undefined;
+      if (!(await usableNow())[p]) throw new Error(`${PROVIDERS[p].label} is not set up. Add its key or model in Settings → AI, or choose another provider.`);
+      provider = await providerNow(await needKey(p), p, { model, effort }); run.key = `${p}/${model}`;
+    } catch (e) { run = null; throw e; }
     let system, context = '', unresolved = [], skipped = [], items = [], index, conv;
     try {
       await before?.();
       conv = cur = cur || store.create(); index = conv.messages.length;
+      if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(mentions, list)]);
@@ -217,7 +240,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     o = o && typeof o === 'object' ? o : {};
     const root = settings.workspace, also = await chips(o);
     if (root !== settings.workspace) throw new Error('The folder changed before the chat started, so nothing was sent.');
-    return startTurn(text, { also, instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
+    return startTurn(text, { also, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
   });
 
   /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,
@@ -231,7 +254,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     const hit = lockedTarget(settings.lockedPages, settings.workspace, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it from the page menu to let the chat edit it.`);
     const text = askMessage({ path: rel, instruction, selection: typeof p.selection === 'string' ? p.selection : '', line: Number.isInteger(p.line) ? p.line : null });
-    return startTurn(text, { announce: true, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
+    return startTurn(text, { announce: true, fresh: !!p.fresh, select: p.select, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
   });
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */
@@ -289,7 +312,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   });
   /** Retry (no text) or edit and resend (new text) from the person's message at `index`: the conversation is cut back to before it.
    *  Refused while a cut turn's changes are still in the notes: the person undoes them first, so nothing is applied twice. */
-  h('chat:resend', async (index, text) => {
+  h('chat:resend', async (index, text, o = {}) => {
     if (!cur) throw new Error('There is no conversation open.');
     const m = Number.isInteger(index) ? cur.messages[index] : null;
     if (!m || m.role !== 'user') throw new Error('That message cannot be sent again.');
@@ -299,7 +322,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
-    } });
+    }, select: o && typeof o === 'object' ? o.select : undefined });
   });
   h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */

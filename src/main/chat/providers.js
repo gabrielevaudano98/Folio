@@ -20,6 +20,11 @@ export const PROVIDERS = {
   'openai-plan': { label: 'ChatGPT plan (Plus or Pro)', host: 'https://api.openai.com/v1', models: PLAN_MODELS, custom: false, wire: 'responses', plan: true },
   xai: { label: 'xAI (Grok)', host: 'https://api.x.ai/v1', models: [], custom: false, wire: 'openai' },
 };
+/** Reasoning effort (#435): sent only where it is known to work with tool use and Folio's stored messages. OpenAI's own API and the ChatGPT plan
+ *  take it for the o-series and gpt-5 models. Anthropic's extended thinking needs its thinking blocks sent back with every tool result and Google's
+ *  needs thought signatures, which Folio does not keep, so those providers offer no effort setting. */
+export const EFFORTS = ['low', 'medium', 'high'];
+export const supportsEffort = (provider, model) => (provider === 'openai' || provider === 'openai-plan') && /^(o\d|gpt-5)/i.test(String(model || ''));
 export const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: '', google: '', openrouter: '', xai: '', local: '', 'openai-plan': '' };
 
 export class ProviderError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
@@ -116,7 +121,7 @@ function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
   };
 }
 
-function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
+function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort }) {
   const host = baseUrl ? checkEndpoint(baseUrl) : PROVIDERS.openai.host;
   const toWire = (system, messages) => {
     const out = [{ role: 'system', content: system }];
@@ -132,7 +137,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
       // OpenAI's own API wants max_completion_tokens, which also counts a reasoning model's hidden thinking: four times the
       // answer's cap leaves room for it. Compatible services (OpenRouter, xAI, local servers) take max_tokens.
       const cap = !maxTokens ? {} : host === PROVIDERS.openai.host ? { max_completion_tokens: maxTokens * 4 } : { max_tokens: maxTokens };
-      const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
+      const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, ...(effort && host === PROVIDERS.openai.host && supportsEffort('openai', model) ? { reasoning_effort: effort } : {}), messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
       const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key);
       let text = ''; const calls = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
@@ -158,7 +163,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
  * the system prompt as `instructions`, no max_output_tokens, function tools inside one namespace. A stream counts as an answer
  * only after response.completed; failed, incomplete and cut streams are errors (an incomplete answer is never kept).
  */
-function responses({ key, fetchImpl, baseUrl, model }) {
+function responses({ key, fetchImpl, baseUrl, model, effort }) {
   const host = baseUrl || PROVIDERS['openai-plan'].host;
   const toWire = (messages) => {
     const out = [];
@@ -179,7 +184,7 @@ function responses({ key, fetchImpl, baseUrl, model }) {
   };
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      const body = { model, store: false, stream: true, instructions: system, input: toWire(messages),
+      const body = { model, store: false, stream: true, instructions: system, input: toWire(messages), ...(effort && supportsEffort('openai-plan', model) ? { reasoning: { effort } } : {}),
         ...(tools?.length ? { tools: [{ type: 'namespace', name: PLAN_NAMESPACE, description: 'Tools for reading and changing the notes in the open folder', tools: tools.map((t) => ({ type: 'function', name: t.name, description: t.description, parameters: schemaOf(t) })) }] } : {}) };
       const res = await post(fetchImpl, `${host}/responses`, { authorization: `Bearer ${key}` }, body, signal, key);
       let text = '', completed = false; const stop = 'end'; let usage = {}; const calls = new Map(); // by output index
@@ -231,12 +236,12 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
 }
 
 /** @param {{provider:string,key:string,model:string,baseUrl?:string,fetchImpl?:typeof fetch,maxTokens?:number}} o — `maxTokens` caps the answer */
-export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch, maxTokens }) {
+export function createProvider({ provider, key, model, baseUrl, fetchImpl = globalThis.fetch, maxTokens, effort }) {
   if (!PROVIDERS[provider]) throw new ProviderError('Unknown provider.');
   if (!model) throw new ProviderError('Choose a model in Settings → AI.');
   if (!key && !(provider === 'openai' && baseUrl)) throw new ProviderError('Add an API key in Settings → AI.');
   const wire = PROVIDERS[provider].wire || provider;
-  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(maxTokens ? { maxTokens } : {}) };
+  const o = { key, model, baseUrl: wire === 'openai' && provider !== 'openai' ? baseUrl || PROVIDERS[provider].host : baseUrl, fetchImpl, ...(maxTokens ? { maxTokens } : {}), ...(EFFORTS.includes(effort) ? { effort } : {}) };
   return wire === 'anthropic' ? anthropic(o) : wire === 'google' ? google(o) : wire === 'responses' ? responses(o) : openai(o);
 }
 
