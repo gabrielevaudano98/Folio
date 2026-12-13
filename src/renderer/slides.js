@@ -2,6 +2,7 @@
 import { t as tr, tl } from './i18n.js';
 import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideChunk, syncedCopy, parseDeck, renderSlide, joinDeck, setDirective, setNotes, setGlobal, splitSlides, parseFrontmatter, LAYOUTS, THEMES, TEMPLATES, relocateSlide, placeFlowBlock } from './slides-core.js';
 import { createEditor } from './editor.js';
+import { ribbonTabs } from './ribbon-tabs.js';
 import { mic as sharedMic } from './shared-mic.js';
 import { perDoc } from './history.js';
 import slidesCss from './slides.css';
@@ -433,6 +434,14 @@ export function mountSlides(host, ctx) {
   host.querySelector('[data-sl="arrange"]').addEventListener('click', (e) => arrangeMenu(e.currentTarget));
   /* text on the canvas (P3) */
   let textEdit = null, editing = -1;
+  ribbonTabs(host.querySelector('.sf-toolbar:not(.sl-fmtbar)'), { key: 'slides', label: tr('ribbon.tabs'), tabs: ['home', 'insert', 'design', 'animations', 'review', 'view'], assign: {
+    home: ['[data-sl="add"]', '[data-sl="box"]', '[data-sl-layout]', '[data-sl="arrange"]'],
+    insert: ['[data-sl="box"]', '[data-sl="insert"]'],
+    design: ['[data-sl-title]', '[data-sl-theme]', '[data-sl-size]', '[data-sl-paginate]', '[data-sl-design]', '[data-sl-ideas]'],
+    animations: ['[data-sl-anim]'],
+    review: ['[data-sl="review"]'],
+    view: ['.sl-views', '[data-sl-format]', '[data-sl-layers]', '[data-sl-grid]', '[data-sl-rulers]'],
+  } });
   const fmt = host.querySelector('.sl-fmtbar');
   const isText = (o) => o && (o.kind === 'box' || o.kind === 'shape' || o.kind === 'smartart');
   function syncFmt() {

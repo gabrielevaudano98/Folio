@@ -106,7 +106,7 @@ export function mountBoardOrDiagram(mountBoard) {
         visualEls.forEach((el) => { el.hidden = true; }); diagramHost.hidden = false; active = diagram;
       } else {
         if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); host.append(diagramHost); visualEls = [...host.children].filter((el) => !before.has(el)); }
-        visualEls.forEach((el) => { el.hidden = false; }); diagramHost.hidden = true; active = visual;
+        visualEls.forEach((el) => { el.hidden = el.dataset?.folded === '1'; }); /* a folded ribbon stays folded */ diagramHost.hidden = true; active = visual;
       }
       return active;
     };

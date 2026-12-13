@@ -2,6 +2,7 @@
 // (board-doc.js) and the line-preserving writer saves only what changed: moving a shape touches its view line, renaming
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
+import { ribbonTabs } from './ribbon-tabs.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, nearestAlong, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
@@ -481,6 +482,12 @@ export function mountBoard(host, ctx) {
   // hand-drawn look: a per-viewer choice (localStorage), never written to the file; exports follow it
   const SKETCH_KEY = 'folio.board.sketch';
   let sketchOn = (() => { try { return localStorage.getItem(SKETCH_KEY) === 'on'; } catch { return false; } })();
+  ribbonTabs(host.querySelector('.sf-toolbar'), { key: 'board', label: tr('ribbon.tabs'), tabs: ['home', 'insert', 'draw', 'view'], assign: {
+    home: ['[data-b="layout"]', '[data-b="arrange"]'],
+    insert: ['[data-b="autoshape"]', '[data-b="image"]'],
+    draw: ['[data-b="pen"]', '[data-b="highlighter"]', '[data-b="eraser"]'],
+    view: ['[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
+  } });
   function drawSketch() { svg.classList.toggle('b-sketch', sketchOn); host.querySelector('[data-b="sketch"]').setAttribute('aria-pressed', String(sketchOn)); }
   drawSketch();
   const RANKING_KEY = 'folio.board.ranking', rankingEl = host.querySelector('.bd-ranking');

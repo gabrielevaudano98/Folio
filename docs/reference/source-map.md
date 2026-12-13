@@ -189,6 +189,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 
 | File | Kind | Responsibility |
 |---|---|---|
+| `ribbon-tabs.js` | surface | Tabs for the Slides and Board toolbars (Home, Insert, Design…): one tab of controls at a time, keyboard tablist, fold button. |
 | `slides-core.js` | core | slides-md engine (Marp superset): split, directives, layouts, render a slide to HTML. |
 | `slides-objects.js` | core | Placed objects (`::: box #id x= y= …`): parse, serialise, geometry. |
 | `slides-motion.js` | core | Transitions and animations as slides-md lines. |
