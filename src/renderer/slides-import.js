@@ -228,7 +228,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
   for (const f of Object.keys(zip.files).filter((n) => /^ppt\/charts\/chart[^/]*\.xml$/.test(n))) {
     const x = await zip.file(f).async('string');
     const y = x.replace(/<c:multiLvlStrRef>([\s\S]*?)<\/c:multiLvlStrRef>/g, (all, body) => {
-      const cache = body.match(/<c:ptCount val="\d+"\/>/)?.[0], pts = body.match(/<c:lvl>([\s\S]*?)<\/c:lvl>/)?.[1];
+      const cache = body.match(/<c:ptCount val="\d+"\/>/)?.[0], levels = body.match(/<c:lvl>[\s\S]*?<\/c:lvl>/g) || [], pts = levels.length === 1 ? levels[0].slice(7, -8) : undefined; // only a one-level reference is flattened
       return cache && pts !== undefined ? `<c:strRef>${body.match(/<c:f>[\s\S]*?<\/c:f>/)?.[0] || ''}<c:strCache>${cache}${pts}</c:strCache></c:strRef>` : all;
     });
     if (y !== x) zip.file(f, y);

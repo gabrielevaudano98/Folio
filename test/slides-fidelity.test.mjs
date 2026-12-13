@@ -79,4 +79,4 @@ for (const r of rows) assert.equal(r.lostImport, '-', `${r.deck}: words lost on 
 const by = Object.fromEntries(rows.map((r) => [r.deck, r]));
 assert.equal(by.Flow.tables, 1); assert.equal(by.Charts.charts, 2); assert(by.Motion.transitions >= 2 && by.Motion.animations >= 2);
 assert(Number(by.Flow.notes.split('/')[1]) > 0 && by.Flow.notes.split('/')[0] === by.Flow.notes.split('/')[1], 'speaker notes are in the package');
-console.log('  ✓ text, slides, notes, tables, charts, transitions and animations survive the export; words and slides survive the round trip');
+console.log('  ✓ every word and slide survive the export and the round trip; the Flow notes and table, the Charts native charts and the Motion transitions and animations are in the package');

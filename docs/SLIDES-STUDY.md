@@ -6,7 +6,7 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 
 | Area | PowerPoint feature | Folio Slides |
 |---|---|---|
-| Insert | Text boxes, shapes, lines and connectors that follow, icons, pictures, tables, charts (11 types incl. combo), equations, code, video, audio, screen recording, screenshots, 3D models, SmartArt (process, cycle, hierarchy, matrix, pyramid, list) | Has |
+| Insert | Text boxes, shapes, lines and connectors that follow, icons, pictures, tables, charts (8 types incl. combo), equations, code, video, audio, screen recording, screenshots, 3D models, SmartArt (process, cycle, hierarchy, matrix, pyramid, list) | Has |
 | Insert | WordArt | Has (outline, glow, shadow, gradient; exported natively) |
 | Insert | Photo album, action buttons, header/footer picker, date and slide number fields | Partial (footer and slide numbers through front matter; no photo album, no action buttons) |
 | Insert | Hyperlinks, Zoom (slide, section, summary) | Has |
@@ -23,7 +23,7 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 | Shape tools | Ink, ink to shape, ink-to-text | Missing |
 | Tables | Styles, merge cells, resize | Partial (Markdown tables in a box: no merged cells, no per-cell fill) |
 | Show | From start/current, custom shows, loop, kiosk, rehearse timings, narration, presenter view, pen, laser, magnifier, hide slide | Has |
-| Show | Live captions, audience Q&A and polls | Has (captions: #96; Q&A: local network) |
+| Show | Live captions, audience Q&A and polls | Partial (captions: #96; Q&A: local network; polls missing) |
 | Review | Spelling, accessibility checker, alt text, comments | Has |
 | Review | Compare decks | Partial (version history diff; no slide-by-slide compare against another file) |
 | View | Outline, sorter, notes page, guides, grid, ruler, zoom, greyscale | Has |
