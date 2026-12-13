@@ -441,7 +441,7 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
     await run('set_rules', { path: O, rules: [{ tag: 'x', style: { width: 2 } }, { tag: 'y', style: { fill: '#eee' } }] });
     assert.ok(files.get(O).includes('#x {width: 2} // note'), 'an unchanged numeric rule keeps its comment');
     await run('set_rules', { path: O, rules: [{ tag: 'y', style: { fill: '#eee' } }, { tag: 'x', style: { width: 2 } }] });
-    assert.ok(files.get(O).indexOf('#y {fill') < files.get(O).indexOf('#x {width: 2} // note'), 'the order of the list is the order in the file (later wins)');
+    assert.match(files.get(O), /#y \{fill: #eee\}\n#x \{width: 2\} \/\/ note/, 'the order of the list is the order in the file (later wins)');
     await assert.rejects(run('set_rules', { path: O, rules: [{ tag: 'x', style: { fill: 'a-->b' } }] }), /may not hold/);
     files.set('lk.board.md', '# L\n\n```board\na: rect "A"\n```\n<!-- board-view\na @0,0 locked\n-->\n');
     await assert.rejects(run('create_board', { path: 'lk.board.md', template: 'flowchart', replace: true }), /locked shape/);
@@ -449,6 +449,15 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
     files.set('ll.board.md', '# L\n\n```board\na: rect "A" @0,0 {layer: d}\n```\n<!-- board-view\nlayer d locked\n-->\n');
     await assert.rejects(run('set_layer', { path: 'll.board.md', name: 'd', remove: true }), /locked/);
     await run('set_layer', { path: 'll.board.md', name: 'd', remove: true, force: true });
+  }
+  { const O = 'order.board.md';
+    files.set('lf.board.md', '# L\n\n```board\na: rect "A"\n```\n<!-- board-view\nlayer d locked\n-->\n');
+    await assert.rejects(run('set_layer', { path: 'lf.board.md', name: 'd', ids: ['a'] }), /locked/);
+    files.set('dr.board.md', '# D\n\n```board\n```\n<!-- board-view\npen p @0,0 "M0,0 l4,2" locked\n-->\n');
+    await assert.rejects(run('create_board', { path: 'dr.board.md', template: 'flowchart', replace: true }), /locked/);
+    await run('set_rules', { path: O, rules: [{ tag: 'x', style: { bold: true } }, { tag: 'y', style: { bold: false, fill: 'red' } }] });
+    assert.ok(files.get(O).includes('#y {bold: false; fill: red}'), 'an explicit false is written');
+    await assert.rejects(run('set_rules', { path: O, rules: [{ tag: 'x', when: undefined, style: { fill: 'red' } }, { when: { key: 'k', op: '=', value: 'a\\b' }, style: { fill: 'red' } }] }), /backslashes/);
   }
   ok('set_rules, create_board and set_layer review fixes');
   ok('set_rules writes one line per rule, removing one restores the bytes, bad input is refused');

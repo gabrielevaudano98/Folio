@@ -14,10 +14,10 @@ function cleanRule(r, i, fail) {
   if (!r || typeof r !== 'object') fail(`rule ${i + 1}: give {tag, style} or {when: {key, op, value}, style}`);
   const style = {};
   for (const [k, v] of Object.entries(r.style || {})) {
-    if (v === null || v === undefined || v === false || v === '') continue;
+    if (v === null || v === undefined || v === '') continue;
     if (!/^[A-Za-z][\w-]*$/.test(k)) fail(`rule ${i + 1}: "${k}" is not a style key`);
     if (!['string', 'number', 'boolean'].includes(typeof v) || /[;{}\r\n]|\/\/|--!?>/.test(String(v))) fail(`rule ${i + 1}: the value of ${k} may not hold ; { } // or a line break`);
-    style[k] = v;
+    style[k] = v === false ? 'false' : v; // an explicit false is a value (it overrides an earlier rule), not an absent key
   }
   if (!Object.keys(style).length) fail(`rule ${i + 1}: a rule needs at least one style key`);
   if (r.when) {
@@ -25,7 +25,7 @@ function cleanRule(r, i, fail) {
     if (!w || typeof w.key !== 'string' || !/^[A-Za-z_][\w-]*$/.test(w.key)) fail(`rule ${i + 1}: when.key is a data key (letters, digits, - and _) or connections`);
     if (!WHEN_OPS.includes(w.op)) fail(`rule ${i + 1}: when.op is one of ${WHEN_OPS.join(' ')}`);
     const val = String(w.value ?? '');
-    if (!val || /["{}\r\n]|--!?>/.test(val)) fail(`rule ${i + 1}: when.value is text without quotes, braces or line breaks`);
+    if (!val || /["{}\\\r\n]|--!?>/.test(val)) fail(`rule ${i + 1}: when.value is text without quotes, braces, backslashes or line breaks`);
     return { match: 'when', when: { key: w.key, op: w.op, value: val }, style };
   }
   const tag = String(r.tag ?? '').replace(/^#/, '');

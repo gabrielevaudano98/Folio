@@ -18,7 +18,7 @@ import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutlin
 import { pageSlice, pageLabel, splitPages, PAGE_HEAD } from '../renderer/board-pages.js';
 import { boardConsistency } from './board-consistency.js';
 import { BOARD_TEMPLATES, boardTemplateNames } from '../renderer/board-templates.js';
-import { layerOf, layerNames, isLocked } from '../renderer/board-layers.js';
+import { layerOf, layerNames, isLocked, layerState } from '../renderer/board-layers.js';
 import { structureOf } from '../renderer/board-sequence.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
@@ -434,6 +434,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'get_board_reference': return REFERENCE;
     case 'set_layer': return single(boardWrite)(notes, a, wrote, 'Set a layer in', (m) => {
       const ops = [];
+      if (a.ids?.length && !a.force && layerState(m, a.name)?.locked) throw new Error(`layer ${a.name} is locked; unlock it first, or pass force: true to change its shapes`);
       if (a.ids?.length && a.remove) throw new Error('Give ids to put shapes on the layer, or remove: true to delete it, not both');
       for (const id of a.ids || []) ops.push({ op: 'set_data', id, data: { layer: a.name } });
       ops.push({ op: 'layer', name: a.name, ...(a.hidden != null ? { hidden: a.hidden } : {}), ...(a.locked != null ? { locked: a.locked } : {}), ...(a.remove ? { remove: true } : {}) });
@@ -458,12 +459,12 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
       if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
       // replacing is a rewrite of the whole file: nothing locked may be lost, in any page, unless force
-      if (exists && !a.force) for (const pg of splitPages(old)) { const om = boardModel(parseBoardDoc(pg.text)); const lockedShape = om.nodes.find((n) => isLocked(om, n)), lockedLayer = Object.entries(om.layers || {}).find(([, l]) => l.locked); if (lockedShape || lockedLayer) throw new Error(`${a.path} has ${lockedShape ? `a locked shape (${lockedShape.id})` : `a locked layer (${lockedLayer[0]})`}; replace would remove it. Unlock it, or pass force: true`); }
+      if (exists && !a.force) for (const pg of splitPages(old)) { const om = boardModel(parseBoardDoc(pg.text)); const lockedShape = om.nodes.find((n) => isLocked(om, n)), lockedLayer = Object.entries(om.layers || {}).find(([, l]) => l.locked), lockedDrawing = (om.drawings || []).find((d) => d.locked); if (lockedShape || lockedLayer || lockedDrawing) throw new Error(`${a.path} has ${lockedShape ? `a locked shape (${lockedShape.id})` : lockedLayer ? `a locked layer (${lockedLayer[0]})` : `a locked drawing (${lockedDrawing.id})`}; replace would remove it. Unlock it, or pass force: true`); }
       const fm = `---\nboard: { version: 1, direction: ${t.direction} }\n---\n\n# ${oneLine(a.title) || t.title}\n\n\`\`\`board\n\`\`\`\n`;
       const doc = parseBoardDoc(fm), res = applyOps(boardModel(doc), JSON.parse(JSON.stringify(t.ops)));
       const out = writeBoardDoc(doc, res.model);
       const afterDoc = parseBoardDoc(out), issues = boardIssues(afterDoc, boardModel(afterDoc));
-      const message = await wrote(await notes.write(a.path, out, exists ? undefined : { overwrite: false }), exists ? 'Replaced' : 'Created');
+      const message = await wrote(await notes.write(a.path, out, exists ? { expect: old } : { overwrite: false }), exists ? 'Replaced' : 'Created'); // expect: refuses the write when the board changed since it was checked
       return { message, template: a.template, revision: remember(out), created: res.created, issues, next: 'apply_board_ops changes it; render_board shows it' };
     }
     case 'list_shape_kinds': {
@@ -492,7 +493,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const embedded = viewFilter == null && !redact ? (slice.i ? text.replace(/^## Page:.*\r?\n?/, '') : text) : undefined; // a later page is embedded as a board of its own, without its heading
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
-      if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
+      if (name === 'get_board_issues') { const issues = boardIssues(slice.i && !doc.title ? { ...doc, title: parseBoardDoc(slice.pages[0].text).title } : doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
       if (name === 'export_board') {
         if (a.format === 'structurizr') { const r = boardToStructurizr(model, { title: redact ? model.title : doc.title, views: a.view != null || redact ? {} : doc.settings.views || {} }); return { format: a.format, text: r.text, warnings: r.warnings }; }
         const writer = { outline: boardToOutline, csv: boardToCsv, sql: boardToSql, mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, bpmn: boardToBpmn, excalidraw: boardToExcalidraw }[a.format];

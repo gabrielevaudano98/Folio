@@ -33,5 +33,5 @@ export const BOARD_PROMPTS = [
   { name: 'translate_labels', title: 'Translate labels', needs: 'apply_board_ops',
     description: 'Translate the labels of a board.',
     args: { path, language: z.string().max(60).describe('Target language') },
-    text: (a) => (`Translate the labels of ${a.path} into ${a.language}. Call get_board (concise), then one apply_board_ops batch of update ops (shapes) and update_connector ops (connectors, by id or from and to) that change only "label" (ids and kinds stay). Leave names of products, code and ids as they are.`) },
+    text: (a) => (`Translate the labels of ${a.path} into ${a.language}. Call get_board (concise), then one apply_board_ops batch of update ops (shapes) and update_connector ops (connectors: by id, or from and to with index when several connectors share the ends, so each gets its own translation) that change only "label" (ids and kinds stay). Leave names of products, code and ids as they are.`) },
 ];
