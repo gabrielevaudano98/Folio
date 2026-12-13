@@ -14,6 +14,7 @@ import { createPatch, diffWords } from 'diff';
 import { sections, findSection, findBlock, readSection, replaceSection, insertAfter, addComment, suggestEdit } from './page-tools.js';
 import { SLIDE_TOOLS, runSlideTool } from './mcp-slides.js';
 import { BOARD_TOOLS, BOARD_SHEET_TOOLS, isBoardSheetTool, runBoardSheetTool } from './mcp-board-sheet.js';
+import { registerBoardPrompts } from './mcp-prompts.js';
 import { createHash } from 'node:crypto';
 import pkg from '../../package.json' with { type: 'json' };
 
@@ -181,6 +182,7 @@ export function buildServer(backend, { clientLabel, profile } = {}) {
       }
     });
   }
+  if (caps.write && profile !== 'read-only') registerBoardPrompts(server); // a prompt only asks; what it asks for goes through the tools above, which respect the write setting and the locks
   return server;
 }
 

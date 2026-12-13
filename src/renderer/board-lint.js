@@ -4,6 +4,7 @@ import { CONTAINERS, LABEL_BELOW, autoLayout, containerMap, labelBox } from './b
 import { charWidth, wrapText, effectiveStyle, cleanStyle, THEMES } from './board-render.js';
 import { contrast, over } from './contrast.js';
 import { quote, attrsText } from './board-doc.js';
+import { architectureIssues } from './board-arch.js';
 
 const box = (n) => ({ x: n.x, y: n.y, w: n.w, h: n.h });
 const inter = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
@@ -51,6 +52,7 @@ export function boardIssues(doc, model, opts = {}) {
   if (!doc.title) add('missing-title', 'info', 'The board has no title: add a # heading above the block (or title: in the board settings)');
   const unlabeled = model.edges.filter((e) => !e.label);
   if (unlabeled.length && model.edges.length) add('unlabeled-connector', 'info', `${unlabeled.length} connector${unlabeled.length === 1 ? ' has' : 's have'} no label: ${unlabeled.slice(0, 8).map((e) => `${e.from} ${e.op} ${e.to}`).join(', ')}${unlabeled.length > 8 ? ', …' : ''}`, [...new Set(unlabeled.flatMap((e) => [e.from, e.to]))]);
+  for (const i of architectureIssues(doc.settings, model)) add(i.code, i.severity, i.message, i.ids); // rules in the front matter (board-arch.js)
   // advisory: whatever a board holds, the contrast lint never stops the other checks, folio check or an edit
   try { for (const i of contrastIssues(model)) add(...i); } catch { /* left out */ }
   if (opts.layout !== false) {

@@ -25,7 +25,7 @@ import { SHAPES, IMAGE_SRC_RE, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from 
 import { parseSeqLine, seqText, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 export const FORMAT_VERSION = 1;
-export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status', 'views'];
+export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status', 'views', 'architecture'];
 /** review status of a shape (its data `status`) or of the board (front matter `board: { status: … }`) */
 export const STATUSES = ['Draft', 'In review', 'Approved', 'Blocked'];
 export const NOTE_KINDS = ['note', 'open', 'question', 'task', 'decision', 'done'];
@@ -305,8 +305,8 @@ function parseFrontMatter(lines) {
       for (let j = i + 1; j < end && /^\s+\S/.test(lines[j].t); j++) {
         const mm = lines[j].t.match(/^(\s+)([\w-]+)\s*:\s*(.*)$/); if (!mm) continue;
         // views: one `name: filter` line each, indented under it (named views over the same code)
-        if (mm[2] === 'views' && !mm[3].trim()) {
-          const views = Object.create(null); settings.views = views; // a view may be called __proto__ or constructor
+        if ((mm[2] === 'views' || mm[2] === 'architecture') && !mm[3].trim()) { // architecture: one `name: forbid a -> b` rule each (board-arch.js), read the same way
+          const views = Object.create(null); settings[mm[2]] = views; // a view may be called __proto__ or constructor
           // blank lines inside the map are skipped; the first line indented no deeper ends it
           const deeper = (k) => lines[k].t.match(/^(\s*)/)[1].length > mm[1].length;
           for (;;) {
@@ -705,7 +705,7 @@ function writeNotesAndStatus(out, doc, model) {
 function writeCore(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
-  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides) || J(model.layers || {}) !== J(doc.layers || {}))) {
+  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides) || J(model.layers || {}) !== J(doc.layers || {}) || J((model.rules || []).map(ruleKey)) !== J(doc.rules.map(ruleKey)))) {
     // a code line has no place for waypoints, drawings, guides or a collapsed container: the layout moves to a view section, as "Separate layout" does
     return writeCore(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
   }
@@ -827,6 +827,7 @@ function writeCore(doc, model) {
   let view = null;
   if (mode === 'split') {
     view = [];
+    const pool = (model.rules || []).map(ruleKey); // rule lines are matched to the model's rules by content, once each
     for (const it of doc.viewItems) {
       if (it.ref?.node) {
         const o = doc.nodes.get(it.ref.node), n = mnodes.get(it.ref.node);
@@ -848,7 +849,11 @@ function writeCore(doc, model) {
         view.push({ lines: [J(drawingFields(d)) === J(drawingFields(o)) ? L[it.start] : { t: drawingLine(d), e: L[it.start].e || eol }], drawing: d.id });
       } else if (it.type === 'layout') view.push({ lines: [L[it.start]], layout: true });
       else if (it.type === 'guides') view.push({ lines: [L[it.start]], guides: true });
-      else if (it.type === 'layer') {
+      else if (it.type === 'rule') {
+        // a rule line stays while the model still has that rule; a rule the model dropped goes (set_rules)
+        const k = ruleKey(it.st), i = pool.indexOf(k);
+        if (i >= 0) { pool.splice(i, 1); view.push({ lines: [L[it.start]], rule: true }); }
+      } else if (it.type === 'layer') {
         // a layer line stays while its layer is as it was; changed, the first line for it is rewritten (a trailing // note kept) and repeats go
         const name = it.st.name, want = model.layers?.[name];
         if (J(want ?? null) === J(doc.layers[name] ?? null)) view.push({ lines: [L[it.start]], layer: name });
@@ -894,6 +899,14 @@ function writeCore(doc, model) {
       const at = view.findIndex((x) => x.layout);
       if (at >= 0) { if (line) view[at] = { lines: [{ ...line, e: view[at].lines[0].e || eol }], layout: true }; else view.splice(at, 1); }
       else if (line) view.splice(firstSlot(view, false), 0, { lines: [line], layout: true });
+    }
+    // rules new to the view: after the last rule line, else before the layers
+    if (J((model.rules || []).map(ruleKey)) !== J(doc.rules.map(ruleKey))) {
+      const have = [...doc.rules.map(ruleKey)];
+      for (const r of model.rules || []) {
+        const k = ruleKey(r), i = have.indexOf(k); if (i >= 0) { have.splice(i, 1); continue; }
+        view.splice(findLast(view, (x) => x.rule) + 1 || findLast(view, (x) => x.layer) + 1 || firstSlot(view), 0, { lines: [T(ruleLine(r))], rule: true });
+      }
     }
     // layers new to the view: after the last layer line, else after the layout and guides
     for (const [name, l] of Object.entries(model.layers || {})) {
@@ -1000,6 +1013,8 @@ export function normGuides(g) {
   return out.x.length || out.y.length ? out : null;
 }
 const readGuides = (t) => { const g = { x: [], y: [] }; let a = null; for (const w of t.trim().split(/\s+/)) { if (w === 'x' || w === 'y') a = w; else g[a].push(Number(w)); } return normGuides(g) || g; };
+const ruleKey = (r) => J({ m: r.match, w: r.when || null, s: Object.entries(r.style || {}).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== false).sort() });
+const ruleLine = (r) => (r.when ? `when ${r.when.key} ${r.when.op} ${/^[^\s{}"]+$/.test(String(r.when.value)) ? r.when.value : quote(r.when.value)} ${attrsText(r.style)}` : `${r.match} ${attrsText(r.style)}`);
 const layerLine = (name, l) => `layer ${name}${l.hidden ? ' hidden' : ''}${l.locked ? ' locked' : ''}`;
 const guidesLine = (g) => `guides${g.x.length ? ' x ' + g.x.join(' ') : ''}${g.y.length ? ' y ' + g.y.join(' ') : ''}`;
 /** where an HTML comment closes in a line (`-->` or `--!>`), searched from a position; -1 when it does not close there */

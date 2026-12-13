@@ -16,6 +16,9 @@ import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from '../renderer/board-data.js';
 import { pageSlice, pageLabel, splitPages, PAGE_HEAD } from '../renderer/board-pages.js';
 import { boardConsistency } from './board-consistency.js';
+import { architectureRules } from '../renderer/board-arch.js';
+import { BOARD_TEMPLATES, boardTemplateNames } from '../renderer/board-templates.js';
+import { layerOf, layerNames } from '../renderer/board-layers.js';
 import { structureOf } from '../renderer/board-sequence.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
@@ -83,7 +86,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
     kinds: loop alt opt par break critical (branches: alt else, par and, critical option). Each key given replaces that part; fragments:[] clears. In the code these are lines between the messages: autonumber, loop "label" … else "label" … end, activate id, deactivate id
 add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
 align_shapes, distribute_shapes, tidy_board, layout_board: the same as the ops.  check_board_consistency: links in and out, and shapes' src paths, against the folder.  get_frames: frames and what is in them.  set_frames {frames:[{id,label?,ids}]}: puts shapes into frames, making the frames that are missing.
-create_flow: steps, lanes and transitions in, a laid-out board out.  describe_board: outline.  get_board: detail concise|full.
+create_flow: steps, lanes and transitions in, a laid-out board out.  create_board {path, template}: a starter board (flowchart, c4-context, org-chart, mind-map, sequence).  set_layer {name, hidden?, locked?, ids?, remove?}: a layer's state and its shapes.  set_rules {rules} / get_board_rules: the style rules of the view ({tag, style} or {when:{key,op,value}, style}), layers and the architecture rules of the front matter.  describe_board: outline.  get_board: detail concise|full.
 find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, BPMN 2.0 XML, Excalidraw, CSV/TSV, SQL DDL, outline/mind map, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, bpmn, excalidraw, structurizr, csv, sql, outline, svg; or one named view). redact masks parts of the export, for sharing a diagram without its content: "labels" (shape labels and bodies become "kind n", connector labels "[redacted]", the title goes), "data" (data keys and tags), "notes"; ids are kept, and an svg then carries no board source.
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
 
@@ -124,8 +127,8 @@ export const BOARD_TOOLS = [
     description: 'A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.',
     input: { path: bpath } },
   { name: 'find_shapes', title: 'Find shapes', write: false, annotations: ro,
-    description: 'Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth).',
-    input: { path: bpath, text: z.string().optional(), kind: z.string().optional(), tag: z.string().optional(), data: z.union([z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))]).optional(), in: z.string().optional() } },
+    description: 'Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth). With scope "folder" (path left out) it searches every .board.md note of the workspace, every page, and each hit carries its path; at most 200 boards are read, results come in pages (limit up to 200, default 50, offset) with the total.',
+    input: { path: bpath.optional(), scope: z.enum(['board', 'folder']).optional(), limit: z.number().int().min(1).max(200).optional(), offset: z.number().int().min(0).max(100000).optional(), text: z.string().optional(), kind: z.string().optional(), tag: z.string().optional(), data: z.union([z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))]).optional(), in: z.string().optional() } },
   { name: 'list_shape_kinds', title: 'List shape kinds', write: false, annotations: ro,
     description: 'The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name.',
     input: { query: z.string().optional() } },
@@ -144,6 +147,18 @@ export const BOARD_TOOLS = [
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
     input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
+  { name: 'create_board', title: 'Create board from template', write: true, annotations: rw,
+    description: `Create a board from a starter template, ready to edit with apply_board_ops: ${boardTemplateNames().join(', ')}. Shapes are placed by auto layout. Refuses an existing board unless replace is true.`,
+    input: { path: bpath, template: z.string().max(40), title: oneLineTitle, replace: z.boolean().optional() } },
+  { name: 'set_layer', title: 'Set board layer', write: true, annotations: rw,
+    description: 'Set a layer of the board: hidden (not drawn or exported), locked (its shapes do not move, resize or go unless force). Both false clears the layer. ids puts those shapes on the layer (their data layer); remove: true deletes the layer and takes its shapes off it.',
+    input: { path: bpath, page, name: z.string().regex(/^[A-Za-z0-9_-]+$/).max(60), hidden: z.boolean().optional(), locked: z.boolean().optional(), ids: z.array(sid).max(1000).optional(), remove: z.boolean().optional(), base_revision: baseRev, force } },
+  { name: 'set_rules', title: 'Set style rules', write: true, annotations: rw,
+    description: 'Replace the style rules of the board view (the whole list; [] clears): {tag: "critical", style: {fill: "#fdd"}} colours every shape or connector with that tag, {when: {key: "status", op: "=", value: "blocked"}, style: {...}} those whose data matches (key may be connections; op = != > >= < <=). Later rules win. Nothing in the code lines changes, and removing a rule restores the look.',
+    input: { path: bpath, page, rules: z.array(z.object({ tag: z.string().max(60).optional(), when: z.object({ key: z.string().max(60), op: z.enum(['=', '!=', '>', '>=', '<', '<=']), value: z.union([z.string(), z.number()]) }).optional(), style: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])) })).max(50), base_revision: baseRev } },
+  { name: 'get_board_rules', title: 'Get board rules', write: false, annotations: ro,
+    description: 'The house rules of a board for AI output: its style rules, its layers (hidden, locked, shapes on each), the architecture rules of the front matter (board → architecture: name: forbid A -> B or require A -> B, checked by get_board_issues) and the review status.',
+    input: { path: bpath, page } },
   { name: 'import_diagram', title: 'Import diagram', write: true, annotations: rw,
     description: 'Import a diagram into a board: Mermaid (a flowchart, or a class, ER, state or sequence diagram), D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), BPMN 2.0 XML (.bpmn; its diagram bounds give the places), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), CSV/TSV (format "csv": one row per shape; an id column is the identity, so a re-import updates rows and never duplicates them; a parent column draws a tree; other columns are data), SQL DDL (CREATE TABLE and foreign keys become ER tables and connectors), an outline (format "outline": an indented Markdown list or a Mermaid mindmap; each item a shape, an arrow from its parent, laid out as a mind map), or an SVG exported by Folio (which carries its board); format is detected when left out, except CSV and TSV, which need format "csv". Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
     input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'bpmn', 'excalidraw', 'csv', 'sql', 'outline', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
@@ -379,6 +394,28 @@ function flowOps(a) {
 }
 const sizeOf = (shape) => defaultSize(shape).map((v, i) => v || (i ? 60 : 120));
 
+const MAX_BOARDS = 200, MAX_BYTES = 20 * 1024 * 1024;
+/** find_shapes over every board of the folder: bounded in boards and bytes, paginated, every hit with its path (and page) */
+async function folderFind(notes, a) {
+  const listed = notes.notePaths ? await notes.notePaths() : { paths: await notes.allFiles(), capped: false };
+  const files = listed.paths.filter((p) => /\.board\.md$/i.test(p)).sort();
+  const limit = a.limit || 50, offset = a.offset || 0, hits = [];
+  let scanned = 0, bytes = 0, stoppedBy = listed.capped ? 'folder listing' : null;
+  for (const path of files) {
+    if (scanned >= MAX_BOARDS) { stoppedBy = `${MAX_BOARDS} boards`; break; }
+    let text; try { text = await notes.read(path); } catch { continue; }
+    bytes += text.length; if (bytes > MAX_BYTES) { stoppedBy = '20 MB of boards'; break; }
+    scanned++;
+    const pages = splitPages(text);
+    for (const pg of pages) {
+      let model; try { model = boardModel(parseBoardDoc(pg.text)); } catch { continue; }
+      for (const n of findShapes(model, a)) hits.push({ path, ...(pages.length > 1 ? { page: pageLabel(pg) } : {}), id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data });
+    }
+  }
+  const total = hits.length;
+  return { scope: 'folder', boards: scanned, total, offset, limit, shapes: hits.slice(offset, offset + limit), ...(offset + limit < total ? { next_offset: offset + limit } : {}), ...(stoppedBy ? { partial: true, note: `Search stopped at ${stoppedBy}; boards after that were not read. Narrow the filters.` } : {}) };
+}
+
 export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) {
   switch (name) {
     case 'add_note': return single(boardWrite)(notes, a, wrote, 'Added a note to', () => [{ op: 'add_note', text: a.text, on: a.on || [], kind: a.kind, owner: a.owner }]);
@@ -392,12 +429,47 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       return { path: a.path, from: a.from, to: a.to || 'current', identical: x === y, count: changes.length, summary, changes };
     }
     case 'get_board_reference': return REFERENCE;
+    case 'set_layer': return single(boardWrite)(notes, a, wrote, 'Set a layer in', (m) => {
+      const ops = [];
+      if (a.ids?.length && a.remove) throw new Error('Give ids to put shapes on the layer, or remove: true to delete it, not both');
+      for (const id of a.ids || []) ops.push({ op: 'set_data', id, data: { layer: a.name } });
+      ops.push({ op: 'layer', name: a.name, ...(a.hidden != null ? { hidden: a.hidden } : {}), ...(a.locked != null ? { locked: a.locked } : {}), ...(a.remove ? { remove: true } : {}) });
+      return ops;
+    });
+    case 'set_rules': return single(boardWrite)(notes, a, wrote, 'Set the style rules in', () => [{ op: 'rules', rules: a.rules.map((r) => {
+      if (!!r.tag === !!r.when) throw new Error('A rule has either tag or when, not both and not neither');
+      return r.when ? { when: r.when, style: r.style } : { tag: r.tag, style: r.style };
+    }) }]);
+    case 'get_board_rules': {
+      const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), doc = parseBoardDoc(slice.text), model = boardModel(doc);
+      const names = layerNames(model);
+      const arch = architectureRules(slice.i ? parseBoardDoc(slice.pages[0].text).settings : doc.settings);
+      return { revision: remember(whole), rules: model.rules || [], layers: [...names].sort().map((name) => ({ name, hidden: !!model.layers?.[name]?.hidden, locked: !!model.layers?.[name]?.locked, shapes: model.nodes.filter((n) => layerOf(n) === name).map((n) => n.id) })),
+        architecture: arch.rules.map(({ name: rule, text }) => ({ name: rule, rule: text })), unreadable_architecture: arch.bad, status: model.settings?.status ?? null };
+    }
+    case 'create_board': {
+      need(a.path, /\.board\.md$/i, '.board.md notes');
+      const t = Object.hasOwn(BOARD_TEMPLATES, a.template) ? BOARD_TEMPLATES[a.template] : null;
+      if (!t) { const near = nearest(a.template, boardTemplateNames()); throw new Error(`No template "${a.template}"; templates: ${boardTemplateNames().join(', ')}${near.length ? `; did you mean ${near.join(', ')}?` : ''}`); }
+      let old = null; try { old = await notes.read(a.path); } catch { old = null; }
+      const exists = old != null;
+      if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
+      if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
+      const fm = `---\nboard: { version: 1, direction: ${t.direction} }\n---\n\n# ${oneLine(a.title) || t.title}\n\n\`\`\`board\n\`\`\`\n`;
+      const doc = parseBoardDoc(fm), res = applyOps(boardModel(doc), JSON.parse(JSON.stringify(t.ops)));
+      const out = writeBoardDoc(doc, res.model);
+      const afterDoc = parseBoardDoc(out), issues = boardIssues(afterDoc, boardModel(afterDoc));
+      const message = await wrote(await notes.write(a.path, out, exists ? undefined : { overwrite: false }), exists ? 'Replaced' : 'Created');
+      return { message, template: a.template, revision: remember(out), created: res.created, issues, next: 'apply_board_ops changes it; render_board shows it' };
+    }
     case 'list_shape_kinds': {
       const q = a.query?.toLowerCase();
       const libs = LIBRARY.map(([lib, list]) => ({ library: lib, kinds: list.filter(([k, n]) => !q || k.includes(q) || n.toLowerCase().includes(q) || lib.toLowerCase().includes(q)).map(([kind, label]) => ({ kind, label, ...(CONTAINERS.includes(kind) ? { container: true } : {}) })) })).filter((l) => l.kinds.length);
       return { libraries: libs, connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
     }
     case 'get_board': case 'describe_board': case 'find_shapes': case 'get_board_issues': case 'render_board': case 'export_board': {
+      if (name === 'find_shapes' && a.scope === 'folder') return folderFind(notes, a);
+      if (!a.path) throw new Error('Give the path of a .board.md note' + (name === 'find_shapes' ? ', or scope "folder" to search every board' : ''));
       const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), text = slice.text;
       const doc = parseBoardDoc(text), revision = remember(whole); let model = boardModel(doc);
       // a named view (front matter board → views): the shapes it shows, with their containers and connectors

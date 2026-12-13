@@ -89,5 +89,20 @@ ok('locked pages are kept per workspace folder and refuse MCP writes to the page
   assert.throws(() => profileFilter('constructor'), /Unknown MCP profile/);
   assert.deepEqual(Object.keys(PROFILES), ['full', 'read-only', 'diagram-author']);
   ok('profiles narrow the tool list, never widen it, and an unknown name is refused');
+  for (const t of ['set_layer', 'set_rules', 'create_board']) assert(author.includes(t) && !readOnly.includes(t) && all.includes(t), `${t} is a board write tool: in full and diagram-author, not read-only`);
+  assert(readOnly.includes('get_board_rules') && author.includes('get_board_rules'), 'get_board_rules reads only');
+  const prompts = async (profile, caps = { app: true, write: true }) => {
+    const server = buildServer({ capabilities: () => caps, call: async () => 'x' }, { profile });
+    const [a, b] = InMemoryTransport.createLinkedPair(); const client = new Client({ name: 't', version: '0' });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const names = (await client.listPrompts().catch(() => ({ prompts: [] }))).prompts.map((p) => p.name); // no prompts: the server does not even offer the capability
+    const got = names.includes('diagram_this_repository') ? await client.getPrompt({ name: 'diagram_this_repository', arguments: { path: 'Arch.board.md' } }) : null;
+    await client.close(); return { names, text: got?.messages[0].content.text };
+  };
+  const pr = await prompts(undefined);
+  assert(pr.names.includes('diagram_this_repository') && pr.names.includes('review_architecture') && /Arch\.board\.md/.test(pr.text) && /merge|same ids/.test(pr.text), 'board prompts, with "Diagram this repository" merging by id');
+  assert.equal((await prompts(undefined, { app: true, write: false })).names.length, 0, 'no prompts when the AI may not write');
+  assert.equal((await prompts('read-only')).names.length, 0);
+  ok('board prompts are offered with write access and name the board tools');
 }
 console.log(`\n${n} mcp gating checks passed`);
