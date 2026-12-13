@@ -71,6 +71,12 @@ const r = await runApp(w, [
   log(`({mode:document.querySelector('[data-sel=mode]').value,effort:!!document.querySelector('[data-sel=effort]')})`),
   step("document.querySelector('#chat-new').click()", 800),
   log(`${sels}`),
+  step("document.querySelector('#chat-plus').click()", 200),
+  log("document.querySelector('#chat-plus-web').textContent"),
+  step("document.querySelector('#chat-plus-web').click()", 600),
+  log("folio.chat.state().then((s) => s.config.web)"),
+  step("document.querySelector('#chat-plus').click()", 200),
+  log("document.querySelector('#chat-plus-web').getAttribute('aria-checked') + ' ' + document.querySelector('#chat-plus-web').textContent"),
   errors,
 ], {}, 150000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
@@ -81,6 +87,6 @@ assert.deepEqual(seen[0], { model: 'gpt-5', effort: undefined }, 'the chosen mod
 assert.equal(j[2].card, true, 'manual mode asks before creating a note'); assert.deepEqual(j[2].remember, ['once', 'deny'], 'a manual approval cannot be remembered for the chat'); assert.equal(j[3], 'gone'); assert.equal(j[4], 'there', 'approving runs it');
 assert.deepEqual(j[5], { mode: 'manual', effort: false }, 'the choice stays with the conversation');
 assert.deepEqual(j[6].map((x) => x[0]), ['provider', 'model', 'mode']); assert.equal(j[6][2][2], 'auto', 'a new chat starts from the defaults');
-assert.deepEqual(j[7], [], 'no errors in the window');
-ok('selectors in the chat: only usable providers, effort where it applies, manual mode asks, the choice stays per conversation');
+assert.match(j[7], /Internet: off/, 'the internet is off until the person turns it on'); assert.equal(j[8], true, 'the menu item turns it on'); assert.match(j[9], /^true Internet: on/); assert.deepEqual(j[10], [], 'no errors in the window');
+ok('selectors in the chat: only usable providers, effort where it applies, manual mode asks, the choice stays per conversation, the internet switch');
 console.log(`\n${n} chat models checks passed`);

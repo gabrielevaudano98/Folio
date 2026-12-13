@@ -10,6 +10,7 @@ import { createAgent } from './agent.js';
 import { kindOf, preview as artifactLines } from './artifact.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
+import { createWeb, makeImage, saveNew } from './web.js';
 import { buildSystem } from './prompt.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage, askMentionSource, mentionSource } from './context.js';
 import { createTurnLog } from './turns.js';
@@ -21,8 +22,8 @@ import { chatReady } from '../../renderer/chat-route.js';
 
 export const CLIENT = 'Folio chat';
 
-export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null, recording = () => false }) {
-  settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', ...(settings.chat || {}) };
+export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, webFetcher, web: webTest, local, onConfig = null, recording = () => false }) {
+  settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', web: false, ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
   settings.chat.prices = { ...(settings.chat.prices || {}) }; // price per million tokens, entered by the person, keyed "provider/model"
   const keys = createKeyStore({ file: keyFile, safeStorage });
@@ -35,7 +36,9 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const send = (convId, ev) => { try { getWin()?.webContents.send('chat:event', { convId, ...ev }); } catch { /* window gone */ } };
 
   const all = [...TOOLS, ...CHAT_TOOLS];
-  const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))) }));
+  const webOn = () => !!settings.chat.web; // the internet is off until the person turns it on
+  const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))), network: !!t.network }));
+  const offered = () => (webOn() ? wire : wire.filter((t) => !t.network)); // tools for the internet are not even offered while it is off
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map(), plans = new Set(); // plans: the ids whose answer is a list of steps
@@ -65,25 +68,39 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return backend.call('append_to_note', { path: MEMORY_NOTE, content: (have.endsWith('\n') ? '' : '\n') + line + '\n' }, { client: CLIENT });
   }
 
+  /** the internet for the chat (#433): the person switched it on and approved this step; files are created inside the folder only, never replacing one */
+  const webSvc = webTest || createWeb({ fetcher: webFetcher || ((u, o) => globalThis.fetch(u, o)) });
+  const newFile = (rel) => notes.resolve(rel, { notRoot: true });
+  const webTools = {
+    search: (q) => webSvc.search(q), page: (u) => webSvc.fetchPage(u),
+    download: (url, rel) => webSvc.download(url, newFile(rel)),
+    image: async (prompt, rel) => {
+      if (!/\.png$/i.test(String(rel))) throw new Error('Save the image as a .png file.');
+      const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch });
+      await saveNew(abs, bytes); return { bytes: bytes.length };
+    },
+  };
+
   async function runTool(name, args, callId, opts = {}) {
     if (run?.root !== settings.workspace) throw new Error('The folder changed while the chat was working, so this step was not run.');
     if (opts.create && name === 'write_note') name = 'create_note'; // judged as a new note: never replaces one that appeared meanwhile
     const chatTool = CHAT_TOOLS.find((t) => t.name === name);
     const def = chatTool || TOOLS.find((t) => t.name === name);
-    if (def?.write && run.turn) await run.turn.capture(await touched(name, args)); // the text a note had before this turn changed it, for Undo this turn
+    if (def?.write && !def.network && run.turn) await run.turn.capture(await touched(name, args)); // the text a note had before this turn changed it, for Undo this turn
     if (!chatTool) return backend.call(name, args, { client: CLIENT });
     if (!settings.workspace) throw new Error('No folder is open in Folio.');
-    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
+    if (chatTool.network && !webOn()) throw new Error('The internet is off. The person can turn it on from the + menu of the chat.');
+    if (chatTool.write && !settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     assertUnlocked(chatTool, args, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace });
-    if (name !== 'remember') guardAsset(args.path);
-    return runChatTool(name, args, { mkdir, trash, remember, onTrashed: (rel, token) => send(cur?.id, { type: 'trashed', id: callId, path: rel, token }) });
+    if (name !== 'remember' && chatTool.write) guardAsset(args.path);
+    return runChatTool(name, args, { mkdir, trash, remember, web: webTools, onTrashed: (rel, token) => send(cur?.id, { type: 'trashed', id: callId, path: rel, token }) });
   }
 
   const agent = createAgent({
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev), save: (c) => store.save(c),
-    allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: () => run?.key || modelKey(),
+    allowWrite: () => !!settings.allowWrite, web: webOn, offered, exists, isDir, usageKey: () => run?.key || modelKey(),
   });
 
   async function providerNow(key, p = settings.chat.provider, { maxTokens, model: pick, effort } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
@@ -141,6 +158,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.provider !== undefined) c.provider = patch.provider;
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) c.openaiBase = base;
+    if (patch.web !== undefined) c.web = !!patch.web;
     if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });

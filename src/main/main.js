@@ -369,7 +369,7 @@ h('workspace:close', async () => { await setWorkspace(null); return true; });
 h('workspace:reveal', (rel) => shell.showItemInFolder(rel ? notes.resolve(rel) : notes.root()));
 h('fs:tree', () => notes.tree());
 /* a bookmark's title and description, only when the person asks; an in-memory session, so no cookie of any other page is sent */
-let bookmarkSession = null;
+let bookmarkSession = null, chatWebSession = null;
 h('bookmark:fetch', (url) => fetchBookmark(url, { fetcher: (u, o) => (bookmarkSession ||= session.fromPartition('folio-bookmarks', { cache: false })).fetch(u, o) }));
 /* page icons for the sidebar (front matter `icon:`): only the first 2 KB of each page is read, a few pages at a time */
 /* the open comments of the workspace (command Open comments): every unresolved thread of the given pages */
@@ -972,6 +972,7 @@ createPlantuml({ installer: features.installer, h });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
   onConfig: () => notifyAssistant(), recording: () => features.active(),
+  webFetcher: (u, o) => (chatWebSession ||= session.fromPartition('folio-chat-web', { cache: false })).fetch(u, o), // the chat's internet: its own session, no cookies of the app
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'), planFile: () => path.join(app.getPath('userData'), 'ai-plan.json'),
   openExternal: (url) => { if (/^https:\/\/auth\.openai\.com\//.test(url)) shell.openExternal(url); }, // the sign-in page of OpenAI, nothing else
