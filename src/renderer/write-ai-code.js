@@ -12,10 +12,15 @@ const HEADING = /^ {0,3}#{1,6}(\s|$)/; // an ATX heading line is a block of its 
 const FENCE = /^[ \t]*(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/m;
 const OTHER_BLOCK = /^(ATXHeading|SetextHeading|FencedCode|CodeBlock|Table|HTMLBlock|CommentBlock|HorizontalRule)/;
 /** the Markdown paragraph that holds the cursor (a list item's or a quote's own paragraph, not its neighbours), or null */
+/** is there any code block inside the range (an indented one too), not only at its two ends */
+function codeWithin(state, from, to) {
+  let hit = false; (ensureSyntaxTree(state, Math.min(state.doc.length, to + 1), 50) || syntaxTree(state)).iterate({ from, to, enter: (n) => { if (n.name === 'FencedCode' || n.name === 'CodeBlock') { hit = true; return false; } } });
+  return hit;
+}
 function paragraphAt(state, head, line) {
   const tree = ensureSyntaxTree(state, Math.min(state.doc.length, line.to + 1), 50) || syntaxTree(state);
   for (const [pos, side] of [[head, 1], [head, -1], [line.to, -1]]) {
-    for (let n = tree.resolveInner(pos, side); n; n = n.parent) { if (n.name === 'Paragraph') return n; if (OTHER_BLOCK.test(n.name)) break; }
+    for (let n = tree.resolveInner(pos, side); n; n = n.parent) { if (n.name === 'Paragraph' || /^(ATX|Setext)Heading/.test(n.name)) return n; if (OTHER_BLOCK.test(n.name)) break; }
   }
   return null;
 }
@@ -59,7 +64,7 @@ export function codeWriter(view) {
         if (to > from && d.lineAt(to).from === to) to -= 1; // a selection that ends at the start of the next line stops at the end of the one before: the answer and its panel belong there
         if (to <= from) return null;
         text = d.sliceString(from, to); at = to;
-        if (FENCE.test(text) || inCode(view.state, from) || inCode(view.state, to)) return null; // code is not text to rewrite
+        if (FENCE.test(text) || inCode(view.state, from) || inCode(view.state, to) || codeWithin(view.state, from, to)) return null; // code is not text to rewrite
       }
       else {
         const line = d.lineAt(r.head);

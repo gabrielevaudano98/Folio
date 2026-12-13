@@ -55,6 +55,7 @@ const two = '```\na\n```\nx\n```\nb\n```';
 assert.equal(cleanResult(two, 'Hi'), two, 'separate code blocks are not one wrapper');
 assert.equal(cleanResult('````md\nText\n```\ncode\n```\nmore\n````', 'Hi'), 'Text\n```\ncode\n```\nmore', 'a wrapper around text that holds its own shorter fences is still taken off');
 assert.equal(cleanResult('```\nOne.\n```', 'Hi'), 'One.', 'a single wrapper is still taken off');
+assert.equal(cleanResult('```markdown\nText\n```js\ncode\n```\nmore\n```', 'Hi'), 'Text\n```js\ncode\n```\nmore', 'a wrapper around a balanced nested code block is still taken off');
 assert.equal(cleanResult('~~~\na\n~~~\nx\n~~~\nb\n~~~', 'Hi'), '~~~\na\n~~~\nx\n~~~\nb\n~~~');
 assert.deepEqual(resultOf(normalizeRequest({ ...base, text: ' Hello. ' }), 'Hi.'), { before: ' Hello. ', after: ' Hi. ', write: ' Hi. ' }, 'the spaces around a selection stay');
 const c = resultOf(normalizeRequest({ action: 'continue', text: 'Start.' }), 'More.');
@@ -161,18 +162,18 @@ const req = (o = {}) => ({ id: 1, path: 'Plan.md', workspace: '/ws', request: { 
   const sse = (events) => ({ ok: true, body: (async function* () { for (const e of events) yield new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`); })() });
   const run = (provider, events) => createProvider({ provider, key: 'k', model: 'm', fetchImpl: async () => sse(events) }).stream({ system: 's', messages: [{ role: 'user', text: 'x' }], tools: [], onText() {} });
   const oa = { choices: [{ delta: { content: 'Hi' } }] }, oaEnd = { choices: [{ delta: {}, finish_reason: 'stop' }] };
-  assert.equal((await run('openai', [oa])).complete, false); assert.equal((await run('openai', [oa, oaEnd])).complete, true);
+  assert.equal((await run('openai', [oa, { choices: [{ delta: {}, finish_reason: 'content_filter' }] }])).complete, false, 'a content filter cut is not complete'); assert.equal((await run('openai', [oa])).complete, false); assert.equal((await run('openai', [oa, oaEnd])).complete, true);
   const an = { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'Hi' } };
-  assert.equal((await run('anthropic', [an])).complete, false); assert.equal((await run('anthropic', [an, { type: 'message_delta', delta: { stop_reason: 'end_turn' } }, { type: 'message_stop' }])).complete, true);
+  assert.equal((await run('anthropic', [an, { type: 'message_delta', delta: { stop_reason: 'end_turn' } }])).complete, false, 'cut between message_delta and message_stop'); assert.equal((await run('anthropic', [an])).complete, false); assert.equal((await run('anthropic', [an, { type: 'message_delta', delta: { stop_reason: 'end_turn' } }, { type: 'message_stop' }])).complete, true);
   const gg = { candidates: [{ content: { parts: [{ text: 'Hi' }] } }] };
-  assert.equal((await run('google', [gg])).complete, false); assert.equal((await run('google', [gg, { candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] }])).complete, true);
+  assert.equal((await run('google', [gg])).complete, false); assert.equal((await run('google', [gg, { candidates: [{ content: { parts: [] }, finishReason: 'STOP' }] }])).complete, true); assert.equal((await run('google', [gg, { candidates: [{ content: { parts: [] }, finishReason: 'SAFETY' }] }])).complete, false, 'a safety stop is not complete');
   console.log('  ok an answer that ended without the provider closing it is cut, so it cannot be accepted');
 }
 // one provider, model and address for the whole start of a request
 {
   const handlers = {}, events = []; const settings = { workspace: '/ws', allowWrite: true, lockedPages: {}, chat: { provider: 'openai-compatible-local' } };
-  const seen = { info: null, ready: null, provider: null }; let flip;
-  const w = createWriter({
+  const seen = { info: null, ready: null, provider: null };
+  createWriter({
     h: (ch, fn) => { handlers[ch] = fn; }, send: (e) => events.push(e), settings, notes: { resolve: (p) => p, relOf: (p) => p }, recording: () => false,
     ready: async (pin) => { seen.ready = pin; await wait(5); return true; },
     ai: { pin: () => ({ ...settings.chat }), info: async (pin) => { seen.info = pin; await wait(5); settings.chat.provider = 'remote-key'; return { local: pin.provider === 'openai-compatible-local' }; }, provider: async (o, pin) => { seen.provider = pin; return { stream: async () => ({ complete: true }) }; } },

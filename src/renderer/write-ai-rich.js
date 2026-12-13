@@ -120,8 +120,10 @@ export function richWriter(editor) {
       if (st.mode === 'span') { // the answer joins the paragraph the selection started in and the one it ended in
         try {
           const frag = Fragment.fromJSON(state.schema, nodes);
-          const slice = new Slice(frag, frag.firstChild.isTextblock ? 1 : 0, frag.lastChild.isTextblock ? 1 : 0);
-          const tr = state.tr.replace(st.from, st.to, slice); if (!tr.docChanged) return false;
+          const $f = state.doc.resolve(st.from), $t = state.doc.resolve(st.to); // an edge is open only where it joins a block of the same type as the paragraph the selection started or ended in
+          const slice = new Slice(frag, frag.firstChild.type === $f.parent.type ? 1 : 0, frag.lastChild.type === $t.parent.type ? 1 : 0);
+          let tr; try { tr = state.tr.replace(st.from, st.to, slice); } catch { tr = state.tr.replaceRange(st.from, st.to, slice); } // a list or a heading in the answer fits where it can
+          if (!tr.docChanged) return false;
           editor.view.dispatch(tr.scrollIntoView()); return true;
         } catch { return false; }
       }

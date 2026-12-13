@@ -1,5 +1,6 @@
 // Folio — chat providers. One interface over Anthropic, OpenAI (and compatible endpoints) and Google.
-//   provider.stream({ system, messages, tools, signal, onText }) -> { text, toolCalls: [{id,name,args}], stop, usage }
+//   provider.stream({ system, messages, tools, signal, onText }) -> { text, toolCalls: [{id,name,args}], stop, usage, complete }
+//   (complete: the provider's closing event arrived, a normal finish; false when the stream ended or was cut without it. AI Writer takes an incomplete answer as cut.)
 // Messages are neutral: { role:'user', text } | { role:'assistant', text, toolCalls } | { role:'tool', results:[{id,name,text,isError}] }.
 // Pure Node (global fetch): tested against a fake server in test/chat-providers.test.mjs. The key is only ever put in a header
 // of a request to the provider's own host and never appears in an error message.
@@ -104,7 +105,7 @@ function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
           if (ev.delta?.type === 'text_delta') { text += ev.delta.text; onText?.(ev.delta.text); }
           else if (ev.delta?.type === 'input_json_delta') { const b = blocks.get(ev.index); if (b) b.json += ev.delta.partial_json; }
         } else if (ev.type === 'message_stop') complete = true;
-        else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) { complete = true; stop = ev.delta.stop_reason === 'tool_use' ? 'tools' : ev.delta.stop_reason === 'max_tokens' ? 'length' : 'end'; } if (ev.usage?.output_tokens != null) usage.output = ev.usage.output_tokens; }
+        else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) { stop = ev.delta.stop_reason === 'tool_use' ? 'tools' : ev.delta.stop_reason === 'max_tokens' ? 'length' : 'end'; } if (ev.usage?.output_tokens != null) usage.output = ev.usage.output_tokens; }
         else if (ev.type === 'error') throw new ProviderError(ev.error?.message || 'The provider stopped the answer.');
       }
       return { text, toolCalls: [...blocks.values()].map((b) => ({ id: b.id, name: b.name, args: parseArgs(b.json) })), stop, usage, complete };
@@ -141,7 +142,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
           if (tc.id) c.id = tc.id; if (tc.function?.name) c.name += tc.function.name; if (tc.function?.arguments) c.json += tc.function.arguments;
           calls.set(tc.index ?? 0, c);
         }
-        if (ch.finish_reason) { complete = true; stop = ch.finish_reason === 'tool_calls' ? 'tools' : ch.finish_reason === 'length' ? 'length' : 'end'; }
+        if (ch.finish_reason) { complete = ch.finish_reason !== 'content_filter'; stop = ch.finish_reason === 'tool_calls' ? 'tools' : ch.finish_reason === 'length' ? 'length' : 'end'; }
       }
       const toolCalls = [...calls.values()].map((c, i) => ({ id: c.id || `call_${i}`, name: c.name, args: parseArgs(c.json) }));
       return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage, complete };
@@ -219,7 +220,7 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
           if (p.text) { text += p.text; onText?.(p.text); }
           if (p.functionCall) toolCalls.push({ id: `g${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}_${toolCalls.length}`, name: p.functionCall.name, args: p.functionCall.args || {} });
         }
-        if (c.finishReason) complete = true;
+        if (c.finishReason === 'STOP' || c.finishReason === 'MAX_TOKENS') complete = true; // a safety or recitation stop cut the text
         if (c.finishReason === 'MAX_TOKENS') stop = 'length';
       }
       return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage, complete };

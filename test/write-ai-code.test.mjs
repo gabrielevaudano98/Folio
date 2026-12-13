@@ -14,7 +14,6 @@ function setup(text, sel) {
   };
   return { view, w: codeWriter(view) };
 }
-const at = (text, needle, len = 0) => { const i = text.indexOf(needle); assert.ok(i >= 0, needle); return { anchor: i + (len ? 0 : 0), head: i + len }; };
 const cap = (text, sel, action = 'rewrite') => setup(text, sel).w.capture(action);
 const cursor = (text, needle) => ({ anchor: text.indexOf(needle) + 1 });
 
@@ -46,7 +45,7 @@ const cursor = (text, needle) => ({ anchor: text.indexOf(needle) + 1 });
   const big = 'a' + '\n'.repeat(LIMITS.text + 4000) + 'b';
   const t0 = Date.now(); const c = cap(big, { anchor: 0, head: big.length }); const ms = Date.now() - t0;
   assert.deepEqual(c, { tooLong: true }); assert.ok(ms < 200, `refused in ${ms} ms`);
-  const blanks = 'x' + '\n'.repeat(11000) + 'y'; const t1 = Date.now(); cap(blanks, { anchor: 0, head: blanks.length }); assert.ok(Date.now() - t1 < 200, 'many blank lines under the limit are matched on one line at a time');
+  const blanks = 'x' + '\n'.repeat(11000) + 'y'; const t1 = Date.now(); const cb = cap(blanks, { anchor: 0, head: blanks.length }); assert.ok(Date.now() - t1 < 200, 'many blank lines under the limit are matched on one line at a time'); assert.ok(cb && !cb.tooLong, 'a blank-heavy selection under the limit is accepted');
   console.log('  ok an oversized or blank-heavy selection does not stall');
 }
 { // a selection that ends at the start of the next line stops at the end of the line before it
@@ -55,10 +54,19 @@ const cursor = (text, needle) => ({ anchor: text.indexOf(needle) + 1 });
   const c = w.capture('rewrite'); assert.equal(c.text, 'First line.\nSecond line.');
   assert.equal(c.after.startsWith('\nThird'), true, 'the text after starts at the line end, not after the next line start');
   w.mount({}); assert.ok(w.apply('Done.')); assert.equal(view.state.doc.toString(), 'Done.\nThird line.\n', 'the line break after the selection stays');
-  const c2 = setup(doc, { anchor: 0, head: doc.indexOf('Third') }).w; c2.capture('continue'); c2.mount({}); const v2 = c2; assert.ok(v2.apply('More.', { insert: true }));
+  const s2 = setup(doc, { anchor: 0, head: doc.indexOf('Third') }); s2.w.capture('continue'); s2.w.mount({}); assert.ok(s2.w.apply('More.', { insert: true }));
+  assert.equal(s2.view.state.doc.toString(), 'First line.\nSecond line.\n\nMore.\nThird line.\n', 'a continuation goes after the second line, not into the third');
   assert.equal(cap('\n\n', { anchor: 0, head: 1 }), null, 'a selection of only a line break is nothing to work on');
   const st = setup(doc, { anchor: 0, head: doc.indexOf('Third') }); st.w.capture('rewrite'); st.w.mount({ nodeType: 1 });
   assert.equal(st.view.state.field(aiWriterField).lineEnd, doc.indexOf('\nThird'), 'the panel sits under the second line');
   console.log('  ok a selection ending at the start of a line is anchored on the line before');
+}
+{ // a selection that spans prose and an indented code block is refused; a Setext heading is a block of its own
+  const d1 = 'Prose before.\n\n    indented code\n\nProse after.\n';
+  assert.equal(cap(d1, { anchor: 0, head: d1.length - 1 }), null, 'indented code between the ends');
+  const d2 = 'Title line\n==========\nBody paragraph.\n';
+  assert.equal(cap(d2, cursor(d2, 'Title')).text, 'Title line\n==========', 'the underline belongs to the heading, the body paragraph does not');
+  assert.equal(cap(d2, cursor(d2, 'Body')).text, 'Body paragraph.');
+  console.log('  ok indented code inside a selection and Setext headings');
 }
 console.log('AI Writer (code view): all passed');

@@ -411,7 +411,9 @@ async function writeNoteFile(rel, content, opts = {}) {
   opts.guard?.(); // before anything is written, history included
   ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
-  try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch {}
+  opts.guard?.(); // the history below belongs to this folder: asked again before each step, so a folder opened meanwhile never receives this note's text
+  try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) { opts.guard?.(); await keep(rel, was, { reason: 'open', force: true }); } } } catch {}
+  opts.guard?.(); // a refusal inside the try above is not lost: it is raised here
   if (opts.ai && typeof opts.expect === 'string') await keep(rel, opts.expect, { reason: 'before-ai', force: true }); // an AI edit is kept with the text it replaced, as for an assistant's edit
   // opts.guard (an AI edit, see aiWriteGuard): the policy is checked again inside writeAtomic's serialised step, right before the rename, so "Let AI edit notes" turned off, a lock or another folder opened while the write waited cannot be missed
   try { await writeAtomic(abs, content, { ...(typeof opts?.expect === 'string' ? { expect: opts.expect } : {}), ...(opts.guard ? { guard: opts.guard } : {}) }); }

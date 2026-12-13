@@ -66,8 +66,7 @@ async function writeResolved(file, data, { mode, expect, guard }) {
         throw Object.assign(new Error('CHANGED_ON_DISK: the file changed since it was read'), { code: 'CHANGED_ON_DISK' });
       }
     }
-    if (guard) { try { guard(); } catch (e) { await fs.rm(tmp, { force: true }); throw e; } } // synchronous, and nothing is awaited between it and the rename
-    await renameInto(tmp, target);
+    await renameInto(tmp, target, guard);
   });
 }
 /** the file a path really names: a link (even one whose target does not exist yet) writes through to its target */
@@ -77,10 +76,11 @@ async function realTarget(file) {
     return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
   });
 }
-/** rename with retries while another program holds the file; on failure the temporary file is removed */
-async function renameInto(tmp, target) {
+/** rename with retries while another program holds the file; on failure the temporary file is removed. `guard` (synchronous) is asked
+ *  before every attempt, the first and each retry after a wait, with nothing awaited between it and the rename. */
+async function renameInto(tmp, target, guard) {
   for (let i = 0; ; i++) {
-    try { await fs.rename(tmp, target); return; }
+    try { guard?.(); await fs.rename(tmp, target); return; }
     catch (e) {
       if (BUSY.has(e.code) && i < 6) { await sleep(25 * 2 ** i); continue; } // about 1.6 s in all
       await fs.rm(tmp, { force: true });

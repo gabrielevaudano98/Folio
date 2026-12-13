@@ -175,6 +175,7 @@ export function createWriterUI(d) {
     else if (ev.type === 'error') show(pop, ev.message, true);
     else if (ev.type === 'stopped') closePop();
   }
+  addEventListener('resize', () => { if (pop) { pop.rect = pop.adapter.rect() || pop.rect; place(pop); } }); // the window changed size: the popover is placed again inside it
   function closePop() { if (pop) { cancelAnimationFrame(pop.raf); pop.root.remove(); pop = null; } }
 
   /* ---------- the menu ---------- */

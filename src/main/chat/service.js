@@ -100,11 +100,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     }
     return createProvider({ provider: p, key, model: pinned || settings.chat.models[p], baseUrl: p === 'openai' && base ? base : undefined, fetchImpl, maxTokens });
   }
-  async function needKey(p = settings.chat.provider) {
+  async function needKey(p = settings.chat.provider, base = settings.chat.openaiBase) { // base: the custom address the request was checked with
     if (PROVIDERS[p].local) return '';
     if (PROVIDERS[p].plan) return plan.token(); // renewed when about to expire
     const key = await keys.get(p);
-    if (!key && !(p === 'openai' && settings.chat.openaiBase)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
+    if (!key && !(p === 'openai' && base)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
     return key || '';
   }
 
@@ -301,7 +301,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     h, send: (ev) => { try { getWin()?.webContents.send('ai:assist-event', ev); } catch { /* window gone */ } }, settings, notes, recording,
     // one provider, model and address is read when a request starts and used for the info, the readiness check and the provider itself, so a change made meanwhile cannot send a request somewhere the recording guard did not look at
     ready: async (pin) => { const st = await state(); return chatReady({ ...st, config: { ...st.config, provider: pin.provider, openaiBase: pin.openaiBase, models: { ...st.config.models, [pin.provider]: pin.model } } }); },
-    ai: { pin: pinNow, info: meetingAi, provider: async ({ maxTokens }, pin) => providerNow(await needKey(pin.provider), pin.provider, { maxTokens, model: pin.model, openaiBase: pin.openaiBase }) },
+    ai: { pin: pinNow, info: meetingAi, provider: async ({ maxTokens }, pin) => providerNow(await needKey(pin.provider, pin.openaiBase), pin.provider, { maxTokens, model: pin.model, openaiBase: pin.openaiBase }) },
   });
 
   return { reset() { run?.ctrl.abort(); writer.abort(); cur = null; }, state, meetingAi, meetingProvider };
