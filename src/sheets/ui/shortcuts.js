@@ -8,7 +8,7 @@ export function shortcutFor(e, mac = false) {
   const k = e.key;
   if (mod && !e.altKey && (k === ';' || (k !== ':' && e.code === 'Semicolon' && !e.shiftKey))) return 'date'; // Ctrl+;
   if (mod && !e.altKey && (k === ':' || (k !== ';' && e.code === 'Semicolon' && e.shiftKey))) return 'time'; // Ctrl+: (Ctrl+Shift+;)
-  if (e.altKey && !mod && (k === '=' || e.code === 'Equal')) return 'autosum'; // Alt+= (Alt changes the character on a Mac: the key's place is the fallback)
+  if (e.altKey && !mod && (k === '=' || (!e.shiftKey && e.code === 'Equal'))) return 'autosum'; // Alt+= (Alt changes the character on a Mac: the key's place is the fallback)
   return null;
 }
 // a contenteditable that is not Univer's own cell editor (the sheet tab being renamed) keeps its keys
