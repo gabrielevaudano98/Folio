@@ -241,7 +241,7 @@ async function boot() {
     refusal: async (action) => { const st = await folio.chat.state().catch(() => null); return writerRefusal({ action, allowWrite: !!st?.allowWrite, locked: isLocked(S.active), ready: chatReady(st) }); },
     toast, openSetup: () => openSettings('chat'), menu: (items, at) => showMenu(null, items, at || { x: Math.round(innerWidth / 2 - 100), y: 140 }),
     ask: (o) => prompt({ ...o, validate: false }),
-    applied: async () => { const t = activeTab(); if (!t) return; t.aiNext = true; flushSurface({ keepEditing: true }); await saveTab(t); t.aiNext = null; },
+    applied: async () => { const t = activeTab(); if (!t) return; t.aiNext = true; flushSurface({ keepEditing: true }); await saveTab(t); },
   });
   $('#pane-rich').addEventListener('paste', async (e) => {
     const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
@@ -805,10 +805,10 @@ function renderTabsDirty() {
 /** writes of one tab run one after another, each with the tab's text at that moment, so an older write can never land after a newer one */
 function saveTab(t) { return (t.saving = (t.saving || Promise.resolve()).then(() => saveTabNow(t))); }
 async function saveTabNow(t) {
-  if (t.text === t.saved) return true;
+  if (t.text === t.saved) { t.aiNext = null; return true; }
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
-  const text = t.text, before = t.saved, ai = t.aiNext; t.aiNext = null; // an accepted AI Writer change is saved once as an AI edit (version history), by whichever save runs first
-  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) noteAiWrite(t, before, text); if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
+  const text = t.text, before = t.saved, ai = t.aiNext; // an accepted AI Writer change is saved as an AI edit (version history), by whichever save runs first; a failed save keeps this, so a retry stays conditional on the file still holding `before`
+  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) { t.aiNext = null; noteAiWrite(t, before, text); } if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
   catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
 }
 /** an AI Writer change was saved as an AI edit: light it in the margin and offer the banner, like an assistant's edit (onAiEdit) */

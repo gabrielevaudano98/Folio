@@ -163,7 +163,7 @@ export const INSERTS = [
   { id: 'embed', label: tl('ins', 'Embed'), cat: tl('ins', 'Links and embeds'), icon: 'doc', desc: tl('ins', 'Show part of another document'), aliases: ['![[', 'transclude', 'synced block', 'include'],
     run: async (e, c) => { const t = await c.pickRef?.({ kind: 'embed' }); if (t) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: t }] }); } },
 ];
-export const CATEGORIES = ['Basic', 'Lists', 'Layout', tl('ins', 'Media and data'), 'Databases', 'Advanced', 'Callouts', tl('ins', 'Links and embeds')];
+export const CATEGORIES = ['Basic', 'Lists', 'Layout', tl('ins', 'Media and data'), 'Databases', 'Advanced', 'Callouts', tl('ins', 'Links and embeds'), 'AI'];
 
 /*
  * The / menu is the whole block menu, as in Notion: after what you can insert come the actions on this block and its
@@ -203,10 +203,10 @@ export function filterInserts(query, { recent = recentIds(), hasText = false } =
   /* on a line that already has text, a block you can turn into is offered twice, as in Notion: insert it below, or turn this line into it */
   const turnRow = (item, marks = []) => ({ item, marks, group: 'Turn into', mode: 'turn' });
   if (!q) {
-    const rec = recent.map((id) => INSERTS.find((i) => i.id === id)).filter(Boolean).map((item) => ({ item, marks: [], group: 'Recent' }));
+    const rec = recent.map((id) => INSERTS.find((i) => i.id === id)).filter((i) => i && !(i.emptyOnly && hasText)).map((item) => ({ item, marks: [], group: 'Recent' }));
     const mode = hasText ? { mode: 'insert' } : {};
     return [...rec.map((r) => (r.item.turn ? { ...r, ...mode } : r)),
-      ...CATEGORIES.flatMap((cat) => INSERTS.filter((i) => i.cat === cat).map((item) => ({ item, marks: [], group: cat, ...(item.turn ? mode : {}) }))),
+      ...CATEGORIES.flatMap((cat) => INSERTS.filter((i) => i.cat === cat && !(i.emptyOnly && hasText)).map((item) => ({ item, marks: [], group: cat, ...(item.turn ? mode : {}) }))),
       ...(hasText ? INSERTS.filter((i) => TURNABLE.has(i.id)).map((i) => turnRow(i)) : []),
       ...BLOCK_ITEMS.map((item) => ({ item, marks: [], group: item.cat }))];
   }

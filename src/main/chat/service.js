@@ -16,6 +16,7 @@ import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-
 import { costBy, cleanPrice } from './usage.js';
 import { assertUnlocked, lockedTarget } from '../locks.js';
 import { createWriter } from './writer.js';
+import { chatReady } from '../../renderer/chat-route.js';
 
 export const CLIENT = 'Folio chat';
 
@@ -295,7 +296,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   /** AI Writer (writer.js): one completion with no tools, on the provider and model chosen for chat mode (a key, the ChatGPT plan, a local model or a custom address) */
   const writer = createWriter({
-    h, send: (ev) => { try { getWin()?.webContents.send('ai:assist-event', ev); } catch { /* window gone */ } }, settings, notes, recording,
+    h, send: (ev) => { try { getWin()?.webContents.send('ai:assist-event', ev); } catch { /* window gone */ } }, settings, notes, recording, ready: async () => chatReady(await state()),
     ai: { info: meetingAi, provider: async ({ maxTokens }) => { const p = settings.chat.provider; return providerNow(await needKey(p), p, { maxTokens }); } },
   });
 

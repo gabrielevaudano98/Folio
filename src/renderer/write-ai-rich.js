@@ -54,6 +54,11 @@ export function richWriter(editor) {
   const plain = (doc, a, b) => doc.textBetween(Math.max(0, a), Math.min(doc.content.size, b), '\n\n', ' ');
   const nodesOf = (text) => softBreaks(editor.markdown.parse(text)).content || [];
   const live = () => KEY.getState(editor.state);
+  /** the range as Markdown, the way capture read it: a link or a mark changed meanwhile shows here, not in the plain text */
+  const mdRange = (doc, mode, from, to) => {
+    if (mode === 'blocks') return md(doc.slice(from, to).content.toJSON());
+    return from === to ? '' : md([{ type: 'paragraph', content: doc.slice(from, to).content.toJSON() }]);
+  };
 
   return {
     /** what the action would work on at the selection or the cursor, or null (nothing to work on, or code) */
@@ -79,7 +84,7 @@ export function richWriter(editor) {
       } catch { return null; }
       if (text.length > LIMITS.text) return { tooLong: true };
       const startPos = mode === 'after' ? blockPos : from, endPos = mode === 'after' ? blockPos + doc.nodeAt(blockPos).nodeSize : to;
-      pending = { mode, from, to, blockPos, orig: plain(doc, from, to) };
+      pending = { mode, from, to, blockPos, orig: plain(doc, from, to), origMd: text };
       return { text, before: plain(doc, startPos - 1200, startPos).slice(-LIMITS.around), after: plain(doc, endPos, endPos + 1200).slice(0, LIMITS.around), insert: !!a.insert };
     },
     /** puts the panel under the text and starts tracking it */
@@ -92,14 +97,15 @@ export function richWriter(editor) {
     check() {
       const st = live(); if (!st) return false; const doc = editor.state.doc;
       if (st.to > doc.content.size || st.from > st.to) return false;
-      if (st.mode === 'after') { const n = st.blockPos == null ? null : doc.nodeAt(st.blockPos); return !!n && n.isTextblock && n.textContent === st.orig; }
-      return plain(doc, st.from, st.to) === st.orig;
+      if (st.mode === 'after') { const n = st.blockPos == null ? null : doc.nodeAt(st.blockPos); if (!n || !n.isTextblock) return false; }
+      try { return plain(doc, st.from, st.to) === st.orig && mdRange(doc, st.mode, st.from, st.to) === st.origMd; } catch { return false; }
     },
     /** writes the answer (Markdown) in place of the text, or after it: one transaction */
-    apply(write) {
+    apply(write, { insert = false } = {}) {
       const st = live(); if (!st || !this.check()) return false;
       const nodes = nodesOf(write); const { state } = editor;
       if (!nodes.length) { if (st.mode === 'after') return false; return editor.chain().focus().deleteRange({ from: st.from, to: st.to }).run(); }
+      if (insert && st.mode !== 'after') return editor.chain().focus().insertContentAt(widgetAt(state.doc, st), nodes).run(); // a continuation goes after the chosen text, which stays
       if (st.mode === 'inline' && nodes.length === 1 && nodes[0].type === 'paragraph') {
         const frag = Fragment.fromJSON(state.schema, nodes[0].content || []);
         editor.view.dispatch(state.tr.replaceWith(st.from, st.to, frag).scrollIntoView()); return true;

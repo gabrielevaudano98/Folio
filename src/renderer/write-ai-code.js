@@ -7,6 +7,9 @@ import { syntaxTree } from '@codemirror/language';
 import { actionOf, LIMITS } from './write-ai.js';
 
 const setTarget = StateEffect.define();
+const FENCE = /^\s*(`{3,}|~{3,})/m;
+/** a position inside fenced or indented code */
+const inCode = (state, pos) => { for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (n.name === 'FencedCode' || n.name === 'CodeBlock') return true; return false; };
 
 class PanelWidget extends WidgetType {
   constructor(el) { super(); this.el = el; }
@@ -39,16 +42,19 @@ export function codeWriter(view) {
     capture(actionId) {
       const a = actionOf(actionId); if (!a) return null;
       const d = doc(); const r = view.state.selection.main; let from, to, text, at, blank = false;
-      if (!r.empty) { from = r.from; to = r.to; text = d.sliceString(from, to); at = to; }
+      if (!r.empty) {
+        from = r.from; to = r.to; text = d.sliceString(from, to); at = to;
+        if (FENCE.test(text) || inCode(view.state, from) || inCode(view.state, to)) return null; // code is not text to rewrite
+      }
       else {
         const line = d.lineAt(r.head);
-        let inCode = false; syntaxTree(view.state).iterate({ from: line.from, to: line.to, enter: (n) => { if (n.name === 'FencedCode' || n.name === 'CodeBlock') inCode = true; } });
-        if (inCode) return null;
+        if (inCode(view.state, line.from)) return null;
         if (!line.text.trim()) { if (!a.empty) return null; from = to = at = line.from; text = ''; blank = true; }
         else {
           let s = line.number, e = line.number;
-          while (s > 1 && d.line(s - 1).text.trim()) s--;
-          while (e < d.lines && d.line(e + 1).text.trim()) e++;
+          const edge = (n) => !d.line(n).text.trim() || FENCE.test(d.line(n).text) || inCode(view.state, d.line(n).from);
+          while (s > 1 && !edge(s - 1)) s--;
+          while (e < d.lines && !edge(e + 1)) e++;
           from = d.line(s).from; to = d.line(e).to; text = d.sliceString(from, to); at = to;
         }
       }

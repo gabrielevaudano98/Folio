@@ -2,7 +2,7 @@
 // Accept / Try again / Discard), the Explain popover, and the request's life (one at a time, Esc aborts). It knows nothing
 // about editors or saving: an adapter (write-ai-rich.js, write-ai-code.js) finds and writes the text, and the app decides
 // what saving means (`applied`). The pure part is write-ai.js; the model call is in main/chat/writer.js.
-import { ACTIONS, TONES, LANGS, actionOf, normalizeRequest, resultOf, previewItems, changeCount, cleanResult } from './write-ai.js';
+import { ACTIONS, TONES, LANGS, actionOf, normalizeRequest, resultOf, previewItems, cleanResult } from './write-ai.js';
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 
@@ -21,7 +21,7 @@ export function createWriterUI(d) {
     if (ev.type === 'text') { cur.text += ev.text; paintStream(); }
     else if (ev.type === 'done') done(ev);
     else if (ev.type === 'error') fail(ev.message);
-    else if (ev.type === 'stopped') { /* discard already closed the panel */ }
+    else if (ev.type === 'stopped') { if (cur.state === 'working') close(); } // stopped from outside (the folder changed): the preview goes
   });
 
   /* ---------- the panel under the text ---------- */
@@ -70,12 +70,12 @@ export function createWriterUI(d) {
 
   /* ---------- starting, finishing, stopping ---------- */
   async function start(actionId, arg = {}) {
-    if (cur) { cur.ui.root.focus(); return; }
+    if (cur || pop) { (cur?.ui.root || pop.root).focus(); return; } // one request at a time
     const a = actionOf(actionId); if (!a) return;
     const adapter = d.adapter(); if (!adapter) return d.toast(tr('writer.pages-only'));
     const why = await d.refusal(actionId);
     if (why) return d.toast(tr(`writer.refuse-${why}`), why === 'setup' ? { action: [tr('writer.setup'), () => d.openSetup()] } : { kind: 'error' });
-    if (cur) return;
+    if (cur || pop) return;
     const target = adapter.capture(actionId);
     if (!target) return d.toast(tr('writer.nothing'));
     if (target.tooLong) return d.toast(tr('writer.too-long', { n: 12000 }), { kind: 'error' });
@@ -102,7 +102,7 @@ export function createWriterUI(d) {
   function done(ev) {
     const c = cur; const out = cleanResult(ev.text, c.req.text);
     if (!out) return fail(tr('writer.empty'));
-    c.result = resultOf(c.req, ev.text); c.cut = !!ev.cut && !c.insert;
+    c.result = resultOf(c.req, ev.text); c.cut = !!ev.cut;
     const n = drawPreview(c.result.before, c.result.after);
     if (c.cut) { c.ui.status.textContent = tr('writer.cut'); setState('cut'); c.ui.body.prepend(el('p', 'writer-note', tr('writer.cut'))); say(tr('writer.cut')); c.ui.retry.focus(); return; }
     if (!n) { c.ui.status.textContent = tr('writer.no-change'); setState('cut'); say(tr('writer.no-change')); c.ui.retry.focus(); return; }
@@ -157,12 +157,13 @@ export function createWriterUI(d) {
     if (ev.type === 'text') { pop.text += ev.text; pop.body.textContent = pop.text; }
     else if (ev.type === 'done') { pop.body.textContent = ev.text.trim() || tr('writer.empty'); pop.live.textContent = pop.body.textContent; }
     else if (ev.type === 'error') { pop.body.textContent = ev.message; pop.live.textContent = ev.message; }
+    else if (ev.type === 'stopped') closePop();
   }
   function closePop() { if (pop) { pop.root.remove(); pop = null; } }
 
   /* ---------- the menu ---------- */
   async function menu(at, only = null) {
-    if (cur) { cur.ui.root.focus(); return; }
+    if (cur || pop) { (cur?.ui.root || pop.root).focus(); return; }
     const adapter = d.adapter(); if (!adapter) return d.toast(tr('writer.pages-only'));
     const why = await d.refusal('explain');
     if (why === 'setup') return d.toast(tr('writer.refuse-setup'), { action: [tr('writer.setup'), () => d.openSetup()] });
@@ -191,6 +192,6 @@ export function createWriterUI(d) {
     busy: () => !!cur,
     cancel() { discarded(); closePop(); },
     /** the page changed under the preview (another tab, a reload): the preview goes, nothing is written */
-    drop() { if (cur) { if (cur.state === 'working') d.folio.writer.stop(cur.id).catch(() => {}); const c = cur; cur = null; c.adapter.unmount(); } closePop(); },
+    drop() { if (cur) { if (cur.state === 'working') d.folio.writer.stop(cur.id).catch(() => {}); const c = cur; cur = null; c.adapter.unmount(); } if (pop) d.folio.writer.stop(pop.id).catch(() => {}); closePop(); },
   };
 }
