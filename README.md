@@ -30,7 +30,7 @@
 
 ## English
 
-Folio is a desktop app for **macOS, Windows and Linux** where everything you create is a plain `.md` file on your disk, and where **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code and any MCP client** can read, search and edit your documents through a built-in **MCP server**. While Folio is open, every change the AI makes shows up live, highlighted, with **Undo** and **Review**. No lock-in, no cloud account, no proprietary format.
+Folio is a desktop app for **macOS, Windows and Linux** where everything you create is a plain `.md` file on your disk, and where **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code and any MCP client** can read, search and edit your documents through a built-in **MCP server**. While Folio is open with AI access on, every change the AI makes shows up live, highlighted, with **Undo** and **Review**. No lock-in, no cloud account, no proprietary format.
 
 ### Why Folio
 
@@ -110,7 +110,7 @@ Issues, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING
 
 ## Italiano
 
-Folio è un'app desktop per **macOS, Windows e Linux** in cui tutto ciò che crei è un normale file `.md` sul tuo disco, e in cui **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code e qualsiasi client MCP** possono leggere, cercare e modificare i tuoi documenti tramite un **server MCP** integrato. Con Folio aperto, ogni modifica dell'AI appare subito, evidenziata, con **Annulla** e **Rivedi**. Nessun lock-in, nessun account cloud, nessun formato proprietario.
+Folio è un'app desktop per **macOS, Windows e Linux** in cui tutto ciò che crei è un normale file `.md` sul tuo disco, e in cui **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code e qualsiasi client MCP** possono leggere, cercare e modificare i tuoi documenti tramite un **server MCP** integrato. Con Folio aperto e l'accesso AI attivo, ogni modifica dell'AI appare subito, evidenziata, con **Annulla** e **Rivedi**. Nessun lock-in, nessun account cloud, nessun formato proprietario.
 
 ### Perché Folio
 
