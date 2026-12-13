@@ -3,7 +3,7 @@
 // The theme is read from Folio's design tokens at start, so the grid follows tokens.css (grey, chroma 0) and dark mode.
 import { tuneFormulaCache } from '../core/formula-cache.js';
 import { enableIncrementalRecalc } from '../core/formula-incremental.js';
-import { Univer, LocaleType, mergeLocales, UniverInstanceType, ICommandService } from '@univerjs/core';
+import { Univer, LocaleType, mergeLocales, UniverInstanceType, ICommandService, IContextService } from '@univerjs/core';
 import { defaultTheme } from '@univerjs/themes';
 import { UniverRenderEnginePlugin } from '@univerjs/engine-render';
 import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula';
@@ -177,8 +177,16 @@ export function startUniver(container, { lang = 'en', dark = false, worker: useW
   if (!worker) { tuneFormulaCache(univer); if (incremental) enableIncrementalRecalc(univer); }
   const api = FUniver.newAPI(univer);
   const commands = univer.__getInjector().get(ICommandService);
+  // `disableAutoFocus` keeps the grid from taking the focus when the sheet opens, but Univer also reads it as "never start a
+  // cell edit from typing": a character typed on a selected cell was lost until a double click. The first click or key in
+  // the grid lifts it, so typing replaces the cell (and F2, Enter, Esc, Tab work as in Excel) from then on.
+  const ctx = univer.__getInjector().get(IContextService);
+  const release = () => { try { ctx.setContextValue('DISABLE_AUTO_FOCUS', false); } catch { /* disposed */ } container.removeEventListener('pointerdown', release, true); container.removeEventListener('keydown', release, true); };
+  container.addEventListener('pointerdown', release, true); container.addEventListener('keydown', release, true);
   return {
     univer, api, commands,
+    /** lift the "no typing to edit" flag now (the first Folio shortcut does it too: it stops the event before the container sees it) */
+    releaseAutoFocus: release,
     /** true when formulas are computed in the worker */
     worker: !!worker,
     /** make custom functions known to the worker; resolves once they are registered there */
@@ -190,6 +198,6 @@ export function startUniver(container, { lang = 'en', dark = false, worker: useW
     open(data) { return univer.createUnit(UniverInstanceType.UNIVER_SHEET, data); },
     close(unitId) { api.disposeUnit?.(unitId); },
     setDark(on) { api.toggleDarkMode?.(on); univer.setTheme?.(folioTheme(on)); },
-    dispose() { clearInterval(heartbeat); univer.dispose(); worker?.terminate(); port?.close(); },
+    dispose() { container.removeEventListener('pointerdown', release, true); container.removeEventListener('keydown', release, true); clearInterval(heartbeat); univer.dispose(); worker?.terminate(); port?.close(); },
   };
 }

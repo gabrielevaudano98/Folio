@@ -280,6 +280,7 @@ the window.
 | `core/formula-cache.js` | core | Univer's compiled-formula cache: raised limit, emptied when names, sheets or tables change. |
 | `core/formula-incremental.js` | core | Incremental recalculation: reuses Univer's dependency trees, rebuilds only changed formulas. |
 | `core/preview.js` | core | The first screen of a big workbook, cut out and computed first (pure formulas only). |
+| `core/region.js` | core | Excel's current region: the block of filled cells around a cell (Ctrl+T on one cell). |
 | `core/fql/parse.js` | core | FQL parser (Power Query and Power Pivot as text). |
 | `core/fql/run.js` | core | FQL compiler and runtime on Arquero column tables. |
 | `core/jquery-lite.cjs` | core | The part of jQuery pivottable needs, without a DOM. |
@@ -336,6 +337,7 @@ the window.
 | `ui/protection.js` | surface | Sheet protection. |
 | `ui/ribbon.js` | data | The ribbon's tabs, groups and controls. |
 | `ui/sheets.css` | styles | Univer's styles, then Folio's. |
+| `ui/shortcuts.js` | surface | Excel shortcuts Univer lacks: Ctrl+T table, Ctrl+; date and time, Alt+= AutoSum. |
 | `ui/surface.js` | surface | The sheet surface: ribbon, grid, side panel; load, save, first-screen preview. |
 | `ui/univer.js` | surface | Univer in the window, and the formula worker's start. |
 | `ui/value-cache.js` | surface | Computed values of big workbooks kept between sessions. |

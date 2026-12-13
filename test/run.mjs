@@ -90,6 +90,7 @@ const RAW = [
   ['test/sheets-tab-switch.test.mjs', 'ui'],
   ['test/sheets-value-cache.test.mjs'],
   ['test/sheets-tabs.test.mjs', 'ui'],
+  ['test/sheets-keys.test.mjs', 'ui'],
   ['test/insert.test.mjs', 'ui'],
   ['test/format.test.mjs', 'ui'],
   ['test/design.test.mjs', 'ui'],

@@ -5,6 +5,7 @@ import { L } from './i18n.js';
 import { NUMBER_FORMATS } from './ribbon.js';
 import { cssHex } from './univer.js';
 import { FUNCTION_GROUPS } from './functions.js';
+import { currentRegion } from '../core/region.js';
 import { readDoc, setWorkbook, serializeDoc } from '../core/sheetmd.js';
 
 const CONTENT = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
@@ -38,6 +39,21 @@ export function createCommands(env) {
     surface.startEdit(`=${name}(`);
   };
 
+  /** Ctrl+T / Format as table: the selection, or the block of data around the active cell (Excel's current region), becomes a
+   *  Univer table with its default style, a header row and filter buttons. The range is Univer's own (rows and columns), not an A1 string. */
+  async function asTable() {
+    const sheet = ws(); const r = rg();
+    if (!sheet || !r) return;
+    try {
+      let { startRow, endRow, startColumn, endColumn } = r.getRange();
+      if (startRow === endRow && startColumn === endColumn) ({ startRow, endRow, startColumn, endColumn } = currentRegion(sheet.getDataRange().getValues(), startRow, startColumn));
+      const tables = (wb()?.getTableList?.() || []).filter((t) => t.subUnitId === sheet.getSheetId());
+      if (tables.some((t) => t.range && t.range.startRow <= endRow && t.range.endRow >= startRow && t.range.startColumn <= endColumn && t.range.endColumn >= startColumn)) return ctx.toast(L('These cells are already in a table.'), { kind: 'error' });
+      const n = (wb()?.getTableList?.()?.length || 0) + 1;
+      const ok = await sheet.addTable(`Table${n}`, { startRow, endRow, startColumn, endColumn }, `t-${Date.now().toString(36)}`);
+      if (ok === false) ctx.toast(L('The table could not be created here.'), { kind: 'error' });
+    } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
+  }
   const table = {
     undo: () => wb().undo(), redo: () => wb().redo(),
     /* Home · Clipboard */
@@ -99,7 +115,7 @@ export function createCommands(env) {
       { label: 'Clear rules from selection', run: () => exec('sheet.command.clear-range-conditional-rule') },
       { label: 'Clear rules from sheet', run: () => exec('sheet.command.clear-worksheet-conditional-rule') },
     ]),
-    'x:asTable': () => { const r = rg(); const name = `Table${(ws().getTableList?.()?.length || 0) + 1}`; try { ws().addTable(name, r.getA1Notation(), `t-${Date.now().toString(36)}`); } catch (e) { ctx.toast(e.message, { kind: 'error' }); } },
+    'x:asTable': () => asTable(),
     'x:cellStyles': (b) => menu(b, CELL_STYLES.map(([label, st]) => ({ label, run: () => applyStyle(rg(), st) }))),
     /* Cells */
     'x:insertMenu': (b) => menu(b, [
