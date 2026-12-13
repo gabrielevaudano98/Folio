@@ -1,0 +1,31 @@
+// Folio — the lines on a chat artifact card (#426): pure text in, a few plain lines out.
+import assert from 'node:assert/strict';
+import { kindOf, preview } from '../src/main/chat/artifact.js';
+
+console.log('\nchat artifact cards');
+let n = 0; const ok = (m) => { n++; console.log('  ✓ ' + m); };
+
+assert.deepEqual(['a.md', 'a.slides.md', 'a.board.md', 'a.sheet.md', 'a.png', 'a.pdf', 'a.zip'].map(kindOf), ['note', 'slides', 'board', 'sheet', 'image', 'pdf', 'file']);
+ok('the kind comes from the name');
+
+const note = preview('Plan.md', '---\ntitle: x\n---\n<!-- hidden -->\n# Plan v2\n\nStart **here**, now.\n- [a link](http://x.test) one\n\n```js\ncode\n```\nlast');
+assert.equal(note.title, 'Plan v2'); assert.deepEqual(note.lines, ['Start here, now.', 'a link one', 'code', 'last']);
+ok('a page: its heading and first lines, markup and comments left out');
+
+const deck = preview('D.slides.md', '---\ntheme: x\n---\n# One\n\ntext\n\n---\n\n## Two\n\n---\n\n# Three\n');
+assert.equal(deck.count, 3); assert.deepEqual(deck.lines, ['1. One', '2. Two', '3. Three']);
+ok('a deck: its slide count and titles');
+
+const sheet = preview('T.sheet.md', '| Name | Qty |\n|------|-----|\n| Apple | 3 |\n| Pear | 5 |\n');
+assert.equal(sheet.count, 3); assert.deepEqual(sheet.lines, ['Name · Qty', 'Apple · 3', 'Pear · 5']);
+ok('a table: its first rows');
+
+const diagram = preview('B.board.md', '# B\n\n```mermaid\nflowchart LR\n  A --> B\n```\n');
+assert.deepEqual(diagram.lines, ['flowchart LR', 'A --> B']);
+ok('a diagram board: the first lines of its source');
+
+assert.deepEqual(preview('x.png', 'whatever'), { kind: 'image', title: '', lines: [], count: 0 });
+assert.equal(preview('long.md', 'x'.repeat(500)).lines[0].length, 110);
+ok('a picture has no lines, a long line is cut');
+
+console.log(`\n${n} chat artifact checks passed`);

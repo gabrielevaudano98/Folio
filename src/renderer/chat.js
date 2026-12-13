@@ -7,6 +7,11 @@ import { chatReady } from './chat-route.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
+const MADE = /^(create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|reorder|generate)_/; // a step that makes or changes a document
+const ART_KIND = { note: 'chat.art-note', slides: 'chat.art-slides', board: 'chat.art-board', sheet: 'chat.art-sheet', image: 'chat.art-image', pdf: 'chat.art-pdf', file: 'chat.art-file' };
+const ART_STATE = { created: 'chat.art-created', modified: 'chat.art-modified', moved: 'chat.art-moved', waiting: 'chat.art-waiting' };
+const TYPE_ICON = { slides: 'slides', board: 'board', sheet: 'sheet' };
+const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$/i.test(p) ? 'board' : /\.sheet\.md$/i.test(p) ? 'sheet' : /\.(md|markdown|mdx|txt)$/i.test(p) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : 'file';
 const NOTE = /\.(md|markdown|mdx|txt)$/i;
 /** a short line for a tool step: "edit note Plan.md", "move note a.md → b.md" */
 export const stepLabel = (name, a = {}) => `${name.replace(/_/g, ' ')}${a.path || a.from || a.query ? ' ' + (a.path || a.from || a.query) : ''}${a.to ? ' → ' + a.to : ''}`;
@@ -145,6 +150,25 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const keepTok = el.querySelector('[data-restore]')?.outerHTML || '';
     const skip = ev.status === 'queued' ? `<button class="chat-link" type="button" data-skip="${esc(ev.id)}">${esc(tr('chat.skip'))}</button>` : '';
     el.innerHTML = `<span class="chat-step-dot" aria-hidden="true"></span><span class="chat-step-line"><span class="sr-only">${esc(tr(STEP[ev.status] || 'chat.step-error'))}: </span>${esc(stepLabel(ev.name, ev.args))}${detail}</span>${open}${skip}${keepTok}`;
+    artifactCard(ev, el);
+  }
+  /** the card under a step that made or changed a document: icon, name, type, state and a few lines; a click opens it beside the chat */
+  async function artifactCard(ev, el) {
+    const p = ev.args?.to || ev.args?.path; const old = log.querySelector(`.chat-artifact[data-for="${CSS.escape(ev.id)}"]`);
+    if (!p || typeof p !== 'string' || !MADE.test(ev.name || '') || !['done', 'waiting'].includes(ev.status)) { old?.remove(); return; }
+    const kind = kindOf(p), name = p.split('/').pop(), state = ev.status === 'waiting' ? 'waiting' : /^create_|^clone_|^duplicate_|^import_|^generate_/.test(ev.name) ? 'created' : /^(move|rename)_/.test(ev.name) ? 'moved' : 'modified';
+    const card = old || document.createElement('div'); card.className = 'chat-artifact'; card.dataset.for = ev.id; card.dataset.kind = kind; card.dataset.state = state;
+    const label = `${tr(ART_KIND[kind])} · ${tr(ART_STATE[state])}`;
+    card.innerHTML = `<button class="chat-artifact-open" type="button" data-open="${esc(p)}" aria-label="${esc(tr('chat.art-open', { name, label }))}"><span class="chat-artifact-ic" aria-hidden="true">${icons[TYPE_ICON[kind]] || icons.doc}</span>`
+      + `<span class="chat-artifact-text"><span class="chat-artifact-name">${esc(name)}</span><span class="chat-artifact-sub">${esc(label)}</span><span class="chat-artifact-prev" aria-hidden="true"></span></span></button>`;
+    if (!old) el.after(card);
+    if (state === 'waiting' || !['note', 'slides', 'board', 'sheet'].includes(kind)) return;
+    const v = view;
+    try {
+      const r = await folio.chat.preview(p); if (v !== view || !card.isConnected) return;
+      const prev = card.querySelector('.chat-artifact-prev'); if (!prev || !r.lines?.length) return;
+      for (const l of r.lines) { const s = document.createElement('span'); s.textContent = l; prev.appendChild(s); } // text only: a preview never carries markup, a link or a picture
+    } catch { /* the card is still useful without lines */ }
   }
   function planCard(ev, el) {
     const steps = ev.args?.steps || [];

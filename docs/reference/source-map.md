@@ -71,6 +71,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/context.js` | core | What the chat knows beyond the note list: `@` mentions, relevant-note selection, the instructions and memory note names, the fenced context block. |
 | `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits; also the baseline for the per-change review (`review`, `settle`). |
 | `chat/usage.js` | core | The token and cost meter: adding usage, cost from a price the person entered. |
+| `chat/artifact.js` | core | The few plain lines on a chat artifact card (kind of file, title, first lines, counts); pure text, nothing rendered. |
 | `chat/store.js` | main | Conversations as files in `<folder>/.folio/chat/`. |
 | `chat/local/catalog.js` | core | Open models the chat can run locally (llama.cpp); an entry is offered only once its revision, size and SHA-256 are pinned. |
 | `chat/local/service.js` | main | Local models for the chat: download with consent through the shared installer, and the llama.cpp server on 127.0.0.1 (on demand, idle stop). |
