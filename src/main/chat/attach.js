@@ -70,9 +70,8 @@ export function check(raw, accepts) {
 const ID = /^[a-z0-9-]{8,40}$/;
 /** read a stored attachment without following a link, and never more than the limit of its kind */
 async function readOwn(file, kind) {
-  const l = await fs.lstat(file); if (!l.isFile()) throw new Error('not a file'); // also where O_NOFOLLOW does not exist (Windows)
   const h = await fs.open(file, fss.constants.O_RDONLY | (fss.constants.O_NOFOLLOW || 0));
-  try { const st = await h.stat(); if (!st.isFile()) throw new Error('not a file'); const cap = ATTACH.bytes[kind] ?? ATTACH.total; if (st.size > cap) throw new Error('too large'); return await h.readFile(); } finally { await h.close(); }
+  try { const st = await h.stat(); const l = await fs.lstat(file); if (!st.isFile() || !l.isFile() || l.ino !== st.ino || l.dev !== st.dev) throw new Error('not a file'); // the opened file is the one at the path, also where O_NOFOLLOW does not exist (Windows) const cap = ATTACH.bytes[kind] ?? ATTACH.total; if (st.size > cap) throw new Error('too large'); return await h.readFile(); } finally { await h.close(); }
 }
 
 export function createAttachments(chatDir) {
