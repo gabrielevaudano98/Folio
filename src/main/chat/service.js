@@ -286,7 +286,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       });
     } catch (e) { run = null; throw e; }
     if (ctrl.signal.aborted || cur !== conv || run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); } // reset() aborts and drops the conversation while the context loads
-    let refs = keep; try { refs = [...keep, ...(await media.save(conv.id, files))]; } catch (e) { run = null; throw new Error(`The files could not be saved: ${e.message}`); }
+    let refs; try { refs = [...keep, ...(await media.save(conv.id, files))]; } catch (e) { run = null; throw new Error(`The files could not be saved: ${e.message}`); }
     run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped, tokens: Math.ceil(context.length / 4) });
