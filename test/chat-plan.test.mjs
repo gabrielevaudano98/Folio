@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert/strict';
 import { PLAN, authorizeUrl, newPkce, newHostId, signIn, refresh, createPlanStore, createPlanAuth } from '../src/main/chat/openai-plan.js';
-import { createProvider, PROVIDERS, PLAN_NAMESPACE } from '../src/main/chat/providers.js';
+import { createProvider, PROVIDERS, PLAN_NAMESPACE, PLAN_MODELS, chatModelIds } from '../src/main/chat/providers.js';
+import { createChat } from '../src/main/chat/service.js';
 
 console.log('\nchat mode: ChatGPT plan');
 const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-plan-'));
@@ -193,6 +194,26 @@ const browser = (cb) => (url) => { const u = new URL(url); setTimeout(() => cb({
   assert.ok(!e.message.includes('AT-SECRET'), 'a server cannot hand the token back through an error');
   server.close();
   console.log('  ✓ Responses adapter: stateless and streamed, system as instructions, tools in one namespace, calls assembled, failures and cut streams are errors');
+}
+
+/* ---------- the model list: the real list, filtered; never empty, always with the reason (#105) ---------- */
+{
+  assert.deepEqual(chatModelIds(['text-embedding-3-small', 'gpt-5', 'whisper-1', 'o4-mini', 'gpt-4o-mini-tts', 'dall-e-3', 'gpt-5', 'omni-moderation-latest', 'gpt-image-1']), ['gpt-5', 'o4-mini']);
+  assert.deepEqual(PROVIDERS['openai-plan'].models, PLAN_MODELS); assert.ok(PLAN_MODELS.length >= 3, 'the select always has choices');
+  const store = createPlanStore({ file: () => path.join(tmp, 'plan-models.json'), safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() } });
+  await store.save({ access: 'AT', refresh: 'RT', clientId: 'c', expiresAt: Date.now() + 3_600_000 });
+  const run = async (reply) => {
+    const hs = {}; const settings = { workspace: tmp, chat: {} };
+    createChat({ h: (n, f) => { hs[n] = f; }, getWin: () => null, settings, saveSettings() {}, notes: {}, backend: {}, TOOLS: [], keyFile: () => path.join(tmp, 'k.json'), planFile: () => path.join(tmp, 'plan-models.json'), openExternal() {}, safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() }, fetchImpl: async (url) => { if (url.endsWith('/models')) return reply(); throw new Error('no network in tests'); } });
+    return hs['chat:plan-models']();
+  };
+  const ok = await run(() => json({ data: [{ id: 'gpt-5' }, { id: 'text-embedding-3-large' }, { id: 'o4-mini' }] }));
+  assert.deepEqual(ok, { models: ['gpt-5', 'o4-mini'], fallback: false, error: '' });
+  const denied = await run(() => json({ error: { message: 'Missing scopes: api.model.read' } }, 403));
+  assert.equal(denied.fallback, true); assert.deepEqual(denied.models, PLAN_MODELS); assert.match(denied.error, /HTTP 403.*Missing scopes/);
+  const empty = await run(() => json({ data: [{ id: 'whisper-1' }] })); assert.equal(empty.fallback, true); assert.match(empty.error, /no chat models/);
+  const down = await run(() => { throw new Error('offline'); }); assert.equal(down.fallback, true); assert.match(down.error, /offline/);
+  console.log('  ✓ plan models: filtered real list; a refused, empty or unreachable list gives the known ids with the real reason');
 }
 
 await fs.rm(tmp, { recursive: true, force: true });

@@ -395,8 +395,9 @@ async function renderPlan(el, { folio, st, reload }) {
       <select class="select" id="cs-provider">${Object.entries(st.providers).map(([id, v]) => `<option value="${id}" ${id === p ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
     <div class="row"><div class="row-main"><span class="row-title">${esc(tr('chatplan.account'))}</span><span class="row-sub" id="cs-plan-sub">${esc(signed ? tr('chatplan.signed-in') : st.plan?.secure ? tr('chatplan.signed-out') : tr('chat.no-keychain'))}</span></div>
       ${signed ? `<button class="btn" type="button" id="cs-plan-out">${esc(tr('chatplan.sign-out'))}</button>` : `<button class="btn btn-primary" type="button" id="cs-plan-in" ${st.plan?.secure ? '' : 'disabled'}>${esc(tr('chatplan.sign-in'))}</button>`}</div>
-    ${signed ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-model">${esc(tr('chat.model'))}</label><span class="row-sub">${esc(tr('chatplan.model-help'))}</span></div>
-      <input class="input" id="cs-model" list="cs-models" value="${esc(c.models[p])}" autocomplete="off" spellcheck="false" style="width:14rem"><datalist id="cs-models"></datalist></div>` : ''}
+    ${signed ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-model-pick">${esc(tr('chat.model'))}</label><span class="row-sub">${esc(tr('chatplan.model-help'))}</span><span class="row-sub" id="cs-model-err" role="status" aria-live="polite" data-bad="true" hidden></span></div>
+      <select class="select" id="cs-model-pick" style="width:14rem"></select>
+      <input class="input" id="cs-model" value="${esc(c.models[p])}" placeholder="${esc(tr('chatplan.model-other'))}" aria-label="${esc(tr('chatplan.model-other'))}" autocomplete="off" spellcheck="false" style="width:14rem" hidden></div>` : ''}
     <div class="row"><div class="row-main"><span class="row-sub" id="cs-status" role="status" aria-live="polite"></span></div>${signed ? `<button class="btn" type="button" id="cs-test">${esc(tr('chat.test'))}</button>` : ''}</div></div>
     <p class="group-note">${esc(tr('chatplan.terms'))}</p><p class="group-note">${esc(tr('chat.privacy'))}</p>`;
   const say = (m, bad) => { const s = el.querySelector('#cs-status'); s.textContent = m; s.dataset.bad = String(!!bad); };
@@ -409,10 +410,20 @@ async function renderPlan(el, { folio, st, reload }) {
     guard(async () => { try { await folio.chat.planSignIn(); } finally { delete b.dataset.waiting; } await reload(); }).then(() => { if (b.isConnected && !b.dataset.waiting) b.textContent = tr('chatplan.sign-in'); });
   });
   el.querySelector('#cs-plan-out')?.addEventListener('click', () => guard(async () => { await folio.chat.planSignOut(); await reload(); }));
-  el.querySelector('#cs-model')?.addEventListener('change', (e) => guard(async () => { await folio.chat.config({ model: e.target.value }); say(tr('chat.saved')); }));
+  const pick = el.querySelector('#cs-model-pick'), free = el.querySelector('#cs-model'), OTHER = '__other__';
+  const save = (v) => guard(async () => { await folio.chat.config({ model: v }); say(tr('chat.saved')); });
+  // the select always has the known ids and "Other…"; the real list replaces them when it arrives, and the saved model is always one of the options
+  const fill = (list) => {
+    if (!pick) return; const cur = free.value.trim(); const ids = [...new Set([...(cur ? [cur] : []), ...list])];
+    pick.innerHTML = `<option value="" ${cur ? '' : 'selected'} disabled>${esc(tr('chat.plan-model'))}</option>${ids.map((m) => `<option value="${esc(m)}" ${m === cur ? 'selected' : ''}>${esc(m)}</option>`).join('')}<option value="${OTHER}">${esc(tr('chatplan.model-other'))}</option>`;
+  };
+  fill(st.providers[p]?.models || []);
+  pick?.addEventListener('change', () => { if (pick.value === OTHER) { free.hidden = false; free.focus(); return; } free.hidden = true; free.value = pick.value; save(pick.value); });
+  free?.addEventListener('change', () => { if (free.value.trim()) { fill([...pick.options].map((o) => o.value).filter((v) => v && v !== OTHER)); save(free.value); } });
   el.querySelector('#cs-test')?.addEventListener('click', () => guard(async () => { say(tr('chat.testing')); await folio.chat.test(); say(tr('chat.test-ok')); }));
-  const dl0 = el.querySelector('#cs-models'); // the list belongs to this panel: a slow answer after a provider switch is dropped
-  if (signed) folio.chat.planModels().then((list) => { const dl = el.querySelector('#cs-models'); if (dl && dl === dl0 && dl.isConnected) dl.innerHTML = list.map((m) => `<option value="${esc(m)}">`).join(''); }, (e) => say(e.message, true));
+  const err = el.querySelector('#cs-model-err'); // the list belongs to this panel: a slow answer after a provider switch is dropped
+  const showErr = (m) => { if (err?.isConnected) { err.textContent = m || ''; err.hidden = !m; } };
+  if (signed) folio.chat.planModels().then((r) => { if (!pick?.isConnected) return; fill(r.models || []); showErr(r.error ? `${r.error} ${tr('chatplan.model-fallback')}` : ''); }, (e) => showErr(`${e.message} ${tr('chatplan.model-fallback')}`));
 }
 
 /* ---------- Settings → AI chat ---------- */
