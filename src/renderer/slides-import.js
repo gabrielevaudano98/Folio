@@ -190,7 +190,7 @@ export function flattenCategories(x) {
  */
 export async function importPowerPoint(buf, { name = 'Presentation', template = false, saveAsset, parse, onReport } = {}) {
   let zip = await loadPackage(buf, template ? LIMITS : DECK_LIMITS);
-  const report = scanPackage(zip, 'pptx');
+  const report = await scanPackage(zip, 'pptx');
   for (const n of Object.keys(zip.files)) if (/^ppt\/(slides|slideLayouts|slideMasters)\/_rels\/.*\.rels$/.test(n) && /<Relationship\b(?=[^>]*TargetMode="External")(?=[^>]*\/(image|video|audio|media)")[^>]*>/.test(await zip.file(n).async('string'))) { report.push('Pictures or media linked from outside the file were not imported.'); break; }
   onReport?.(report);
   const ct = (await zip.file('[Content_Types].xml')?.async('string')) || '';

@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 
 export const LIMITS = { entries: 4000, entryBytes: 64 * 1024 * 1024, totalBytes: 400 * 1024 * 1024, ratio: 200 };
 /** a full deck may carry long videos: bigger parts, same shape checks */
-export const DECK_LIMITS = { entries: 20000, entryBytes: 1024 * 1024 * 1024, totalBytes: 3 * 1024 * 1024 * 1024, ratio: 1000 };
+export const DECK_LIMITS = { entries: 20000, entryBytes: 512 * 1024 * 1024, totalBytes: 1536 * 1024 * 1024, ratio: 1000 };
 
 /** a zip read with limits; throws a plain message when the package is unsafe */
 // JSZip checks the real size of a part against its header when it is read, so a header that lies makes the read fail
@@ -28,12 +28,15 @@ export async function loadPackage(buf, limits = LIMITS) {
 }
 
 /** things a package carries that Folio never imports or runs, as lines for the report */
-export function scanPackage(zip, kind) {
+export async function scanPackage(zip, kind) {
   const names = Object.keys(zip.files), report = [];
   const has = (re) => names.filter((n) => re.test(n));
   if (kind === 'pptx') {
     if (has(/vbaProject\.bin$/i).length || has(/\.bin$/i).some((n) => /vba/i.test(n))) report.push('Macros were found and ignored. Folio never runs them.');
-    if (has(/^ppt\/embeddings\/oleObject/i).length) report.push('Embedded objects (OLE) were left out.');
+    // an embedded object is one a slide points to as an OLE object or package (a chart's own workbook is not)
+    let ole = false;
+    for (const n of has(/^ppt\/(slides|slideLayouts|slideMasters)\/_rels\/.*\.rels$/)) if (/relationships\/(oleObject|package)"/.test(await zip.file(n).async('string'))) { ole = true; break; }
+    if (ole || has(/^ppt\/embeddings\/oleObject/i).length) report.push('Embedded objects (OLE) were left out.');
     if (has(/^ppt\/(activeX|ctrlProps)\//i).length) report.push('ActiveX controls were left out.');
   } else {
     if (has(/^(Basic|Scripts)\//i).length) report.push('Macros were found and ignored. Folio never runs them.');

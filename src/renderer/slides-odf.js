@@ -14,12 +14,12 @@ export function parseXml(xml) {
   const root = { tag: '#root', a: {}, kids: [], text: '' }; const stack = [root]; let nodes = 0;
   for (const m of xml.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g)) {
     const top = stack[stack.length - 1];
+    if (++nodes > 1500000) throw new Error('This file has too many elements to import safely.');
     if (m[1] !== undefined) { top.kids.push({ tag: '#text', text: m[1] }); continue; }
     if (m[6] !== undefined) { top.kids.push({ tag: '#text', text: unxml(m[6]) }); continue; }
     if (!m[3]) continue;
     if (m[2]) { if (stack.length > 1) stack.pop(); continue; }
     const a = {}; for (const x of m[4].matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[x[1]] = unxml(x[2] ?? x[3]);
-    if (++nodes > 400000) throw new Error('This file has too many elements to import safely.');
     const node = { tag: m[3], a, kids: [] }; top.kids.push(node);
     if (!m[5]) { if (stack.length > 200) throw new Error('This file is nested too deeply to import.'); stack.push(node); }
   }
@@ -44,7 +44,7 @@ export async function importOdf(buf, { name = 'Presentation', saveAsset, onRepor
   const zip = await loadPackage(buf);
   const mime = (await zip.file('mimetype')?.async('string')) || '';
   if (!/^application\/vnd\.oasis\.opendocument\.presentation(-template)?$/.test(mime.trim())) throw new Error('This file is not an OpenDocument presentation.');
-  const report = scanPackage(zip, 'odf');
+  const report = await scanPackage(zip, 'odf');
   const stylesX = parseXml((await zip.file('styles.xml')?.async('string')) || '<x/>');
   const contentX = parseXml((await zip.file('content.xml')?.async('string')) || '<x/>');
   // style tables from both files
