@@ -120,6 +120,18 @@ async function run(job) {
     if (m) { const e = st.transition ? Math.min(st.transition.elapsed * 1000, m.ms) : m.ms; m.inn.currentTime = e; m.out.currentTime = st.transition ? e : -1; }
   };
 
+  // Electron 45.6.1 and later: the first snapshots of an offscreen window can come back black before its surface is live.
+  // A white cover is shown and snapshots are taken until one shows it (at most about 3 s); only then do the real frames start.
+  const cover = document.createElement('div'); cover.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:2147483647'; document.body.appendChild(cover);
+  for (let tries = 0; ; tries++) {
+    await nextPaint();
+    const shot = await bridge.capture(); const d = shot.data; const mid = 4 * (Math.floor(outH / 2) * outW + Math.floor(outW / 2));
+    if (d[mid] > 240 && d[mid + 1] > 240 && d[mid + 2] > 240) break;
+    if (tries >= 30) throw new Error('The video window did not draw. Nothing was saved.');
+    await new Promise((res) => setTimeout(res, 100));
+  }
+  cover.remove();
+
   let last = null; // { key, img }
   for (let n = 0; n < tl.frames; n++) {
     const st = frameState(tl, n);

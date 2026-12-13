@@ -141,6 +141,7 @@ About 30 remote branches belong to merged pull requests (`release-*`, `fix-*`, `
 |---|---|---|---|
 | Fixed with #18: the page editor wrote LF around a block it rewrote in a CRLF page (mixed line endings after typing, or after an undo) | Unrelated bytes change (invariant 1) | `page-core.js` save uses the page's line ending; test in `formats.test.mjs` | [#18](https://github.com/gabrielevaudano98/folio/issues/18) |
 | Startup and opening a long page go over the 100 ms budget | Responsiveness | — | [#90](https://github.com/gabrielevaudano98/folio/issues/90) |
+| Slides MP4/WebM export failed at random on Electron 45.6.1 and later: `capturePage` of the offscreen window threw `UnknownVizError` or returned black at the first frame | An export failed with a toast, or started with black frames | Fixed in `video-export.js` (retry on throw or empty image) and `video-render.js` (white-cover warm-up); Electron pinned at 45.7.0 | [#366](https://github.com/gabrielevaudano98/folio/issues/366) |
 
 ## Not started
 

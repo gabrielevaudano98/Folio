@@ -11,6 +11,7 @@ import path from 'node:path';
 const IDLE_MS = 120000; // no snapshot, progress or answer for this long: the window is stuck
 const MAX_CHUNK = 64 * 1024 * 1024; // one positioned write; the page sends about 8 MiB at a time
 const MAX_FILE = 2 ** 40;
+const CAPTURE_TRIES = 6, CAPTURE_WAIT_MS = 100; // snapshot retries (about 2 s in all) before the export fails
 
 export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPath }) {
   let cur = null; // { win, payload, resolve, reject, timer, onProgress, fh, tmp, size }
@@ -33,7 +34,11 @@ export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPat
   ipcMain.handle('video:job', reply(() => cur.payload));
   ipcMain.handle('video:capture', reply(async () => {
     const { width, height } = cur.payload.size;
-    let img = await cur.win.webContents.capturePage({ x: 0, y: 0, width, height });
+    const wc = cur.win.webContents; let img;
+    for (let attempt = 0; ; attempt++) { // Electron 45.6.1 and later: the first snapshot of an offscreen window can fail with "UnknownVizError" while its surface is not ready yet; a short wait and a repaint fix it
+      try { img = await wc.capturePage({ x: 0, y: 0, width, height }); if (img && !img.isEmpty()) break; if (attempt >= CAPTURE_TRIES) throw new Error('The picture of the slide came out empty.'); } catch (e) { if (attempt >= CAPTURE_TRIES || cur?.win.isDestroyed()) throw e; }
+      await new Promise((r) => setTimeout(r, CAPTURE_WAIT_MS * (attempt + 1))); wc.invalidate();
+    }
     const s = img.getSize();
     if (s.width !== width || s.height !== height) img = img.resize({ width, height, quality: 'good' }); // a high-density screen captures more pixels than asked
     return { width, height, data: new Uint8Array(img.toBitmap()) };
