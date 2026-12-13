@@ -547,19 +547,20 @@ export function mountBoard(host, ctx) {
     for (const a of ['x', 'y']) for (const v of list(a)) {
       const p = Math.round(v * view.k + (a === 'x' ? view.x : view.y)) + 0.5;
       const d = a === 'x' ? `M${p},0 V${r.height}` : `M0,${p} H${r.width}`;
-      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuenow="${v}" aria-label="${esc(tr('board.guide-name-' + a, { v }))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
+      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuenow="${v}" aria-label="${esc(guideName(a, v))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
     }
     const had = guidesG.contains(document.activeElement) ? document.activeElement.dataset : null; // a redraw keeps the focus on the guide
     guidesG.innerHTML = h;
     if (had) focusGuide(had.axis, Number(had.v));
   }
+  const guideName = (axis, v) => (axis === 'x' ? tr('board.guide-name-x', { v }) : tr('board.guide-name-y', { v }));
   const focusGuide = (axis, v) => { const el = [...guidesG.querySelectorAll('.bd-guide-hit')].find((x) => x.dataset.axis === axis && Number(x.dataset.v) === v); if (el) el.focus(); else canvas.focus(); };
   // from the keyboard: Enter or Space on a ruler adds a guide across the middle of what is shown (focused, to move with
   // the arrows); on a guide the arrows move it (Shift 50, Alt 1), Delete removes it, Escape returns to the canvas
   function addGuideAt(axis) {
     if (doc.readOnly) return;
     const r = canvas.getBoundingClientRect(), v = snap(axis === 'x' ? (r.width / 2 - view.x) / view.k : (r.height / 2 - view.y) / view.k);
-    if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, 0) }])) { say(tr('board.say-guide', { name: tr('board.guide-name-' + axis, { v }) })); focusGuide(axis, v); }
+    if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, 0) }])) { say(tr('board.say-guide', { name: guideName(axis, v) })); focusGuide(axis, v); }
   }
   for (const [el, axis] of [[rulerX, 'y'], [rulerY, 'x']]) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); addGuideAt(axis); } });
   guidesG.addEventListener('keydown', (ev) => {
@@ -568,7 +569,7 @@ export function mountBoard(host, ctx) {
     if (arrow) {
       ev.preventDefault(); ev.stopPropagation();
       const nv = v + arrow * (ev.altKey ? 1 : ev.shiftKey ? 50 : GRID);
-      if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, nv - v) }])) { say(tr('board.say-guide', { name: tr('board.guide-name-' + axis, { v: nv }) })); focusGuide(axis, nv); }
+      if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, nv - v) }])) { say(tr('board.say-guide', { name: guideName(axis, nv) })); focusGuide(axis, nv); }
     } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
       ev.preventDefault(); ev.stopPropagation();
       if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, null) }])) { say(tr('board.say-guide-removed')); canvas.focus(); }
