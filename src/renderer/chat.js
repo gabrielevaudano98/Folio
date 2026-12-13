@@ -16,7 +16,7 @@ export const tokens = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ?
 /** the text after an @ that the person is typing at the caret, or null */
 export const mentionAt = (value, caret) => { const m = /(?:^|\s)@([^\s@"]{0,100})$/.exec(value.slice(0, caret)); return m ? { prefix: m[1], from: caret - m[1].length - 1 } : null; };
 
-export function createChat({ folio, host, toast, openSettings, openNote, setLayout, getLayout }) {
+export function createChat({ folio, host, toast, openSettings, openNote, setLayout, getLayout, prompt, confirm }) {
   const root = host;
   root.innerHTML = `
     <header class="chat-head">
@@ -37,6 +37,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     </form>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
+  const drafts = new Map(); // conversation id ('' for a new chat) → { text, top }: what was typed and where it was scrolled to
   let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
@@ -194,6 +195,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
 
   /* ---------- history of a stored conversation ---------- */
   async function showConversation(c) {
+    const was = convId, next = c?.id || null;
+    if (was !== next) { drafts.set(was || '', { text: input.value, top: scroll.scrollTop }); }
     view++; log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
     if (!c) return empty();
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -207,6 +210,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     }
     if (turn >= 0) changedRow(turn, changes[turn]);
     bubble = null; turnActions(); scroll.scrollTop = scroll.scrollHeight;
+    if (was !== next) { const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; } // the draft and the place in the conversation come back
   }
   function empty() {
     const ok = ready(); const planSetup = !!st?.providers?.[st.config.provider]?.plan;
@@ -293,19 +297,56 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   $('#chat-stop').onclick = () => folio.chat.stop().catch(() => {});
   $('#chat-layout').onclick = () => setLayout(getLayout() === 'full' ? 'dock' : 'full');
   $('#chat-new').onclick = async () => { try { await folio.chat.newChat(); await showConversation(null); await refresh(); input.focus(); } catch (e) { toast(e.message, { kind: 'error' }); } };
-  $('#chat-history').onclick = (e) => {
-    const list = st?.conversations || []; document.querySelector('.chat-menu')?.remove();
-    const m = document.createElement('div'); m.className = 'chat-menu'; m.setAttribute('aria-label', tr('chat.conversations'));
-    m.innerHTML = list.length ? list.map((c) => `<div class="chat-menu-row"><button type="button" data-conv="${esc(c.id)}">${esc(c.title || tr('chat.untitled'))}</button><button class="icon-btn" type="button" data-del="${esc(c.id)}" aria-label="${esc(tr('chat.delete'))}">${icons.close}</button></div>`).join('') : `<p class="chat-menu-empty">${esc(tr('chat.no-conversations'))}</p>`;
-    root.appendChild(m); const close = (ev) => { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('pointerdown', close, true); } }; setTimeout(() => document.addEventListener('pointerdown', close, true));
+  /* ---------- the archive: search, pin, rename, archive, delete; loaded in pages ---------- */
+  const PAGE = 30;
+  const when = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
+  function closeArchive() { const m = document.querySelector('.chat-archive'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
+  $('#chat-history').onclick = () => {
+    if (document.querySelector('.chat-archive')) return closeArchive();
+    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
+    m.innerHTML = `<div class="chat-archive-head"><input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
+      <div class="chat-archive-tabs" role="tablist"><button type="button" role="tab" data-tab="active" aria-selected="true">${esc(tr('chat.tab-active'))}</button><button type="button" role="tab" data-tab="archived" aria-selected="false">${esc(tr('chat.tab-archived'))}</button></div></div>
+      <div class="chat-archive-list" role="list"></div><button class="btn btn-quiet chat-archive-more" type="button" hidden>${esc(tr('chat.load-more'))}</button>`;
+    root.appendChild(m);
+    const list = m.querySelector('.chat-archive-list'), more = m.querySelector('.chat-archive-more'), q = m.querySelector('#chat-q');
+    let tab = 'active', offset = 0, gen = 0, timer = 0;
+    const row = (c) => `<div class="chat-archive-row" role="listitem" data-id="${esc(c.id)}" ${c.id === convId ? 'aria-current="true"' : ''}>
+        <button type="button" class="chat-archive-open" data-conv="${esc(c.id)}"><span class="chat-archive-title">${c.pinned ? `<span class="chat-archive-pin" aria-label="${esc(tr('chat.pinned'))}">${icons.pin || '★'}</span>` : ''}${esc(c.title || tr('chat.untitled'))}</span>
+          <span class="chat-archive-meta">${esc(when(c.updated))}${c.preview ? ' · ' + esc(c.preview) : ''}</span></button>
+        <span class="chat-archive-acts"><button class="icon-btn" type="button" data-act="pin" aria-pressed="${c.pinned}" aria-label="${esc(tr(c.pinned ? 'chat.unpin' : 'chat.pin'))}" data-tip="${esc(tr(c.pinned ? 'chat.unpin' : 'chat.pin'))}">★</button>
+          <button class="icon-btn" type="button" data-act="rename" aria-label="${esc(tr('chat.rename'))}" data-tip="${esc(tr('chat.rename'))}">✎</button>
+          <button class="icon-btn" type="button" data-act="archive" aria-label="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}" data-tip="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}">${c.archived ? '↩' : '▤'}</button>
+          <button class="icon-btn" type="button" data-act="delete" aria-label="${esc(tr('chat.delete'))}" data-tip="${esc(tr('chat.delete'))}">${icons.close}</button></span></div>`;
+    const byId = new Map();
+    async function load(reset) {
+      const my = ++gen; if (reset) { offset = 0; list.innerHTML = ''; byId.clear(); }
+      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: PAGE }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+      if (my !== gen) return; // a newer search or tab is on its way
+      for (const c of r.items) byId.set(c.id, c);
+      list.insertAdjacentHTML('beforeend', r.items.map(row).join(''));
+      offset += r.items.length; more.hidden = offset >= r.total;
+      if (!r.total) list.innerHTML = `<p class="chat-menu-empty">${esc(tr(q.value.trim() ? 'chat.no-match' : tab === 'archived' ? 'chat.no-archived' : 'chat.no-conversations'))}</p>`;
+      m.querySelector('[data-tab=archived]').textContent = `${tr('chat.tab-archived')}${r.archivedCount ? ` (${r.archivedCount})` : ''}`;
+    }
+    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history') == null) closeArchive(); };
+    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
+    q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(true), 200); });
+    more.onclick = () => load(false);
+    m.querySelector('.chat-archive-tabs').onclick = (ev) => { const b = ev.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; m.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); load(true); };
     m.onclick = async (ev) => {
-      const o = ev.target.closest('[data-conv]'), d = ev.target.closest('[data-del]');
+      const rowEl = ev.target.closest('.chat-archive-row'); if (!rowEl) return; const id = rowEl.dataset.id, c = byId.get(id);
+      const act = ev.target.closest('[data-act]')?.dataset.act;
       try {
-        if (o) { m.remove(); await showConversation(await folio.chat.open(o.dataset.conv)); }
-        else if (d) { await folio.chat.delete(d.dataset.del); d.closest('.chat-menu-row').remove(); if (convId === d.dataset.del) { await showConversation(null); } await refresh(); }
+        if (!act) { if (ev.target.closest('[data-conv]')) { closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); } return; }
+        if (act === 'pin') await folio.chat.pin(id, !c.pinned);
+        else if (act === 'archive') await folio.chat.archive(id, !c.archived);
+        else if (act === 'rename') { const to = await prompt({ title: tr('chat.rename'), label: tr('chat.name'), value: c.title, action: tr('chat.rename') }); if (to == null) return; await folio.chat.rename(id, to); }
+        else if (act === 'delete') { if (!(await confirm({ title: tr('chat.delete-title'), body: tr('chat.delete-body', { title: c.title || tr('chat.untitled') }), action: tr('chat.delete'), danger: true }))) return; await folio.chat.delete(id); if (convId === id) await showConversation(null); }
+        await refresh(); await load(true);
       } catch (er) { toast(er.message, { kind: 'error' }); }
     };
-    m.querySelector('button')?.focus(); m.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { m.remove(); document.removeEventListener('pointerdown', close, true); $('#chat-history').focus(); } });
+    m.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeArchive(); $('#chat-history').focus(); } });
+    load(true); q.focus();
   };
   root.addEventListener('click', async (e) => {
     const t = e.target;
