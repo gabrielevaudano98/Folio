@@ -5,7 +5,7 @@
 import { SIZES } from './slides-core.js';
 import { loadPackage, scanPackage } from './slides-package.js';
 
-const unxml = (s) => String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&');
+const unxml = (s) => String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Math.min(parseInt(n, 16) || 32, 0x10ffff))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&');
 const round = (n) => Math.round(n * 10) / 10;
 
 /** a tiny XML tree: {tag, a, kids, text}; refuses a DOCTYPE and nesting deeper than 200 */
@@ -32,7 +32,7 @@ const UNIT = { cm: 96 / 2.54, mm: 96 / 25.4, in: 96, pt: 96 / 72, px: 1 };
 /** an ODF length ("2.5cm") in CSS px */
 export const len = (v) => { const m = String(v || '').match(/^(-?[\d.]+)\s*(cm|mm|in|pt|px)$/); return m ? +m[1] * UNIT[m[2]] : null; };
 const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v.toLowerCase() : null);
-const q = (v) => (/[\s"]/.test(String(v)) ? `"${String(v).replace(/"/g, "'")}"` : String(v));
+const q = (v) => { const t = String(v).replace(/[\r\n\u2028\u2029]+/g, ' '); return /[\s"]/.test(t) ? `"${t.replace(/"/g, "'")}"` : t; };
 const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '' && !Number.isNaN(v)).map(([k, v]) => `${k}=${q(v)}`).join(' ');
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
 // no comment marks survive, even ones made by removing others (repeat until stable); ends `-->` and `--!>` too

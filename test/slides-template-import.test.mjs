@@ -32,7 +32,7 @@ const ODF = `<?xml version="1.0"?><office:document-styles xmlns:office="o" xmlns
 <office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="28cm" fo:page-height="15.75cm"/></style:page-layout>
 <style:style style:name="dp1" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#fafaf7"/></style:style></office:automatic-styles>
 <office:master-styles><style:master-page style:name="Title-Slide" style:display-name="Title Slide" draw:style-name="dp1"><draw:frame presentation:class="title" presentation:style-name="Title" svg:x="2cm" svg:y="5cm" svg:width="24cm" svg:height="3cm"/><draw:frame presentation:class="outline" svg:x="2cm" svg:y="9cm" svg:width="24cm" svg:height="5cm"/><draw:frame presentation:class="page-number" svg:x="1cm" svg:y="1cm" svg:width="1cm" svg:height="1cm"/></style:master-page></office:master-styles></office:document-styles>`;
-const CONTENT = `<?xml version="1.0"?><office:document-content xmlns:office="o" xmlns:draw="d" xmlns:text="t" xmlns:presentation="p"><office:body><office:presentation><draw:page draw:master-page-name="Title-Slide"><draw:frame presentation:class="title"><draw:text-box><text:p>Sample title</text:p></draw:text-box></draw:frame><draw:frame><draw:image xlink:href="http://evil.example/x.png"/></draw:frame></draw:page></office:presentation></office:body></office:document-content>`;
+const CONTENT = `<?xml version="1.0"?><office:document-content xmlns:office="o" xmlns:draw="d" xmlns:text="t" xmlns:presentation="p" xmlns:xlink="x"><office:body><office:presentation><draw:page draw:master-page-name="Title-Slide"><draw:frame presentation:class="title"><draw:text-box><text:p>Sample title</text:p></draw:text-box></draw:frame><draw:frame><draw:image xlink:href="http://evil.example/x.png"/></draw:frame></draw:page></office:presentation></office:body></office:document-content>`;
 const odf = async (extra = {}) => { const z = new JSZip(); z.file('mimetype', 'application/vnd.oasis.opendocument.presentation-template'); z.file('styles.xml', ODF); z.file('content.xml', CONTENT); for (const [k, v] of Object.entries(extra)) z.file(k, v); return ab(await z.generateAsync({ type: 'nodebuffer' })); };
 {
   let report = [];
@@ -43,7 +43,7 @@ const odf = async (extra = {}) => { const z = new JSZip(); z.file('mimetype', 'a
   assert.match(md, /# Sample title/);
   assert(report.some((l) => /Macros were found and ignored/.test(l)) && report.some((l) => /outside links/.test(l))); assert(!/evil\.example/.test(md));
   ok('an .otp imports as a template: theme, master, placeholders, report of what was left out');
-  assert.equal(len('2.54cm'), 96); assert.equal(len('bad'), null);
+  assert.equal(len('2.54cm'), 96); assert.equal(parseXml('<a>x&#xA0;y&#65;</a>').kids[0].kids[0].text, 'x\u00a0yA'); assert.equal(len('bad'), null);
 }
 
 // safety
@@ -53,6 +53,7 @@ const odf = async (extra = {}) => { const z = new JSZip(); z.file('mimetype', 'a
   const deep = '<a>'.repeat(300); assert.throws(() => parseXml(deep), /nested too deeply/);
   const z = new JSZip(); z.file('../evil.txt', 'x'); await assert.rejects(loadPackage(ab(await z.generateAsync({ type: 'nodebuffer' }))), /unsafe path/);
   const big = new JSZip(); big.file('a.bin', Buffer.alloc(LIMITS.entryBytes + 1024)); await assert.rejects(loadPackage(ab(await big.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }))), /too large/);
+  const bomb = new JSZip(); bomb.file('a.bin', Buffer.alloc(30 * 1024 * 1024)); await assert.rejects(loadPackage(ab(await bomb.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }))), /zip bomb/);
   const many = new JSZip(); for (let i = 0; i < LIMITS.entries + 1; i++) many.file(`f${i}`, ''); await assert.rejects(loadPackage(ab(await many.generateAsync({ type: 'nodebuffer' }))), /too many/);
   ok('untrusted packages: wrong type, DOCTYPE, deep nesting, path escape, oversize part and too many parts are refused');
 }
