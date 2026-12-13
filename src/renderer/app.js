@@ -3002,7 +3002,7 @@ function initHistory() {
     getPath: () => S.active, getText: () => activeTab()?.text ?? '',
     setText: async (text) => { setActiveText(text); await saveActive(); renderStatus(); previewSoon(); },
     isPage: () => curType() === 'md', renderMd: (t) => render(t),
-    get renderBoard() { return curType() === 'board' ? (t) => revisionSvg(t, { theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light' }) : null; },
+    get renderBoard() { return curType() === 'board' ? (t) => revisionSvg(t, { theme: S.dark ? 'dark' : 'light' }) : null; },
     toast, ask: prompt, confirm: confirmSheet, menu: (el, items) => showMenu(el, items),
     copyAs: async (path, text, v) => {
       const dot = path.lastIndexOf('.'); const when = new Date(v.t).toISOString().slice(0, 16).replace('T', ' ');

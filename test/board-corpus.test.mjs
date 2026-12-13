@@ -96,6 +96,7 @@ console.log('  ✓ an edit changes only its own line');
   const hid = '# H\n\n```board\na: rect "Shown"\nb: rect "Secret" {layer: ghost}\n```\n\n<!-- board-view\nlayer ghost hidden\n-->\n';
   const h = revisionSvg(hid).svg; assert.ok(h.includes('Shown') && !h.includes('Secret'), 'a hidden layer is not replayed');
   assert.equal(parseBoardDoc(checkout).readOnly, false); assert.equal(checkout, fs.readFileSync(new URL('checkout.board.md', dir), 'utf8'), 'replay reads text, never writes');
+  const evil = '# E\n\n```board\na: rect "A"\nb: rect "B"\na -> b {end: x)"><path d="M0 0}\n```\n'; assert.ok(!revisionSvg(evil).svg.includes('"><path d="M0 0'), 'a marker name cannot leave its attribute');
   const ids = ['current', 'v3', 'v2', 'v1']; // newest first
   assert.equal(stepId(ids, 'v2', -1), 'v1', 'older'); assert.equal(stepId(ids, 'v2', 1), 'v3', 'newer');
   assert.equal(stepId(ids, 'v1', -1), 'v1', 'stays at the oldest'); assert.equal(stepId(ids, 'current', 1), 'current', 'stays at the newest'); assert.equal(stepId(ids, 'gone', 1), 'current');

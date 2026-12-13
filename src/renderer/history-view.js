@@ -212,7 +212,7 @@ export function mountHistory(host, api) {
     };
     host.onchange = (e) => {
       if (e.target.matches('[data-replay]')) { const ids = replayIds(); const id = ids[ids.length - 1 - +e.target.value]; if (id) select(id); }
-      else if (e.target.matches('[data-only]')) { st.onlyNamed = e.target.checked; renderList(); }
+      else if (e.target.matches('[data-only]')) { st.onlyNamed = e.target.checked; renderList(); showVersion(); }
       else if (e.target.matches('[data-compare]')) { st.compare = e.target.value; st.hunk = 0; showVersion(); }
     };
     host.onkeydown = (e) => {
