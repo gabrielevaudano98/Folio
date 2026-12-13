@@ -103,7 +103,9 @@ export function buildPrompt(req) {
 export function cleanResult(text, original = '') {
   let s = String(text ?? '').replace(/\r\n?/g, '\n').trim();
   const fenced = /^(`{3,}|~{3,})[ \t]*(?:markdown|md|text)?[ \t]*\n([\s\S]*?)\n\1[ \t]*$/i.exec(s);
-  if (fenced && !/^\s*(`{3,}|~{3,})/.test(original)) s = fenced[2].trim();
+  // a wrapper only: when the body has a closing fence of its own, the first and last fences belong to separate code blocks
+  const closes = (l) => { const m = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(l); return !!m && m[1][0] === fenced[1][0] && m[1].length >= fenced[1].length; };
+  if (fenced && !/^\s*(`{3,}|~{3,})/.test(original) && !fenced[2].split('\n').some(closes)) s = fenced[2].trim();
   const quoted = /^(["“«])([\s\S]*)(["”»])$/.exec(s);
   if (quoted && !/^["“«]/.test(original.trim()) && !/["”»]/.test(quoted[2])) s = quoted[2].trim();
   return s;

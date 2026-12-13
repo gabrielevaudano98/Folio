@@ -3,12 +3,22 @@
 // one transaction (one undo step).
 import { StateField, StateEffect } from '@codemirror/state';
 import { EditorView, Decoration, WidgetType } from '@codemirror/view';
-import { syntaxTree } from '@codemirror/language';
+import { syntaxTree, ensureSyntaxTree } from '@codemirror/language';
 import { actionOf, LIMITS } from './write-ai.js';
 
 const setTarget = StateEffect.define();
 const HEADING = /^ {0,3}#{1,6}(\s|$)/; // an ATX heading line is a block of its own
-const FENCE = /^\s*(`{3,}|~{3,})/m;
+/** a fence line as Markdown reads it: indentation, then three or more backticks (no backtick in the info string) or tildes; horizontal space only, so it never reads across lines */
+const FENCE = /^[ \t]*(?:`{3,}[^`\n]*|~{3,}[^\n]*)$/m;
+const OTHER_BLOCK = /^(ATXHeading|SetextHeading|FencedCode|CodeBlock|Table|HTMLBlock|CommentBlock|HorizontalRule)/;
+/** the Markdown paragraph that holds the cursor (a list item's or a quote's own paragraph, not its neighbours), or null */
+function paragraphAt(state, head, line) {
+  const tree = ensureSyntaxTree(state, Math.min(state.doc.length, line.to + 1), 50) || syntaxTree(state);
+  for (const [pos, side] of [[head, 1], [head, -1], [line.to, -1]]) {
+    for (let n = tree.resolveInner(pos, side); n; n = n.parent) { if (n.name === 'Paragraph') return n; if (OTHER_BLOCK.test(n.name)) break; }
+  }
+  return null;
+}
 /** a position inside fenced or indented code */
 const inCode = (state, pos) => { for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (n.name === 'FencedCode' || n.name === 'CodeBlock') return true; return false; };
 
@@ -44,7 +54,11 @@ export function codeWriter(view) {
       const a = actionOf(actionId); if (!a) return null;
       const d = doc(); const r = view.state.selection.main; let from, to, text, at, blank = false;
       if (!r.empty) {
-        from = r.from; to = r.to; text = d.sliceString(from, to); at = to;
+        from = r.from; to = r.to;
+        if (to - from > LIMITS.text) return { tooLong: true }; // before any pattern runs over it
+        if (to > from && d.lineAt(to).from === to) to -= 1; // a selection that ends at the start of the next line stops at the end of the one before: the answer and its panel belong there
+        if (to <= from) return null;
+        text = d.sliceString(from, to); at = to;
         if (FENCE.test(text) || inCode(view.state, from) || inCode(view.state, to)) return null; // code is not text to rewrite
       }
       else {
@@ -52,12 +66,17 @@ export function codeWriter(view) {
         if (inCode(view.state, line.from)) return null;
         if (!line.text.trim()) { if (!a.empty) return null; from = to = at = line.from; text = ''; blank = true; }
         else {
-          let s = line.number, e = line.number;
-          const head = HEADING.test(line.text);
-          const edge = (n) => !d.line(n).text.trim() || FENCE.test(d.line(n).text) || head || HEADING.test(d.line(n).text) || inCode(view.state, d.line(n).from);
-          while (s > 1 && !edge(s - 1)) s--;
-          while (e < d.lines && !edge(e + 1)) e++;
-          from = d.line(s).from; to = d.line(e).to; text = d.sliceString(from, to); at = to;
+          const para = paragraphAt(view.state, r.head, line);
+          if (para) { from = para.from; to = para.to; } // the block the cursor is in, by Markdown's own boundaries (a heading, a list item and a quote are blocks of their own)
+          else {
+            let s = line.number, e = line.number;
+            const head = HEADING.test(line.text);
+            const edge = (n) => !d.line(n).text.trim() || FENCE.test(d.line(n).text) || head || HEADING.test(d.line(n).text) || inCode(view.state, d.line(n).from);
+            while (s > 1 && !edge(s - 1)) s--;
+            while (e < d.lines && !edge(e + 1)) e++;
+            from = d.line(s).from; to = d.line(e).to;
+          }
+          text = d.sliceString(from, to); at = to;
         }
       }
       if (text.length > LIMITS.text) return { tooLong: true };

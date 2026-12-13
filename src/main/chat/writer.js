@@ -12,11 +12,26 @@ const REFUSALS = {
 };
 
 /**
+ * The policy for an AI Writer write (Accept), as a function to call right before the bytes go to disk (writeAtomic's `guard`).
+ * It remembers the folder it was made for: if another folder has been opened since, it refuses, so a note of the old folder is
+ * never judged against (or saved under) the locks of the new one. Throws the message to show; synchronous on purpose.
+ */
+export function aiWriteGuard(settings, rel) {
+  const root = settings.workspace;
+  return () => {
+    if (settings.workspace !== root) throw new Error('The folder changed, so nothing was written.');
+    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let AI Writer change text.');
+    const hit = lockedTarget(settings.lockedPages, root, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it to let AI Writer change it.`);
+  };
+}
+
+/**
  * deps: { h, send(event), settings, notes, ai: { provider({maxTokens}), info() -> {local} }, recording(): boolean }
  * Channels: `ai:assist` starts a request ({ id, path, workspace, request }) and answers at once; the answer streams as
  * `ai:assist-event` ({ id, type: 'text' | 'done' | 'error' | 'stopped' }); `ai:assist-stop` ({ id }) aborts it.
  */
 export function createWriter({ h, send, settings, notes, ai, recording, ready = async () => true }) {
+  const pinOf = () => ai.pin?.();
   let run = null;
 
   h('ai:assist', async (p) => {
@@ -31,12 +46,15 @@ export function createWriter({ h, send, settings, notes, ai, recording, ready = 
       if (typeof p.path !== 'string' || !p.path || p.path.length > LIMITS.path) throw new Error('Open a note first.');
       let rel; try { rel = notes.relOf(notes.resolve(p.path, { mustBeNote: true, notRoot: true })); } catch (e) { throw new Error(`That note cannot be used: ${e.message}`); }
       const req = normalizeRequest(p.request);
-      const info = await ai.info();
-      const why = refusal({ action: req.action, allowWrite: !!settings.allowWrite, locked: !!lockedTarget(settings.lockedPages, settings.workspace, rel), ready: !!(await ready()), local: !!info?.local, recording: !!recording() });
+      const pin = pinOf(); // read once, before any await: the info, the readiness check and the provider all use this one
+      const info = await ai.info(pin);
+      const why = refusal({ action: req.action, allowWrite: !!settings.allowWrite, locked: !!lockedTarget(settings.lockedPages, settings.workspace, rel), ready: !!(await ready(pin)), local: !!info?.local, recording: !!recording() });
       if (why) throw new Error(REFUSALS[why]);
       const prompt = buildPrompt(req);
-      const provider = await ai.provider({ maxTokens: prompt.maxTokens }); // throws the same "add your key" messages as the chat
+      const provider = await ai.provider({ maxTokens: prompt.maxTokens }, pin); // throws the same "add your key" messages as the chat
       if (ctrl.signal.aborted) throw new Error('stopped');
+      if (settings.workspace !== run.root) throw new Error('The folder changed, so nothing was sent.');
+      if (info?.local && recording()) throw new Error(REFUSALS.recording); // a recording may have started while a local model was loading
       stream(id, ctrl, provider, prompt);
     } catch (e) { run = null; throw e; }
     return { id };
@@ -56,7 +74,7 @@ export function createWriter({ h, send, settings, notes, ai, recording, ready = 
             send({ id, type: 'text', text: d });
           },
         });
-        if (r?.stop === 'length') cut = true;
+        if (r?.stop === 'length' || r?.complete === false) cut = true; // an answer that ended without the provider's closing event may be truncated: it can be read, not accepted
         if (!live() && !cut) throw Object.assign(new Error('stopped'), { name: 'AbortError' });
         send({ id, type: 'done', text: out, cut });
       } catch (e) {

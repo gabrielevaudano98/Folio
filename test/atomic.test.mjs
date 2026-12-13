@@ -109,6 +109,19 @@ await t('replaceWith: a cancel before the rename leaves the old file and no temp
   await assert.rejects(replaceWith(f, part, { canceled: () => true }), (e) => e.code === 'CANCELED');
   assert.equal(fs.readFileSync(f, 'utf8'), 'old'); assert(!present(part));
 });
+await t('guard: runs inside the serialised step, right before the rename, and a refusal leaves the old file and no temporary file', async () => {
+  const f = path.join(dir, 'g.md'); fs.writeFileSync(f, 'old');
+  let on = true; const guard = () => { if (!on) throw new Error('refused late'); };
+  await writeAtomic(f, 'one', { guard }); assert.equal(fs.readFileSync(f, 'utf8'), 'one');
+  const p = writeAtomic(f, 'two', { guard }); on = false; // the policy changes after the call, before the write reaches its turn
+  await assert.rejects(p, /refused late/); assert.equal(fs.readFileSync(f, 'utf8'), 'one'); assert.deepEqual(leftovers(), []);
+  on = true; await writeAtomic(f, 'three', { guard, expect: 'one' }); assert.equal(fs.readFileSync(f, 'utf8'), 'three');
+  // after the expected-text check: a changed file wins over the guard's answer, and the guard is not asked for a write that was already refused
+  let asked = 0; await assert.rejects(writeAtomic(f, 'x', { expect: 'nope', guard: () => { asked++; } }), (e) => e.code === 'CHANGED_ON_DISK'); assert.equal(asked, 0);
+  // a write queued behind another one is judged when it reaches its turn, not when it was called
+  let flip = true; const slow = writeAtomic(f, 'first'); const late = writeAtomic(f, 'second', { guard: () => { if (flip) throw new Error('switched'); } });
+  await slow; flip = true; await assert.rejects(late, /switched/); assert.equal(fs.readFileSync(f, 'utf8'), 'first'); assert.deepEqual(leftovers(), []);
+});
 await t('sync version, with a file mode', () => {
   const f = path.join(dir, 'settings.json'); writeAtomicSync(f, '{"a":1}', { mode: 0o600 }); writeAtomicSync(f, '{"a":2}', { mode: 0o600 });
   assert.equal(fs.readFileSync(f, 'utf8'), '{"a":2}'); if (process.platform !== 'win32') assert.equal(fs.statSync(f).mode & 0o777, 0o600);
