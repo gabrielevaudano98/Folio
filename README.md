@@ -46,7 +46,7 @@ Folio is a desktop app for **macOS, Windows and Linux** where everything you cre
 |---|---|
 | **Pages** `name.md`<br>Word-style editor with a ribbon, live Markdown, callouts, tables, Mermaid, KaTeX, wiki links, PDF and HTML export. | **Slides** `name.slides.md`<br>PowerPoint-style editor, 8 templates, transitions, animations, presenter view, import and export of `.pptx`, PDF export. |
 | <img src="docs/images/write.png" alt="Pages" width="440"> | <img src="docs/images/slides.png" alt="Slides" width="440"> |
-| **Boards** `name.board.md`<br>draw.io-style canvas: flowcharts, UML, ER, architecture, auto-layout, Mermaid and draw.io import, PNG and SVG export. | **Sheets** `name.sheet.md`<br>Excel-grade grid on Univer: ~390 functions, charts, pivots, `.xlsx` round-trip, Kanban, fast recalculation. |
+| **Boards** `name.board.md`<br>draw.io-style canvas: flowcharts, UML, ER, architecture, auto-layout, Mermaid and draw.io import, PNG and SVG export. | **Sheets** `name.sheet.md`<br>Excel-grade grid on Univer: ~390 functions, charts, pivots, `.xlsx` import and export, Kanban, fast recalculation. |
 | <img src="docs/images/board.png" alt="Boards" width="440"> | <img src="docs/images/sheet.png" alt="Sheets" width="440"> |
 
 *Screenshots are taken from the real app, running on the sample workspace described in [docs/images/README.md](docs/images/README.md).*
@@ -68,7 +68,7 @@ Get the latest build from the [**Releases page**](https://github.com/gabrielevau
 | Platform | File |
 |---|---|
 | macOS | `Folio-<version>-universal.dmg` |
-| Windows | `Folio-Setup-<version>.exe` (x64 and arm64) or `Folio-Portable-<version>.exe` |
+| Windows | `Folio-Setup-<version>-<arch>.exe` (`x64` or `arm64`) or `Folio-Portable-<version>.exe` |
 | Linux | `Folio-<version>-x86_64.AppImage` |
 
 > Builds are **not code-signed yet** (signing arrives with 2.0). On macOS, open the app the first time with right click, then Open. On Windows, SmartScreen asks for confirmation: choose *More info*, then *Run anyway*.
@@ -127,7 +127,7 @@ Folio è un'app desktop per **macOS, Windows e Linux** in cui tutto ciò che cre
 | `nome.md` | **Pagina** | Editor stile Word con barra multifunzione, Markdown dal vivo, callout, tabelle, Mermaid, KaTeX, wiki link, export PDF e HTML |
 | `nome.slides.md` | **Slide** | Editor stile PowerPoint, 8 template, transizioni, animazioni, vista relatore, import ed export `.pptx`, export PDF |
 | `nome.board.md` | **Lavagna** | Canvas stile draw.io: flowchart, UML, ER, architettura, auto-layout, import Mermaid e draw.io, export PNG e SVG |
-| `nome.sheet.md` | **Foglio** | Griglia di livello Excel su Univer: ~390 funzioni, grafici, pivot, round-trip `.xlsx`, Kanban, ricalcolo veloce |
+| `nome.sheet.md` | **Foglio** | Griglia di livello Excel su Univer: ~390 funzioni, grafici, pivot, import ed export `.xlsx`, Kanban, ricalcolo veloce |
 
 Le immagini sopra sono screenshot dell'app reale. La sintassi dei formati è in [docs/FORMATS.md](docs/FORMATS.md).
 
