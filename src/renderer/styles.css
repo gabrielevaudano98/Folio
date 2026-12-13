@@ -2742,7 +2742,7 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .chat-artifact-ic { flex: none; width: 1.5rem; height: 1.5rem; color: var(--color-accent); display: grid; place-items: center; }
 .chat-artifact-ic svg { width: 1.25rem; height: 1.25rem; }
 .chat-artifact-text { display: flex; flex-direction: column; gap: var(--space-3xs); min-width: 0; }
-.chat-artifact-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-artifact-name { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-artifact-sub { font-size: var(--text-sm); color: var(--color-muted); }
 .chat-artifact-prev { display: flex; flex-direction: column; font-size: var(--text-sm); color: var(--color-muted); }
 .chat-artifact-prev > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

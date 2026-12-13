@@ -7,7 +7,7 @@ export const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$
   : /\.(md|markdown|mdx|txt)$/i.test(p) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : 'file';
 
 const clip = (s, n = 110) => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const plain = (s) => clip(String(s).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^[#>*\-+\s\d.)]+/, '').replace(/[*_`~]/g, ''));
+const plain = (s) => clip(String(s).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+|>\s*|[*+-]\s+|\d+[.)]\s+)+/, '').replace(/[*_`~]/g, ''));
 const body = (text) => String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').split(/\r?\n/).filter((l) => !/^\s*<!--/.test(l));
 const MAX = 4;
 
@@ -15,14 +15,14 @@ const MAX = 4;
 export function preview(p, text) {
   const kind = kindOf(p), ls = body(text);
   if (kind === 'slides') {
-    const slides = []; let cur = []; for (const l of ls) { if (/^---\s*$/.test(l)) { slides.push(cur); cur = []; } else cur.push(l); } slides.push(cur);
+    const slides = []; let cur = []; let fence = false; for (const l of ls) { if (/^\s*(`{3,}|~{3,})/.test(l)) fence = !fence; if (!fence && /^(---|\*\*\*|___)\s*$/.test(l)) { slides.push(cur); cur = []; } else cur.push(l); } slides.push(cur);
     const live = slides.filter((s) => s.some((l) => l.trim()));
     const head = (s) => { const h = s.find((l) => /^#{1,3}\s/.test(l)); return plain(h || s.find((l) => l.trim()) || ''); };
     return { kind, title: live[0] ? head(live[0]) : '', lines: live.slice(0, MAX).map((s, i) => `${i + 1}. ${head(s)}`), count: live.length };
   }
   if (kind === 'sheet') {
     const rows = ls.filter((l) => /^\s*\|/.test(l) && !/^\s*\|[\s:|-]+\|?\s*$/.test(l));
-    return { kind, title: '', lines: rows.slice(0, MAX).map((r) => clip(r.replace(/^\s*\||\|\s*$/g, '').split('|').map((c) => c.trim()).join(' · '))), count: rows.length };
+    return { kind, title: '', lines: rows.slice(0, MAX).map((r) => clip(r.replace(/^\s*\||\|\s*$/g, '').split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, '|').trim()).join(' · '))), count: rows.length };
   }
   if (kind === 'board') {
     const f = ls.findIndex((l) => /^(`{3,}|~{3,})\s*(board|mermaid|plantuml)\b/i.test(l)); const inner = f < 0 ? ls : ls.slice(f + 1).filter((l) => !/^(`{3,}|~{3,})/.test(l));
@@ -30,8 +30,8 @@ export function preview(p, text) {
   }
   if (kind === 'note') {
     const h = ls.find((l) => /^#{1,6}\s/.test(l));
-    const rest = ls.filter((l) => l.trim() && l !== h && !/^#{1,6}\s/.test(l) && !/^(`{3,}|~{3,})/.test(l));
-    return { kind, title: h ? plain(h) : '', lines: rest.slice(0, MAX).map(plain).filter(Boolean), count: ls.filter((l) => l.trim()).length };
+    const rest = ls.filter((l) => l.trim() && !/^\s*([-*_])(\s*\1){2,}\s*$/.test(l) && l !== h && !/^#{1,6}\s/.test(l) && !/^(`{3,}|~{3,})/.test(l));
+    return { kind, title: h ? plain(h) : '', lines: rest.map(plain).filter(Boolean).slice(0, MAX), count: ls.filter((l) => l.trim()).length };
   }
   return { kind, title: '', lines: [], count: 0 };
 }

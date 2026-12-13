@@ -155,8 +155,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /** the card under a step that made or changed a document: icon, name, type, state and a few lines; a click opens it beside the chat */
   async function artifactCard(ev, el) {
     const p = ev.args?.to || ev.args?.path; const old = log.querySelector(`.chat-artifact[data-for="${CSS.escape(ev.id)}"]`);
-    if (!p || typeof p !== 'string' || !MADE.test(ev.name || '') || !['done', 'waiting'].includes(ev.status)) { old?.remove(); return; }
-    const kind = kindOf(p), name = p.split('/').pop(), state = ev.status === 'waiting' ? 'waiting' : /^create_|^clone_|^duplicate_|^import_|^generate_/.test(ev.name) ? 'created' : /^(move|rename)_/.test(ev.name) ? 'moved' : 'modified';
+    if (!p || typeof p !== 'string' || ev.name === 'create_folder' || !MADE.test(ev.name || '') || !['done', 'waiting'].includes(ev.status)) { old?.remove(); return; }
+    const kind = kindOf(p), name = p.split('/').pop(), state = ev.status === 'waiting' ? 'waiting' : /^create_|^clone_|^duplicate_|^import_|^generate_/.test(ev.name) ? 'created' : /^(move_note|rename_note)$/.test(ev.name) ? 'moved' : 'modified';
     const card = old || document.createElement('div'); card.className = 'chat-artifact'; card.dataset.for = ev.id; card.dataset.kind = kind; card.dataset.state = state;
     const label = `${tr(ART_KIND[kind])} · ${tr(ART_STATE[state])}`;
     card.innerHTML = `<button class="chat-artifact-open" type="button" data-open="${esc(p)}" aria-label="${esc(tr('chat.art-open', { name, label }))}"><span class="chat-artifact-ic" aria-hidden="true">${icons[TYPE_ICON[kind]] || icons.doc}</span>`

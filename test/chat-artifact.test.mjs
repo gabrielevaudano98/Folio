@@ -28,4 +28,11 @@ assert.deepEqual(preview('x.png', 'whatever'), { kind: 'image', title: '', lines
 assert.equal(preview('long.md', 'x'.repeat(500)).lines[0].length, 110);
 ok('a picture has no lines, a long line is cut');
 
+const odd = preview('Q.md', '# 2024 Q3 review\n\n***\n2024 numbers\n---\nreal');
+assert.equal(odd.title, '2024 Q3 review'); assert.deepEqual(odd.lines, ['2024 numbers', 'real']);
+const fenced = preview('F.slides.md', '# A\n\n```\n---\n```\n\n***\n\n# B\n');
+assert.equal(fenced.count, 2);
+assert.deepEqual(preview('E.sheet.md', '| a \\| b | c |\n|--|--|\n').lines, ['a | b · c']);
+ok('numbers stay, rules are not lines, fences hold their dashes, escaped pipes stay in the cell');
+
 console.log(`\n${n} chat artifact checks passed`);
