@@ -428,13 +428,31 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   files.set('inl.board.md', '# I\n\n```board\na: rect "A" @0,0 #t\n```\n');
   await run('set_rules', { path: 'inl.board.md', rules: [{ tag: 't', style: { fill: '#eee' } }] });
   assert.ok(/#t \{fill: #eee\}/.test(files.get('inl.board.md')) && (await run('get_board_rules', { path: 'inl.board.md' })).rules.length === 1, 'an inline board moves its look to a view section for a rule');
+  { // review fixes: order, numeric values, comment injection, locked replace and layer removal, page-aware architecture rules
+    const O = 'order.board.md';
+    files.set(O, '# O\n\n```board\na: rect "A" #x #y\n```\n<!-- board-view\n#x {width: 2} // note\n#y {fill: #eee}\n-->\n');
+    await run('set_rules', { path: O, rules: [{ tag: 'x', style: { width: 2 } }, { tag: 'y', style: { fill: '#eee' } }] });
+    assert.ok(files.get(O).includes('#x {width: 2} // note'), 'an unchanged numeric rule keeps its comment');
+    await run('set_rules', { path: O, rules: [{ tag: 'y', style: { fill: '#eee' } }, { tag: 'x', style: { width: 2 } }] });
+    assert.ok(files.get(O).indexOf('#y {fill') < files.get(O).indexOf('#x {width: 2} // note'), 'the order of the list is the order in the file (later wins)');
+    await assert.rejects(run('set_rules', { path: O, rules: [{ tag: 'x', style: { fill: 'a-->b' } }] }), /may not hold/);
+    files.set('lk.board.md', '# L\n\n```board\na: rect "A"\n```\n<!-- board-view\na @0,0 locked\n-->\n');
+    await assert.rejects(run('create_board', { path: 'lk.board.md', template: 'flowchart', replace: true }), /locked shape/);
+    await run('create_board', { path: 'lk.board.md', template: 'flowchart', replace: true, force: true });
+    files.set('ll.board.md', '# L\n\n```board\na: rect "A" @0,0 {layer: d}\n```\n<!-- board-view\nlayer d locked\n-->\n');
+    await assert.rejects(run('set_layer', { path: 'll.board.md', name: 'd', remove: true }), /locked/);
+    await run('set_layer', { path: 'll.board.md', name: 'd', remove: true, force: true });
+    files.set('mp.board.md', '---\nboard:\n  version: 1\n  architecture:\n    r: forbid id:p -> id:q\n---\n\n# M\n\n```board\n```\n\n## Page: Two\n\n```board\np: rect "P"\nq: rect "Q"\np -> q "x"\n```\n');
+    assert.ok((await run('get_board_issues', { path: 'mp.board.md', page: 'Two', layout: false })).issues.some((i) => i.code === 'architecture'), 'first-page rules apply to a later page');
+  }
+  ok('set_rules, create_board and set_layer review fixes');
   ok('set_rules writes one line per rule, removing one restores the bytes, bad input is refused');
   await run('set_layer', { path: R, name: 'drafts', ids: ['a'], hidden: true });
   let gr = await run('get_board_rules', { path: R }); assert.deepEqual(gr.layers, [{ name: 'drafts', hidden: true, locked: false, shapes: ['a'] }]);
   await run('set_layer', { path: R, name: 'drafts', hidden: false, locked: true });
   await assert.rejects(run('update_shape', { path: R, id: 'a', x: 5 }), /locked/);
   await run('update_shape', { path: R, id: 'a', x: 5, force: true });
-  await run('set_layer', { path: R, name: 'drafts', remove: true });
+  await run('set_layer', { path: R, name: 'drafts', remove: true, force: true });
   gr = await run('get_board_rules', { path: R }); assert.deepEqual(gr.layers, []);
   ok('set_layer hides, locks (a locked layer refuses a move) and removes a layer with its shapes');
   // create_board

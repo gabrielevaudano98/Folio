@@ -18,7 +18,7 @@ import { pageSlice, pageLabel, splitPages, PAGE_HEAD } from '../renderer/board-p
 import { boardConsistency } from './board-consistency.js';
 import { architectureRules } from '../renderer/board-arch.js';
 import { BOARD_TEMPLATES, boardTemplateNames } from '../renderer/board-templates.js';
-import { layerOf, layerNames } from '../renderer/board-layers.js';
+import { layerOf, layerNames, isLocked } from '../renderer/board-layers.js';
 import { structureOf } from '../renderer/board-sequence.js';
 import { parseMermaid, boardFromMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from '../renderer/board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, boardFromImport, detectDiagram } from '../renderer/board-formats.js';
@@ -134,7 +134,7 @@ export const BOARD_TOOLS = [
     input: { query: z.string().optional() } },
   { name: 'get_board_issues', title: 'Board issues', write: false, annotations: ro,
     description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors); accessibility (a label below 4.5:1 against what it is drawn on, 3:1 when large; a shape whose outline and fill are both below 3:1 against what is around it; a connector below 3:1 against the board), in the light and the dark theme, with the shape id; only plain colours are measured.',
-    input: { path: bpath, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
+    input: { path: bpath, page, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
   { name: 'render_board', title: 'Render board', write: false, annotations: ro,
     description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
     input: { path: bpath, page, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
@@ -149,7 +149,7 @@ export const BOARD_TOOLS = [
     input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
   { name: 'create_board', title: 'Create board from template', write: true, annotations: rw,
     description: `Create a board from a starter template, ready to edit with apply_board_ops: ${boardTemplateNames().join(', ')}. Shapes are placed by auto layout. Refuses an existing board unless replace is true.`,
-    input: { path: bpath, template: z.string().max(40), title: oneLineTitle, replace: z.boolean().optional() } },
+    input: { path: bpath, template: z.string().max(40), title: oneLineTitle, replace: z.boolean().optional(), force: force.describe('With replace: also replace a board that has locked shapes or layers') } },
   { name: 'set_layer', title: 'Set board layer', write: true, annotations: rw,
     description: 'Set a layer of the board: hidden (not drawn or exported), locked (its shapes do not move, resize or go unless force). Both false clears the layer. ids puts those shapes on the layer (their data layer); remove: true deletes the layer and takes its shapes off it.',
     input: { path: bpath, page, name: z.string().regex(/^[A-Za-z0-9_-]+$/).max(60), hidden: z.boolean().optional(), locked: z.boolean().optional(), ids: z.array(sid).max(1000).optional(), remove: z.boolean().optional(), base_revision: baseRev, force } },
@@ -292,8 +292,8 @@ async function boardWriteNow(notes, a, wrote, verb, make, { create = false, titl
   // a change that writes outside the page (the board status goes to the front matter, which only the first page has) would turn the heading into something else
   if (slice.i) { const back = splitPages(out); if (back.length !== slice.pages.length || back.some((p, k) => p.text !== (k === slice.i ? outPage : slice.pages[k].text))) throw new Error(`This change cannot be written on page “${slice.pages[slice.i].name}”: board-wide settings such as the status belong to the first page; make it there.`); }
   const afterDoc = parseBoardDoc(outPage), after = boardModel(afterDoc);
-  const was = new Set(boardIssues(doc, before).map(issueKey));
-  const issues = boardIssues(afterDoc, after).filter((i) => !was.has(issueKey(i)));
+  const was = new Set(boardIssues(doc, before, { settings: head.settings }).map(issueKey));
+  const issues = boardIssues(afterDoc, after, { settings: head.settings }).filter((i) => !was.has(issueKey(i)));
   const result = { changes: summarize(before, after), created: res.created, lines: lineStats(text, outPage), issues, next: hint(after, res.created, issues) };
   if (doc.errors.some((e) => !e.soft)) result.kept = `${doc.errors.filter((e) => !e.soft).length} unreadable line(s) were kept as they are`;
   if (dryRun) return { dry_run: true, revision: revisionOf(whole), wouldWrite: out !== whole, diff: out === whole ? '' : createPatch(a.path, text, outPage, 'now', 'after', { context: 2 }), ...result };
@@ -404,7 +404,7 @@ async function folderFind(notes, a) {
   for (const path of files) {
     if (scanned >= MAX_BOARDS) { stoppedBy = `${MAX_BOARDS} boards`; break; }
     let text; try { text = await notes.read(path); } catch { continue; }
-    bytes += text.length; if (bytes > MAX_BYTES) { stoppedBy = '20 MB of boards'; break; }
+    bytes += Buffer.byteLength(text, 'utf8'); if (bytes > MAX_BYTES) { stoppedBy = '20 MB of boards'; break; }
     scanned++;
     const pages = splitPages(text);
     for (const pg of pages) {
@@ -445,7 +445,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const names = layerNames(model);
       const arch = architectureRules(slice.i ? parseBoardDoc(slice.pages[0].text).settings : doc.settings);
       return { revision: remember(whole), rules: model.rules || [], layers: [...names].sort().map((name) => ({ name, hidden: !!model.layers?.[name]?.hidden, locked: !!model.layers?.[name]?.locked, shapes: model.nodes.filter((n) => layerOf(n) === name).map((n) => n.id) })),
-        architecture: arch.rules.map(({ name: rule, text }) => ({ name: rule, rule: text })), unreadable_architecture: arch.bad, status: model.settings?.status ?? null };
+        architecture: arch.rules.map(({ name: rule, text }) => ({ name: rule, rule: text })), unreadable_architecture: arch.bad, status: (slice.i ? parseBoardDoc(slice.pages[0].text).settings : doc.settings).status ?? null };
     }
     case 'create_board': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
@@ -455,6 +455,8 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const exists = old != null;
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
       if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
+      // replacing is a rewrite of the whole file: nothing locked may be lost, in any page, unless force
+      if (exists && !a.force) for (const pg of splitPages(old)) { const om = boardModel(parseBoardDoc(pg.text)); const lockedShape = om.nodes.find((n) => isLocked(om, n)), lockedLayer = Object.entries(om.layers || {}).find(([, l]) => l.locked); if (lockedShape || lockedLayer) throw new Error(`${a.path} has ${lockedShape ? `a locked shape (${lockedShape.id})` : `a locked layer (${lockedLayer[0]})`}; replace would remove it. Unlock it, or pass force: true`); }
       const fm = `---\nboard: { version: 1, direction: ${t.direction} }\n---\n\n# ${oneLine(a.title) || t.title}\n\n\`\`\`board\n\`\`\`\n`;
       const doc = parseBoardDoc(fm), res = applyOps(boardModel(doc), JSON.parse(JSON.stringify(t.ops)));
       const out = writeBoardDoc(doc, res.model);
@@ -488,7 +490,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const embedded = viewFilter == null && !redact ? (slice.i ? text.replace(/^## Page:.*\r?\n?/, '') : text) : undefined; // a later page is embedded as a board of its own, without its heading
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
       if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
-      if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
+      if (name === 'get_board_issues') { const issues = boardIssues(doc, model, { layout: a.layout !== false, settings: slice.i ? parseBoardDoc(slice.pages[0].text).settings : doc.settings }); return { revision, count: issues.length, issues }; }
       if (name === 'export_board') {
         if (a.format === 'structurizr') { const r = boardToStructurizr(model, { title: redact ? model.title : doc.title, views: a.view != null || redact ? {} : doc.settings.views || {} }); return { format: a.format, text: r.text, warnings: r.warnings }; }
         const writer = { outline: boardToOutline, csv: boardToCsv, sql: boardToSql, mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, bpmn: boardToBpmn, excalidraw: boardToExcalidraw }[a.format];

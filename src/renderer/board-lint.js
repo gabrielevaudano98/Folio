@@ -19,6 +19,7 @@ const NO_EDGES_EXPECTED = new Set(['text', 'note', 'callout', 'frame', 'group', 
 
 /**
  * Every issue on a board: [{ code, severity: error|warning|info, message, ids, line? }].
+ * opts.settings: the first page's settings, for a later page of a multipage board (architecture rules live there).
  * opts.layout (default true) adds the layout checks; they use the drawn positions (auto shapes placed first).
  */
 export function boardIssues(doc, model, opts = {}) {
@@ -52,7 +53,7 @@ export function boardIssues(doc, model, opts = {}) {
   if (!doc.title) add('missing-title', 'info', 'The board has no title: add a # heading above the block (or title: in the board settings)');
   const unlabeled = model.edges.filter((e) => !e.label);
   if (unlabeled.length && model.edges.length) add('unlabeled-connector', 'info', `${unlabeled.length} connector${unlabeled.length === 1 ? ' has' : 's have'} no label: ${unlabeled.slice(0, 8).map((e) => `${e.from} ${e.op} ${e.to}`).join(', ')}${unlabeled.length > 8 ? ', …' : ''}`, [...new Set(unlabeled.flatMap((e) => [e.from, e.to]))]);
-  for (const i of architectureIssues(doc.settings, model)) add(i.code, i.severity, i.message, i.ids); // rules in the front matter (board-arch.js)
+  for (const i of architectureIssues(opts.settings || doc.settings, model)) add(i.code, i.severity, i.message, i.ids); // rules in the front matter (board-arch.js)
   // advisory: whatever a board holds, the contrast lint never stops the other checks, folio check or an edit
   try { for (const i of contrastIssues(model)) add(...i); } catch { /* left out */ }
   if (opts.layout !== false) {

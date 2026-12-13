@@ -827,7 +827,7 @@ function writeCore(doc, model) {
   let view = null;
   if (mode === 'split') {
     view = [];
-    const pool = (model.rules || []).map(ruleKey); // rule lines are matched to the model's rules by content, once each
+    const ruleLines = [], rulesSame = J((model.rules || []).map(ruleKey)) === J(doc.rules.map(ruleKey)); // unchanged rules keep every line where it is
     for (const it of doc.viewItems) {
       if (it.ref?.node) {
         const o = doc.nodes.get(it.ref.node), n = mnodes.get(it.ref.node);
@@ -850,9 +850,9 @@ function writeCore(doc, model) {
       } else if (it.type === 'layout') view.push({ lines: [L[it.start]], layout: true });
       else if (it.type === 'guides') view.push({ lines: [L[it.start]], guides: true });
       else if (it.type === 'rule') {
-        // a rule line stays while the model still has that rule; a rule the model dropped goes (set_rules)
-        const k = ruleKey(it.st), i = pool.indexOf(k);
-        if (i >= 0) { pool.splice(i, 1); view.push({ lines: [L[it.start]], rule: true }); }
+        // the rule lines are one group, rewritten in the model's order below; each line the model keeps stays as it is (comment included)
+        if (rulesSame) view.push({ lines: [L[it.start]], rule: true });
+        else { ruleLines.push({ k: ruleKey(it.st), line: L[it.start] }); if (!view.some((x) => x.ruleGroup)) view.push({ lines: [], rule: true, ruleGroup: true }); }
       } else if (it.type === 'layer') {
         // a layer line stays while its layer is as it was; changed, the first line for it is rewritten (a trailing // note kept) and repeats go
         const name = it.st.name, want = model.layers?.[name];
@@ -900,13 +900,16 @@ function writeCore(doc, model) {
       if (at >= 0) { if (line) view[at] = { lines: [{ ...line, e: view[at].lines[0].e || eol }], layout: true }; else view.splice(at, 1); }
       else if (line) view.splice(firstSlot(view, false), 0, { lines: [line], layout: true });
     }
-    // rules new to the view: after the last rule line, else before the layers
-    if (J((model.rules || []).map(ruleKey)) !== J(doc.rules.map(ruleKey))) {
-      const have = [...doc.rules.map(ruleKey)];
+    // style rules: the group goes in the model's order; a line already in the file that the model keeps is reused once, new ones are written
+    if (!rulesSame) {
+      const lines = [];
       for (const r of model.rules || []) {
-        const k = ruleKey(r), i = have.indexOf(k); if (i >= 0) { have.splice(i, 1); continue; }
-        view.splice(findLast(view, (x) => x.rule) + 1 || findLast(view, (x) => x.layer) + 1 || firstSlot(view), 0, { lines: [T(ruleLine(r))], rule: true });
+        const k = ruleKey(r), i = ruleLines.findIndex((x) => x.k === k);
+        if (i >= 0) lines.push(ruleLines.splice(i, 1)[0].line); else lines.push(T(ruleLine(r)));
       }
+      const at = view.findIndex((x) => x.ruleGroup);
+      if (at >= 0) view[at] = { lines, rule: true };
+      else if (lines.length) view.splice(findLast(view, (x) => x.layer) + 1 || firstSlot(view), 0, { lines, rule: true });
     }
     // layers new to the view: after the last layer line, else after the layout and guides
     for (const [name, l] of Object.entries(model.layers || {})) {
@@ -1013,7 +1016,7 @@ export function normGuides(g) {
   return out.x.length || out.y.length ? out : null;
 }
 const readGuides = (t) => { const g = { x: [], y: [] }; let a = null; for (const w of t.trim().split(/\s+/)) { if (w === 'x' || w === 'y') a = w; else g[a].push(Number(w)); } return normGuides(g) || g; };
-const ruleKey = (r) => J({ m: r.match, w: r.when || null, s: Object.entries(r.style || {}).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== false).sort() });
+const ruleKey = (r) => J({ m: r.match, w: r.when || null, s: Object.entries(r.style || {}).filter(([, v]) => v !== undefined && v !== null && v !== '' && v !== false).map(([k, v]) => [k, v === true ? true : String(v)]).sort() }); // a number given through MCP reads back as text
 const ruleLine = (r) => (r.when ? `when ${r.when.key} ${r.when.op} ${/^[^\s{}"]+$/.test(String(r.when.value)) ? r.when.value : quote(r.when.value)} ${attrsText(r.style)}` : `${r.match} ${attrsText(r.style)}`);
 const layerLine = (name, l) => `layer ${name}${l.hidden ? ' hidden' : ''}${l.locked ? ' locked' : ''}`;
 const guidesLine = (g) => `guides${g.x.length ? ' x ' + g.x.join(' ') : ''}${g.y.length ? ' y ' + g.y.join(' ') : ''}`;
@@ -1103,6 +1106,9 @@ export function mergeBoards(base, mine, theirs) {
   const gB = B.model.guides || {}, gM = M.model.guides || {}, gT = out.guides || {};
   const merged = Object.fromEntries(['x', 'y'].map((a) => { const b = new Set(gB[a] || []), m = new Set(gM[a] || []); return [a, [...new Set([...(gT[a] || []).filter((v) => !(b.has(v) && !m.has(v))), ...[...m].filter((v) => !b.has(v))])]]; }));
   if (J(normGuides(merged)) !== J(normGuides(out.guides))) { out.guides = normGuides(merged); applied++; }
+  // style rules, the whole list: changed here and not on disk takes the local list; changed on both, the file's stays
+  { const rb = B.model.rules || [], rm = M.model.rules || [], rt = out.rules || [];
+    if (!eq(rm, rb) && !eq(rm, rt)) { if (eq(rt, rb)) { out.rules = clone(rm); applied++; } else conflicts.push({ id: 'rules', field: 'rules', mine: rm, theirs: rt }); } }
   // layers, per name: a layer changed here and not on disk takes the local state; changed on both, the file's stays
   for (const name of new Set([...Object.keys(B.model.layers || {}), ...Object.keys(M.model.layers || {})])) {
     const b = B.model.layers?.[name], m = M.model.layers?.[name], t = out.layers?.[name];

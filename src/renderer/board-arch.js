@@ -6,7 +6,7 @@
 // A selector is one view-filter term (tag:x, kind:x, in:container, id:x or a bare id). `forbid A -> B`: no connector from a
 // shape matching A to one matching B (either direction of arrow ends is read as from -> to; a shape inside a container
 // counts as inside it). `require A -> B`: every shape matching A has at least one connector to a shape matching B.
-import { parseViewFilter } from './board-views.js';
+import { parseViewFilter, matchTerm } from './board-views.js';
 
 const RULE = /^(forbid|require)\s+(\S+)\s*->\s*(\S+)$/;
 /** the rules of a board's settings: [{ name, kind, from, to }] and the ones Folio cannot read: [{ name, text }] */
@@ -26,8 +26,7 @@ export function architectureRules(settings) {
 export function architectureIssues(settings, model) {
   const { rules, bad } = architectureRules(settings), out = [];
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const inside = (n, c) => { for (let p = n, k = 0; p && k < 64; p = byId.get(p.parent), k++) if (p.id === c) return true; return false; };
-  const hit = (n, [type, v]) => (type === 'tag' ? (n.tags || []).includes(v) : type === 'in' ? inside(n, v) : type === 'kind' ? n.shape === v : n.id === v);
+  const hit = (n, t) => matchTerm(byId, n, t); // the same matcher as the named views
   for (const b of bad) out.push({ code: 'architecture-rule', severity: 'warning', message: `Architecture rule “${b.name}” cannot be read: “${b.text}”. Write it as forbid A -> B or require A -> B, with tag:x, kind:x, in:x or an id`, ids: [] });
   for (const r of rules) {
     if (r.kind === 'forbid') {

@@ -15,7 +15,7 @@ function cleanRule(r, i, fail) {
   for (const [k, v] of Object.entries(r.style || {})) {
     if (v === null || v === undefined || v === false || v === '') continue;
     if (!/^[A-Za-z][\w-]*$/.test(k)) fail(`rule ${i + 1}: "${k}" is not a style key`);
-    if (!['string', 'number', 'boolean'].includes(typeof v) || /[;{}\r\n]|\/\//.test(String(v))) fail(`rule ${i + 1}: the value of ${k} may not hold ; { } // or a line break`);
+    if (!['string', 'number', 'boolean'].includes(typeof v) || /[;{}\r\n]|\/\/|--!?>/.test(String(v))) fail(`rule ${i + 1}: the value of ${k} may not hold ; { } // or a line break`);
     style[k] = v;
   }
   if (!Object.keys(style).length) fail(`rule ${i + 1}: a rule needs at least one style key`);
@@ -24,7 +24,7 @@ function cleanRule(r, i, fail) {
     if (!w || typeof w.key !== 'string' || !/^[A-Za-z_][\w-]*$/.test(w.key)) fail(`rule ${i + 1}: when.key is a data key (letters, digits, - and _) or connections`);
     if (!WHEN_OPS.includes(w.op)) fail(`rule ${i + 1}: when.op is one of ${WHEN_OPS.join(' ')}`);
     const val = String(w.value ?? '');
-    if (!val || /["{}\r\n]/.test(val)) fail(`rule ${i + 1}: when.value is text without quotes, braces or line breaks`);
+    if (!val || /["{}\r\n]|--!?>/.test(val)) fail(`rule ${i + 1}: when.value is text without quotes, braces or line breaks`);
     return { match: 'when', when: { key: w.key, op: w.op, value: val }, style };
   }
   const tag = String(r.tag ?? '').replace(/^#/, '');
@@ -352,6 +352,7 @@ export function applyOps(model, ops, opts = {}) {
         for (const k of ['hidden', 'locked']) if (op[k] != null && typeof op[k] !== 'boolean') fail(`${k} is true or false`);
         touchLayers(); m.layers = m.layers || {};
         const cur = layerState(m, op.name) || { hidden: false, locked: false }, next = { hidden: op.hidden ?? cur.hidden, locked: op.locked ?? cur.locked };
+        if (op.remove && cur.locked && !opts.force) fail(`layer ${op.name} is locked; unlock it first, or pass force: true to remove it`);
         if (op.remove) { delete m.layers[op.name]; for (const n of m.nodes) if (layerOf(n) === op.name) { touchN(n.id); const d = { ...n.data }; delete d.layer; n.data = d; } }
         else if (op.hidden == null && op.locked == null) m.layers[op.name] = cur;
         else if (!next.hidden && !next.locked) delete m.layers[op.name];

@@ -95,7 +95,7 @@ ok('locked pages are kept per workspace folder and refuse MCP writes to the page
     const server = buildServer({ capabilities: () => caps, call: async () => 'x' }, { profile });
     const [a, b] = InMemoryTransport.createLinkedPair(); const client = new Client({ name: 't', version: '0' });
     await Promise.all([server.connect(a), client.connect(b)]);
-    const names = (await client.listPrompts().catch(() => ({ prompts: [] }))).prompts.map((p) => p.name); // no prompts: the server does not even offer the capability
+    const names = client.getServerCapabilities()?.prompts ? (await client.listPrompts()).prompts.map((p) => p.name) : []; // no capability: the server offers no prompts, and any other error fails the test
     const got = names.includes('diagram_this_repository') ? await client.getPrompt({ name: 'diagram_this_repository', arguments: { path: 'Arch.board.md' } }) : null;
     await client.close(); return { names, text: got?.messages[0].content.text };
   };

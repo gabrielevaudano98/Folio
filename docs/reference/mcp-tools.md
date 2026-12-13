@@ -626,6 +626,7 @@ Lint a board: unreadable lines, unknown kinds, view lines for missing ids, dupli
 | Argument | Type | Required | Description |
 |---|---|---|---|
 | `path` | string | yes | Path of a .board.md note |
+| `page` | string | no | The page of a board file that has several (## Page: Name); the first page when left out. The same name as get_board lists in pages |
 | `layout` | boolean | no | Include layout checks (default true) |
 
 ## `render_board`
@@ -695,6 +696,7 @@ Create a board from a starter template, ready to edit with apply_board_ops: flow
 | `template` | string | yes |  |
 | `title` | string | no |  |
 | `replace` | boolean | no |  |
+| `force` | boolean | no | With replace: also replace a board that has locked shapes or layers |
 
 ## `set_layer`
 

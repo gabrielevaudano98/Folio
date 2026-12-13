@@ -18,7 +18,7 @@ export const BOARD_PROMPTS = [
   { name: 'diagram_this_note', title: 'Diagram this note',
     description: 'Turn a note (a PRD, a design doc, meeting notes) into a board.',
     args: { note: z.string().describe('Path of the note to read'), path: path.describe('Board to write') },
-    run: (a) => text(`Read ${a.note} with read_note and turn what it describes into a board at ${a.path}. Pick the diagram that fits (flow for a process, C4 for a system, sequence for an exchange). Call get_board_reference first, use create_flow for plain flows, apply_board_ops otherwise, keep labels short, then get_board_issues and render_board. Add add_note (kind question) on anything the note leaves unclear instead of inventing it.`) },
+    run: (a) => text(`Read ${a.note} with read_note and turn what it describes into a board at ${a.path}. Pick the diagram that fits (flow for a process, C4 for a system, sequence for an exchange). Call get_board_reference first. If the board exists, call get_board and add to it with apply_board_ops; never pass replace: true unless the user asks. For a new plain flow use create_flow, otherwise apply_board_ops; keep labels short, then get_board_issues and render_board. Add add_note (kind question) on anything the note leaves unclear instead of inventing it.`) },
   { name: 'review_architecture', title: 'Review architecture',
     description: 'Review an architecture board against the C4 checklist and the rules in its front matter.',
     args: { path },
@@ -42,7 +42,7 @@ export const BOARD_PROMPTS = [
   { name: 'translate_labels', title: 'Translate labels',
     description: 'Translate the labels of a board.',
     args: { path, language: z.string().max(60).describe('Target language') },
-    run: (a) => text(`Translate the labels of ${a.path} into ${a.language}. Call get_board (concise), then one apply_board_ops batch of update ops that change only "label" (shape ids, kinds and connector ids stay). Leave names of products, code and ids as they are.`) },
+    run: (a) => text(`Translate the labels of ${a.path} into ${a.language}. Call get_board (concise), then one apply_board_ops batch of update ops (shapes) and update_connector ops (connectors, by id or from and to) that change only "label" (ids and kinds stay). Leave names of products, code and ids as they are.`) },
 ];
 
 export function registerBoardPrompts(server) {
