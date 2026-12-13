@@ -166,6 +166,23 @@ const fillAttr = (fill) => {
   return null;
 };
 
+/** One-level `c:multiLvlStrRef` categories become a plain `c:strRef` (what pptxtojson reads). A single linear scan: an unclosed or hostile tag cannot make it quadratic. */
+export function flattenCategories(x) {
+  const OPEN = '<c:multiLvlStrRef>', CLOSE = '</c:multiLvlStrRef>';
+  let out = '', i = 0;
+  for (;;) {
+    const a = x.indexOf(OPEN, i); if (a < 0) break;
+    const b = x.indexOf(CLOSE, a + OPEN.length); if (b < 0) break;
+    const body = x.slice(a + OPEN.length, b), n = body.split('<c:lvl>').length - 1;
+    const cache = body.match(/<c:ptCount val="\d+"\s*\/>/)?.[0], f = body.match(/<c:f>[^<]*<\/c:f>/)?.[0] || '';
+    const from = body.indexOf('<c:lvl>'), to = body.indexOf('</c:lvl>', from);
+    out += x.slice(i, a);
+    out += n === 1 && cache && to > from ? `<c:strRef>${f}<c:strCache>${cache}${body.slice(from + 7, to)}</c:strCache></c:strRef>` : x.slice(a, b + CLOSE.length);
+    i = b + CLOSE.length;
+  }
+  return out + x.slice(i);
+}
+
 /**
  * a .pptx or .potx as slides-md.
  * saveAsset(name, bytes) stores a picture or clip next to the deck and returns its relative path.
@@ -224,6 +241,11 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
   const sectionOf = {};
   for (const m of presXml.matchAll(/<p14:section\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/p14:section>/g)) { const first = m[2].match(/<p14:sldId id="(\d+)"/); if (first) sectionOf[first[1]] = unxml(m[1]); }
 
+  // pptxgenjs and PowerPoint write bar-chart categories as a one-level multiLvlStrRef; the reader only understands strRef
+  for (const f of Object.keys(zip.files).filter((n) => /^ppt\/charts\/chart[^/]*\.xml$/.test(n))) {
+    const x = await zip.file(f).async('string'), y = flattenCategories(x);
+    if (y !== x) zip.file(f, y);
+  }
   const out = await zip.generateAsync({ type: 'arraybuffer' });
   const lib = parse ? null : await import('pptxtojson');
   const parsed = await (parse || lib.parse || lib.default?.parse)(out, { imageMode: 'base64', videoMode: 'blob', audioMode: 'blob' });
@@ -287,7 +309,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       // a scatter's x values are data, not categories: Folio reads them from the first series column
       const table = c.chartType === 'scatterChart'
         ? [`| Point | X | ${items.map((s) => s.key).join(' | ')} |`, `|---|---|${items.map(() => '---').join('|')}|`, ...items[0].values.map((v, i) => `| ${i + 1} | ${v.x ?? ''} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)]
-        : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${cat} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
+        : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${until(String(cat).replace(/[\r\n]+/g, ' ').replace(/\|/g, '/'), /<!--/g, '<!-')} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
       return [`::: box ${attrs({ [own(el, 'c')]: 1, ...geo })}\n\`\`\`chart\n${keys}data:\n${table.join('\n')}\n\`\`\`\n:::`];
     }
     // shapes and text boxes

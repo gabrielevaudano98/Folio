@@ -28,6 +28,8 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const truthy = (v) => v === true || v === 'true';
 const KEY_LINE = /^\s*([a-zA-Z][a-zA-Z0-9]*)\s*:\s*(.*)$/;
 
+/** a Markdown table separator row (|---|:---:|): every cell is dashes with optional colons. Split by cell, so the check stays linear on any row. */
+const isSeparatorRow = (l) => { const cells = l.trim().replace(/^\||\|$/g, '').split('|'); return cells.every((c) => /^\s*:?-+:?\s*$/.test(c)); };
 export function parseChartSpec(src) {
   const spec = { type: 'column', by: 'columns' };
   const lines = src.split('\n');
@@ -35,7 +37,7 @@ export function parseChartSpec(src) {
     const m = lines[i].match(KEY_LINE);
     if (!m) continue;
     const k = m[1].toLowerCase();
-    if (k === 'data') { spec.data = lines.slice(i + 1).filter((l) => /^\s*\|/.test(l)).filter((l) => !/^\s*\|?\s*:?-+/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())); break; }
+    if (k === 'data') { spec.data = lines.slice(i + 1).filter((l) => /^\s*\|/.test(l)).filter((l) => !isSeparatorRow(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())); break; }
     spec[k] = m[2].trim();
   }
   spec.stacked = truthy(spec.stacked);

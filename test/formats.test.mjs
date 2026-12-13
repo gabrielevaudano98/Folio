@@ -3072,4 +3072,5 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   assert.equal(inlineRuns('[x](javascript:alert(1))'), null); // only web and mail addresses become links
   assert.equal(fillPlaceholders('%owner% %missing% %id%', { id: 'q', data: { owner: 'ann' } }), 'ann %missing% q'); ok('inline Markdown (bold, italic, underline, code, links) and %key% placeholders; look-alikes and unsafe links stay plain');
 }
+assert.deepEqual(parseChartSpec('type: column\ndata:\n| | S |\n|---|:---:|\n| -5 C | 3 |\n| --x | 4 |\n| Jan | 5 |').data.map((r) => r[0]), ['', '-5 C', '--x', 'Jan']); ok('chart data: only a row of dashes is the separator, so a category such as -5 C keeps its values');
 console.log(`\n${n} format checks passed`);
