@@ -462,7 +462,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       try {
         if (p.fresh) { await folio.chat.newChat(); await showConversation(null); } else await showConversation(await folio.chat.current().catch(() => null));
         setBusy(true); // the stop button is there while the provider starts and the context is prepared
-        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace });
+        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace, select: p.fresh ? undefined : sel }); // a new conversation starts from the defaults, not from this one's choice
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },

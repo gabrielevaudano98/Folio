@@ -31,7 +31,7 @@ Under the composer: provider, model, effort (only where the table says so) and m
 
 **Mode**:
 
-- *Automatic* (default): the assistant works on its own and asks only for risky steps (deleting, replacing a whole note, moving a folder or several files at once), as before.
+- *Automatic* (default): the assistant works on its own for ordinary edits, but asks before deleting, overwriting a note or a section, restoring a version or checkpoint, removing slide objects, applying design ideas, or moving a folder or several files at once; as before.
 - *Manual*: every change to the notes waits for approval, one step at a time; an approval cannot be remembered for the rest of the chat.
 
 Both modes keep "Let AI edit notes" and the folder barrier: read-only still denies every change and paths outside the folder are refused whatever is approved.
