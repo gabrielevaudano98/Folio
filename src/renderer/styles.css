@@ -2649,3 +2649,5 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 @media (prefers-reduced-motion: no-preference) { .cap-dot { animation: cap-pulse 1.4s ease-in-out infinite; } @keyframes cap-pulse { 50% { opacity: 0.25; } } }
 .ref-board .b-text { fill: var(--color-ink); font-family: var(--font-sans); }
 .ref-board .b-muted { fill: var(--color-muted); }
+.hv-board { text-align: center; } .hv-board svg { max-width: 100%; height: auto; }
+.hv-step { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; } .hv-step input[type=range] { width: 160px; }

@@ -253,7 +253,7 @@ export function renderBoardSvg(model, opts = {}) {
     const lw = e.label ? measure(e.label, 12) + 10 : 0;
     const label = e.label ? `<rect class="b-elabel-bg" x="${r2(mid[0] - lw / 2)}" y="${r2(mid[1] - 10)}" width="${r2(lw)}" height="20" rx="4"/><text class="b-text" x="${r2(mid[0])}" y="${r2(mid[1] + 4)}" text-anchor="middle" font-size="12">${esc(e.label)}</text>` : '';
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}><path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${label}</g>`;
+    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}><path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${esc(e.start)}-s)"` : ''}${e.end ? ` marker-end="url(#m-${esc(e.end)}-e)"` : ''}/>${label}</g>`;
   };
   const meta = opts.source != null ? `<metadata><folio:board xmlns:folio="${SOURCE_NS}" version="1"><![CDATA[${String(opts.source).replace(/]]>/g, ']]]]><![CDATA[>')}]]></folio:board></metadata>` : '';
   return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" ${opts.sketch ? ' class="b-sketch"' : ''} role="img" aria-labelledby="board-title board-desc">`
