@@ -53,11 +53,11 @@ export function createChatStore(getRoot) {
           const talk = c.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text);
           const last = talk.at(-1)?.text || '';
           const sum = { id: c.id, title: c.title || '', created: c.created || c.updated || 0, updated: c.updated || 0, usage: c.usage || null, pinned: c.pinned === true, archived: c.archived === true,
-            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 400000).toLowerCase() };
+            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 100000).toLowerCase() };
           cache.set(f, { key, sum }); out.push(sum);
         } catch { /* damaged file: skipped */ }
       }
-      for (const k of cache.keys()) if (!seen.has(k) && k.startsWith(dir() + path.sep)) cache.delete(k);
+      for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k); // also drops entries of a workspace that was left
       return out.sort((a, b) => b.updated - a.updated);
     },
     /** rename, pin or archive a stored conversation without changing its last-activity time */
@@ -65,7 +65,7 @@ export function createChatStore(getRoot) {
       const r = getRoot(); plain(r); const f = file(id, r);
       let raw; // opened without following a link, so a link in place of the file is refused rather than read or changed
       try { const fh = await fs.open(f, fss.constants.O_RDONLY | (fss.constants.O_NOFOLLOW || 0)); try { raw = await fh.readFile('utf8'); } finally { await fh.close(); } } catch (e) { throw e.code === 'ELOOP' ? new Error('That conversation file is a link, so Folio will not change it.') : e; }
-      const c = JSON.parse(raw);
+      const c = JSON.parse(raw); if (!Array.isArray(c.messages)) throw new Error('That conversation could not be read.');
       if (typeof p.title === 'string') c.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 120);
       if (typeof p.pinned === 'boolean') { if (p.pinned) c.pinned = true; else delete c.pinned; }
       if (typeof p.archived === 'boolean') { if (p.archived) c.archived = true; else delete c.archived; }

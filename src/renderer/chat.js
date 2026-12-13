@@ -387,7 +387,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { drafts.clear(); view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 

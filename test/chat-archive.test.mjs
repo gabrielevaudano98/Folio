@@ -41,7 +41,7 @@ ok('pin, rename and archive change the file but not its last activity; the rest 
 // a conversation file that is a link is never rewritten
 {
   const outside = path.join(root, 'outside.json'); await fs.writeFile(outside, JSON.stringify(conv(99)));
-  let linked = true; try { await fs.symlink(outside, path.join(dir, 'conv-0099.json')); } catch { linked = false; }
+  let linked = true; try { await fs.symlink(outside, path.join(dir, 'conv-0099.json')); } catch (e) { if (e.code !== 'EPERM') throw e; linked = false; }
   if (linked) { await assert.rejects(store.patch('conv-0099', { pinned: true }), /link/); assert.ok(!('pinned' in JSON.parse(await fs.readFile(outside, 'utf8')))); ok('a linked conversation file is not changed'); }
   await fs.rm(path.join(dir, 'conv-0099.json'), { force: true });
 }
