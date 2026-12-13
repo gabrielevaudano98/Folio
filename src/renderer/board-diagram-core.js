@@ -2,7 +2,7 @@
 // first diagram block after the optional front matter: ```board (the visual board, board-md), ```mermaid or ```plantuml.
 // The block is plain text, so the file stays readable, diffable and editable by an AI. Pure functions, no DOM.
 export const DIAGRAM_KINDS = ['mermaid', 'plantuml'];
-const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\n]*$/im;
+const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/im;
 
 /** the kind of a board file's text: 'mermaid', 'plantuml', or null for a visual board (also for text with no block yet) */
 export function diagramKind(text) {

@@ -54,7 +54,7 @@ export function mountDiagram(host, ctx) {
       if (kind === 'mermaid') { const s = await drawMermaid(src, ctx.isDark?.()); if (mine === seq) showSvg(s); return; }
       const st = await ctx.plantuml.state();
       if (mine !== seq) return;
-      if (!st.ready) { svg = ''; return plantumlSetup(mine); }
+      if (!st.ready) { svg = ''; await plantumlSetup(mine); return; }
       const s = await ctx.plantuml.render(src); if (mine === seq) showSvg(s);
     } catch (e) { if (mine === seq) { svg = ''; message(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); } }
   }
@@ -76,7 +76,7 @@ export function mountDiagram(host, ctx) {
   return {
     setText(t) {
       if (t === emitted) { emitted = null; return; } // our own edit coming back
-      text = t; kind = diagramKind(t) || kind;
+      text = t; kind = diagramKind(t) || kind; svg = ''; // the old drawing is not exportable while the new one is pending
       kindEl.textContent = kind === 'plantuml' ? 'PlantUML' : 'Mermaid';
       const src = diagramSource(t, kind); if (code.value !== src) code.value = src;
       later(0);
