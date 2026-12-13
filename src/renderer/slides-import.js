@@ -3,7 +3,7 @@
 // hidden slides) is read here straight from the XML, so the result is a native Folio deck:
 // slide layouts become masters with placeholders, titles and body text become flow Markdown,
 // everything else becomes placed objects at the same geometry.
-import { loadPackage, scanPackage } from './slides-package.js';
+import { loadPackage, scanPackage, LIMITS, DECK_LIMITS } from './slides-package.js';
 import { SIZES } from './slides-core.js';
 
 const PX = 4 / 3; // CSS px per point
@@ -189,9 +189,9 @@ export function flattenCategories(x) {
  * With template: true (always for .potx) the result is a Folio template: the layouts as masters, one sample slide each.
  */
 export async function importPowerPoint(buf, { name = 'Presentation', template = false, saveAsset, parse, onReport } = {}) {
-  let zip = await loadPackage(buf);
+  let zip = await loadPackage(buf, template ? LIMITS : DECK_LIMITS);
   const report = scanPackage(zip, 'pptx');
-  for (const n of Object.keys(zip.files)) if (/^ppt\/slides\/_rels\/.*\.rels$/.test(n) && /TargetMode="External"/.test(await zip.file(n).async('string'))) { report.push('Links to outside content were not followed.'); break; }
+  for (const n of Object.keys(zip.files)) if (/^ppt\/(slides|slideLayouts|slideMasters)\/_rels\/.*\.rels$/.test(n) && /<Relationship\b(?=[^>]*TargetMode="External")(?=[^>]*\/(image|video|audio|media)")[^>]*>/.test(await zip.file(n).async('string'))) { report.push('Pictures or media linked from outside the file were not imported.'); break; }
   onReport?.(report);
   const ct = (await zip.file('[Content_Types].xml')?.async('string')) || '';
   const isTemplate = template || /presentationml\.template\.main\+xml/.test(ct);

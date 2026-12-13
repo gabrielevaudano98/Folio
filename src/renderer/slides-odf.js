@@ -27,7 +27,7 @@ export function parseXml(xml) {
 const walk = (n, f) => { for (const k of n.kids || []) { if (k.tag !== '#text') { f(k); walk(k, f); } } };
 const all = (n, tag) => { const out = []; walk(n, (k) => { if (k.tag === tag) out.push(k); }); return out; };
 const first = (n, tag) => all(n, tag)[0];
-const textOf = (n) => (n.tag === '#text' ? n.text : (n.kids || []).map(textOf).join(''));
+const textOf = (n) => (n.tag === '#text' ? n.text : n.tag === 'text:s' ? ' '.repeat(Math.min(+n.a['text:c'] || 1, 50)) : n.tag === 'text:tab' ? '\t' : n.tag === 'text:line-break' ? ' ' : (n.kids || []).map(textOf).join(''));
 const UNIT = { cm: 96 / 2.54, mm: 96 / 25.4, in: 96, pt: 96 / 72, px: 1 };
 /** an ODF length ("2.5cm") in CSS px */
 export const len = (v) => { const m = String(v || '').match(/^(-?[\d.]+)\s*(cm|mm|in|pt|px)$/); return m ? +m[1] * UNIT[m[2]] : null; };
@@ -133,16 +133,15 @@ export async function importOdf(buf, { name = 'Presentation', saveAsset, onRepor
 
   const blocks = [], used = [];
   for (const mp of masters) {
-    const mname = mp.a['style:name'] || 'Layout'; const key = slug(mname);
+    const mname = mp.a['style:name'] || 'Layout'; let key = slug(mname); for (let i = 2; used.some((u) => u.key === key); i++) key = `${slug(mname)}-${i}`;
     const lines = [`<!-- master: ${key} only -->`, ...(await bgOf(styles[mp.a['draw:style-name']])), `## Master: ${safeText(mp.a['style:display-name'] || mname)}`, ...(await shapes(mp, { master: true }))];
     // the layout of a slide page that uses this master supplies placeholders when the master page has none
     blocks.push(lines.join('\n\n')); used.push({ key, mp });
   }
   // sample slides: one per master, from the first slide that uses it (an .otp has its own, or none)
-  const pages = all(contentX, 'draw:page'); const sampled = new Set(); const slides = [];
+  const pages = all(contentX, 'draw:page'); const slides = [];
   for (const used1 of used) {
-    const pg = pages.find((p) => p.a['draw:master-page-name'] === used1.mp.a['style:name'] && !sampled.has(used1.key));
-    sampled.add(used1.key);
+    const pg = pages.find((p) => p.a['draw:master-page-name'] === used1.mp.a['style:name']);
     const lines = [`<!-- layout: ${used1.key} -->`];
     const body = pg ? await shapes(pg, { master: false }) : [];
     if (!body.some((l) => l.startsWith('# '))) body.unshift(`# ${safeText(used1.mp.a['style:display-name'] || used1.mp.a['style:name'] || 'Layout')}`);
