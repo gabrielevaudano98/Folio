@@ -30,13 +30,13 @@
 
 ## English
 
-Folio is a desktop app for **macOS, Windows and Linux** where everything you create is a plain `.md` file on your disk, and where **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code and any MCP client** can read, search and edit your documents through a built-in **MCP server**. Every change the AI makes shows up live, highlighted, with **Undo** and **Review**. No lock-in, no cloud account, no proprietary format.
+Folio is a desktop app for **macOS, Windows and Linux** where everything you create is a plain `.md` file on your disk, and where **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code and any MCP client** can read, search and edit your documents through a built-in **MCP server**. While Folio is open, every change the AI makes shows up live, highlighted, with **Undo** and **Review**. No lock-in, no cloud account, no proprietary format.
 
 ### Why Folio
 
 - **Your files stay yours.** Plain Markdown in a normal folder. Open them in any editor, sync them with git, Dropbox or iCloud.
 - **AI that can actually work in your documents.** 80+ MCP tools: read, search, edit sections, suggest changes and comment, and work on slides, boards and sheets element by element.
-- **You stay in control.** Local server on `127.0.0.1` with a token, no access outside the open folder, a read-only switch, and a review step for every AI edit.
+- **You stay in control.** Local server on `127.0.0.1` with a token, no access outside the open folder, and a read-only switch. While Folio is open, every AI edit can be reviewed; while it is closed, edits go straight to the folder and are saved in version history.
 - **Four document types, one app.** Pages, slides, boards and sheets, each with a visual view and a code view.
 - **Fast and robust.** Lossless round-trip (opening a file never rewrites it), atomic writes, per-tab undo, version history.
 
@@ -81,7 +81,7 @@ Open **AI → Connect AI Assistants…** (`⌘⇧A`) or click the box at the bot
 |---|---|
 | Claude Desktop, Cursor, VS Code, Windsurf, LM Studio | Click **Connect**: Folio writes the MCP config (and backs up the old one). Restart the app. |
 | Claude Code | Copy the `claude mcp add folio …` command shown in the panel |
-| Any other client | Streamable HTTP URL `http://127.0.0.1:47321/mcp` plus the Bearer token from the panel |
+| Any other client | Streamable HTTP URL `http://127.0.0.1:<port>/mcp` plus the Bearer token from the panel. The default port is 47321. |
 
 The stdio bridge uses Folio's own executable (`--mcp-stdio`), so **you do not need Node**. Full tool list: [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md). File formats: [docs/FORMATS.md](docs/FORMATS.md).
 
@@ -110,13 +110,13 @@ Issues, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING
 
 ## Italiano
 
-Folio è un'app desktop per **macOS, Windows e Linux** in cui tutto ciò che crei è un normale file `.md` sul tuo disco, e in cui **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code e qualsiasi client MCP** possono leggere, cercare e modificare i tuoi documenti tramite un **server MCP** integrato. Ogni modifica dell'AI appare subito, evidenziata, con **Annulla** e **Rivedi**. Nessun lock-in, nessun account cloud, nessun formato proprietario.
+Folio è un'app desktop per **macOS, Windows e Linux** in cui tutto ciò che crei è un normale file `.md` sul tuo disco, e in cui **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code e qualsiasi client MCP** possono leggere, cercare e modificare i tuoi documenti tramite un **server MCP** integrato. Con Folio aperto, ogni modifica dell'AI appare subito, evidenziata, con **Annulla** e **Rivedi**. Nessun lock-in, nessun account cloud, nessun formato proprietario.
 
 ### Perché Folio
 
 - **I tuoi file restano tuoi.** Markdown semplice in una cartella normale: aprili con qualsiasi editor, sincronizzali con git, Dropbox o iCloud.
 - **Un'AI che lavora davvero nei tuoi documenti.** Oltre 80 strumenti MCP: leggere, cercare, modificare sezioni, proporre modifiche e commentare, lavorare su slide, lavagne e fogli elemento per elemento.
-- **Il controllo è tuo.** Server locale su `127.0.0.1` con token, nessun accesso fuori dalla cartella aperta, interruttore di sola lettura, revisione di ogni modifica dell'AI.
+- **Il controllo è tuo.** Server locale su `127.0.0.1` con token, nessun accesso fuori dalla cartella aperta, interruttore di sola lettura. Con Folio aperto ogni modifica dell'AI si può rivedere; con Folio chiuso viene scritta direttamente nella cartella e salvata nella cronologia.
 - **Quattro tipi di documento in un'app.** Pagine, slide, lavagne e fogli, ognuno con vista visuale e vista codice.
 - **Veloce e robusto.** Round-trip senza perdite (aprire un file non lo riscrive mai), scritture atomiche, annulla per ogni scheda, cronologia delle versioni.
 
@@ -155,7 +155,7 @@ Apri **AI → Connect AI Assistants…** (`⌘⇧A`) oppure clicca il riquadro i
 |---|---|
 | Claude Desktop, Cursor, VS Code, Windsurf, LM Studio | Pulsante **Connect**: Folio scrive la config MCP (con backup della precedente). Poi riavvia l'app. |
 | Claude Code | Copia il comando `claude mcp add folio …` mostrato nel pannello |
-| Altri client | URL Streamable HTTP `http://127.0.0.1:47321/mcp` più il token Bearer dal pannello |
+| Altri client | URL Streamable HTTP `http://127.0.0.1:<porta>/mcp` più il token Bearer dal pannello. La porta predefinita è 47321. |
 
 Il bridge stdio usa l'eseguibile stesso di Folio (`--mcp-stdio`): **non serve installare Node**. Elenco degli strumenti: [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md).
 
