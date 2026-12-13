@@ -30,6 +30,24 @@ assert.deepEqual(noApp, TOOLS.filter((t) => !t.appOnly).map((t) => t.name).sort(
 for (const t of TOOLS.filter((x) => x.appOnly)) assert(!noApp.includes(t.name), `${t.name} is offered without the app`);
 ok('without the app open, the app-only tools are not offered');
 
+// prompts: offered with the tool they send an assistant to, and say what that tool needs
+const prompts = async (caps, profile) => {
+  const server = buildServer({ capabilities: () => caps, call: async () => 'x' }, { profile });
+  const [a, b] = InMemoryTransport.createLinkedPair(); const client = new Client({ name: 't', version: '0' });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  const out = { list: (await client.listPrompts()).prompts.map((p) => p.name).sort(), client }; return out;
+};
+const pw = await prompts({ app: true, write: true });
+assert.deepEqual(pw.list, ['check_board_picture', 'diagram_repo']);
+const got = await pw.client.getPrompt({ name: 'diagram_repo', arguments: { path: 'Sys.board.md', focus: 'billing' } });
+const body = got.messages[0].content.text;
+assert(/Sys\.board\.md/.test(body) && /billing/.test(body) && /apply_board_ops/.test(body) && /render_board/.test(body) && /get_board_issues/.test(body));
+assert(/Architecture\.board\.md/.test((await pw.client.getPrompt({ name: 'diagram_repo', arguments: {} })).messages[0].content.text));
+await pw.client.close();
+const pr = await prompts({ app: true, write: false }); assert.deepEqual(pr.list, ['check_board_picture']); await pr.client.close();
+const pd = await prompts({ app: true, write: true }, 'diagram-author'); assert.deepEqual(pd.list, ['check_board_picture', 'diagram_repo']); await pd.client.close();
+ok('MCP prompts: diagram_repo and check_board_picture, only with the tools they name');
+
 assert.equal(SERVER_INFO.version, JSON.parse(fs.readFileSync('package.json', 'utf8')).version);
 ok('the server reports the version in package.json');
 

@@ -158,6 +158,32 @@ export const profileFilter = (name) => {
   return f;
 };
 
+/**
+ * MCP prompts (user-invoked templates, listed by prompts/list). One table; offered only with what they need:
+ * `needs` names a tool that must be offered (write permission and profile apply), so a prompt never sends an assistant to a missing tool.
+ */
+const BOARD_CHECKLIST = `Check your work like a reader, not like the author. Call render_board (format "svg"; format "text" gives each shape's drawn box and needs no image reader) and look at the picture if you can see images, else read the text form. Then call get_board_issues and answer each point:
+1. Every part of the system you read is a shape, and no shape is invented.
+2. Every connector means what its label says, and its arrow points the way the data or dependency flows.
+3. Nothing overlaps, no label is cut off, no line crosses more than it must; if so run auto_layout_board or move shapes.
+4. A reader who has not seen the code can name the three main parts within five seconds (group with containers, give the key shapes a tag).
+5. get_board_issues has nothing left about unreadable colours, unlabeled connectors or shapes without a connector.
+Fix what fails with another apply_board_ops batch and look again; stop after three rounds and say what is still wrong.`;
+export const PROMPTS = [
+  { name: 'diagram_repo', title: 'Diagram this repo', needs: 'apply_board_ops',
+    description: 'Read a code repository and draw its architecture as a Folio board with apply_board_ops, then check the picture.',
+    args: { path: z.string().optional().describe('The board note to write (default Architecture.board.md)'), focus: z.string().optional().describe('What to show: the whole system, one service, a data flow') },
+    text: (a) => `Build an architecture diagram of the repository you are working in, as the Folio board ${a.path || 'Architecture.board.md'}${a.focus ? `, focused on: ${a.focus}` : ''}.
+1. Read the repo with your own file tools (Folio only reaches the notes folder): the README, the top-level folders, the entry points, the package or build files, the config and any docker-compose or infrastructure files. Note the parts (apps, services, libraries, data stores, queues, external systems) and how they call or depend on each other. Do not invent parts you did not read; aim for 8 to 20 shapes, not every file.
+2. Call get_board_reference once, and list_shape_kinds with the query "architecture" for the shape kinds.
+3. Build the board in ONE apply_board_ops call (use dry_run first): a title; a container for each layer or deployable (client, API, workers, data, external); one shape per part with a short label and a kind that matches (component for a service, cylinder for a database, queue, actor for a user, cloud for an external system, browser, server); a connector for each real dependency, labelled with what it carries (HTTP, SQL, event) and pointing from caller to callee. Give each part a tag for its layer and set_data \`src\` to the file or folder it comes from, so check_board_consistency can later find what drifted.
+4. ${BOARD_CHECKLIST}
+Finish with two sentences: what the board shows, and what you left out.`, },
+  { name: 'check_board_picture', title: 'Check a board visually', needs: 'render_board',
+    description: 'A checklist for verifying a board you drew: render it, look at it, fix what a reader would trip over.',
+    args: { path: z.string().describe('The .board.md note to check') },
+    text: (a) => `Verify the Folio board ${a.path}.\n${BOARD_CHECKLIST}`, },
+];
 const asText = (v) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v, null, 2) }] });
 
 /**
@@ -180,6 +206,11 @@ export function buildServer(backend, { clientLabel, profile } = {}) {
         return { isError: true, content: [{ type: 'text', text: e?.message || String(e) }] };
       }
     });
+  }
+  const have = (n) => TOOLS.some((t) => t.name === n && !(t.appOnly && !caps.app) && !(t.write && !caps.write) && inProfile(t));
+  for (const p of PROMPTS) {
+    if (!have(p.needs)) continue;
+    server.registerPrompt(p.name, { title: p.title, description: p.description, argsSchema: p.args }, (args) => ({ description: p.description, messages: [{ role: 'user', content: { type: 'text', text: p.text(args ?? {}) } }] }));
   }
   return server;
 }
