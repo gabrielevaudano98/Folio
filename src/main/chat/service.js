@@ -7,6 +7,7 @@ import { PROVIDERS, PLAN_MODELS, chatModelIds, DEFAULT_MODEL, createProvider, ch
 import { createKeyStore } from './keystore.js';
 import { createChatStore, pageOf } from './store.js';
 import { createAgent } from './agent.js';
+import { createAttachments, check as checkFiles, kindsFor } from './attach.js';
 import { kindOf, preview as artifactLines } from './artifact.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
@@ -138,7 +139,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return runChatTool(name, args, { mkdir, trash, remember, web: webTools, onTrashed: (rel, token) => send(cur?.id, { type: 'trashed', id: callId, path: rel, token }) });
   }
 
+  const media = createAttachments(() => store.folder());
+  const accepts = (p) => kindsFor(p, { customServer: p === 'openai' && !!settings.chat.openaiBase && settings.chat.openaiBase !== PROVIDERS.openai.host });
   const agent = createAgent({
+    media: (conv, msgs) => media.load(conv.id, msgs, run?.accept || []),
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => { send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev); if (ev.type === 'done' && (cur?.select?.provider || settings.chat.provider) === 'openrouter') { const id = cur?.id; refreshCredit().then(() => { if (cur?.id === id) send(id, { type: 'limit', limit: limitOf('openrouter') }); }); } }, save: (c) => store.save(c),
@@ -185,7 +189,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
   const page = async (opts) => pageOf(await store.list(), opts);
   const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
-    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan }])),
+    providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan, attach: accepts(id) }])),
     config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
     usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
     limit: limitOf(settings.chat.provider), busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
@@ -255,7 +259,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, select, fresh = false } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, select, fresh = false, files = [], keep = [] } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
@@ -263,7 +267,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       want = { ...(fresh ? {} : cur?.select || {}), ...cleanSelect(select) }; // this conversation's own choice, else the default of Settings
       p = want.provider || settings.chat.provider; model = want.model || settings.chat.models[p]; const effort = supportsEffort(p, model) ? want.effort || undefined : undefined;
       if (!(await usableNow())[p]) throw new Error(`${PROVIDERS[p].label} is not set up. Add its key or model in Settings → AI, or choose another provider.`);
-      provider = await providerNow(await needKey(p), p, { model, effort }); run.key = `${p}/${model}`;
+      provider = await providerNow(await needKey(p), p, { model, effort }); run.key = `${p}/${model}`; run.accept = accepts(p);
+      files = checkFiles(files, run.accept); // refused here, before anything is sent or saved
     } catch (e) { run = null; throw e; }
     let system, context = '', unresolved = [], skipped = [], items = [], index, conv;
     try {
@@ -281,10 +286,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       });
     } catch (e) { run = null; throw e; }
     if (ctrl.signal.aborted || cur !== conv || run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); } // reset() aborts and drops the conversation while the context loads
+    let refs = keep; try { refs = [...keep, ...(await media.save(conv.id, files))]; } catch (e) { run = null; throw new Error(`The files could not be saved: ${e.message}`); }
     run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped, tokens: Math.ceil(context.length / 4) });
-    agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
+    agent.run(conv, text, { system, signal: ctrl.signal, context, files: refs }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
       .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.max(unrecorded.get(conv.id) ?? -1, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
       .finally(() => { dropApprovals(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
     return { id: conv.id, index };
@@ -300,7 +306,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     o = o && typeof o === 'object' ? o : {};
     const root = settings.workspace, also = await chips(o);
     if (root !== settings.workspace) throw new Error('The folder changed before the chat started, so nothing was sent.');
-    return startTurn(text, { also, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
+    return startTurn(text, { also, files: o.files, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
   });
 
   /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,
@@ -382,7 +388,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
-    }, select: o && typeof o === 'object' ? o.select : undefined });
+    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined });
   });
   h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */

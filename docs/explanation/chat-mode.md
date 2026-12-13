@@ -237,6 +237,19 @@ The chat shows, next to the token meter, what the provider says is left of the l
 
 The headers describe the per-minute window, not a monthly balance. OpenAI has no documented call for the remaining credit of an API key, and Anthropic's usage and cost API needs an admin key, so neither is used. The line shows the part nearest to running out (requests, tokens or credit); the title says when it refills (for OpenRouter, only when the key has a reset period).
 
+## Attached files (#457)
+
+The + menu, dragging a file onto the composer, or pasting an image attaches up to 5 files (images 5 MB, PDF 10 MB, audio and video 15 MB each, 18 MB in all). Only the kinds the chosen model's provider documents are accepted; anything else is refused with the reason before it is sent:
+
+| Provider | Kinds |
+|---|---|
+| Anthropic, OpenAI (own address), OpenRouter | images, PDF (OpenRouter: the model may still refuse) |
+| Google (Gemini) | images, PDF, audio, video |
+| xAI, ChatGPT plan, a custom OpenAI server | images |
+| Models on this computer | none |
+
+The bytes are checked (the content must match the name), kept in `<folder>/.folio/chat/files/<conversation>/`, and the message holds only a small reference; deleting the conversation deletes its files. Only the three newest messages with files are sent again on later steps; older ones are named in the text. After switching to a model that cannot read a kind, the file is named instead of sent. "Send again" keeps the files of the message.
+
 ## Out of scope
 
 Accounts, Folio-hosted models, sharing a chat, sending note text anywhere except the provider the person chose, and any

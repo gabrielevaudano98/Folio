@@ -66,15 +66,15 @@ export function createAgent(d) {
     skip(id) { skipped.add(String(id)); },
     /** runs one user turn on a conversation; resolves when the model is done, stopped or failed.
      *  `context`: notes attached to the message, kept beside the text so the window shows only what the person typed */
-    async run(conv, userText, { system, signal, context = '' }) {
+    async run(conv, userText, { system, signal, context = '', files = [] }) {
       skipped.clear();
-      conv.messages.push({ role: 'user', text: userText, ...(context ? { context } : {}) });
+      conv.messages.push({ role: 'user', text: userText, ...(context ? { context } : {}), ...(files.length ? { files } : {}) });
       let moves = 0, usage = addUsage();
       const aborted = new Promise((r) => signal?.addEventListener('abort', () => r('abort'), { once: true }));
       try {
         for (let step = 0; step < LIMITS.steps; step++) {
           if (signal?.aborted) break;
-          const r = await d.provider({}).stream({ system, messages: fitContext(conv.messages), tools: d.offered ? d.offered() : d.tools, signal, onText: (delta) => d.emit({ type: 'text', delta }) });
+          const r = await d.provider({}).stream({ system, messages: d.media ? await d.media(conv, fitContext(conv.messages)) : fitContext(conv.messages), tools: d.offered ? d.offered() : d.tools, signal, onText: (delta) => d.emit({ type: 'text', delta }) });
           usage = addUsage(usage, r.usage); conv.usage = addUsage(conv.usage, r.usage);
           const key = d.usageKey?.() || ''; conv.usageBy = { ...conv.usageBy, [key]: addUsage(conv.usageBy?.[key], r.usage) }; // kept per model: each has its own price
           conv.messages.push({ role: 'assistant', text: r.text, toolCalls: r.toolCalls });
