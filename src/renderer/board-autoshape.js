@@ -1,6 +1,6 @@
 // Folio — autoshape: the library shape that best fits a rough, closed pen stroke (pure, no DOM).
 // fitShape(points) → { kind, x, y, w, h } or null (an open stroke, a tiny one, or nothing fits well enough).
-import { penPoints } from './board-core.js';
+import { penPaths } from './board-core.js';
 
 export const AUTOSHAPE_KINDS = ['rect', 'ellipse', 'diamond', 'triangle'];
 const MAX_ERROR = 0.12; // mean distance to the outline, as a share of the stroke's diagonal
@@ -38,7 +38,7 @@ export function fitShape(points) {
   const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y, diag = Math.hypot(w, h);
   if (w < MIN_SIDE || h < MIN_SIDE) return null;
   const first = points[0], last = points[points.length - 1];
-  if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 0.3 * diag) return null; // not closed
+  if (Math.hypot(first[0] - last[0], first[1] - last[1]) > 0.15 * diag) return null; // not closed
   const samples = resample([...points, first], 64);
   let best = null;
   for (const kind of AUTOSHAPE_KINDS) {
@@ -49,5 +49,5 @@ export function fitShape(points) {
   return best.err <= MAX_ERROR ? { kind: best.kind, x: Math.round(x), y: Math.round(y), w: Math.round(w), h: Math.round(h) } : null;
 }
 
-/** the points of a pen drawing in board coordinates (all its subpaths, in order) */
-export const drawingPoints = (d) => penPoints(d.src).map(([px, py]) => [d.x + px, d.y + py]);
+/** the points of a pen drawing in board coordinates; a stroke of several subpaths (lifted pen) is not one outline, so null */
+export const drawingPoints = (d) => { const p = penPaths(d.src); return p.length === 1 ? p[0].map(([px, py]) => [d.x + px, d.y + py]) : null; };

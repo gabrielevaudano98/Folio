@@ -2107,6 +2107,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(fitShape([[0, 0], [60, 2], [118, -1], [120, 40], [121, 80], [60, 82], [0, 79], [1, 40], [0, 3]]).kind, 'rect');
     assert.equal(fitShape([[50, 0], [100, 40], [50, 80], [0, 40], [50, 1]]).kind, 'diamond');
     assert.equal(fitShape([[50, 0], [100, 80], [0, 80], [50, 2]]).kind, 'triangle');
+    assert.equal(fitShape(ring(30, (a) => [100 + 50 * Math.cos(a), 100 + 50 * Math.sin(a)]).slice(0, 24)), null, 'a C-shaped arc is open');
     assert.equal(fitShape([[0, 0], [50, 10], [100, 40], [150, 90]]), null, 'an open stroke is not a shape');
     const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
     const drawn = edit(base, [{ op: 'draw', kind: 'pen', id: 'p', x: 200, y: 50, src: 'M0,0 l60,2 58,-3 2,40 1,40 -61,2 -60,-3 1,-40 -1,-38', style: { stroke: '#333', width: 3 } }]);
@@ -2118,6 +2119,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(writeBoardDoc(O.doc, O.model), out, 'round-trips');
     assert.equal(writeBoardDoc(D.doc, applyOps(r.model, r.inverse).model), drawn, 'one undo gives the stroke back');
     assert.throws(() => applyOps(D.model, [{ op: 'autoshape', id: 'nope' }]), /No pen stroke/);
+    const k = applyOps(D.model, [{ op: 'autoshape', id: 'p', kind: 'ellipse' }]).model.nodes.find((n) => n.id === 'ellipse'); assert.equal(k.shape, 'ellipse', 'kind forces the shape');
+    assert.throws(() => applyOps(D.model, [{ op: 'autoshape', id: 'p', as: 'a' }]), /cannot be used/);
+    const wd = applyOps(D.model, [{ op: 'draw', kind: 'pen', id: 'w', x: 0, y: 0, src: 'M0,0 l60,0 0,40 -60,0 0,-40', style: { width: 4 } }, { op: 'draw', kind: 'pen', id: 'two', x: 0, y: 0, src: 'M0,0 L100,0 M100,100 L0,100 M0,0' }]).model;
+    assert.equal(applyOps(wd, [{ op: 'autoshape', id: 'w' }]).model.nodes.find((n) => n.id === 'rect').style.width, '4', 'width alone is kept');
+    assert.throws(() => applyOps(wd, [{ op: 'autoshape', id: 'two' }]), /not a closed shape/);
+    assert.ok(applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }], { force: true }).model.nodes.some((n) => n.id === 'rect'), 'force converts a locked stroke');
     assert.throws(() => applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }]), /locked/);
     ok('autoshape: a closed rough stroke becomes the best-fitting rect, ellipse, diamond or triangle; open and locked strokes are refused; one undo');
   }

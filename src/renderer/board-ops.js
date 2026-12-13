@@ -401,13 +401,13 @@ export function applyOps(model, ops, opts = {}) {
         touchD();
         const d = (m.drawings || []).find((x) => x.id === op.id && x.kind === 'pen') || fail(`No pen stroke "${op.id}"`, nearest(String(op.id), m.drawings.filter((x) => x.kind === 'pen').map((x) => x.id)));
         if (d.locked && !opts.force) fail(`${d.id} is locked; unlock it first`);
-        const fit = fitShape(drawingPoints(d));
+        const pts = drawingPoints(d), fit = pts && fitShape(pts);
         if (!fit) fail(`${d.id} is not a closed shape that looks like ${AUTOSHAPE_KINDS.join(', ')}; draw it closed, or add the shape yourself`);
         const shape = kindOf(op.kind) || fit.kind, id = op.as ?? makeId(m, shape);
         if (!ID_RE.test(id) || m.nodes.some((n) => n.id === id) || m.edges.some((e) => e.id === id) || (id !== d.id && m.drawings.some((x) => x.id === id))) fail(`the id "${id}" cannot be used`);
         touchN(id);
         const n = { id, kind: shape, shape, label: id, parent: null, tags: [], data: {}, body: [], x: coord(fit.x), y: coord(fit.y), w: size(fit.w), h: size(fit.h), sized: true, auto: false, style: {}, locked: false, codeStyle: {}, codePos: null, codeSize: null, src: { code: null, view: null } };
-        if (d.style?.stroke) n.style = attrs({ stroke: d.style.stroke, width: d.style.width }, {}, 'style');
+        n.style = attrs({ stroke: d.style?.stroke, width: d.style?.width }, {}, 'style'); // each only when the stroke has it (null drops a key)
         m.drawings = m.drawings.filter((x) => x !== d); m.nodes.push(n); created.push(id);
         break;
       }

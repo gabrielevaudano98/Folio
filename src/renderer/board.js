@@ -1417,7 +1417,7 @@ export function mountBoard(host, ctx) {
   for (const m of ['pen', 'highlighter', 'eraser']) { const b = host.querySelector(`[data-b="${m}"]`); b.onclick = () => setPen(!(penOn && ink === m), m); b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); }
   host.querySelector('[data-b="autoshape"]').onclick = () => { // the selected pen strokes become their best-fitting shapes, as one undo step
     if (doc.readOnly) return ctx.toast(tr('board.read-only-toast'));
-    const ops = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d?.kind === 'pen').map((d) => ({ op: 'autoshape', id: d.id }));
+    const ops = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d?.kind === 'pen' && !d.locked).map((d) => ({ op: 'autoshape', id: d.id }));
     if (!ops.length) return ctx.toast(tr('board.autoshape-pick'));
     if (run(ops)) { sel = new Set(model.nodes.slice(-ops.length).map((n) => n.id)); render(); }
   };
