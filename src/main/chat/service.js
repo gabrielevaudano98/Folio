@@ -92,6 +92,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     download: (url, rel) => { const still = sameRun(rel); return webSvc.download(url, newFile(rel), still, { signal: run?.ctrl?.signal }); },
     image: async (prompt, rel) => {
       if (!/\.png$/i.test(String(rel))) throw new Error('Save the image as a .png file.');
+      if (settings.chat.openaiBase) throw new Error('The OpenAI key is used for another server in Settings → AI, so it is not sent to OpenAI for images. Clear that server address first.');
       const still = sameRun(rel); const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch, signal: run?.ctrl?.signal });
       await saveNew(abs, bytes, still); return { bytes: bytes.length };
     },

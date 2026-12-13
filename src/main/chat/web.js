@@ -28,9 +28,12 @@ const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39'
 const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => { if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m; const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m; });
 const oneLine = (s, max) => decode(String(s || '').slice(0, max * 8).replace(/<[^>]*>/g, ' ')).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
+/** lower case for ASCII letters only: unlike toLowerCase it never changes the length, so offsets stay valid in the original */
+const ascii = (s) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt(0) + 32));
+
 /** the page without tags: one pass over the text with indexOf, so a page of unclosed "<" can never take quadratic time; blocks become lines, scripts and styles are dropped */
 function stripTags(src) {
-  const low = src.toLowerCase(); let out = '', i = 0;
+  const low = ascii(src); let out = '', i = 0;
   while (i < src.length) {
     const lt = src.indexOf('<', i);
     if (lt < 0) { out += src.slice(i); break; }
@@ -42,6 +45,7 @@ function stripTags(src) {
     if (m && !m[1] && SKIP_TAGS.has(name)) {
       let c = low.indexOf(`</${name}`, gt); out += ' ';
       while (c >= 0 && !/[\s/>]/.test(low[c + name.length + 2] ?? '>')) c = low.indexOf(`</${name}`, c + 2); // a real closing tag: "</scripture>" does not close a script
+      if (c < 0 && name === 'head') { i = gt + 1; continue; } // an implicit end of head: the body follows
       if (c < 0) break; // never closed: the rest is not read
       const e = src.indexOf('>', c); if (e < 0) break; i = e + 1; continue;
     }
@@ -53,7 +57,7 @@ function stripTags(src) {
 /** { title, text } from an HTML page: scripts, styles and tags removed, blocks kept as lines */
 export function htmlToText(html) {
   const src = String(html || '');
-  const t0 = src.toLowerCase().indexOf('<title'), t1 = t0 < 0 ? -1 : src.indexOf('>', t0), t2 = t1 < 0 ? -1 : src.toLowerCase().indexOf('</title', t1);
+  const low = ascii(src), t0 = low.indexOf('<title'), t1 = t0 < 0 ? -1 : src.indexOf('>', t0), t2 = t1 < 0 ? -1 : low.indexOf('</title', t1);
   const title = t2 < 0 ? '' : oneLine(src.slice(t1 + 1, Math.min(t2, t1 + 2001)), 160);
   const text = decode(stripTags(src)).replace(/[^\S\n]+/g, ' ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   return { title, text };

@@ -28,6 +28,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
   assert.ok(Date.now() - t0 < 3000, `unclosed tags took ${Date.now() - t0} ms`);
   assert.equal(htmlToText('a<b and c<d>e').text, 'a e');
   assert.ok(!/secret/.test(htmlToText('<script>a</scripture>secret</script>ok').text) && /ok/.test(htmlToText('<script>a</scripture>secret</script>ok').text), '</scripture> does not close a script');
+  assert.match(htmlToText('<head><title>T</title><body><p>Hello</p>').text, /Hello/); assert.equal(htmlToText('<title>İ</title><p>Body</p>').title, 'İ'); assert.match(htmlToText('<title>İ</title><p>Body</p>').text, /Body/);
   ok('unclosed tags cannot stall the reading of a page');
 }
 
@@ -116,7 +117,7 @@ server.close();
   const tool = (n) => CHAT_TOOLS.find((t) => t.name === n);
   const ctx = (o = {}) => ({ allowWrite: true, exists: async () => false, moves: 0, allowOverwrites: false, web: true, ...o });
   for (const n of ['web_search', 'web_fetch', 'download_file', 'generate_image']) { assert.ok(tool(n)?.network, `${n} is a network tool`); assert.equal((await classify(tool(n), { url: 'https://a.example/x', query: 'q', prompt: 'p', path: 'a.png' }, ctx({ web: false }))).decision, 'deny', `${n}: off by default`); }
-  const f = await classify(tool('web_fetch'), { url: 'https://a.example/x' }, ctx()); assert.equal(f.decision, 'ask'); assert.match(f.reason, /Read the page a\.example/); assert.equal(f.remember, true);
+  const f = await classify(tool('web_fetch'), { url: 'https://a.example/x' }, ctx()); assert.equal(f.decision, 'ask'); assert.match(f.reason, /Read the page https:\/\/a\.example\/x/); assert.equal(f.remember, true);
   assert.equal((await classify(tool('web_fetch'), { url: 'https://a.example/x' }, ctx({ webGranted: true }))).decision, 'auto', 'allowed for the rest of the chat');
   assert.equal((await classify(tool('web_fetch'), { url: 'https://a.example/x' }, ctx({ webGranted: true, mode: 'manual' }))).decision, 'ask', 'manual mode still asks');
   assert.equal((await classify(tool('web_search'), { query: 'cats' }, ctx({ mode: 'manual' }))).remember, false);

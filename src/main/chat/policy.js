@@ -42,10 +42,10 @@ function internet(tool, args, ctx) {
   switch (tool.name) {
     case 'web_search': case 'web_fetch': {
       if (ctx.webGranted && ctx.mode !== 'manual') return { decision: 'auto' };
-      return { decision: 'ask', reason: tool.name === 'web_search' ? `Search the web for “${clip(args?.query, 80)}”` : `Read the page ${hostOf(args?.url)}`, remember: ctx.mode !== 'manual', grant: 'web' };
+      return { decision: 'ask', reason: tool.name === 'web_search' ? `Search the web for “${clip(args?.query, 80)}”` : `Read the page ${clip(args?.url, 200)}`, remember: ctx.mode !== 'manual', grant: 'web' };
     }
-    case 'download_file': return { decision: 'ask', reason: `Download from ${hostOf(args?.url)} into ${clip(args?.path, 80)}`, remember: false };
-    case 'generate_image': return { decision: 'ask', reason: `Make an image with OpenAI (may cost money): “${clip(args?.prompt, 80)}”`, remember: false };
+    case 'download_file': return { decision: 'ask', reason: `Download ${clip(args?.url, 200)} into ${clip(args?.path, 80)}`, remember: false };
+    case 'generate_image': return { decision: 'ask', reason: `Make an image with OpenAI (may cost money): “${clip(args?.prompt, 300)}”`, remember: false };
     default: return { decision: 'deny', reason: 'Unknown step.' };
   }
 }
