@@ -30,6 +30,7 @@ import { popupMenu } from './page-table.js';
 import { render, headings, renderMermaid, exportDocument, slugify, hydrateCharts } from './markdown.js';
 import { icons } from './icons.js';
 import { mountHistory } from './history-view.js';
+import { revisionSvg } from './board-replay.js';
 import { htmlToMarkdown } from './page-paste.js';
 import { pdfOptions, pageCss } from './page-docx.js';
 import { parseProps } from './page-props.js';
@@ -3001,6 +3002,7 @@ function initHistory() {
     getPath: () => S.active, getText: () => activeTab()?.text ?? '',
     setText: async (text) => { setActiveText(text); await saveActive(); renderStatus(); previewSoon(); },
     isPage: () => curType() === 'md', renderMd: (t) => render(t),
+    get renderBoard() { return curType() === 'board' ? (t) => revisionSvg(t, { theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light' }) : null; },
     toast, ask: prompt, confirm: confirmSheet, menu: (el, items) => showMenu(el, items),
     copyAs: async (path, text, v) => {
       const dot = path.lastIndexOf('.'); const when = new Date(v.t).toISOString().slice(0, 16).replace('T', ' ');
