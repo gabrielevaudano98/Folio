@@ -37,9 +37,9 @@ export function fromKey(json) {
 }
 
 /** the part of a limit that is nearest to running out: { id, limit, remaining, resetAt|null, low } */
-export function tightest(l) {
+export function tightest(l, now = Date.now()) {
   if (!l) return null;
-  const items = l.kind === 'credit' ? [{ id: 'credit', limit: l.limit, remaining: l.remaining, resetAt: null }] : l.items || [];
+  const items = l.kind === 'credit' ? [{ id: 'credit', limit: l.limit, remaining: l.remaining, resetAt: null }] : (l.items || []).filter((it) => !it.resetAt || it.resetAt > now); // a window that has refilled says nothing now
   let best = null;
   for (const it of items) { const f = it.remaining / it.limit; if (!best || f < best.f) best = { ...it, f }; }
   return best ? { id: best.id, limit: best.limit, remaining: best.remaining, resetAt: best.resetAt, low: best.f <= 0.1 } : null;

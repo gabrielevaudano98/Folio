@@ -18,14 +18,15 @@ const headers = (o) => (name) => o[name] ?? null;
   const now = Date.parse('2026-12-13T10:00:00Z');
   const a = fromHeaders('anthropic', headers({ 'anthropic-ratelimit-requests-limit': '50', 'anthropic-ratelimit-requests-remaining': '49', 'anthropic-ratelimit-requests-reset': '2026-12-13T10:00:30Z', 'anthropic-ratelimit-tokens-limit': '40000', 'anthropic-ratelimit-tokens-remaining': '3000', 'anthropic-ratelimit-tokens-reset': '2026-12-13T10:00:12Z' }), now);
   assert.equal(a.items.length, 2); assert.deepEqual(a.items[1], { id: 'tokens', limit: 40000, remaining: 3000, resetAt: Date.parse('2026-12-13T10:00:12Z') });
-  const t = tightest(a); assert.equal(t.id, 'tokens'); assert.equal(t.low, true, 'under a tenth left is a warning');
+  const t = tightest(a, now); assert.equal(t.id, 'tokens'); assert.equal(t.low, true, 'under a tenth left is a warning');
   const o = fromHeaders('openai', headers({ 'x-ratelimit-limit-requests': '500', 'x-ratelimit-remaining-requests': '499', 'x-ratelimit-reset-requests': '120ms', 'x-ratelimit-limit-tokens': '200000', 'x-ratelimit-remaining-tokens': '150000', 'x-ratelimit-reset-tokens': '6m0s' }), now);
-  assert.equal(o.items[1].resetAt, now + 360000); assert.equal(tightest(o).low, false); assert.equal(tightest(o).id, 'tokens');
+  assert.equal(o.items[1].resetAt, now + 360000); assert.equal(tightest(o, now).low, false); assert.equal(tightest(o, now).id, 'tokens');
   assert.equal(fromHeaders('anthropic', headers({}), now), null, 'no header: nothing');
   for (const p of ['google', 'xai', 'openrouter', 'local', 'openai-plan']) assert.equal(fromHeaders(p, headers({ 'x-ratelimit-limit-tokens': '10', 'x-ratelimit-remaining-tokens': '5' }), now), null, `${p} reports no limit this way`);
   assert.equal(fromHeaders('openai', headers({ 'x-ratelimit-limit-tokens': 'lots', 'x-ratelimit-remaining-tokens': '5' }), now), null, 'a number that is not one is not shown');
   assert.equal(fromKey({ data: { limit: null, limit_remaining: null, usage: 3 } }), null, 'a key with no limit shows nothing');
   const c = fromKey({ data: { limit: 10, limit_remaining: 0.5, usage: 9.5, limit_reset: 'monthly' } }); assert.equal(c.kind, 'credit'); assert.equal(tightest(c).low, true); assert.equal(c.resets, 'monthly');
+  assert.equal(tightest(a, Date.parse('2026-12-13T10:00:20Z')).id, 'requests', 'a window that has refilled is left out'); assert.equal(tightest(a, Date.parse('2026-12-13T10:01:00Z')), null);
   assert.equal(fromKey(null), null); assert.equal(tightest(null), null);
   ok('headers and the OpenRouter key answer become limits; unknown providers and odd values show nothing');
 }
@@ -56,6 +57,9 @@ const headers = (o) => (name) => o[name] ?? null;
   assert.equal(calls, 1); assert.equal(auth, 'Bearer sk-or-test-key'); assert.equal(st.limit.kind, 'credit'); assert.equal(st.limit.remaining, 15); assert.equal(st.limit.limit, 20); assert.equal(st.limit.low, false);
   assert.ok(!JSON.stringify(st.limit).includes('sk-or'), 'the key never appears in what the window gets');
   await hs['chat:state'](); assert.equal(calls, 1, 'at most one call a minute');
+  answer = { data: { limit: null, limit_remaining: null } }; await hs['chat:key-set']('openrouter', 'sk-or-other'); st = await hs['chat:state']();
+  assert.equal(calls, 2, 'a new key is asked about at once'); assert.equal(auth, 'Bearer sk-or-other'); assert.equal(st.limit, null, 'a key with no limit shows nothing, and the old key\'s credit is gone');
+  await Promise.all([hs['chat:state'](), hs['chat:state']()]); assert.equal(calls, 2, 'at most one call a minute, shared');
   await fs.rm(tmp, { recursive: true, force: true });
   ok('OpenRouter credit: read with the key, once a minute, nothing without a key');
 }

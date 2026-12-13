@@ -135,14 +135,18 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     } catch (er) { all.forEach((b) => (b.disabled = false)); toast(er.message, { kind: 'error' }); }
   }
   /** what the provider says about the limits of the key (#434): one discreet line, only when the provider reports it */
+  let shownLimit = null, limitTimer = 0;
+  const RESETS = new Set(['daily', 'weekly', 'monthly']);
   function paintLimit(l) {
-    const el = $('#chat-limit'); el.classList.remove('is-low');
-    if (!l || !l.limit || (l.kind === 'rate' && l.resetAt && l.resetAt < Date.now())) { el.hidden = true; el.textContent = ''; return; }
+    const el = $('#chat-limit'); el.classList.remove('is-low'); clearTimeout(limitTimer); shownLimit = null;
+    if (!l || !l.limit || (l.kind === 'rate' && l.resetAt && l.resetAt <= Date.now())) { el.hidden = true; el.textContent = ''; return; }
+    shownLimit = l;
     const num = (n) => (l.id === 'credit' ? (n < 100 ? n.toFixed(2) : String(Math.round(n))) : tokens(n));
     el.textContent = l.id === 'credit' ? tr('chat.limit-credit', { left: num(l.remaining), limit: num(l.limit) }) : tr('chat.limit-rate', { what: tr(`chat.limit-${l.id}`), left: num(l.remaining), limit: num(l.limit) });
     const secs = l.resetAt ? Math.max(0, Math.round((l.resetAt - Date.now()) / 1000)) : null;
-    el.title = [secs != null ? tr('chat.limit-reset', { when: secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min` }) : l.resets ? tr('chat.limit-resets', { when: l.resets }) : '', l.low ? tr('chat.limit-low') : ''].filter(Boolean).join(' · ');
+    el.title = [secs != null ? tr('chat.limit-reset', { when: secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min` }) : RESETS.has(l.resets) ? tr(`chat.limit-resets-${l.resets}`) : '', l.low ? tr('chat.limit-low') : ''].filter(Boolean).join(' · ');
     el.classList.toggle('is-low', !!l.low); el.hidden = false;
+    if (l.kind === 'rate' && l.resetAt) limitTimer = setTimeout(() => paintLimit(l), Math.min(l.resetAt - Date.now() + 50, 2 ** 31 - 1)); // gone when the window refills
   }
   function paintMeter(total, cost, limit) {
     paintLimit(limit);
@@ -279,6 +283,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     st = next; const fresh = seq === turnSeq; // a turn that started or ended while the state was read owns the buttons
     $('#chat-folder').textContent = host.dataset.folder || '';
     paintSel();
+    if (!convId && st.limit && st.limit.provider === chosen().provider) paintLimit(st.limit);
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
     if (fresh) setBusy(st.busy); paintLayoutBtn();
@@ -331,6 +336,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       + (c.effortOk ? `<select data-sel="effort" aria-label="${esc(tr('chat.sel-effort'))}">${opt('', tr('chat.effort-auto'), !c.effort)}${[['low', tr('chat.effort-low')], ['medium', tr('chat.effort-medium')], ['high', tr('chat.effort-high')]].map(([e, label]) => opt(e, label, c.effort === e)).join('')}</select>` : '')
       + `<select data-sel="mode" aria-label="${esc(tr('chat.sel-mode'))}" title="${esc(tr(c.mode === 'manual' ? 'chat.mode-manual-tip' : 'chat.mode-auto-tip'))}">${opt('auto', tr('chat.mode-auto'), c.mode === 'auto')}${opt('manual', tr('chat.mode-manual'), c.mode === 'manual')}</select>`;
     $('#chat-model').textContent = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
+    if (shownLimit && shownLimit.provider !== c.provider) paintLimit(null); // a limit belongs to the provider that reported it
   }
   selEl.addEventListener('change', (e) => {
     const k = e.target.dataset.sel; if (!k) return;
