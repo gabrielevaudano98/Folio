@@ -60,13 +60,13 @@ async function post(fetchImpl, url, headers, body, signal, secret, seen) {
   let res;
   try { res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal, redirect: 'error' /* a redirect would carry the key's header to another host */ }); }
   catch (e) { if (signal?.aborted) throw e; throw new ProviderError(`Could not reach the provider: ${e.cause?.code || e.message}`); }
+  try { seen?.((name) => res.headers.get(name)); } catch { /* a reader that fails never stops the answer */ }
   if (!res.ok) {
     let detail = ''; try { const j = await res.json(); detail = j?.error?.message || j?.message || ''; } catch { /* not json */ }
     const hint = res.status === 401 || res.status === 403 ? 'The key was refused. Check it in Settings → AI.' : res.status === 429 ? 'The provider says you are over a limit. Try again in a moment.' : res.status === 404 ? 'The provider does not know that model. Check the model name in Settings → AI.' : '';
     if (secret) detail = String(detail).split(secret).join('[key]'); // a server must not be able to hand the key back through an error
     throw new ProviderError([hint, String(detail).slice(0, 300) || `HTTP ${res.status}`].filter(Boolean).join(' '), res.status);
   }
-  try { seen?.((name) => res.headers.get(name)); } catch { /* a reader that fails never stops the answer */ }
   return res;
 }
 

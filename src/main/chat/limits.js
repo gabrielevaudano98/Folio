@@ -31,7 +31,7 @@ export function fromHeaders(provider, get, now = Date.now()) {
 
 /** OpenRouter's answer for a key; null when the key has no limit (nothing to show) */
 export function fromKey(json) {
-  const d = json?.data; const limit = num(d?.limit), left = num(d?.limit_remaining);
+  const d = json?.data; const limit = num(d?.limit); const rest = Number(d?.limit_remaining), left = d?.limit_remaining == null || !Number.isFinite(rest) ? null : Math.max(0, rest); // over the limit: nothing left, not nothing to show
   if (limit == null || left == null || limit <= 0) return null;
   return { kind: 'credit', provider: 'openrouter', limit, remaining: Math.min(left, limit), used: num(d?.usage), resets: typeof d?.limit_reset === 'string' ? d.limit_reset.slice(0, 20) : null };
 }

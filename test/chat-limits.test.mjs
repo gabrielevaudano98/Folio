@@ -27,6 +27,7 @@ const headers = (o) => (name) => o[name] ?? null;
   assert.equal(fromKey({ data: { limit: null, limit_remaining: null, usage: 3 } }), null, 'a key with no limit shows nothing');
   const c = fromKey({ data: { limit: 10, limit_remaining: 0.5, usage: 9.5, limit_reset: 'monthly' } }); assert.equal(c.kind, 'credit'); assert.equal(tightest(c).low, true); assert.equal(c.resets, 'monthly');
   assert.equal(tightest(a, Date.parse('2026-12-13T10:00:20Z')).id, 'requests', 'a window that has refilled is left out'); assert.equal(tightest(a, Date.parse('2026-12-13T10:01:00Z')), null);
+  assert.equal(fromKey({ data: { limit: 5, limit_remaining: -0.3 } }).remaining, 0, 'over the limit shows nothing left');
   assert.equal(fromKey(null), null); assert.equal(tightest(null), null);
   ok('headers and the OpenRouter key answer become limits; unknown providers and odd values show nothing');
 }
@@ -38,7 +39,7 @@ const headers = (o) => (name) => o[name] ?? null;
   let seen = null; const call = (fetchImpl, extra = {}) => createProvider({ provider: 'openai', model: 'gpt-4.1', key: 'k', fetchImpl, ...extra }).stream({ system: 's', messages: [{ role: 'user', text: 'hi' }], tools: [] });
   await call(mk({ 'x-ratelimit-limit-tokens': '1000', 'x-ratelimit-remaining-tokens': '10', 'x-ratelimit-reset-tokens': '1s' }), { seen: (get) => { seen = fromHeaders('openai', get); } });
   assert.equal(seen.items[0].remaining, 10);
-  seen = null; await assert.rejects(call(mk({ 'x-ratelimit-limit-tokens': '1000', 'x-ratelimit-remaining-tokens': '10' }, 500), { seen: () => { seen = 1; } })); assert.equal(seen, null);
+  seen = null; await assert.rejects(call(mk({ 'x-ratelimit-limit-tokens': '1000', 'x-ratelimit-remaining-tokens': '0', 'x-ratelimit-reset-tokens': '9s' }, 429), { seen: (get) => { seen = fromHeaders('openai', get); } })); assert.equal(seen.items[0].remaining, 0, 'a refused answer still says when the window refills');
   await call(mk({}), { seen: () => { throw new Error('reader failed'); } }); // a failing reader never stops the answer
   await call(mk({}));
   ok('the provider hands the headers to the reader; a failing reader or none changes nothing');
@@ -47,8 +48,8 @@ const headers = (o) => (name) => o[name] ?? null;
 // 3 the service: OpenRouter's key call, once a minute, dropped when the key has no limit; nothing for providers that report nothing
 {
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-limits-'));
-  let calls = 0, answer = { data: { limit: 20, limit_remaining: 15, usage: 5, limit_reset: null } }, auth = '';
-  const fetchImpl = async (url, init) => { calls++; assert.equal(url, 'https://openrouter.ai/api/v1/key'); auth = init.headers.authorization; return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }); };
+  let calls = 0, mode = 'ok', answer = { data: { limit: 20, limit_remaining: 15, usage: 5, limit_reset: null } }, auth = '';
+  const fetchImpl = async (url, init) => { calls++; assert.equal(url, 'https://openrouter.ai/api/v1/key'); auth = init.headers.authorization; if (mode === 'down') throw new Error('offline'); if (mode === 'refused') return new Response('{}', { status: 401 }); return new Response(JSON.stringify(answer), { status: 200, headers: { 'content-type': 'application/json' } }); };
   const hs = {}; const settings = { workspace: tmp, chat: { provider: 'openrouter', models: { openrouter: 'm/x' } } };
   createChat({ h: (nm, f) => { hs[nm] = f; }, getWin: () => null, settings, saveSettings() {}, notes: {}, backend: {}, TOOLS: [], keyFile: () => path.join(tmp, 'k.json'), planFile: () => path.join(tmp, 'p.json'), openExternal() {}, safeStorage: { isEncryptionAvailable: () => true, getSelectedStorageBackend: () => 'gnome_libsecret', encryptString: (x) => Buffer.from(x), decryptString: (b) => b.toString() }, fetchImpl });
   let st = await hs['chat:state'](); assert.equal(st.limit, null, 'no key: nothing'); assert.equal(calls, 0, 'and no call is made');
@@ -60,6 +61,10 @@ const headers = (o) => (name) => o[name] ?? null;
   answer = { data: { limit: null, limit_remaining: null } }; await hs['chat:key-set']('openrouter', 'sk-or-other'); st = await hs['chat:state']();
   assert.equal(calls, 2, 'a new key is asked about at once'); assert.equal(auth, 'Bearer sk-or-other'); assert.equal(st.limit, null, 'a key with no limit shows nothing, and the old key\'s credit is gone');
   await Promise.all([hs['chat:state'](), hs['chat:state']()]); assert.equal(calls, 2, 'at most one call a minute, shared');
+  // a failing or refused call shows nothing and never throws
+  answer = { data: { limit: 5, limit_remaining: 4 } };
+  await hs['chat:key-set']('openrouter', 'sk-or-third'); st = await hs['chat:state'](); assert.equal(st.limit.remaining, 4);
+  for (const m of ['down', 'refused']) { mode = m; await hs['chat:key-set']('openrouter', `sk-or-${m}`); st = await hs['chat:state'](); assert.equal(st.limit, null, `${m}: nothing is shown`); }
   await fs.rm(tmp, { recursive: true, force: true });
   ok('OpenRouter credit: read with the key, once a minute, nothing without a key');
 }

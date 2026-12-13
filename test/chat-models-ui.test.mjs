@@ -43,7 +43,7 @@ const server = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
     const b = JSON.parse(body), msgs = b.messages, last = msgs[msgs.length - 1];
     seen.push({ model: b.model, effort: b.reasoning_effort });
-    const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); for (const e of [...events, { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } }]) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
+    const send = (events) => { res.writeHead(200, { 'content-type': 'text/event-stream', 'x-ratelimit-limit-tokens': '1000', 'x-ratelimit-remaining-tokens': '10', 'x-ratelimit-reset-tokens': '5m' }); for (const e of [...events, { choices: [], usage: { prompt_tokens: 10, completion_tokens: 2 } }]) res.write(`data: ${JSON.stringify(e)}\n\n`); res.end(); };
     if (last.role === 'tool') return send([{ choices: [{ delta: { content: 'Done.' }, finish_reason: 'stop' }] }]);
     if (/make/.test(last.content)) return send([{ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'create_note', arguments: JSON.stringify({ path: 'Idea.md', content: '# Idea\n' }) } }] }, finish_reason: 'tool_calls' }] }]);
     send([{ choices: [{ delta: { content: 'Hello' }, finish_reason: 'stop' }] }]);
