@@ -9,6 +9,7 @@ import { createProvider } from '../src/main/chat/providers.js';
 
 let n = 0; const ok = (m) => { n++; console.log('ok', m); };
 const png = Buffer.concat([Buffer.from('\x89PNG', 'latin1'), Buffer.alloc(20)]), pdf = Buffer.from('%PDF-1.4 x'), mp3 = Buffer.from('ID3....');
+const wav = Buffer.from('RIFF\0\0\0\0WAVEfmt '), mp4 = Buffer.concat([Buffer.alloc(4), Buffer.from('ftypisom')]), webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0]);
 const f = (name, b) => ({ name, data: b.toString('base64') });
 
 // 1 what each provider takes
@@ -33,6 +34,10 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
   assert.throws(() => check([f('big.png', Buffer.concat([png, Buffer.alloc(ATTACH.bytes.image)]))], a), /larger than 5 MB/);
   assert.throws(() => check([{ name: 'a.png' }], a), /could not be read/);
   assert.equal(check([f('../../x/evil\\name.png', png)], a)[0].name, '.._.._x_evil_name.png', 'a name cannot carry a path');
+  assert.throws(() => check([f('c.mp3', Buffer.from('not audio at all'))], ['audio']), /not a valid audio/, 'audio and video must start like their format');
+  assert.throws(() => check([{ name: 'a.png', data: '!!not base64!!' }], a), /could not be read/);
+  assert.deepEqual(check([f('a.wav', wav), f('b.mp4', mp4), f('c.webm', webm), f('d.mp3', mp3)], ['audio', 'video']).map((x) => x.kind), ['audio', 'video', 'video', 'audio'], 'real signatures pass');
+  const chunk = Buffer.concat([png, Buffer.alloc(4.5 * 1024 * 1024)]); assert.throws(() => check([f('1.png', chunk), f('2.png', chunk), f('3.png', chunk), f('4.png', chunk)], a), /together are larger than 18 MB/, 'the total is limited as well');
   assert.deepEqual(check([], a), []); assert.deepEqual(check(undefined, a), []);
   ok('files are refused with a plain reason: kind, signature, count, size');
 }
@@ -42,16 +47,21 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
   const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-attach-'));
   try {
     const at = createAttachments(() => tmp);
-    const refs = await at.save('conv-1', check([f('a.png', png), f('b.pdf', pdf)], ['image', 'pdf']));
+    const refs = await at.save('conv-0001-abc', check([f('a.png', png), f('b.pdf', pdf)], ['image', 'pdf']));
     assert.equal(refs.length, 2); assert.deepEqual(Object.keys(refs[0]).sort(), ['id', 'kind', 'mime', 'name', 'size'], 'the message keeps a small reference, never the bytes');
     const msgs = [{ role: 'user', text: 'old', files: refs }, { role: 'assistant', text: 'a' }, { role: 'user', text: 'p1', files: [refs[0]] }, { role: 'user', text: 'p2', files: [refs[0]] }, { role: 'user', text: 'p3', files: [refs[0]] }, { role: 'user', text: 'plain' }];
-    const out = await at.load('conv-1', msgs, ['image', 'pdf']);
+    const out = await at.load('conv-0001-abc', msgs, ['image', 'pdf']);
     assert.match(out[0].text, /earlier attachment "a\.png": not sent again/); assert.equal(out[0].media, undefined, 'older attachments are not resent on every step');
+    for (const i of [2, 3, 4]) assert.equal(out[i].media.length, 1, 'the three newest messages with files are sent again');
     assert.equal(out[4].media[0].data, png.toString('base64')); assert.equal(out[4].media[0].kind, 'image'); assert.equal(out[5], msgs[5]);
-    const none = await at.load('conv-1', [{ role: 'user', text: 'x', files: [refs[1]] }], ['image']); assert.match(none[0].text, /this model cannot read pdf files/, 'after a switch to another model the file is named, not sent');
-    const gone = await at.load('conv-1', [{ role: 'user', text: 'x', files: [{ ...refs[0], id: '00000000-0000-0000-0000-000000000000' }] }], ['image']); assert.match(gone[0].text, /no longer there/);
-    const evil = await at.load('conv-1', [{ role: 'user', text: 'x', files: [{ ...refs[0], id: '../../x' }] }], ['image']); assert.match(evil[0].text, /no longer there/, 'an id cannot reach outside the folder');
-    await at.remove('conv-1'); await assert.rejects(fs.readdir(path.join(tmp, 'files', 'conv-1')));
+    const none = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [refs[1]] }], ['image']); assert.match(none[0].text, /this model cannot read pdf files/, 'after a switch to another model the file is named, not sent');
+    const gone = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [{ ...refs[0], id: '00000000-0000-0000-0000-000000000000' }] }], ['image']); assert.match(gone[0].text, /no longer there/);
+    await fs.writeFile(path.join(tmp, 'secret'), 'top secret'); await fs.mkdir(path.join(tmp, 'files', 'conv-0001-abc'), { recursive: true });
+    const evil = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [{ ...refs[0], id: '../../secret' }] }], ['image']); assert.match(evil[0].text, /no longer there/); assert.equal(evil[0].media, undefined, 'an id cannot reach a file outside the folder');
+    await assert.rejects(at.save('../../evil', check([f('a.png', png)], ['image'])), /Bad conversation id/);
+    await at.remove('conv-0001-abc'); await assert.rejects(fs.readdir(path.join(tmp, 'files', 'conv-0001-abc')));
+    const out2 = path.join(tmp, 'elsewhere'); await fs.mkdir(out2); await fs.writeFile(path.join(out2, 'keep'), 'x'); await fs.rm(path.join(tmp, 'files'), { recursive: true }); await fs.symlink(out2, path.join(tmp, 'files'));
+    await assert.rejects(at.save('conv-0002-abc', check([f('a.png', png)], ['image'])), /link/); await assert.rejects(at.remove('conv-0002-abc'), /link/); assert.deepEqual(await fs.readdir(out2), ['keep'], 'a link in place of the files folder is never followed');
   } finally { await fs.rm(tmp, { recursive: true, force: true }); }
   ok('files are saved by reference, read back for the newest messages, and removed with the conversation');
 }

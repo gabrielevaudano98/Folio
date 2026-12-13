@@ -26,15 +26,26 @@ export function kindsFor(provider, { customServer = false } = {}) {
   return [];
 }
 
-/** the bytes must be what the name says, for the kinds that have a signature */
-function looksRight(kind, mime, b) {
-  const at = (s, o = 0) => b.subarray(o, o + s.length).toString('latin1') === s;
+/** the bytes must be what the name says (the first bytes of each format; a file that does not start like its kind is refused) */
+function looksRight(name, kind, mime, b) {
+  const at = (x, o = 0) => b.subarray(o, o + x.length).toString('latin1') === x;
+  const ext = String(name).split('.').pop().toLowerCase();
   if (kind === 'pdf') return at('%PDF');
   if (mime === 'image/png') return at('\x89PNG');
   if (mime === 'image/jpeg') return b[0] === 0xff && b[1] === 0xd8;
   if (mime === 'image/gif') return at('GIF8');
   if (mime === 'image/webp') return at('RIFF') && at('WEBP', 8);
-  return b.length > 0;
+  if (ext === 'mp3') return at('ID3') || (b[0] === 0xff && (b[1] & 0xe0) === 0xe0);
+  if (ext === 'aac') return b[0] === 0xff && (b[1] & 0xf0) === 0xf0;
+  if (ext === 'wav') return at('RIFF') && at('WAVE', 8);
+  if (ext === 'avi') return at('RIFF') && at('AVI ', 8);
+  if (ext === 'flac') return at('fLaC');
+  if (ext === 'ogg') return at('OggS');
+  if (ext === 'webm') return b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+  if (ext === 'mpeg' || ext === 'mpg') return b[0] === 0 && b[1] === 0 && b[2] === 1;
+  if (ext === 'm4a' || ext === 'mp4') return at('ftyp', 4);
+  if (ext === 'mov') return ['ftyp', 'moov', 'wide', 'mdat', 'free', 'skip'].some((x) => at(x, 4));
+  return false;
 }
 
 /** raw `[{name, data(base64)}]` from the window → checked entries `{name, kind, mime, bytes}`; throws a plain sentence */
@@ -47,23 +58,30 @@ export function check(raw, accepts) {
     const t = typeOf(name); if (!t) throw new Error(`"${name}" is not a kind of file the chat can read (images, PDF, audio, video).`);
     const [kind, mime] = t;
     if (!accepts.includes(kind)) throw new Error(accepts.length ? `This model cannot read ${kind === 'pdf' ? 'PDF files' : kind + ' files'}. It takes: ${accepts.join(', ')}. Choose another model or remove "${name}".` : 'This model cannot read attached files. Choose another model or remove them.');
-    if (typeof f.data !== 'string') throw new Error(`"${name}" could not be read.`);
+    if (typeof f.data !== 'string' || /[^A-Za-z0-9+/=\s]/.test(f.data)) throw new Error(`"${name}" could not be read.`);
     const bytes = Buffer.from(f.data, 'base64');
     if (bytes.length > ATTACH.bytes[kind]) throw new Error(`"${name}" is larger than ${ATTACH.bytes[kind] / MB} MB, the limit for ${kind === 'pdf' ? 'PDF files' : kind + ' files'}.`);
-    if (!looksRight(kind, mime, bytes)) throw new Error(`"${name}" is not a valid ${kind === 'pdf' ? 'PDF' : kind} file.`);
+    if (!looksRight(name, kind, mime, bytes)) throw new Error(`"${name}" is not a valid ${kind === 'pdf' ? 'PDF' : kind} file.`);
     total += bytes.length; if (total > ATTACH.total) throw new Error(`The files together are larger than ${ATTACH.total / MB} MB.`);
     out.push({ name, kind, mime, bytes });
   }
   return out;
 }
 
+const ID = /^[a-z0-9-]{8,40}$/;
 export function createAttachments(chatDir) {
-  const where = (conv) => path.join(chatDir(), 'files', conv);
+  /** `<chat folder>/files[/<conversation>]`; a link in either place is refused, so nothing is read, written or removed outside the folder */
+  async function where(conv) {
+    if (!ID.test(String(conv))) throw new Error('Bad conversation id.');
+    const base = path.join(chatDir(), 'files');
+    for (const d of [base, path.join(base, conv)]) { const l = await fs.lstat(d).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); if (l && !l.isDirectory()) throw new Error('The files folder is a link, so Folio will not use it.'); }
+    return path.join(base, conv);
+  }
   return {
     /** writes the checked files of a conversation; returns the references kept in the message */
     async save(conv, list) {
-      const dir = where(conv); const refs = [];
-      if (list.length) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+      const refs = []; if (!list.length) return refs;
+      const dir = await where(conv); await fs.mkdir(dir, { recursive: true, mode: 0o700 }); await where(conv); // created, then checked again
       for (const f of list) { const id = crypto.randomUUID(); await fs.writeFile(path.join(dir, id), f.bytes, { mode: 0o600 }); refs.push({ id, name: f.name, kind: f.kind, mime: f.mime, size: f.bytes.length }); }
       return refs;
     },
@@ -71,19 +89,19 @@ export function createAttachments(chatDir) {
     async load(conv, messages, accepts) {
       const withFiles = messages.map((m, i) => (m.role === 'user' && m.files?.length ? i : -1)).filter((i) => i >= 0);
       const recent = new Set(withFiles.slice(-ATTACH.recent));
-      const out = messages.slice();
+      const out = messages.slice(); const dir = withFiles.length ? await where(conv).catch(() => null) : null;
       for (const i of withFiles) {
         const m = messages[i]; const notes = []; const media = [];
         for (const f of m.files) {
           if (!recent.has(i)) { notes.push(`[earlier attachment "${f.name}": not sent again]`); continue; }
           if (!accepts.includes(f.kind)) { notes.push(`[attachment "${f.name}": this model cannot read ${f.kind} files]`); continue; }
-          try { const b = await fs.readFile(path.join(where(conv), String(f.id).replace(/[^a-f0-9-]/g, ''))); media.push({ kind: f.kind, mime: f.mime, name: f.name, data: b.toString('base64') }); }
+          try { if (!dir) throw new Error('no folder'); const b = await fs.readFile(path.join(dir, String(f.id).replace(/[^a-f0-9-]/g, ''))); media.push({ kind: f.kind, mime: f.mime, name: f.name, data: b.toString('base64') }); }
           catch { notes.push(`[attachment "${f.name}": the file is no longer there]`); }
         }
         out[i] = { ...m, ...(notes.length ? { text: `${m.text}\n\n${notes.join('\n')}` } : {}), ...(media.length ? { media } : {}) };
       }
       return out;
     },
-    remove: (conv) => fs.rm(where(conv), { recursive: true, force: true }),
+    remove: async (conv) => { const dir = await where(conv); await fs.rm(dir, { recursive: true, force: true }); },
   };
 }

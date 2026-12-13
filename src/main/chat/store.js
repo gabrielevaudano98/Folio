@@ -78,7 +78,8 @@ export function createChatStore(getRoot) {
     async remove(id) {
       const r = getRoot(); plain(r); const u = path.join(dirOf(r), 'undo'); const ul = await fs.lstat(u).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); // only "not there" counts as absent
       if (ul && !ul.isDirectory()) throw new Error('The undo folder is a link, so Folio will not delete inside it.'); // checked before anything is removed
-      await fs.rm(file(id, r), { force: true }); await fs.rm(path.join(dirOf(r), 'files', id), { recursive: true, force: true }); // its attached files too
+      const fd = path.join(dirOf(r), 'files'), fl = await fs.lstat(fd).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); if (fl && !fl.isDirectory()) throw new Error('The files folder is a link, so Folio will not delete inside it.');
+      await fs.rm(file(id, r), { force: true }); await fs.rm(path.join(fd, id), { recursive: true, force: true }); // its attached files too
       await fs.rm(path.join(u, id + '.json'), { force: true });
     },
   };

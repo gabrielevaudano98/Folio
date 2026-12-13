@@ -362,13 +362,16 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const accepted = () => st?.providers?.[chosen().provider]?.attach || [];
   const b64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error(tr('chat.file-unreadable', { name: f.name }))); r.readAsDataURL(f); });
   function clearMedia() { for (const x of media.splice(0)) if (x.url) URL.revokeObjectURL(x.url); }
+  const MB = 1024 * 1024, MAX = { image: 5, pdf: 10, audio: 15, video: 15 }; // the same limits as the main process, checked before a big file is read
   function addFiles(list) {
     const ok = accepted();
     for (const file of list) {
       const kind = mediaKind(file.name);
       if (media.length >= 5) { toast(tr('chat.files-max')); break; }
       if (!kind) { toast(tr('chat.file-kind', { name: file.name }), { kind: 'error' }); continue; }
-      if (!ok.includes(kind)) { toast(ok.length ? tr('chat.file-model', { name: file.name, kinds: ok.join(', ') }) : tr('chat.file-none'), { kind: 'error' }); continue; }
+      if (!ok.includes(kind)) { toast(ok.length ? tr('chat.file-model', { name: file.name, kinds: ok.map((k) => tr(`chat.kind-${k}`)).join(', ') }) : tr('chat.file-none'), { kind: 'error' }); continue; }
+      if (file.size > MAX[kind] * MB) { toast(tr('chat.file-big', { name: file.name, mb: MAX[kind] }), { kind: 'error' }); continue; }
+      if (media.reduce((n, x) => n + x.file.size, file.size) > 18 * MB) { toast(tr('chat.file-total'), { kind: 'error' }); continue; }
       media.push({ file, kind, url: kind === 'image' ? URL.createObjectURL(file) : '' });
     }
     paintChips();
