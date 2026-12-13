@@ -4,7 +4,7 @@
 // board cannot draw (class cardinalities, notes, sequence fragments) is reported one line each, or kept as text.
 
 const mid = (raw) => { const m = /^[A-Za-z_][\w-]*$/.test(raw) ? raw : 'n_' + String(raw).replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
-const decOf = (t, quotes, slash) => { let v = String(t ?? '').trim(); if (quotes) v = v.replace(/^"([\s\S]*)"$/, '$1'); if (slash) v = v.replace(/\\/g, '/'); return v.replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => { const n = Number(c); return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m; }); };
+const decOf = (t, quotes, slash) => { let v = String(t ?? '').trim(); if (quotes) v = v.replace(/^"([\s\S]*)"$/, '$1'); v = v.replace(/<br\s*\/?>/gi, '\n').replace(/#(\d+);/g, (m, c) => { const n = Number(c); return n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : m; }); return slash ? v.replace(/\\/g, '/') : v; }; // entities first, so #92; cannot bring a backslash back
 const dec = (t) => decOf(t, true, true);
 /** a fragment or branch label: Mermaid takes the rest of the line as typed, so wrapping quotes stay (a board label has no backslash) */
 const decLabel = (t) => decOf(t, false, true);

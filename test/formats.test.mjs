@@ -2863,6 +2863,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const { boardSvg } = await import('../src/renderer/refs.js');
     const svg = boardSvg('```board\nu: lifeline\nv: lifeline\ng: group "Group"\nu ->> v "go"\nloop "x"\nv -->> u "back"\nend\n```\n');
     assert.ok(svg.includes('b-seq-frame') && svg.indexOf('Group') > -1 && svg.indexOf('Group') < svg.indexOf('b-seq-frame'), 'containers are drawn before the sequence frames');
+    // pen paths with trailing and leading dots are kept byte for byte by a board, and a long digit run reads fast
+    const dots = '```board\na: rect\n```\n\n<!-- board-view\npen p1 @10,10 "M.5.5 L100.,0 l.5-.5"\n-->\n';
+    assert.equal(edit(dots, [{ op: 'update', id: 'a', label: 'A' }]).includes('pen p1 @10,10 "M.5.5 L100.,0 l.5-.5"'), true);
+    { const t0 = Date.now(); C.penPaths('M' + '1'.repeat(20000) + ' 1'); assert.ok(Date.now() - t0 < 500, 'no catastrophic backtracking'); }
+    const acc = boardFromMermaid('sequenceDiagram\n  accDescr: x\\y\n  A->>B: hi\n  alt #92;z\n    B->>A: m\n  end\n', {}).text;
+    assert.ok(acc.includes('x\\y') && acc.includes('alt "/z"'), acc);
     ok('board-md v1: follow-ups of #363: draw.io heads, nested empty fragments, fragment label quotes, fan-out anchors, pen paths and embeds');
   }
   }
