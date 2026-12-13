@@ -2318,7 +2318,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   {
     const { edgePath, pathHits, blockers, applyCollapse } = await import('../src/renderer/board-core.js');
     const { ENGINES } = await import('../src/renderer/board-layout.js');
-    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'radial', 'mindmap', 'circle', 'grid']);
+    assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid', 'route']);
     // 10 pinned + 30 auto: laying out only the auto ones moves none of the pinned
     let code = '```board\n', view = '<!-- board-view\n';
     for (let i = 0; i < 10; i++) { code += `p${i}: rect\n`; view += `p${i} @${i * 150},0\n`; }

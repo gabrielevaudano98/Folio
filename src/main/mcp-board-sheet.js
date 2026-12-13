@@ -74,10 +74,11 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"update_connector","id":"e1","label":"…","arrow":"-->","style":{"route":"curved"}}  (or "from"+"to" instead of id); also "via":[[x,y],…] (null clears), "new_from"/"new_to" to reconnect an end
   {"op":"disconnect","from":"a","to":"b"}   {"op":"move","id":"a","x":0,"y":0}   {"op":"move","ids":["a","b"],"dx":40,"dy":0}
   {"op":"resize","id":"a","w":160,"h":80}  {"op":"set_parent","id":"a","parent":"g"}  {"op":"lock","ids":["a"]}
-  {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"collapse","id":"g","collapsed":true}
+  {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"pin","ids":["a"]} (keeps a shape where it is drawn now)  {"op":"unpin","ids":["a"]}  {"op":"collapse","id":"g","collapsed":true}
+  place a shape against another instead of giving x and y (add or move; one of below, above, left_of, right_of, "gap" 50 by default): {"op":"add","id":"cache","kind":"rect","below":"api"}  {"op":"move","id":"cache","right_of":"api","gap":30}
   {"op":"align","ids":["a","b"],"to":"left"} (left center right top middle bottom)  {"op":"distribute","ids":["a","b","c"],"axis":"horizontal","gap":40} (no gap: even, inside their span)
   {"op":"tidy"} snaps placed shapes to the 10 px grid and lines up the ones that nearly line up ("ids" limits it)
-  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, elk, tree, radial, mindmap, circle, grid; "scope":"auto" places only shapes without a position, the others never move)
+  {"op":"layout","dir":"LR","engine":"dagre"} (engine: dagre, elk, tree, org, radial, mindmap, circle, grid, route; "scope":"auto" places only shapes without a position, the others never move; with elk they are placed among the pinned ones; "container":"g" lays out only what is in that container, inside it; "dirs":{"g":"TB"} gives a container its own direction, elk only; engine "route" moves nothing and drops the connectors' bend points)
   drawings (view only; nothing connects to them): {"op":"draw","kind":"pen","x":0,"y":0,"src":"M0,0 l10,4 8,-2","style":{"stroke":"#d33","width":2}}
   {"op":"draw","kind":"image","x":0,"y":0,"w":200,"h":120,"src":".asset/shot.png"}  {"op":"update_drawing","id":"pen","dx":10}  {"op":"erase","ids":["pen"]}
   {"op":"autoshape","id":"pen","as":"box"} turns a closed pen stroke into the best-fitting rect, ellipse, diamond or triangle (optional "kind" forces a shape; an open or odd stroke is refused)
@@ -88,7 +89,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   sequence diagrams (connectors between two lifelines are messages, numbered from 1 in code order): {"op":"sequence","autonumber":true,"fragments":[{"kind":"alt","label":"found","from":2,"to":4,"branches":[{"label":"missing","at":4}]}],"activations":[{"id":"api","from":1,"to":3}]}
     kinds: loop alt opt par break critical (branches: alt else, par and, critical option). Each key given replaces that part; fragments:[] clears. In the code these are lines between the messages: autonumber, loop "label" … else "label" … end, activate id, deactivate id
 add_note, resolve_note, set_status: the same as single tools.  diff_board_versions {path, from, to?}: what changed (current, a version id, a revision, git:HEAD).
-align_shapes, distribute_shapes, tidy_board, layout_board: the same as the ops.  check_board_consistency: links in and out, and shapes' src paths, against the folder.  get_frames: frames and what is in them.  set_frames {frames:[{id,label?,ids}]}: puts shapes into frames, making the frames that are missing.
+align_shapes, distribute_shapes, tidy_board: the same as the ops.  layout_board {engine, dir, scope: all|auto, container, dirs, preview, pin, unpin}: layout, with preview:true returning the moves and the diff without writing; pin and unpin (ids) alone only pin or unpin.  check_board_consistency: links in and out, and shapes' src paths, against the folder.  get_frames: frames and what is in them.  set_frames {frames:[{id,label?,ids}]}: puts shapes into frames, making the frames that are missing.
 create_flow: steps, lanes and transitions in, a laid-out board out.  create_board {path, template}: a starter board (flowchart, c4-context, org-chart, mind-map, sequence).  set_layer {name, hidden?, locked?, ids?, remove?}: a layer's state and its shapes.  set_rules {rules} / get_board_rules: the style rules of the view ({tag, style} or {when:{key,op,value}, style}), layers and the architecture rules of the front matter.  describe_board: outline.  get_board: detail concise|full.
 find_shapes, get_board_issues (lint), render_board (svg or text), import_diagram (Mermaid, D2, DOT, JSON Canvas, draw.io, BPMN 2.0 XML, Terraform state, Excalidraw, CSV/TSV, SQL DDL, outline/mind map, Folio SVG), export_board (mermaid, d2, dot, canvas, drawio, drawio_svg, bpmn, excalidraw, structurizr, csv, sql, outline, svg; or one named view). redact masks parts of the export, for sharing a diagram without its content: "labels" (shape labels and bodies become "kind n", connector labels "[redacted]", the title goes), "data" (data keys and tags), "notes"; ids are kept, and an svg then carries no board source.
 Each write returns created ids, the changes, new issues and a revision; pass it as base_revision next time.
@@ -145,7 +146,7 @@ export const BOARD_TOOLS = [
     description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) "bpmn" (BPMN 2.0 XML: the BPMN kinds, swimlanes as lanes, dashed arrows as message flows or associations) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); "csv" (one row per shape: id, label, kind, in, tags, data columns; a tree of arrows as a parent column); "sql" (CREATE TABLE for each table shape, foreign keys from connectors labelled with a column); "outline" (an indented Markdown list: each shape under its first parent by arrows); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
     input: { path: bpath, page, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'bpmn', 'excalidraw', 'structurizr', 'csv', 'sql', 'outline', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional(), redact: z.array(z.enum(REDACT)).max(3).optional().describe('Parts to mask: labels, data, notes') } },
   { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
-    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, unpin, layout, collapse, draw, update_drawing, erase, autoshape, add_note, resolve_note, remove_note, set_status, guides, layer, sequence); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
+    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, pin, unpin, layout, collapse, draw, update_drawing, erase, autoshape, add_note, resolve_note, remove_note, set_status, guides, layer, sequence); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
     input: { path: bpath, page, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
   { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
     description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
@@ -205,8 +206,8 @@ export const BOARD_TOOLS = [
     description: 'Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it.',
     input: { path: bpath, ids: z.array(z.string()).max(1000).optional(), base_revision: baseRev } },
   { name: 'layout_board', title: 'Lay out board', write: true, annotations: rw,
-    description: 'Lay the whole board out with an engine (dagre, elk, tree, radial, mindmap, circle or grid) in a direction, and pin the result. Locked shapes stay unless force is true. auto_layout_board places only the shapes without a position.',
-    input: { path: bpath, engine: z.enum(['dagre', 'elk', 'tree', 'radial', 'mindmap', 'circle', 'grid']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), base_revision: baseRev, force } },
+    description: 'Lay a board out with an engine (dagre, elk, tree, org, radial, mindmap, circle, grid; route only re-routes the connectors) in a direction, and pin the result. scope all (default) lays out everything and records the engine; scope auto places only the shapes without a position (with elk, among the pinned ones) and leaves every other shape where it is; container lays out only what is in that container, inside it. dirs gives containers their own direction (elk only). preview: true writes nothing and returns each shape that would move (from, to) and the diff; send the same call without it to apply. pin and unpin (ids), given alone, only pin shapes where they are drawn or hand them back to auto layout. Locked shapes stay unless force is true.',
+    input: { path: bpath, engine: z.enum(['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid', 'route']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), scope: z.enum(['all', 'auto']).optional(), container: z.string().optional().describe('Lay out only the shapes in this container'), dirs: z.record(z.string(), z.enum(['LR', 'TB', 'RL', 'BT'])).optional().describe('Container id to its own direction (elk)'), preview: z.boolean().optional(), pin: z.array(z.string()).max(1000).optional(), unpin: z.array(z.string()).max(1000).optional(), base_revision: baseRev, force } },
   { name: 'get_frames', title: 'Get frames', write: false, annotations: ro,
     description: 'List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each.',
     input: { path: bpath } },
@@ -268,6 +269,22 @@ function hint(after, created, issues) {
  * Run a batch on a board and write it: transactional, line-preserving, guarded by base_revision.
  * `make(model, doc)` returns the ops (it may throw for input errors).
  */
+/** the shapes whose place or size a batch changes: where each was (null: drawn by auto layout) and where it ends */
+function movesOf(before, after) {
+  const was = new Map(before.nodes.map((n) => [n.id, n])), out = [];
+  for (const n of after.nodes) {
+    const b = was.get(n.id); if (!b) continue;
+    if (n.x == null || n.auto) { // handed back to auto layout, or only resized while auto
+      const sz = b.w !== n.w || b.h !== n.h ? { size: [n.w, n.h] } : {};
+      if (b.x != null && !b.auto) out.push({ id: n.id, from: [b.x, b.y], to: null, ...sz }); else if (sz.size) out.push({ id: n.id, from: null, to: null, ...sz });
+      continue;
+    }
+    const from = b.x == null || b.auto ? null : [b.x, b.y];
+    if (from && from[0] === n.x && from[1] === n.y && b.w === n.w && b.h === n.h) continue;
+    out.push({ id: n.id, from, to: [n.x, n.y], ...(b.w !== n.w || b.h !== n.h ? { size: [n.w, n.h] } : {}) });
+  }
+  return out;
+}
 async function boardWriteNow(notes, a, wrote, verb, make, { create = false, title = '', dryRun = false, force: forceOps = false } = {}) {
   let whole = await readBoard(notes, a.path, { create });
   const fresh = whole == null;
@@ -297,7 +314,7 @@ async function boardWriteNow(notes, a, wrote, verb, make, { create = false, titl
   const afterDoc = parseBoardDoc(outPage), after = boardModel(afterDoc);
   const was = new Set(boardIssues(doc, before).map(issueKey));
   const issues = boardIssues(afterDoc, after).filter((i) => !was.has(issueKey(i)));
-  const result = { changes: summarize(before, after), created: res.created, lines: lineStats(text, outPage), issues, next: hint(after, res.created, issues) };
+  const result = { changes: summarize(before, after), ...(dryRun ? { moves: movesOf(before, after) } : {}), created: res.created, lines: lineStats(text, outPage), issues, next: hint(after, res.created, issues) };
   if (doc.errors.some((e) => !e.soft)) result.kept = `${doc.errors.filter((e) => !e.soft).length} unreadable line(s) were kept as they are`;
   if (dryRun) return { dry_run: true, revision: revisionOf(whole), wouldWrite: out !== whole, diff: out === whole ? '' : createPatch(a.path, text, outPage, 'now', 'after', { context: 2 }), ...result };
   if (out === whole && !fresh) return { message: `Nothing changed in ${a.path}.`, revision: remember(whole), ...result };
@@ -579,7 +596,15 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'align_shapes': return single(boardWrite)(notes, a, wrote, 'Aligned', () => [{ op: 'align', ids: a.ids, to: a.to }]);
     case 'distribute_shapes': return single(boardWrite)(notes, a, wrote, 'Distributed', () => [{ op: 'distribute', ids: a.ids, axis: a.axis || 'horizontal', ...(a.gap != null ? { gap: a.gap } : {}) }]);
     case 'tidy_board': return single(boardWrite)(notes, a, wrote, 'Tidied', () => [{ op: 'tidy', ...(a.ids ? { ids: a.ids } : {}) }]);
-    case 'layout_board': return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', engine: a.engine || 'dagre', scope: 'all' }]);
+    case 'layout_board': {
+      if (a.pin?.length === 0 || a.unpin?.length === 0) throw new Error('pin and unpin need at least one id; leave them out for a plain layout');
+      if (a.container === '') throw new Error('container is the id of a container; leave it out to lay out the whole board');
+      const pins = a.pin?.length || a.unpin?.length, wantsLayout = !pins || a.engine || a.scope || a.container || a.dir || a.dirs;
+      return single(boardWrite)(notes, a, wrote, 'Laid out', () => [
+        ...(a.unpin?.length ? [{ op: 'unpin', ids: a.unpin }] : []), ...(a.pin?.length ? [{ op: 'pin', ids: a.pin }] : []),
+        ...(wantsLayout ? [{ op: 'layout', dir: a.dir || 'LR', engine: a.engine || 'dagre', scope: a.container ? 'container' : a.scope || 'all', ...(a.container ? { container: a.container } : {}), ...(a.dirs ? { dirs: a.dirs } : {}) }] : []),
+      ], { dryRun: !!a.preview });
+    }
     case 'check_board_consistency': {
       await readBoard(notes, a.path);
       // the notes of the folder, as many as the listing gives: a folder past its cap is checked in part, and says so
