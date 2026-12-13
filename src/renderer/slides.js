@@ -1435,7 +1435,7 @@ export function mountSlides(host, ctx) {
     editChunk((c) => setDirective(c, 'layout', v === 'default' ? null : v));
     silent = true; chunkEditor.setDoc(chunks().list[cur].replace(/^\n+/, '')); silent = false;
   });
-  host.querySelector('[data-sl-title]').addEventListener('change', (e) => { const v = e.target.value.replace(/[\r\n]+/g, ' ').trim(); const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'title', v || null), list)); });
+  host.querySelector('[data-sl-title]').addEventListener('input', (e) => { const v = e.target.value.replace(/[\r\n]+/g, ' ').trim(); const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'title', v || null), list)); });
   host.querySelector('[data-sl-theme]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'theme', e.target.value), list)); });
   host.querySelector('[data-sl-size]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'size', e.target.value), list)); });
   host.querySelector('[data-sl-paginate]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'paginate', String(e.target.checked)), list)); });

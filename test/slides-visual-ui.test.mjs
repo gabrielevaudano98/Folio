@@ -17,7 +17,7 @@ const steps = [
   { js: "window.__folioRun('mode-split');window.__folioRun('mode-preview');document.querySelector('.surface-slides')?.className.includes('sl-compact')||document.body.dataset.modeView||document.getElementById('app')?.dataset.modeView", log: true, wait: 400 },
   { js: "var r = document.querySelector('.sl-frame [data-flow]').getBoundingClientRect(); document.querySelector('.sl-frame [data-flow]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + 5, clientY: r.y + 5 })); 1", wait: 900 },
   { js: "!!document.activeElement?.closest('.sl-cm')", log: true, wait: 100 },
-  { js: "var ti = document.querySelector('[data-sl-title]'); ti.value = 'Quarterly talk'; ti.dispatchEvent(new Event('change', { bubbles: true })); 1", wait: 1200 },
+  { js: "var ti = document.querySelector('[data-sl-title]'); ti.value = 'Quarterly talk'; ti.dispatchEvent(new Event('input', { bubbles: true })); 1", wait: 1200 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
