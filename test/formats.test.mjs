@@ -2123,6 +2123,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.throws(() => applyOps(D.model, [{ op: 'autoshape', id: 'p', as: 'a' }]), /cannot be used/);
     const wd = applyOps(D.model, [{ op: 'draw', kind: 'pen', id: 'w', x: 0, y: 0, src: 'M0,0 l60,0 0,40 -60,0 0,-40', style: { width: 4 } }, { op: 'draw', kind: 'pen', id: 'two', x: 0, y: 0, src: 'M0,0 L100,0 M100,100 L0,100 M0,0' }]).model;
     assert.equal(applyOps(wd, [{ op: 'autoshape', id: 'w' }]).model.nodes.find((n) => n.id === 'rect').style.width, '4', 'width alone is kept');
+    assert.throws(() => applyOps(applyOps(D.model, [{ op: 'draw', kind: 'pen', id: 'big', x: 0, y: 0, src: 'M0,0 l10000,0 0,100 -10000,0 0,-100' }]).model, [{ op: 'autoshape', id: 'big' }]), /bigger than a shape/);
     assert.throws(() => applyOps(wd, [{ op: 'autoshape', id: 'two' }]), /not a closed shape/);
     assert.ok(applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }], { force: true }).model.nodes.some((n) => n.id === 'rect'), 'force converts a locked stroke');
     assert.throws(() => applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }]), /locked/);

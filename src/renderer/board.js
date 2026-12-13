@@ -1419,7 +1419,8 @@ export function mountBoard(host, ctx) {
     if (doc.readOnly) return ctx.toast(tr('board.read-only-toast'));
     const ops = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d?.kind === 'pen' && !d.locked).map((d) => ({ op: 'autoshape', id: d.id }));
     if (!ops.length) return ctx.toast(tr('board.autoshape-pick'));
-    if (run(ops)) { sel = new Set(model.nodes.slice(-ops.length).map((n) => n.id)); render(); }
+    const had = new Set(model.nodes.map((n) => n.id));
+    if (run(ops)) { sel = new Set(model.nodes.filter((n) => !had.has(n.id)).map((n) => n.id)); render(); }
   };
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;

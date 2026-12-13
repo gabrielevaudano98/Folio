@@ -403,6 +403,7 @@ export function applyOps(model, ops, opts = {}) {
         if (d.locked && !opts.force) fail(`${d.id} is locked; unlock it first`);
         const pts = drawingPoints(d), fit = pts && fitShape(pts);
         if (!fit) fail(`${d.id} is not a closed shape that looks like ${AUTOSHAPE_KINDS.join(', ')}; draw it closed, or add the shape yourself`);
+        if (fit.w > LIMITS.maxW || fit.h > LIMITS.maxW || [fit.x, fit.y].some((v) => Math.abs(v) > LIMITS.coord)) fail(`${d.id} is bigger than a shape can be (at most ${LIMITS.maxW} wide or high)`);
         const shape = kindOf(op.kind) || fit.kind, id = op.as ?? makeId(m, shape);
         if (!ID_RE.test(id) || m.nodes.some((n) => n.id === id) || m.edges.some((e) => e.id === id) || (id !== d.id && m.drawings.some((x) => x.id === id))) fail(`the id "${id}" cannot be used`);
         touchN(id);
