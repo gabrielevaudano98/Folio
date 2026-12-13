@@ -46,7 +46,11 @@ export function createCommands(env) {
     if (!sheet || !r) return;
     try {
       let { startRow, endRow, startColumn, endColumn } = r.getRange();
-      if (startRow === endRow && startColumn === endColumn) ({ startRow, endRow, startColumn, endColumn } = currentRegion(sheet.getDataRange().getValues(), startRow, startColumn));
+      if (startRow === endRow && startColumn === endColumn) { // the data range may not start at A1: find the region inside it, then move it back
+        const data = sheet.getDataRange(); const r0 = data.getRow(), c0 = data.getColumn();
+        const g = currentRegion(data.getValues(), startRow - r0, startColumn - c0);
+        ({ startRow, endRow, startColumn, endColumn } = { startRow: g.startRow + r0, endRow: g.endRow + r0, startColumn: g.startColumn + c0, endColumn: g.endColumn + c0 });
+      }
       const tables = (wb()?.getTableList?.() || []).filter((t) => t.subUnitId === sheet.getSheetId());
       if (tables.some((t) => t.range && t.range.startRow <= endRow && t.range.endRow >= startRow && t.range.startColumn <= endColumn && t.range.endColumn >= startColumn)) return ctx.toast(L('These cells are already in a table.'), { kind: 'error' });
       const n = (wb()?.getTableList?.()?.length || 0) + 1;

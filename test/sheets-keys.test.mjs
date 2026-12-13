@@ -12,6 +12,9 @@ assert.equal(shortcutFor(key('KeyT', { ctrlKey: true })), 'table'); assert.equal
 assert.equal(shortcutFor(key('KeyT', { metaKey: true }), true), 'table'); assert.equal(shortcutFor(key('KeyT', { metaKey: true })), null);
 assert.equal(shortcutFor(key('Semicolon', { ctrlKey: true })), 'date'); assert.equal(shortcutFor(key('Semicolon', { ctrlKey: true, shiftKey: true })), 'time');
 assert.equal(shortcutFor(key('Equal', { altKey: true })), 'autosum'); assert.equal(shortcutFor(key('Equal')), null); assert.equal(shortcutFor(key('KeyT', { ctrlKey: true, shiftKey: true })), null);
+// Italian layout: ; is Shift+comma, : is Shift+full stop, = is Shift+0 (the typed character decides)
+assert.equal(shortcutFor({ ...key('Comma', { ctrlKey: true, shiftKey: true }), key: ';' }), 'date'); assert.equal(shortcutFor({ ...key('Period', { ctrlKey: true, shiftKey: true }), key: ':' }), 'time');
+assert.equal(shortcutFor({ ...key('Digit0', { altKey: true, shiftKey: true }), key: '=' }), 'autosum'); assert.equal(shortcutFor({ ...key('Equal', { altKey: true }), key: '≠' }), 'autosum');
 assert.match(todayText(new Date(2026, 0, 5)), /^2026-01-05$/); assert.equal(nowText(new Date(2026, 0, 5, 9, 7)), '09:07'); ok('shortcut table: Ctrl+T, Ctrl+; and Ctrl+Shift+;, Alt+=');
 // pure: Excel's current region
 const grid = [['a', 'b', null], ['c', 'd', null], [null, null, null], [null, null, 'z']];

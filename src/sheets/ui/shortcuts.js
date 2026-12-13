@@ -4,10 +4,15 @@
 export function shortcutFor(e, mac = false) {
   const mod = mac ? e.metaKey : e.ctrlKey;
   if (mod && !e.altKey && !e.shiftKey && e.code === 'KeyT') return 'table'; // Excel: Ctrl+T (Ctrl+L is the app's checklist accelerator)
-  if (mod && !e.altKey && e.code === 'Semicolon') return e.shiftKey ? 'time' : 'date'; // Ctrl+; today, Ctrl+Shift+; (Ctrl+:) now
-  if (e.altKey && !mod && !e.shiftKey && e.code === 'Equal') return 'autosum'; // Alt+=
+  // the typed character, not the key's place: on an Italian keyboard ; is Shift+comma, : is Shift+full stop and = is Shift+0
+  const k = e.key;
+  if (mod && !e.altKey && (k === ';' || (k !== ':' && e.code === 'Semicolon' && !e.shiftKey))) return 'date'; // Ctrl+;
+  if (mod && !e.altKey && (k === ':' || (k !== ';' && e.code === 'Semicolon' && e.shiftKey))) return 'time'; // Ctrl+: (Ctrl+Shift+;)
+  if (e.altKey && !mod && (k === '=' || e.code === 'Equal')) return 'autosum'; // Alt+= (Alt changes the character on a Mac: the key's place is the fallback)
   return null;
 }
+// a contenteditable that is not Univer's own cell editor (the sheet tab being renamed) keeps its keys
+const inOtherEditable = (t) => { const ce = t.closest?.('[contenteditable]:not([contenteditable="false"])'); return !!ce && !ce.closest('[data-u-comp="editor"]'); };
 const pad = (n) => String(n).padStart(2, '0');
 export const todayText = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 export const nowText = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -15,7 +20,7 @@ export const nowText = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinu
 /** run the shortcuts on `gridEl` while no cell is being edited (a cell editor keeps its own keys) */
 export function bindShortcuts(gridEl, { run, isEditing, activeCell, autoSum, onUse, mac = false }) {
   const on = (e) => {
-    if (e.isComposing || !gridEl.contains(e.target) || e.target.closest?.('input, textarea, select') || isEditing()) return; // the address box and other inputs keep their keys
+    if (e.isComposing || !gridEl.contains(e.target) || e.target.closest?.('input, textarea, select') || inOtherEditable(e.target) || isEditing()) return; // the address box and other inputs keep their keys
     const a = shortcutFor(e, mac); if (!a) return;
     e.preventDefault(); e.stopImmediatePropagation(); onUse?.();
     if (a === 'table') run('x:asTable');
