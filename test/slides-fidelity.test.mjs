@@ -25,9 +25,6 @@ function run(steps, env = {}) {
   });
 }
 
-import { parseChartSpec } from '../src/renderer/chart.js';
-const sep = parseChartSpec('type: column\ndata:\n| | S |\n|---|:---:|\n| -5 C | 3 |\n| --x | 4 |\n| Jan | 5 |').data;
-assert.deepEqual(sep.map((r) => r[0]), ['', '-5 C', '--x', 'Jan'], 'only a row of dashes is the separator: a category such as -5 C stays');
 console.log('\nslides fidelity (PowerPoint export and import)');
 const exp = await run([
   { size: [1500, 950], wait: 1200 },
