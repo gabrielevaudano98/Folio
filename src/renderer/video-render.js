@@ -125,8 +125,9 @@ async function run(job) {
   const cover = document.createElement('div'); cover.style.cssText = 'position:fixed;inset:0;background:#fff;z-index:2147483647'; document.body.appendChild(cover);
   for (let tries = 0; ; tries++) {
     await nextPaint();
-    const shot = await bridge.capture(); const d = shot.data; const mid = 4 * (Math.floor(outH / 2) * outW + Math.floor(outW / 2));
-    if (d[mid] > 240 && d[mid + 1] > 240 && d[mid + 2] > 240) break;
+    const shot = await bridge.capture(); const d = shot.data;
+    const white = [[0, 0], [outW - 1, 0], [outW >> 1, outH >> 1], [0, outH - 1], [outW - 1, outH - 1]].every(([x, y]) => { const i = 4 * (y * outW + x); return d[i] > 240 && d[i + 1] > 240 && d[i + 2] > 240; }); // the four corners and the middle
+    if (white) break;
     if (tries >= 30) throw new Error('The video window did not draw. Nothing was saved.');
     await new Promise((res) => setTimeout(res, 100));
   }
