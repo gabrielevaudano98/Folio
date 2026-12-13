@@ -21,6 +21,18 @@ Folio is a third-party application. Offering "Sign in with Claude" and sending c
 2. **The supported way stays the API key** (Settings → AI → Anthropic), billed on the person's Console account. Max/Ultra/Team plans include monthly API credits that work with a key from a Console organization linked to the plan (an unlinked key is billed as normal API use): this is the closest legitimate "use my plan" route and needs no code. Worth a line in the Settings help text.
 3. **Not the same as OpenAI.** The ChatGPT plan route (`openai-plan`) exists because OpenAI publishes a sign-in flow for open-source apps; Anthropic publishes none for third parties.
 
+## Routes that are allowed because Folio never holds a Claude credential
+
+The ban above is about Folio *using* a person's plan. The reverse direction needs no Claude login in Folio: the person's own Claude app calls Folio as a tool.
+
+| Route | Whose sign-in | Allowed for a plan? | Source |
+| --- | --- | --- | --- |
+| Official Claude apps (web, desktop, mobile) | the person, in Anthropic's own app | Yes, this is what plans are for ("native Anthropic applications") | [Legal and compliance](https://code.claude.com/docs/en/legal-and-compliance) |
+| Connectors / custom connectors (Claude calls a remote MCP server) | the person, in the Claude app | Yes, a feature of the app | [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp), [Use connectors to extend Claude's capabilities](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities) |
+| Claude Code using an MCP server (Folio's MCP server as a tool) | the person, in the unmodified Claude Code binary | Yes, the stated exception | [Connect Claude Code to tools via MCP](https://code.claude.com/docs/en/mcp), [Authentication](https://code.claude.com/docs/en/authentication) |
+
+Folio already ships an MCP server for notes, so a person with a Claude plan can use it today from those apps without any change in Folio, and Folio stores no token. Which plans offer custom connectors changes; check the linked pages before promising a plan to a user.
+
 ## Option left open: drive the person's own Claude Code
 
 The only door the text leaves is the end user signing in to the unmodified Claude Code binary. A bridge in which Folio starts the person's own installed `claude` (their sign-in, their binary, Folio storing no token) is conceivable. It is **not** built here because:
