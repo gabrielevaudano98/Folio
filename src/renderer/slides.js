@@ -49,6 +49,7 @@ export function mountSlides(host, ctx) {
       <label class="sf-check" title="${tr('slides.rulers-hint')}"><input type="checkbox" data-sl-rulers> ${tr('slides.rulers')}</label>
       <div class="sf-sep"></div>
       <label class="sf-field"><span>${tr('slides.layout')}</span><select class="rb-select" data-sl-layout>${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      <label class="sf-field"><span>${tr('slides.deck-title')}</span><input class="input" type="text" data-sl-title maxlength="200" autocomplete="off"></label>
       <label class="sf-field"><span>${tr('slides.theme')}</span><select class="rb-select sf-narrow" data-sl-theme>${THEMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="sf-field"><span>${tr('slides.size')}</span><select class="rb-select sf-narrow" data-sl-size>${Object.keys(SIZES).map((k) => `<option value="${k}">${k.replace("-portrait", " portrait")}</option>`).join("")}</select></label>
       <label class="sf-check"><input type="checkbox" data-sl-paginate> ${tr('slides.slide-numbers')}</label>
@@ -303,6 +304,7 @@ export function mountSlides(host, ctx) {
     }
     host.querySelector('[data-sl-layout]').value = s.layout;
     host.querySelector('[data-sl-theme]').value = deck.theme;
+    { const ti = host.querySelector('[data-sl-title]'); if (document.activeElement !== ti) ti.value = deck.global.title || ''; }
     host.querySelector('[data-sl-size]').value = SIZES[deck.global.size] ? deck.global.size : '16:9';
     host.querySelector('[data-sl-paginate]').checked = deck.global.paginate === 'true';
     host.querySelector('.sl-cur-label').innerHTML = s.master ? `Master${s.master !== 'all' ? ` for <b>${esc(s.master)}</b> slides` : ' for <b>all</b> slides'}` : `Slide <b class="sl-cur">${s.number}</b> content`;
@@ -1433,6 +1435,7 @@ export function mountSlides(host, ctx) {
     editChunk((c) => setDirective(c, 'layout', v === 'default' ? null : v));
     silent = true; chunkEditor.setDoc(chunks().list[cur].replace(/^\n+/, '')); silent = false;
   });
+  host.querySelector('[data-sl-title]').addEventListener('change', (e) => { const v = e.target.value.replace(/[\r\n]+/g, ' ').trim(); const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'title', v || null), list)); });
   host.querySelector('[data-sl-theme]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'theme', e.target.value), list)); });
   host.querySelector('[data-sl-size]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'size', e.target.value), list)); });
   host.querySelector('[data-sl-paginate]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'paginate', String(e.target.checked)), list)); });

@@ -17,6 +17,7 @@ const steps = [
   { js: "window.__folioRun('mode-split');window.__folioRun('mode-preview');document.querySelector('.surface-slides')?.className.includes('sl-compact')||document.body.dataset.modeView||document.getElementById('app')?.dataset.modeView", log: true, wait: 400 },
   { js: "var r = document.querySelector('.sl-frame [data-flow]').getBoundingClientRect(); document.querySelector('.sl-frame [data-flow]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: r.x + 5, clientY: r.y + 5 })); 1", wait: 900 },
   { js: "!!document.activeElement?.closest('.sl-cm')", log: true, wait: 100 },
+  { js: "var ti = document.querySelector('[data-sl-title]'); ti.value = 'Quarterly talk'; ti.dispatchEvent(new Event('change', { bubbles: true })); 1", wait: 1200 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -33,7 +34,7 @@ child.on('close', () => {
   assert.equal(logs[1], 'visual', 'the code and split shortcuts do nothing');
   console.log('  ✓ the view switcher offers only the visual view, and the code and split commands do nothing');
   const file = fs.readFileSync(path.join(ws, 'Visual.slides.md'), 'utf8');
-  assert.equal(file, '---\nmarp: true\ntheme: folio\n---\n\n## Flowed title\n\nFlowed text\n', 'the double-click did not rewrite the deck');
+  assert.equal(file, '---\nmarp: true\ntheme: folio\ntitle: Quarterly talk\n---\n\n## Flowed title\n\nFlowed text\n', 'the double-click did not rewrite the deck, and the deck title field wrote the title into the front matter');
   assert.equal(logs[2], true, 'the cursor is in the slide content panel');
   console.log('  ✓ double-clicking flowed text edits it in the content panel; the text stays where the layout puts it');
 });
