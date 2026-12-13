@@ -2834,4 +2834,5 @@ export default {
   'chat.delete-body': '“{title}” and its undo records will be removed from this folder. This cannot be undone.',
   'chat.no-match': 'No conversation matches.',
   'chat.no-archived': 'No archived conversations.',
+  'slides.deck-title': 'Deck title',
 };

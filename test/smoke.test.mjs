@@ -9,7 +9,7 @@ fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true });
 fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47599 }));
 const before = Object.fromEntries(fs.readdirSync(ws).filter((f) => f.endsWith('.md')).map((f) => [f, fs.readFileSync(path.join(ws, f), 'utf8')]));
-const views = { 'Roadmap.md': ['edit', 'split', 'preview'], 'Pitch.slides.md': ['visual', 'split', 'code'], 'System.board.md': ['visual', 'split', 'code'], 'Budget.sheet.md': ['visual', 'split', 'code'] };
+const views = { 'Roadmap.md': ['edit', 'split', 'preview'], 'Pitch.slides.md': ['visual'], 'System.board.md': ['visual', 'split', 'code'], 'Budget.sheet.md': ['visual', 'split', 'code'] };
 const steps = [{ size: [1280, 800], wait: 1500 }];
 for (const [file, vs] of Object.entries(views)) {
   steps.push({ js: `document.querySelector('[data-file="${file}"]').click()`, wait: 900 });

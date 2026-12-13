@@ -68,6 +68,7 @@ function docType(p) { const m = p?.match(/\.(slides|board|sheet)\.md$/i); const 
 const typeIcon = (t) => ({ slides: icons.slides, board: icons.board, sheet: icons.sheet }[t] || icons.doc);
 function viewsFor(type) {
   if (type === 'md') return [['edit', tr('ui.write'), icons.viewWrite, 'Mod+1'], ['split', tr('ui.split'), icons.viewSplit, 'Mod+2'], ['preview', tr('ui.read'), icons.viewRead, 'Mod+3']];
+  if (type === 'slides') return [['visual', tr('app.type-slides'), typeIcon(type), 'Mod+1']]; // slides are edited visually only (#429): the file stays text, the editor never shows it
   return [['visual', tr(`app.type-${type}`), typeIcon(type), 'Mod+1'], ['split', tr('app.view-code-and-visual'), icons.viewSplit, 'Mod+2'], ['code', tr('app.view-code'), icons.source, 'Mod+3']];
 }
 function storedView(type) { const v = type === 'md' ? (S.settings.mode || 'edit') : localStorageGet('folio.view.' + type) || 'visual'; return viewsFor(type).some(([id]) => id === v) ? v : viewsFor(type)[0][0]; }
@@ -533,7 +534,7 @@ const infoSoon = debounce(() => renderInfo(false), 200);
 
 function setView(v, { persist = true } = {}) {
   const type = curType();
-  if (!viewsFor(type).some(([id]) => id === v)) v = { edit: viewsFor(type)[0][0], visual: 'edit', code: 'split', preview: 'code' }[v] || viewsFor(type)[0][0];
+  if (!viewsFor(type).some(([id]) => id === v)) { v = { edit: viewsFor(type)[0][0], visual: 'edit', code: 'split', preview: 'code' }[v] || viewsFor(type)[0][0]; if (!viewsFor(type).some(([id]) => id === v)) v = viewsFor(type)[0][0]; }
   const prev = app.dataset.modeView;
   app.dataset.modeView = v;
   editor?.setLive(false);
@@ -2746,7 +2747,7 @@ const COMMANDS = [
   { id: 'page-zoom-reset', title: 'Page zoom 100%', run: () => rich.zoom(0) },
   { id: 'mode-edit', title: 'View: write or visual', key: 'Mod+1', run: () => setView(viewsFor(curType())[0][0]) },
   { id: 'mode-split', title: 'View: split', key: 'Mod+2', run: () => setView('split') },
-  { id: 'mode-preview', title: 'View: read or code', key: 'Mod+3', run: () => setView(viewsFor(curType())[2][0]) },
+  { id: 'mode-preview', title: 'View: read or code', key: 'Mod+3', run: () => { const v = viewsFor(curType())[2]; if (v) setView(v[0]); } },
   { id: 'toggle-sidebar', title: 'Toggle sidebar', key: 'Mod+\\', run: toggleSidebar },
   { id: 'toggle-outline', title: 'Toggle outline', key: 'Mod+Shift+O', run: toggleOutline },
   { id: 'focus', title: 'Focus mode', key: 'Mod+.', run: toggleFocus },
@@ -3380,7 +3381,7 @@ function bindChrome() {
   $('#view-switch').onkeydown = (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const views = viewsFor(curType()).map(([id]) => id); const i = views.indexOf(app.dataset.modeView);
-    const v = views[(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3]; setView(v); $(`#view-switch [data-view="${v}"]`).focus();
+    const v = views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length]; setView(v); $(`#view-switch [data-view="${v}"]`).focus();
   };
   $('#btn-more').onclick = (e) => showMenu(e.currentTarget, [
     ...(S.active ? [{ label: tr('app.duplicate'), run: () => duplicatePath(S.active, false) }, { label: tr('app.move-to'), run: () => moveToPicker(S.active, false) },

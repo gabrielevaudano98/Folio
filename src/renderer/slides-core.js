@@ -91,7 +91,9 @@ export function parseFrontmatter(text) {
   const data = {};
   for (const line of m[1].split(/\r?\n/)) {
     const kv = line.match(/^([\w-]+):\s*(.*)$/);
-    if (kv) data[kv[1]] = kv[2].replace(/^["']|["']$/g, '');
+    if (!kv) continue;
+    const dq = /^"((?:[^"\\]|\\.)*)"\s*$/.exec(kv[2]); // a double-quoted scalar: \" and \\ are escapes
+    data[kv[1]] = dq ? dq[1].replace(/\\(["\\])/g, '$1') : kv[2].replace(/^["']|["']$/g, '');
   }
   return { raw: m[0], data, body: text.slice(m[0].length) };
 }
@@ -549,11 +551,16 @@ export function setNotes(chunk, text) {
   return out + '\n';
 }
 export function setGlobal(fmRaw, key, value) {
-  if (typeof value === 'string' && /^#/.test(value)) value = `"${value}"`;
+  if (key === 'title' && typeof value === 'string' && value && /[:#"'\\]|^[\s&*!|>%@`\[\]{}?-]|\s$|^(?:null|~|true|false|yes|no|on|off|[-+.]?\d[\w.:+-]*)$/i.test(value)) value = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`; // one escaped, quoted path for a title: valid YAML for any text
+  else if (typeof value === 'string' && /^#/.test(value)) value = `"${value}"`;
   const re = new RegExp(`^${key}:.*$`, 'm');
-  if (value == null || value === '') return fmRaw && re.test(fmRaw) ? fmRaw.replace(new RegExp(`^${key}:.*\\r?\\n`, 'm'), '') : fmRaw;
+  if (value == null || value === '') {
+    if (!fmRaw || !re.test(fmRaw)) return fmRaw;
+    const out = fmRaw.replace(new RegExp(`^${key}:.*\\r?\\n`, 'm'), '');
+    return /^---\r?\n---\r?\n?$/.test(out) ? '' : out; // the last key gone: no empty header, which would read as the start of the first slide
+  }
   if (!fmRaw) return `---\nmarp: true\n${key}: ${value}\n---\n\n`;
-  return re.test(fmRaw) ? fmRaw.replace(re, `${key}: ${value}`) : fmRaw.replace(/\n---\r?\n?$/, `\n${key}: ${value}\n---\n`);
+  return re.test(fmRaw) ? fmRaw.replace(re, () => `${key}: ${value}`) : fmRaw.replace(/\n---\r?\n?$/, () => `\n${key}: ${value}\n---\n`);
 }
 
 export const TEMPLATES = {

@@ -8,7 +8,7 @@ import { parseWorkbook, serializeWorkbook, evaluator, shiftFormula } from '../sr
 import { readCell, writeText, cellValue } from '../src/sheets/core/cell-text.js';
 import { findRefs, resolveTarget, rewriteRefs } from '../src/renderer/refs-syntax.js';
 import { resolveRef } from '../src/renderer/refs.js';
-import { parseDeck, splitSlides, joinDeck, setDirective, setNotes, parseFrontmatter, zoomTarget, relocateSlide } from '../src/renderer/slides-core.js';
+import { parseDeck, splitSlides, joinDeck, setDirective, setNotes, parseFrontmatter, setGlobal, zoomTarget, relocateSlide } from '../src/renderer/slides-core.js';
 import { scanObjects, setObjectAttrs, setMany, removeObject, addObject, nextId, geometry, alignPatches, distributePatches, zPatches, retarget, nextGroup, locked, groupOf, setObjectBody, inlineSafe, textStyle, linePoints, linePath, fillCss, fillSvg, adjustCss, frameCss, safeColor, replaceImageSrc, pathBlock, polygonsBlock, simplify, pointsPath, parsePoints } from '../src/renderer/slides-objects.js';
 import { getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
@@ -77,6 +77,19 @@ const deckText = fx('Pitch.slides.md');
 const deck = parseDeck(deckText);
 assert(deck.slides.length >= 7); assert.equal(deck.slides[0].layout, 'title'); ok('slides-md parses slides and layouts');
 assert.equal(deck.slides[3].layout, 'image-right'); ok('layout directives do not leak to the next slide');
+{
+  // a deck title with a colon, a quote or a $ is written as valid YAML and reads back the same
+  for (const title of ['Q1: Results', 'Say "hi" \\ now', 'Cost $& plan', '#1 pick', '#\\\\ two', 'He said "hi"', "it's", '? odd', 'null', 'yes', '2026', 'Plain title']) {
+    const raw = setGlobal('---\nmarp: true\n---\n', 'title', title);
+    assert.equal(parseFrontmatter(raw + 'x').data.title, title, title);
+    if (/[:#"'\\]|^\?|^(null|yes|\d+)$/.test(title)) assert.match(raw, /\ntitle: ".*"\n/, 'quoted: ' + title);
+  }
+  const only = '---\ntitle: Solo\n---\n';
+  assert.equal(setGlobal(only, 'title', null), '', 'clearing the only key leaves no empty header');
+  const cleared = joinDeck(setGlobal(only, 'title', null), ['\n## One', '\n## Two']);
+  assert.equal(splitSlides(parseFrontmatter(cleared).body).length, 2, 'both slides survive');
+  ok('a deck title with a colon, quote or $ is written as quoted YAML and reads back unchanged');
+}
 const fm = parseFrontmatter(deckText);
 assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), deckText); ok('slides-md split and join are byte-identical');
 assert.match(setDirective('## A', 'layout', 'quote'), /<!-- layout: quote -->/); assert.match(setNotes('## A\n', 'Say hi'), /<!--\nSay hi\n-->/); ok('directives and notes are written as Marp comments');

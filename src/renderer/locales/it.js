@@ -2830,4 +2830,5 @@ export default {
   'chat.delete-body': '«{title}» e i suoi file di annullamento saranno rimossi da questa cartella. Non si può annullare.',
   'chat.no-match': 'Nessuna conversazione corrisponde.',
   'chat.no-archived': 'Nessuna conversazione archiviata.',
+  'slides.deck-title': 'Titolo della presentazione',
 };

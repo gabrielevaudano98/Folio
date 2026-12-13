@@ -49,6 +49,7 @@ export function mountSlides(host, ctx) {
       <label class="sf-check" title="${tr('slides.rulers-hint')}"><input type="checkbox" data-sl-rulers> ${tr('slides.rulers')}</label>
       <div class="sf-sep"></div>
       <label class="sf-field"><span>${tr('slides.layout')}</span><select class="rb-select" data-sl-layout>${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      <label class="sf-field"><span>${tr('slides.deck-title')}</span><input class="input" type="text" data-sl-title maxlength="200" autocomplete="off"></label>
       <label class="sf-field"><span>${tr('slides.theme')}</span><select class="rb-select sf-narrow" data-sl-theme>${THEMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="sf-field"><span>${tr('slides.size')}</span><select class="rb-select sf-narrow" data-sl-size>${Object.keys(SIZES).map((k) => `<option value="${k}">${k.replace("-portrait", " portrait")}</option>`).join("")}</select></label>
       <label class="sf-check"><input type="checkbox" data-sl-paginate> ${tr('slides.slide-numbers')}</label>
@@ -84,7 +85,7 @@ export function mountSlides(host, ctx) {
         <div class="sl-gallery" role="dialog" aria-label="${tr('slides.insert')}" hidden></div>
         <div class="sl-stage" tabindex="0" aria-label="${tr('slides.slide-canvas-arrow-keys-move-the-selec')}"><div class="sl-frame"></div></div>
         <div class="sl-edit">
-          <div class="sl-edit-col"><div class="sl-edit-head"><span class="sl-cur-label">${tr('slides.slide')} <b class="sl-cur">1</b> ${tr('slides.content')}</span><span class="sl-hint">${tr('slides.markdown')} <code>${tr('slides.left')}</code> / <code>${tr('slides.right')}</code>, <code>${tr('slides.card')}</code>, <code>${tr('slides.bg-right-img')}</code></span></div><div class="sl-cm"></div></div>
+          <div class="sl-edit-col"><div class="sl-edit-head"><span class="sl-cur-label">${tr('slides.slide')} <b class="sl-cur">1</b> ${tr('slides.content')}</span><span class="sl-hint"><code>${tr('slides.left')}</code> / <code>${tr('slides.right')}</code>, <code>${tr('slides.card')}</code>, <code>${tr('slides.bg-right-img')}</code></span></div><div class="sl-cm"></div></div>
           <div class="sl-edit-col sl-notes-col"><label class="sl-edit-head" for="sl-notes-${host.id}">${tr('slides.speaker-notes')}</label><textarea class="sl-notes input" id="sl-notes-${host.id}" placeholder="${tr('slides.only-you-see-these-while-presenting')}"></textarea></div>
         </div>
       </div>
@@ -303,6 +304,7 @@ export function mountSlides(host, ctx) {
     }
     host.querySelector('[data-sl-layout]').value = s.layout;
     host.querySelector('[data-sl-theme]').value = deck.theme;
+    { const ti = host.querySelector('[data-sl-title]'); const shown = deck.global.title || ''; if (document.activeElement !== ti || ti.value.trim() !== shown) ti.value = shown; } // a focused field keeps what is being typed, but never another deck's title
     host.querySelector('[data-sl-size]').value = SIZES[deck.global.size] ? deck.global.size : '16:9';
     host.querySelector('[data-sl-paginate]').checked = deck.global.paginate === 'true';
     host.querySelector('.sl-cur-label').innerHTML = s.master ? `Master${s.master !== 'all' ? ` for <b>${esc(s.master)}</b> slides` : ' for <b>all</b> slides'}` : `Slide <b class="sl-cur">${s.number}</b> content`;
@@ -528,7 +530,10 @@ export function mountSlides(host, ctx) {
     textEdit.info = { slide: cur, i, id: o.id, kind: o.kind, body: o.body.replace(/^\n+/, '') };
     syncFmt();
   }
-  frame.addEventListener('dblclick', (e) => { const el = e.target.closest('.sl-obj'); if (el) startEdit(Number(el.dataset.obj)); });
+  frame.addEventListener('dblclick', (e) => {
+    const el = e.target.closest('.sl-obj[data-obj]'); if (el) return startEdit(Number(el.dataset.obj));
+    if (flowEl(e.target)) chunkEditor.focus(); // text the layout flows is edited in the slide content panel below (the panel gets the focus), without moving it
+  });
 
   /* place a block of the slide text (laid out by the layout) as a free box at the same spot (P2) */
   /** Arrange menu entries that place each block of the slide text, named by its first words */
@@ -1430,6 +1435,7 @@ export function mountSlides(host, ctx) {
     editChunk((c) => setDirective(c, 'layout', v === 'default' ? null : v));
     silent = true; chunkEditor.setDoc(chunks().list[cur].replace(/^\n+/, '')); silent = false;
   });
+  host.querySelector('[data-sl-title]').addEventListener('input', (e) => { const v = e.target.value.replace(/[\r\n]+/g, ' ').trim(); const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'title', v || null), list), { keepEditor: true, keepFrame: true }); });
   host.querySelector('[data-sl-theme]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'theme', e.target.value), list)); });
   host.querySelector('[data-sl-size]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'size', e.target.value), list)); });
   host.querySelector('[data-sl-paginate]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'paginate', String(e.target.checked)), list)); });
