@@ -486,7 +486,7 @@ export function mountBoard(host, ctx) {
     home: ['[data-b="layout"]', '[data-b="arrange"]'],
     insert: ['[data-b="autoshape"]', '[data-b="image"]'],
     draw: ['[data-b="pen"]', '[data-b="highlighter"]', '[data-b="eraser"]'],
-    view: ['[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="present"]', '[data-b="sketch"]', '[data-b="ranking"]'],
+    view: ['[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
   } });
   function drawSketch() { svg.classList.toggle('b-sketch', sketchOn); host.querySelector('[data-b="sketch"]').setAttribute('aria-pressed', String(sketchOn)); }
   drawSketch();
