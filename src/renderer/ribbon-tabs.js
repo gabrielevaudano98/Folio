@@ -18,7 +18,7 @@ export function ribbonTabs(bar, { key, tabs, assign, label, onSelect }) {
   strip.innerHTML = `<div class="rb-tablist" role="tablist" aria-label="${label}">${tabs.map((id) => `<button type="button" role="tab" class="rb-tab" data-tab="${id}" aria-selected="false" tabindex="-1">${tr('ribbon.' + id)}</button>`).join('')}</div><span class="rb-spacer"></span><button type="button" class="rb rb-fold" aria-expanded="true" aria-label="${tr('ribbon.collapse')}" data-tip="${tr('ribbon.collapse')}">⌃</button>`;
   bar.before(strip);
   const uid = `rb-${key}-${++seq}`;
-  bar.id = bar.id || `${uid}-panel`; bar.setAttribute('role', 'tabpanel');
+  bar.id = bar.id || `${uid}-panel`;
   const btns = [...strip.querySelectorAll('.rb-tab')]; for (const b of btns) { b.id = `${uid}-${b.dataset.tab}`; b.setAttribute('aria-controls', bar.id); }
   const fold = strip.querySelector('.rb-fold');
   const saved = store(`folio.ribbon.${key}`); let cur = tabs.includes(saved) ? saved : tabs[0];
