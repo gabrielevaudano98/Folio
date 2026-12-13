@@ -30,6 +30,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `critic-text.js` | core | CriticMarkup (comments, suggestions) on plain text, shared by the editor, the Read view and MCP tools. |
 | `page-tools.js` | core | Section-level Markdown edits for AI tools: find a section by heading or `^block-id`, replace, insert after. |
 | `mcp-tools.js` | core | The MCP tool table (zod schemas, descriptions, read/write flags) and `runTool()`; one table for both hosts. See [MCP tools](mcp-tools.md). |
+| `mcp-prompts.js` | core | MCP prompts for boards (Diagram this repository, Diagram this note, Review architecture, Cluster stickies and more): instructions that use the board tools; offered only with write access. |
 | `mcp-slides.js` | core | Slide-specific MCP tools (objects, motion, links, alt text, notes, design ideas). |
 | `open-guard.js` | core | Which workspace files "Open" may hand to the system (documents and media; never programs, scripts or shortcuts). |
 | `mcp-board-sheet.js` | core | Structured MCP tools for boards (shapes, connectors, layout) and sheets (cells, sheets). |
@@ -73,6 +74,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/local/catalog.js` | core | Open models the chat can run locally (llama.cpp); an entry is offered only once its revision, size and SHA-256 are pinned. |
 | `chat/local/service.js` | main | Local models for the chat: download with consent through the shared installer, and the llama.cpp server on 127.0.0.1 (on demand, idle stop). |
 | `chat/local/system.js` | main | Reads cores, memory and free disk; decides which local models fit and which to recommend. |
+| `chat/writer.js` | main | AI Writer: one completion with no tools on the chat provider (`ai:assist`, streamed on `ai:assist-event`, `ai:assist-stop`); validates and bounds every request, refuses up front (editing off, locked page, local model while recording). See [chat mode](../explanation/chat-mode.md#ai-writer). |
 | `chat/service.js` | main | Chat mode in the main process: settings, keys, runs, IPC. See [chat mode](../explanation/chat-mode.md). |
 | `meeting/service.js` | main | Optional-features service: installs, the meeting session, the memory guard; IPC for Settings. |
 | `meeting/asr-worker.js` | utilityProcess | Voice detection (Silero) and transcription (Whisper via sherpa-onnx) for one recording, or for live captions (`mode: 'captions'`: microphone only, short segments, bounded queue); bundled as `dist/meeting-asr.cjs`. |
@@ -106,6 +108,10 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `index.html` | markup | The window's static layout: title bar, sidebar, tabs, panes, docks, sheets. |
 | `app.js` | surface (~2,600 lines) | The shell: boot, theme, tree and tabs, view switch (Write/Split/Read, Visual/Code), open and save, surfaces' host context, AI edit banner and undo, command palette, settings, export, templates, back/forward, undo routing, assets prompts, toasts and menus. |
 | `editor.js` | surface | CodeMirror 6 tuned for prose: the source view of every document type. |
+| `write-ai.js` | core | AI Writer's pure part: the actions, request checks and bounds, the prompt (the text quoted as data), answer cleaning, the preview rows (same split as `ai-hunks.js`), and when a request is refused. |
+| `write-ai-ui.js` | surface | AI Writer's surface: the action menu, the panel under the text (Accept, Try again, Discard), the Explain popover, the request's life. |
+| `write-ai-rich.js` | surface | AI Writer in the Write view: finds and tracks the text in TipTap, draws the panel as a widget, writes the answer in one transaction. |
+| `write-ai-code.js` | surface | AI Writer in the code view: the same adapter on CodeMirror, with a block widget under the text. |
 | `ai-hunks.js` | core | Per-change review of an AI edit, for every document type: split a diff into changes, accept, reject or edit one (line endings kept), keys that keep a draft across redraws. |
 | `markdown.js` | core-ish | Markdown to sanitised HTML (markdown-it + DOMPurify) for the Read view and exports, with source-line anchors and AI-edit marks; Mermaid, KaTeX, charts. |
 | `history.js` | core | Per-document undo stacks for the surfaces and the file-action undo stack. |
@@ -237,6 +243,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
 | `board-layers.js` | core | Board layers: the layer a shape is on (its `layer` data), layers locked or hidden by the view, and the model without hidden layers. |
 | `board-guides.js` | core | Ruler ticks at a zoom and the shift that snaps a moving box onto a guide. |
+| `board-arch.js` | core | Architecture rules in a board's front matter (`forbid A -> B`, `require A -> B`) and their check for `get_board_issues`. |
+| `board-templates.js` | core | Starter boards (flowchart, C4 context, org chart, mind map, sequence) as ops on ids; `create_board` writes one. |
 | `board-redact.js` | core | Redacted export: a copy of a board model with chosen labels, data or notes masked. |
 | `board-pptx.js` | core | PowerPoint from a board's frames: one slide per walkthrough step, each an image of the frame, fitted and centred (pptxgenjs). |
 | `board-present.js` | core | Walkthrough steps (the shown board's frames: a numeric `step` data key first, then reading order) and the view that brings an off-screen shape into sight. Derived, never stored. |

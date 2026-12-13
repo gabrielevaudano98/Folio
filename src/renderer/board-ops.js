@@ -8,7 +8,31 @@ import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSource
 import { fitShape, drawingPoints, AUTOSHAPE_KINDS } from './board-autoshape.js';
 import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, MAX_VOTES, normGuides } from './board-doc.js';
 
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'pin', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'autoshape', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'restore'];
+const RULE_LIMIT = 50, WHEN_OPS = ['=', '!=', '>', '>=', '<', '<='];
+/** one style rule as the view keeps it; a tag rule names the tag, a `when` rule a data key (or `connections`) compared with a value; the style is plain `key: value` pairs */
+function cleanRule(r, i, fail) {
+  if (!r || typeof r !== 'object') fail(`rule ${i + 1}: give {tag, style} or {when: {key, op, value}, style}`);
+  const style = {};
+  for (const [k, v] of Object.entries(r.style || {})) {
+    if (v === null || v === undefined || v === '') continue;
+    if (!/^[A-Za-z][\w-]*$/.test(k)) fail(`rule ${i + 1}: "${k}" is not a style key`);
+    if (!['string', 'number', 'boolean'].includes(typeof v) || /[;{}\r\n]|\/\/|--!?>/.test(String(v))) fail(`rule ${i + 1}: the value of ${k} may not hold ; { } // or a line break`);
+    style[k] = v === false ? 'false' : v; // an explicit false is a value (it overrides an earlier rule), not an absent key
+  }
+  if (!Object.keys(style).length) fail(`rule ${i + 1}: a rule needs at least one style key`);
+  if (r.when) {
+    const w = r.when;
+    if (!w || typeof w.key !== 'string' || !/^[A-Za-z_][\w-]*$/.test(w.key)) fail(`rule ${i + 1}: when.key is a data key (letters, digits, - and _) or connections`);
+    if (!WHEN_OPS.includes(w.op)) fail(`rule ${i + 1}: when.op is one of ${WHEN_OPS.join(' ')}`);
+    const val = String(w.value ?? '');
+    if (!val || /["{}\\\r\n]|--!?>/.test(val)) fail(`rule ${i + 1}: when.value is text without quotes, braces, backslashes or line breaks`);
+    return { match: 'when', when: { key: w.key, op: w.op, value: val }, style };
+  }
+  const tag = String(r.tag ?? '').replace(/^#/, '');
+  if (!/^[\w-]+$/.test(tag)) fail(`rule ${i + 1}: tag is a tag name (letters, digits, - and _)`);
+  return { match: '#' + tag, style };
+}
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'pin', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'autoshape', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'rules', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 /** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
 const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
@@ -54,6 +78,7 @@ export function applyOps(model, ops, opts = {}) {
   const touchNotes = () => { if (notesBefore === undefined) notesBefore = clone(model.notes || []); };
   const touchStatus = () => { if (statusBefore === undefined) statusBefore = model.settings?.status ?? null; };
   let layersBefore; const touchLayers = () => { if (layersBefore === undefined) layersBefore = clone(model.layers || {}); };
+  let rulesBefore; const touchRules = () => { if (rulesBefore === undefined) rulesBefore = clone(model.rules || []); };
   let seqBefore; const touchSeq = () => { if (seqBefore === undefined) seqBefore = clone(model.directives || []); };
   m.directives = m.directives || [];
   const created = [];
@@ -352,10 +377,18 @@ export function applyOps(model, ops, opts = {}) {
         for (const k of ['hidden', 'locked']) if (op[k] != null && typeof op[k] !== 'boolean') fail(`${k} is true or false`);
         touchLayers(); m.layers = m.layers || {};
         const cur = layerState(m, op.name) || { hidden: false, locked: false }, next = { hidden: op.hidden ?? cur.hidden, locked: op.locked ?? cur.locked };
+        if (op.remove && cur.locked && !opts.force) fail(`layer ${op.name} is locked; unlock it first, or pass force: true to remove it`);
         if (op.remove) { delete m.layers[op.name]; for (const n of m.nodes) if (layerOf(n) === op.name) { touchN(n.id); const d = { ...n.data }; delete d.layer; n.data = d; } }
         else if (op.hidden == null && op.locked == null) m.layers[op.name] = cur;
         else if (!next.hidden && !next.locked) delete m.layers[op.name];
         else m.layers[op.name] = next;
+        break;
+      }
+      // the style rules of the view, the whole list at once: [{tag: "critical", style}] or [{when: {key, op, value}, style}]; later rules win; [] clears
+      case 'rules': {
+        if (!Array.isArray(op.rules) || op.rules.length > RULE_LIMIT) fail(`rules is a list of at most ${RULE_LIMIT} rules`);
+        const next = op.rules.map((r, i) => cleanRule(r, i, fail));
+        touchRules(); m.rules = next;
         break;
       }
       case 'layout': {
@@ -560,6 +593,7 @@ export function applyOps(model, ops, opts = {}) {
         for (const s of [...(op.edges || [])].filter((s) => s.before).sort((a, b) => a.index - b.index)) m.edges.splice(Math.min(s.index, m.edges.length), 0, clone(s.before));
         if ('layout' in op) m.layout = clone(op.layout);
         if ('layers' in op) { touchLayers(); m.layers = clone(op.layers); }
+        if ('rules' in op) { touchRules(); m.rules = clone(op.rules); }
         if ('guides' in op) { if (guidesBefore === undefined) guidesBefore = clone(model.guides || null); m.guides = clone(op.guides); }
         if (op.zTouched) m.zTouched = [...op.zTouched];
         break;
@@ -569,8 +603,8 @@ export function applyOps(model, ops, opts = {}) {
     if (m.directives.length && m.edges.length < edgesBefore.length) { const re = reanchor(m.directives, edgesBefore, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   });
   { const re = reanchor(m.directives, model.edges, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
-  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}), ...(layersBefore !== undefined ? { layers: layersBefore } : {}) }];
-  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined, layers: layersBefore !== undefined } };
+  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}), ...(layersBefore !== undefined ? { layers: layersBefore } : {}), ...(rulesBefore !== undefined ? { rules: rulesBefore } : {}) }];
+  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined, layers: layersBefore !== undefined, rules: rulesBefore !== undefined } };
 }
 /** where every shape is drawn now: stored places as they are, auto shapes where auto layout puts them */
 function drawnBoxes(m) {
@@ -622,6 +656,7 @@ export function summarize(before, after) {
   if (J((before.directives || []).map((d) => [seqText(d), d.after])) !== J((after.directives || []).map((d) => [seqText(d), d.after]))) s.sequence = ['sequence structure changed'];
   if (J(before.guides) !== J(after.guides)) s.guides = [`x ${(after.guides?.x || []).join(' ') || '-'}; y ${(after.guides?.y || []).join(' ') || '-'}`];
   if (J(before.layers || {}) !== J(after.layers || {})) s.layers = Object.keys({ ...before.layers, ...after.layers }).filter((k) => J(before.layers?.[k]) !== J(after.layers?.[k])).map((k) => `${k}: ${after.layers?.[k] ? [after.layers[k].hidden && 'hidden', after.layers[k].locked && 'locked'].filter(Boolean).join(', ') || 'shown' : 'removed'}`);
+  if (J(before.rules || []) !== J(after.rules || [])) s.rules = [`${(after.rules || []).length} style rule${(after.rules || []).length === 1 ? '' : 's'} (was ${(before.rules || []).length})`];
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }
 
@@ -654,9 +689,10 @@ export function restoreOp(before, after) {
   const status = (before.settings?.status ?? null) !== (after.settings?.status ?? null) ? { status: before.settings?.status ?? null } : {};
   const guides = J(before.guides || null) !== J(after.guides || null) ? { guides: clone(before.guides || null) } : {};
   const layers = J(before.layers || {}) !== J(after.layers || {}) ? { layers: clone(before.layers || {}) } : {};
+  const rules = J(before.rules || []) !== J(after.rules || []) ? { rules: clone(before.rules || []) } : {};
   const dsig = (l) => J((l || []).map((d) => [seqText(d), d.after]));
   const directives = dsig(before.directives) !== dsig(after.directives) ? { directives: clone(before.directives || []) } : {};
-  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status, ...guides, ...layers, ...directives };
+  return { op: 'restore', nodes, edges, layout: clone(before.layout || null), zTouched: [...(before.zTouched || [])], ...drawings, ...notes, ...status, ...guides, ...layers, ...rules, ...directives };
 }
 
 const linesOf = (t) => t.match(/[^\n]*\n|[^\n]+$/g) || [];

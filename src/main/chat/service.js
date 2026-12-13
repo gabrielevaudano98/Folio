@@ -15,10 +15,12 @@ import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
 import { costBy, cleanPrice } from './usage.js';
 import { assertUnlocked, lockedTarget } from '../locks.js';
+import { createWriter } from './writer.js';
+import { chatReady } from '../../renderer/chat-route.js';
 
 export const CLIENT = 'Folio chat';
 
-export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null }) {
+export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, local, onConfig = null, recording = () => false }) {
   settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
   settings.chat.prices = { ...(settings.chat.prices || {}) }; // price per million tokens, entered by the person, keyed "provider/model"
@@ -83,19 +85,19 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
   });
 
-  async function providerNow(key, p = settings.chat.provider) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
+  async function providerNow(key, p = settings.chat.provider, { maxTokens } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
     if (PROVIDERS[p].local) { // a model on this computer: the server is started on first use
       const model = settings.chat.models.local;
       if (!local || !model) throw new Error('Choose a model on this computer in Settings → AI.');
       const { baseUrl, key: k } = await local.ensure(model);
-      return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl });
+      return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl, maxTokens });
     }
     if (PROVIDERS[p].plan) { // the access token lasts an hour: read it again for every request, so a long turn (or one waiting for approval) never uses an expired one
       const model = settings.chat.models[p];
       if (!model) throw new Error('Choose a model in Settings → AI.');
       return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl }).stream(a) };
     }
-    return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl });
+    return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
   }
   async function needKey(p = settings.chat.provider) {
     if (PROVIDERS[p].local) return '';
@@ -292,5 +294,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return createProvider({ provider: p, key: await needKey(p), model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
   }
 
-  return { reset() { run?.ctrl.abort(); cur = null; }, state, meetingAi, meetingProvider };
+  /** AI Writer (writer.js): one completion with no tools, on the provider and model chosen for chat mode (a key, the ChatGPT plan, a local model or a custom address) */
+  const writer = createWriter({
+    h, send: (ev) => { try { getWin()?.webContents.send('ai:assist-event', ev); } catch { /* window gone */ } }, settings, notes, recording, ready: async () => chatReady(await state()),
+    ai: { info: meetingAi, provider: async ({ maxTokens }) => { const p = settings.chat.provider; return providerNow(await needKey(p), p, { maxTokens }); } },
+  });
+
+  return { reset() { run?.ctrl.abort(); writer.abort(); cur = null; }, state, meetingAi, meetingProvider };
 }

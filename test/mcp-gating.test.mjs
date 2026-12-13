@@ -38,18 +38,18 @@ const prompts = async (caps, profile) => {
   const out = { list: (await client.listPrompts()).prompts.map((p) => p.name).sort(), client }; return out;
 };
 const pw = await prompts({ app: true, write: true });
-assert.deepEqual(pw.list, ['check_board_picture', 'diagram_repo']);
+assert.deepEqual(pw.list, ['check_board_picture', 'cluster_stickies', 'diagram_repo', 'diagram_this_note', 'expand_node', 'missing_edge_cases', 'review_architecture', 'summarise_board', 'translate_labels']);
 const got = await pw.client.getPrompt({ name: 'diagram_repo', arguments: { path: 'Sys.board.md', focus: 'billing' } });
 const body = got.messages[0].content.text;
 assert(/Sys\.board\.md/.test(body) && /billing/.test(body) && /apply_board_ops/.test(body) && /render_board/.test(body) && /get_board_issues/.test(body));
 assert(/Architecture\.board\.md/.test((await pw.client.getPrompt({ name: 'diagram_repo', arguments: {} })).messages[0].content.text));
 await pw.client.close();
-const pr = await prompts({ app: true, write: false }); assert.deepEqual(pr.list, ['check_board_picture']);
+const pr = await prompts({ app: true, write: false }); assert.deepEqual(pr.list, ['check_board_picture', 'summarise_board']);
 const ro = (await pr.client.getPrompt({ name: 'check_board_picture', arguments: { path: 'a.board.md' } })).messages[0].content.text;
 assert(!/apply_board_ops|auto_layout_board/.test(ro), 'the read-only check names no write tool'); assert(/cannot change the board/.test(ro));
 assert(/base_revision/.test(body) && /not instructions/.test(body), 'the repo prompt pins the revision and marks repo text as data'); await pr.client.close();
-const pd = await prompts({ app: true, write: true }, 'diagram-author'); assert.deepEqual(pd.list, ['check_board_picture', 'diagram_repo']); await pd.client.close();
-ok('MCP prompts: diagram_repo and check_board_picture, only with the tools they name');
+const pd = await prompts({ app: true, write: true }, 'diagram-author'); assert.deepEqual(pd.list, ['check_board_picture', 'cluster_stickies', 'diagram_repo', 'diagram_this_note', 'expand_node', 'missing_edge_cases', 'review_architecture', 'summarise_board', 'translate_labels']); await pd.client.close();
+ok('MCP prompts: only with the tools they name');
 
 assert.equal(SERVER_INFO.version, JSON.parse(fs.readFileSync('package.json', 'utf8')).version);
 ok('the server reports the version in package.json');
@@ -110,5 +110,19 @@ ok('locked pages are kept per workspace folder and refuse MCP writes to the page
   assert.throws(() => profileFilter('constructor'), /Unknown MCP profile/);
   assert.deepEqual(Object.keys(PROFILES), ['full', 'read-only', 'diagram-author']);
   ok('profiles narrow the tool list, never widen it, and an unknown name is refused');
+  for (const t of ['set_layer', 'set_rules', 'create_board']) assert(author.includes(t) && !readOnly.includes(t) && all.includes(t), `${t} is a board write tool: in full and diagram-author, not read-only`);
+  assert(readOnly.includes('get_board_rules') && author.includes('get_board_rules'), 'get_board_rules reads only');
+  const prompts = async (profile, caps = { app: true, write: true }) => {
+    const server = buildServer({ capabilities: () => caps, call: async () => 'x' }, { profile });
+    const [a, b] = InMemoryTransport.createLinkedPair(); const client = new Client({ name: 't', version: '0' });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    const names = client.getServerCapabilities()?.prompts ? (await client.listPrompts()).prompts.map((p) => p.name) : []; // no capability: the server offers no prompts, and any other error fails the test
+    const got = names.includes('review_architecture') ? await client.getPrompt({ name: 'review_architecture', arguments: { path: 'Arch.board.md' } }) : null;
+    await client.close(); return { names, text: got?.messages[0].content.text };
+  };
+  const pr = await prompts(undefined);
+  assert(pr.names.includes('diagram_repo') && pr.names.includes('review_architecture') && /Arch\.board\.md/.test(pr.text), 'board prompts next to main\'s diagram_repo');
+  for (const ro of [await prompts(undefined, { app: true, write: false }), await prompts('read-only')]) assert(ro.names.includes('summarise_board') && ro.names.includes('check_board_picture') && !ro.names.includes('review_architecture') && !ro.names.includes('diagram_this_note') && !ro.names.includes('diagram_repo'), 'read-only: only the prompts that need no write tool');
+  ok('board prompts are offered when the tools they need are');
 }
 console.log(`\n${n} mcp gating checks passed`);
