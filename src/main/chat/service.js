@@ -208,7 +208,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
   /** what the composer attached with its chips: notes of the folder by path (at most five) and the open note; they are read like @ mentions */
   async function chips(o) {
-    const out = (Array.isArray(o.attach) ? o.attach : []).filter((x) => { if (typeof x !== 'string' || !x || x.length >= 500) return false; try { notes.resolve(x, { mustBeNote: true, notRoot: true }); return true; } catch { return false; } }).slice(0, CTX.mentions); // notes of this folder only
+    const out = (Array.isArray(o.attach) ? o.attach : []).slice(0, CTX.mentions).filter((x) => { if (typeof x !== 'string' || !x || x.length >= 500) return false; try { notes.resolve(x, { mustBeNote: true, notRoot: true }); return true; } catch { return false; } }).slice(0, CTX.mentions); // notes of this folder only
     if (o.openNote === true) { const open = await askOpenNote().catch(() => null); if (open?.path && !out.includes(open.path)) out.push(open.path); }
     return out.slice(0, CTX.mentions);
   }
