@@ -185,6 +185,8 @@ export function startUniver(container, { lang = 'en', dark = false, worker: useW
   container.addEventListener('pointerdown', release, true); container.addEventListener('keydown', release, true);
   return {
     univer, api, commands,
+    /** lift the "no typing to edit" flag now (the first Folio shortcut does it too: it stops the event before the container sees it) */
+    releaseAutoFocus: release,
     /** true when formulas are computed in the worker */
     worker: !!worker,
     /** make custom functions known to the worker; resolves once they are registered there */

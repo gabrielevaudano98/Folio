@@ -13,11 +13,11 @@ export const todayText = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMont
 export const nowText = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
 /** run the shortcuts on `gridEl` while no cell is being edited (a cell editor keeps its own keys) */
-export function bindShortcuts(gridEl, { run, isEditing, activeCell, autoSum, mac = false }) {
+export function bindShortcuts(gridEl, { run, isEditing, activeCell, autoSum, onUse, mac = false }) {
   const on = (e) => {
     if (e.isComposing || !gridEl.contains(e.target) || isEditing()) return;
     const a = shortcutFor(e, mac); if (!a) return;
-    e.preventDefault(); e.stopPropagation();
+    e.preventDefault(); e.stopImmediatePropagation(); onUse?.();
     if (a === 'table') run('x:asTable');
     else if (a === 'autosum') autoSum('SUM');
     else activeCell()?.setValue(a === 'date' ? todayText() : nowText()); // the active cell only, as Excel does

@@ -1261,7 +1261,7 @@ async function devShot(w) {
       if (s.picker) { const pc = picker.contents(); try { const v = pc ? await pc.executeJavaScript(s.picker) : null; if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { if (/disposed|destroyed/i.test(e.message)) { if (s.log) console.log('js', 'null'); } else console.error('[folio-error] shot picker js', e.message); } } // (a choice closes the window under the script) drives the capture picker's own page (dev tests only); logs null when no picker is open
       if (s.click || s.keys) { // real mouse clicks and key presses through the debugger protocol (tests)
         const d = w.webContents.debugger; if (!d.isAttached()) d.attach('1.3');
-        const MOD = { alt: 1, control: 2, meta: 4, shift: 8 };
+        const MOD = { alt: 1, control: process.platform === 'darwin' ? 4 : 2, meta: 4, shift: 8 }; // 'Control' in a step is the shortcut key: Command on macOS
         if (s.click) { const [x, y, n = 1] = s.click; for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await d.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : n }); }
         for (const k of s.keys || []) { // 'a', 'Enter', 'Control+t', 'Shift+Tab'
           const parts = String(k).split('+'); const key = parts.pop() || '+'; const mods = parts.map((m) => m.toLowerCase()); const modifiers = mods.reduce((n, m) => n | (MOD[m] || 0), 0);
