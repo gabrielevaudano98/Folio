@@ -38,14 +38,17 @@ export function snapToGuides(box, guides, tol) {
 /** a guides list as text, the view line without its keyword: `x 240 480 y 120` ('' for none) */
 export const guidesText = (g) => [g?.x?.length ? 'x ' + g.x.join(' ') : '', g?.y?.length ? 'y ' + g.y.join(' ') : ''].filter(Boolean).join(' ');
 
+export const MAX_GUIDES = 50; // a side holds at most this many (the file format's limit)
+
 /** the guides typed in the Guides dialog (`x 240 480 y 120`; '' clears): { x, y }, or null when the words are not that */
 export function parseGuidesText(text) {
   const out = { x: [], y: [] }; let axis = null;
   for (const w of String(text ?? '').trim().split(/[\s,]+/).filter(Boolean)) {
-    if (w === 'x' || w === 'y') axis = w;
+    if (w === 'x' || w === 'y') { if (axis && !out[axis].length) return null; axis = w; } // an axis needs at least one number
     else if (axis && /^-?\d+$/.test(w)) out[axis].push(Number(w));
     else return null;
   }
+  if ((axis && !out[axis].length) || out.x.length > MAX_GUIDES || out.y.length > MAX_GUIDES) return null;
   return out;
 }
 

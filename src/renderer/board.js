@@ -6,7 +6,7 @@ import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
-import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
+import { applyOps, LIMITS, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
@@ -22,7 +22,7 @@ import { boardSteps, viewShowing } from './board-present.js';
 import { framesToPptx } from './board-pptx.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
-import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide } from './board-guides.js';
+import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide, MAX_GUIDES } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'], vsdx: [parseVsdx, 'Visio'] };
 import { perDoc } from './history.js';
 
@@ -547,7 +547,7 @@ export function mountBoard(host, ctx) {
     for (const a of ['x', 'y']) for (const v of list(a)) {
       const p = Math.round(v * view.k + (a === 'x' ? view.x : view.y)) + 0.5;
       const d = a === 'x' ? `M${p},0 V${r.height}` : `M0,${p} H${r.width}`;
-      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuenow="${v}" aria-label="${esc(guideName(a, v))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
+      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="${-LIMITS.coord}" aria-valuemax="${LIMITS.coord}" aria-valuenow="${v}" aria-label="${esc(guideName(a, v))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
     }
     const had = guidesG.contains(document.activeElement) ? document.activeElement.dataset : null; // a redraw keeps the focus on the guide
     guidesG.innerHTML = h;
@@ -558,13 +558,14 @@ export function mountBoard(host, ctx) {
   // from the keyboard: Enter or Space on a ruler adds a guide across the middle of what is shown (focused, to move with
   // the arrows); on a guide the arrows move it (Shift 50, Alt 1), Delete removes it, Escape returns to the canvas
   function addGuideAt(axis) {
-    if (doc.readOnly) return;
+    if (locked()) return;
     const r = canvas.getBoundingClientRect(), v = snap(axis === 'x' ? (r.width / 2 - view.x) / view.k : (r.height / 2 - view.y) / view.k);
+    if (!(model.guides?.[axis] || []).includes(v) && (model.guides?.[axis] || []).length >= MAX_GUIDES) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); return; }
     if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, 0) }])) { say(tr('board.say-guide', { name: guideName(axis, v) })); focusGuide(axis, v); }
   }
   for (const [el, axis] of [[rulerX, 'y'], [rulerY, 'x']]) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); addGuideAt(axis); } });
   guidesG.addEventListener('keydown', (ev) => {
-    const t = ev.target; if (!t.classList?.contains('bd-guide-hit') || doc.readOnly) return;
+    const t = ev.target; if (!t.classList?.contains('bd-guide-hit') || locked()) return;
     const axis = t.dataset.axis, v = Number(t.dataset.v), arrow = (axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 })[ev.key];
     if (arrow) {
       ev.preventDefault(); ev.stopPropagation();
@@ -578,10 +579,10 @@ export function mountBoard(host, ctx) {
   /** Arrange > Guides: the guides as the view line writes them, edited as text. The board and tab are captured before the dialog */
   async function editGuides() {
     if (locked()) { ctx.toast(tr('board.read-only-toast')); return; }
-    const key = tabKey, was = guidesText(model.guides);
+    const key = tabKey + '#' + pageIdx, was = guidesText(model.guides), at = () => tabKey + '#' + pageIdx;
     const typed = await ctx.prompt({ title: tr('board.guides'), label: tr('board.guides-label'), value: was, hint: tr('board.guides-hint'), action: tr('app.apply'), allowEmpty: true, validate: false });
     if (typed == null) return;
-    if (key !== tabKey || guidesText(model.guides) !== was) { ctx.toast(tr('board.page-changed'), { kind: 'error' }); return; }
+    if (key !== at() || guidesText(model.guides) !== was) { ctx.toast(tr('board.page-changed'), { kind: 'error' }); return; }
     const g = parseGuidesText(typed);
     if (!g) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); return; }
     run([{ op: 'guides', x: g.x, y: g.y }]);

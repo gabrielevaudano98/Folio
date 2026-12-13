@@ -738,7 +738,7 @@ export default {
   'board.say-guide-removed': 'Guida rimossa.',
   'board.guides': 'Guide',
   'board.guides-label': 'Guide',
-  'board.guides-hint': 'Numeri interi dopo x (linee verticali) e y (linee orizzontali), per esempio: x 240 480 y 120. Lascia vuoto per rimuoverle tutte.',
+  'board.guides-hint': 'Numeri interi dopo x (linee verticali) e y (linee orizzontali), per esempio: x 240 480 y 120. Al massimo 50 per lato. Lascia vuoto per rimuoverle tutte.',
   'board.minimap-tip': 'Mostra la lavagna intera in un angolo quando una parte è fuori schermo; fai clic o trascina lì per spostarti',
   'board.zoom-out': 'Riduci',
   'board.auto-placed': 'Posizionata dal layout automatico. Spostala per fissarla qui.',

@@ -742,7 +742,7 @@ export default {
   'board.say-guide-removed': 'Guide removed.',
   'board.guides': 'Guides',
   'board.guides-label': 'Guides',
-  'board.guides-hint': 'Whole numbers after x (vertical lines) and y (horizontal lines), for example: x 240 480 y 120. Leave empty to remove them all.',
+  'board.guides-hint': 'Whole numbers after x (vertical lines) and y (horizontal lines), for example: x 240 480 y 120. At most 50 a side. Leave empty to remove them all.',
   'board.minimap-tip': 'Show the whole board in a corner while part of it is off screen; click or drag there to move',
   'board.zoom-out': 'Zoom out',
   'board.auto-placed': 'Placed by auto layout. Move it to pin it here.',
