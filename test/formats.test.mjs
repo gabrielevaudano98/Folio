@@ -2449,6 +2449,10 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
         assert.match(pdx, /endArrow=open/);
         const { mergeOpsFromMermaid: pmo } = await import('../src/renderer/board-mermaid.js');
         assert.deepEqual(pmo(pm0, await readDrawio(pdx)), [], 'an unchanged re-import changes nothing');
+        const cm0 = loadBoard(edit(psrc.replace('end: open', 'end: circle'), [{ op: 'layout' }])).model;
+        assert.deepEqual(pmo(cm0, await readDrawio(boardToDrawio(cm0).text)), [], 'a circle end survives an unchanged re-import');
+        const lp = await readDrawio(pdx.replace('endArrow=open', 'endArrow=none;startArrow=classic').replace(/source="a"|target="b"/g, 'source="a" target="a"').replace(/(source="a" target="a") source="a" target="a"/, '$1'));
+        assert.deepEqual([lp.edges[0].op, lp.edges[0].start, lp.edges[0].end], ['->', null, 'arrow'], 'a start-only self-loop is reversed like any other');
         const pops = pmo(pm0, await readDrawio(pdx.replace('endArrow=open', 'endArrow=classic')));
         assert.equal(pops.length, 1, JSON.stringify(pops));
         assert.equal(applyOps(pm0, pops).model.edges[0].end, 'arrow');

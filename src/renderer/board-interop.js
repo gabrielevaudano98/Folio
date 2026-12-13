@@ -114,7 +114,7 @@ export function htmlText(s) {
 const SIDE_OF = (x, y) => (x === '0' ? 'left' : x === '1' ? 'right' : y === '0' ? 'top' : y === '1' ? 'bottom' : null);
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
 /** board end name → draw.io [arrow, fill] (no fill: either), one table both ways; a name not here is written as classic */
-const HEADS = Object.assign(Object.create(null), { arrow: ['classic'], open: ['open'], triangle: ['block', '0'], diamond: ['diamondThin', '1'], diamondOpen: ['diamondThin', '0'], one: ['ERone'], onlyOne: ['ERmandOne'], zeroOne: ['ERzeroToOne'], many: ['ERmany'], oneMany: ['ERoneToMany'], zeroMany: ['ERzeroToMany'] });
+const HEADS = Object.assign(Object.create(null), { arrow: ['classic'], open: ['open'], triangle: ['block', '0'], diamond: ['diamondThin', '1'], diamondOpen: ['diamondThin', '0'], circle: ['oval', '1'], one: ['ERone'], onlyOne: ['ERmandOne'], zeroOne: ['ERzeroToOne'], many: ['ERmany'], oneMany: ['ERoneToMany'], zeroMany: ['ERzeroToMany'] });
 const headOutDrawio = (h, side) => { const d = HEADS[h] || (h ? HEADS.arrow : null); return d ? `${side}Arrow=${d[0]}${d[1] ? `;${side}Fill=${d[1]}` : ''}` : `${side}Arrow=none`; };
 /** a draw.io arrow (and its fill, filled when unset) as the board end name; anything unknown is an arrow */
 const headInDrawio = (a, fill = '1') => Object.keys(HEADS).find((k) => HEADS[k][0] === a && (!HEADS[k][1] || HEADS[k][1] === fill)) || 'arrow';
@@ -228,12 +228,13 @@ function parseDrawioModel(gm, report) {
     else if (/^block/.test(endA) && st.endFill === '0' && startA === 'none') op = dashed ? '..|>' : '-|>';
     else op = opFor({ line: dashed ? 'dashed' : 'solid', start: startA !== 'none' && endA !== 'none', end: endA !== 'none' });
     let a = from, b = to, fp = SIDE_OF(st.exitX, st.exitY), tp = SIDE_OF(st.entryX, st.entryY);
-    if (!er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA)) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
+    const sw = !er && startA !== 'none' && endA === 'none' && !/^diamond/.test(startA); // a start-only arrow is read as the reversed connector
+    if (sw) { [a, b, fp, tp] = [to, from, tp, fp]; op = opFor({ line: dashed ? 'dashed' : 'solid' }); }
     const labels = [labelOf(c), ...cells.filter((k) => k.parent === c.id && k.vertex === '1').map(labelOf)].filter(Boolean);
     const out = { from: a, to: b, op, label: labels.join(' ') };
     if (er) Object.assign(out, er);
     // every other connector names both heads as drawn, so a head changed in draw.io (a custom end swapped back to a classic arrow) replaces the board's on a re-import
-    else if (!/^diamond/.test(startA)) { const head = (h, side) => (h === 'none' ? null : headInDrawio(h, st[side + 'Fill'])); const sw = out.from !== from; out.start = sw ? null : head(startA, 'start'); out.end = head(sw ? startA : endA, sw ? 'start' : 'end'); }
+    else if (!/^diamond/.test(startA)) { const head = (h, side) => (h === 'none' ? null : headInDrawio(h, st[side + 'Fill'])); out.start = sw ? null : head(startA, 'start'); out.end = head(sw ? startA : endA, sw ? 'start' : 'end'); }
     if (/^[A-Za-z_][\w-]*$/.test(c.id) && !idOf.has(c.id)) out.id = c.id;
     if (fp) out.fromPort = fp;
     if (tp) out.toPort = tp;
