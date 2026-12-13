@@ -195,12 +195,12 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, select } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, select, fresh = false } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
     let provider, want = {}; try {
-      want = { ...(cur?.select || {}), ...cleanSelect(select) }; // this conversation's own choice, else the default of Settings
+      want = { ...(fresh ? {} : cur?.select || {}), ...cleanSelect(select) }; // this conversation's own choice, else the default of Settings
       const p = want.provider || settings.chat.provider, model = want.model || settings.chat.models[p], effort = supportsEffort(p, model) ? want.effort || undefined : undefined;
       if (!(await usableNow())[p]) throw new Error(`${PROVIDERS[p].label} is not set up. Add its key or model in Settings → AI, or choose another provider.`);
       provider = await providerNow(await needKey(p), p, { model, effort }); run.key = `${p}/${model}`;
@@ -254,7 +254,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     const hit = lockedTarget(settings.lockedPages, settings.workspace, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it from the page menu to let the chat edit it.`);
     const text = askMessage({ path: rel, instruction, selection: typeof p.selection === 'string' ? p.selection : '', line: Number.isInteger(p.line) ? p.line : null });
-    return startTurn(text, { announce: true, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
+    return startTurn(text, { announce: true, fresh: !!p.fresh, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
   });
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */

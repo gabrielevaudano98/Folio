@@ -12,7 +12,7 @@ export async function classify(tool, args, ctx) {
   const v = await automatic(tool, args, ctx);
   // manual mode (#435): every change is approved one by one; what already asks keeps its own reason and limits
   if (ctx.mode !== 'manual') return v;
-  return v.decision === 'auto' ? { decision: 'ask', reason: 'Change your notes', remember: false } : v.decision === 'ask' ? { ...v, remember: false } : v; // a grant for the chat must not outlive manual mode
+  return v.decision === 'auto' ? { ...v, decision: 'ask', reason: 'Change your notes', remember: false } : v.decision === 'ask' ? { ...v, remember: false } : v; // a grant for the chat must not outlive manual mode
 }
 
 async function automatic(tool, args, ctx) {

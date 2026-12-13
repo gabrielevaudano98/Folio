@@ -305,7 +305,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /** what the next message uses: this conversation's choice, else the default of Settings */
   function chosen() {
     const provider = sel.provider || st.config.provider, model = sel.model || st.config.models[provider] || '';
-    const effortOk = st.effort.providers.includes(provider) && new RegExp(st.effort.pattern, 'i').test(model);
+    const effortOk = st.effort.providers.includes(provider) && !(provider === 'openai' && st.config.openaiBase) &&  new RegExp(st.effort.pattern, 'i').test(model);
     return { provider, model, effortOk, effort: effortOk ? sel.effort || '' : '', mode: sel.mode || 'auto' };
   }
   function paintSel() {
@@ -322,7 +322,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   selEl.addEventListener('change', (e) => {
     const k = e.target.dataset.sel; if (!k) return;
     if (k === 'provider') sel = { ...sel, provider: e.target.value, model: '', effort: '' }; else sel = { ...sel, [k]: e.target.value };
-    paintSel(); input.disabled = !ready();
+    paintSel(); selEl.querySelector(`[data-sel="${k}"]`)?.focus(); input.disabled = !ready();
   });
 
   /* ---------- context chips and the + menu ---------- */
