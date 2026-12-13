@@ -248,7 +248,7 @@ The + menu, dragging a file onto the composer, or pasting an image attaches up t
 | xAI, ChatGPT plan, a custom OpenAI server | images |
 | Models on this computer | none of those |
 
-Text files (`.txt .md .csv .json .log`, up to 500 KB, UTF-8) are read by Folio and put in the message as data, so every model takes them, including those on this computer.
+Text files (`.txt .md .csv .json .log`, up to 500 KB, UTF-8) are read by Folio and put in the message as data (at most 100,000 characters per file and 200,000 per request; the rest is cut and the message says so), so every model takes them, including those on this computer.
 
 The bytes are checked (the content must match the name), kept in `<folder>/.folio/chat/files/<conversation>/`, and the message holds only a small reference; deleting the conversation deletes its files. Only the three newest messages with files are sent again on later steps; older ones are named in the text. After switching to a model that cannot read a kind, the file is named instead of sent. "Send again" keeps the files of the message.
 
