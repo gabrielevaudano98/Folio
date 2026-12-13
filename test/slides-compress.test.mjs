@@ -1,7 +1,7 @@
 // Folio — compress picture and artistic effects (#441): the size maths, the saved name, and that every effect preset is a
 // value the picture's `adjust` attribute understands (it becomes CSS filters and survives a slides-md round trip).
 import assert from 'node:assert/strict';
-import { fitSize, compressedName, ART_PRESETS } from '../src/renderer/slides-compress.js';
+import { canCompress, fitSize, compressedName, ART_PRESETS } from '../src/renderer/slides-compress.js';
 import { adjustCss, scanObjects, setObjectAttrs } from '../src/renderer/slides-objects.js';
 
 assert.deepEqual(fitSize(4000, 3000), [1920, 1440]); assert.deepEqual(fitSize(3000, 4000), [1440, 1920]);
@@ -11,6 +11,9 @@ console.log('  ✓ pictures are reduced to a longer side of 1920 px and never en
 
 assert.equal(compressedName('Photo.JPG', 'jpg'), 'Photo-small.jpg'); assert.equal(compressedName('a-small.png', 'jpg'), 'a-small.jpg', 'compressing twice does not stack suffixes'); assert.equal(compressedName('', 'png'), 'picture-small.png');
 console.log('  ✓ the compressed copy gets its own name');
+assert.ok(canCompress('a.PNG') && canCompress('x/b.jpeg') && canCompress('c.webp?v=1'));
+assert.ok(!canCompress('anim.gif') && !canCompress('logo.svg') && !canCompress(''), 'animated and vector pictures are left alone');
+console.log('  ✓ GIF and SVG pictures are never flattened');
 
 for (const [k, v] of Object.entries(ART_PRESETS)) {
   if (v === null) { assert.equal(k, 'none'); continue; }

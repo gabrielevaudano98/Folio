@@ -21,6 +21,9 @@ export function fitSize(w, h, max = 1920) {
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 }
 
+/** Only still bitmaps are re-encoded: a GIF may be animated and an SVG is already vector, so a canvas copy would flatten them. */
+export const canCompress = (src) => /\.(png|jpe?g|webp|bmp)(\?.*)?$/i.test(String(src || ''));
+
 /** The name a compressed copy is saved under. */
 export const compressedName = (name, ext) => `${String(name || 'picture').replace(/\.\w+$/, '').replace(/-small$/, '')}-small.${ext}`;
 
@@ -31,6 +34,7 @@ const hasAlpha = (data) => { for (let i = 3; i < data.length; i += 4) if (data[i
  *          the copy would not be smaller (then nothing is saved)
  */
 export async function compressImage(ctx, src, name = 'picture', { maxSide = 1920, quality = 0.82 } = {}) {
+  if (!canCompress(src)) return null;
   const notePath = ctx.getPath?.();
   const blob = await (await fetch(await ctx.dataUrl(src))).blob();
   const bmp = await createImageBitmap(blob);
