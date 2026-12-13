@@ -2757,7 +2757,14 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const text = F.boardFromImport(T, { title: 'Infra' }).text;
       assert.equal(edit(text, []), text, 'the imported board writes back unchanged');
       const m = loadBoard(text).model;
-      assert.equal(m.nodes.length, 4); assert.equal(m.edges.length, 2);
+      const byId = (a, b) => (a[0] < b[0] ? -1 : 1);
+      assert.deepEqual(m.nodes.map((n) => [n.id, n.tags.join(), n.data.type]).sort(byId), T.nodes.map((n) => [n.id, n.tags.join(), n.data.type]).sort(byId));
+      assert.deepEqual(m.edges.map((e) => [e.from, e.to]).sort((a, b) => (a[1] < b[1] ? -1 : 1)), [['aws_instance_web', 'aws_vpc_main'], ['aws_instance_web', 'data_aws_ami_u']].sort((a, b) => (a[1] < b[1] ? -1 : 1)));
+      // keyed modules, aliased providers, characters data cannot hold
+      const K = parseTfstate(JSON.stringify({ serial: 1, resources: [{ module: 'module.net["a;b"]', mode: 'managed', type: 'aws_vpc', name: 'v', provider: 'provider["registry.terraform.io/hashicorp/aws"].east', instances: [{}] }, { module: 'module.net["a;b"]', mode: 'managed', type: 'aws_subnet', name: 's', instances: [{ dependencies: ['module.net.aws_vpc.v'] }] }] }));
+      assert.equal(K.edges.length, 1); assert.equal(K.report.length, 0);
+      assert.deepEqual([K.nodes[0].data.provider, K.nodes[0].data.module], ['aws', 'module.net["a b"]']);
+      assert.doesNotThrow(() => F.boardFromImport(K, { title: 'k' }));
     }
     // BPMN 2.0 XML: in (kinds, lanes, flows, DI bounds), out, and back in with the same meaning
     {
