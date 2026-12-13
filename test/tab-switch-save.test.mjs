@@ -149,7 +149,7 @@ assert.equal(w.read('Deck6.slides.md'), withNotes(orig.pitch, 'Six'));
 ok('text typed in the code pane just before switching stays in its deck; the next deck keeps its own text');
 const ai7 = orig.pitch.replace(...insertSlide);
 assert.equal(w.read('Deck7.slides.md'), notesAt(ai7, 2, 'Moved notes')); ok('notes still waiting when an AI edit inserts a slide before theirs stay on their slide, and the AI edit is kept');
-assert.equal(w.read('Deck8.slides.md'), withNotes(orig.pitch, 'Split notes')); ok('a visual edit right after typing in the code pane keeps what was typed there');
+assert.equal(w.read('Deck8.slides.md'), withNotes(orig.pitch, 'Split notes')); ok('notes typed on a deck and a view switch right after are saved to that deck');
 assert.equal(w.read('Deck9.slides.md'), withNotes(orig.pitch, 'First notes')); ok('notes still waiting when another slide is chosen go to the slide they were typed for');
 assert.equal(w.read('Board4.board.md'), orig.board); ok('Undo right after typing a label takes the label back, and it does not come back');
 assert.equal(w.read('Board5.board.md'), withLabel(orig.board, 'Kept label').replace('"Customer"', '"Client"')); ok('a label being typed on the canvas and an AI edit made meanwhile are both kept');
