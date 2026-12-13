@@ -91,6 +91,8 @@ const RAW = [
   ['test/sheets-value-cache.test.mjs'],
   ['test/sheets-tabs.test.mjs', 'ui'],
   ['test/sheets-keys.test.mjs', 'ui'],
+  ['test/board-diagram-core.test.mjs'],
+  ['test/board-diagram.test.mjs', 'ui'],
   ['test/insert.test.mjs', 'ui'],
   ['test/format.test.mjs', 'ui'],
   ['test/design.test.mjs', 'ui'],

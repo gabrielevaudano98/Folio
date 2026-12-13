@@ -6,7 +6,7 @@ Every Folio document is a Markdown file. The type comes from the file name.
 | --- | --- | --- |
 | `name.md` | Page | Word-style editor |
 | `name.slides.md` | Slides (slides-md) | Slide editor, presenter, PowerPoint and PDF export |
-| `name.board.md` | Board (board-md) | draw.io-style canvas |
+| `name.board.md` | Board (board-md), or a Mermaid or PlantUML diagram | draw.io-style canvas, or text with the drawing beside it |
 | `name.sheet.md` | Sheet (sheet-md) | Excel-style grid, Kanban |
 
 Line endings: a file written with CRLF only stays CRLF when the page editor rewrites a block (a paragraph, a list, a fenced code block) and when an AI change is accepted, rejected or edited in the Review sheet. A file with mixed endings is not normalised: the lines the page editor rewrites are written with LF, the others keep their own endings; in the Review sheet an edited change uses the line ending of that change.
@@ -413,6 +413,19 @@ layer drafts hidden
 
 - [pay] Should a failed payment retry automatically? (question)
 - [ok, cart] Retries stay manual for 1.8. (decision)
+````
+
+### Mermaid and PlantUML boards
+
+A `.board.md` file is a visual board when its first diagram block is ` ```board `. When the first block is ` ```mermaid ` or ` ```plantuml ` it is a text diagram instead: the block holds the diagram's own source, and the rest of the file (front matter, title, notes) is ordinary Markdown. Folio draws it beside the text (Mermaid with the bundled library; PlantUML with a renderer the person downloads first and Java) and exports SVG and PNG. The visual-board tools (`board_*`, `create_board`, the check's board lint) do not apply to these files; the MCP board tools say so. A new file's type is chosen when it is created, and the file name does not change.
+
+````markdown
+# Order flow
+
+```mermaid
+flowchart LR
+  a[Start] --> b{OK?}
+```
 ````
 
 - **Block (meaning).** `id: kind "Label"`, then any of `in container`, `#tags`, `{key: value; other: value}` data, and a class or table body in `[` `]`. Connectors: `a -> b "label"`, chains `a -> b -> c`, fan-out `a -> b, c`, ports `a.right`, and `=id`. A connector needs an `=id` before the view can style it; the editor adds `=e1`, `=e2`… when you style one. An `=id` on a line that draws several connectors is an error. A name used only by connectors is a shape of its own, drawn as a rectangle.

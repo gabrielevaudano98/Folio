@@ -36,6 +36,7 @@ SQL, Parquet and database files in queries (DuckDB) and Python in workbooks (Pyo
 | `qwen3-1.7b-q4km` | llm | Notes: Qwen3 1.7B (Q4_K_M) | q4_k_m | Apache-2.0 | 1700 MB | 1.11 GB |
 | `onnx-runtime-web` | runtime | Picture engine (ONNX Runtime Web) | 1.22.0 | MIT | — | 20.4 MB |
 | `u2netp-matting` | matting | Background removal: U2-Netp | 1 | Apache-2.0 | — | 4.6 MB |
+| `plantuml-mit` | diagram | PlantUML renderer | 1.2025.4 | MIT | — | 13.0 MB |
 | `duckdb` | data | Data connectors (DuckDB) | 2.0.1-r.1 | MIT | — | 20.9 MB |
 | `pyodide` | data | Python (Pyodide) | 314.0.8 | MPL-2.0 | — | 6.5 MB |
 
@@ -49,5 +50,6 @@ SQL, Parquet and database files in queries (DuckDB) and Python in workbooks (Pyo
 - **Notes: Qwen3 1.7B (Q4_K_M)** — Qwen3-1.7B by the Qwen team, Alibaba Cloud. GGUF conversion by Unsloth. [License](https://huggingface.co/Qwen/Qwen3-1.7B/blob/main/LICENSE)
 - **Picture engine (ONNX Runtime Web)** — ONNX Runtime, Copyright (c) Microsoft Corporation [License](https://github.com/microsoft/onnxruntime/blob/main/LICENSE)
 - **Background removal: U2-Netp** — U2-Net (U-2-Net: Going Deeper with Nested U-Structure for Salient Object Detection), Xuebin Qin et al., Apache-2.0. ONNX export of the small u2netp weights from the rembg project. [License](https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE)
+- **PlantUML renderer** — PlantUML, Copyright (c) Arnaud Roques and contributors (MIT build) [License](https://github.com/plantuml/plantuml/blob/master/license/mit.txt)
 - **Data connectors (DuckDB)** — DuckDB, Copyright (c) 2018-2026 Stichting DuckDB Foundation [License](https://github.com/duckdb/duckdb/blob/main/LICENSE)
 - **Python (Pyodide)** — Pyodide, Copyright (c) Pyodide contributors; CPython, Copyright (c) Python Software Foundation [License](https://github.com/pyodide/pyodide/blob/main/LICENSE)

@@ -18,6 +18,7 @@ import { createHistory } from './history.js';
 import { createGitLog } from './git-log.js';
 import { createAssets, isAssetPath } from './assets.js';
 import { createMatting } from './matting.js';
+import { createPlantuml } from './plantuml.js';
 import { duplicate } from './duplicate.js';
 import { assertUnlocked, isLockedPage, lockedTarget } from './locks.js';
 import { createReminders } from './reminders.js';
@@ -966,6 +967,8 @@ const appBackend = {
 const chatLocal = createLocal({ installer: features.installer, h, settings, saveSettings, dir: () => app.getPath('userData') });
 // slides: remove a picture's background; the model downloads only after the person confirms (src/main/matting.js)
 createMatting({ installer: features.installer, h, utilityProcess, workerPath: path.join(__dirname, 'matting-worker.cjs') });
+// boards: PlantUML diagrams; the renderer downloads only after the person confirms (src/main/plantuml.js)
+createPlantuml({ installer: features.installer, h });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
   onConfig: () => notifyAssistant(), recording: () => features.active(),
