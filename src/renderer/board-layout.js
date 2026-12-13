@@ -119,6 +119,36 @@ function mindmapLayout(graph) {
   return shift(out, by);
 }
 
+/** org chart: a boss over a row of reports; reports that have none of their own hang in a column under the boss,
+ * indented, so a wide team does not stretch the chart sideways. Roots stand side by side. */
+function orgLayout(graph) {
+  const by = new Map(graph.nodes.map((n) => [n.id, n])), { roots, kids } = forest(graph), HANG = 24;
+  const hangs = (id) => kids.get(id).length > 1 && kids.get(id).every((k) => !kids.get(k).length);
+  const size = new Map();
+  const measure = (id) => {
+    const n = by.get(id), ks = kids.get(id);
+    if (!ks.length) { size.set(id, { w: n.w, h: n.h }); return size.get(id); }
+    if (hangs(id)) { const col = ks.reduce((s, k) => s + by.get(k).h + GAP / 2, 0); size.set(id, { w: Math.max(n.w, HANG + Math.max(...ks.map((k) => by.get(k).w))), h: n.h + GAP / 2 + col }); return size.get(id); }
+    const sub = ks.map(measure);
+    size.set(id, { w: Math.max(n.w, sub.reduce((s, q) => s + q.w, 0) + GAP * (ks.length - 1)), h: n.h + RANK + Math.max(...sub.map((q) => q.h)) });
+    return size.get(id);
+  };
+  const out = new Map();
+  const place = (id, x0, y0) => {
+    const n = by.get(id), ks = kids.get(id), W = size.get(id).w;
+    if (hangs(id)) {
+      out.set(id, { cx: x0 + n.w / 2, cy: y0 + n.h / 2 });
+      let y = y0 + n.h + GAP / 2; for (const k of ks) { const q = by.get(k); out.set(k, { cx: x0 + HANG + q.w / 2, cy: y + q.h / 2 }); y += q.h + GAP / 2; }
+      return;
+    }
+    out.set(id, { cx: x0 + W / 2, cy: y0 + n.h / 2 });
+    let x = x0 + (W - (ks.reduce((s, k) => s + size.get(k).w, 0) + GAP * (ks.length - 1))) / 2;
+    for (const k of ks) { place(k, x, y0 + n.h + RANK); x += size.get(k).w + GAP; }
+  };
+  let x = 40; for (const r of roots) { measure(r); place(r, x, 40); x += size.get(r).w + GAP; }
+  return shift(out, by);
+}
+
 /** grid: rows of about √n shapes, in model order */
 function gridLayout(graph) {
   const cols = Math.max(1, Math.ceil(Math.sqrt(graph.nodes.length)));
@@ -158,22 +188,27 @@ export function loadEngine(name) {
 /** loads every engine the ops name that is not bundled with the ops (today only ELK) */
 export function loadEnginesFor(ops) { return Promise.all([...new Set((ops || []).filter((o) => o?.op === 'layout' && o.engine).map((o) => o.engine))].map(loadEngine)); }
 
+const INTERACTIVE = { 'elk.interactiveLayout': 'true', 'elk.layered.layering.strategy': 'INTERACTIVE', 'elk.layered.crossingMinimization.strategy': 'INTERACTIVE' };
 const ELK_DIR = { LR: 'RIGHT', RL: 'LEFT', TB: 'DOWN', BT: 'UP' };
 /** ELK's layered algorithm, containers included (each laid out with what is in it, connectors across them counted) */
-function elkLayout(graph, { dir = 'LR', parentOf } = {}) {
+function elkLayout(graph, { dir = 'LR', parentOf, anchors, dirOf } = {}) {
   if (!elkRun) throw new Error('ELK is not loaded yet');
   const ids = new Set(graph.nodes.map((n) => n.id));
   const up = (id) => (parentOf && ids.has(parentOf.get(id)) ? parentOf.get(id) : null);
   const kids = new Map(), at = new Map();
-  for (const n of graph.nodes) at.set(n.id, { id: n.id, width: n.w, height: n.h });
+  // anchors: shapes that stay where they are (id → centre). Their places go in as hints for ELK's interactive layering
+  // and ordering, which keeps the free shapes in the same order and layers; ELK itself does not keep the coordinates
+  // (spike, test/board-layout.test.mjs), so the caller shifts the answer onto the anchors and never moves them
+  for (const n of graph.nodes) at.set(n.id, { id: n.id, width: n.w, height: n.h, ...(anchors?.has(n.id) && !up(n.id) ? { x: anchors.get(n.id).cx - n.w / 2, y: anchors.get(n.id).cy - n.h / 2 } : {}) });
   for (const n of graph.nodes) { const p = up(n.id); if (p) (kids.get(p) || kids.set(p, []).get(p)).push(at.get(n.id)); }
-  for (const [p, list] of kids) Object.assign(at.get(p), { children: list, layoutOptions: { 'elk.padding': '[top=40,left=20,bottom=20,right=20]' } });
+  const own = dirOf && dirOf.size && [...dirOf.keys()].some((id) => kids.has(id));
+  for (const [p, list] of kids) Object.assign(at.get(p), { children: list, layoutOptions: { 'elk.padding': '[top=40,left=20,bottom=20,right=20]', ...(own && dirOf.has(p) ? { 'elk.direction': ELK_DIR[dirOf.get(p)] || 'RIGHT' } : {}) } });
   const ancestor = (a, b) => { for (let q = up(b); q; q = up(q)) if (q === a) return true; return false; };
   const edges = graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to && !ancestor(e.from, e.to) && !ancestor(e.to, e.from))
     .map((e, i) => ({ id: `#e${i}`, sources: [e.from], targets: [e.to] }));
   const root = {
     id: '#root', children: graph.nodes.filter((n) => !up(n.id)).map((n) => at.get(n.id)), edges,
-    layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': ELK_DIR[dir] || 'RIGHT', 'elk.hierarchyHandling': 'INCLUDE_CHILDREN', 'elk.spacing.nodeNode': String(GAP), 'elk.layered.spacing.nodeNodeBetweenLayers': String(RANK), 'elk.padding': '[top=40,left=40,bottom=40,right=40]' },
+    layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': ELK_DIR[dir] || 'RIGHT', 'elk.hierarchyHandling': own ? 'SEPARATE_CHILDREN' : 'INCLUDE_CHILDREN', ...(anchors?.size ? INTERACTIVE : {}), 'elk.spacing.nodeNode': String(GAP), 'elk.layered.spacing.nodeNodeBetweenLayers': String(RANK), 'elk.padding': '[top=40,left=40,bottom=40,right=40]' },
   };
   const out = new Map();
   const walk = (list, ox, oy) => {
@@ -190,10 +225,12 @@ function elkLayout(graph, { dir = 'LR', parentOf } = {}) {
 /** the engines, by the name a `layout` op and the view's `layout` line use; `ready` is false until a lazy one is loaded */
 export const ENGINES = {
   dagre: { version: dagre.version || null, nests: true, layout: dagreLayout },
-  elk: { version: ELK_VERSION, nests: true, layout: elkLayout, ready: () => !!elkRun },
+  elk: { version: ELK_VERSION, nests: true, anchored: true, layout: elkLayout, ready: () => !!elkRun },
   tree: { version: '1', nests: false, layout: treeLayout },
+  org: { version: '1', nests: false, layout: orgLayout },
   radial: { version: '1', nests: false, layout: radialLayout },
   mindmap: { version: '1', nests: false, layout: mindmapLayout },
   circle: { version: '1', nests: false, layout: circleLayout },
   grid: { version: '1', nests: false, layout: gridLayout },
+  route: { version: '1', nests: false, routeOnly: true, layout: () => new Map() },
 };

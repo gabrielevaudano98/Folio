@@ -107,6 +107,7 @@ export function mountBoard(host, ctx) {
         <svg class="bd-minimap" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <div class="bd-legend" role="note" aria-label="${tr('board.legend')}" hidden></div>
         <div class="bd-ranking" role="region" aria-label="${tr('board.ranking')}" hidden></div>
+        <div class="bd-preview" role="group" aria-label="${tr('board.preview-layout')}" hidden><span class="bd-pv-n" role="status" aria-live="polite"></span><button class="btn" type="button" data-pv="apply">${tr('board.preview-apply')}</button><button class="btn" type="button" data-pv="cancel">${tr('board.preview-cancel')}</button></div>
         <div class="bd-present" role="group" aria-label="${tr('board.present')}" hidden><button class="btn" type="button" data-pr="-1">${tr('board.present-prev')}</button><span class="bd-pr-n" role="status" aria-live="polite"></span><button class="btn" type="button" data-pr="1">${tr('board.present-next')}</button><button class="btn" type="button" data-pr="0">${tr('board.present-exit')}</button></div>
         <textarea class="bd-editor" hidden spellcheck="true" aria-label="${tr('board.edit-label')}"></textarea>
         <div class="bd-find" hidden><input class="input" type="search" placeholder="${tr('board.find-on-board')}" aria-label="${tr('board.find-on-board')}"><span class="bd-find-n" aria-live="polite"></span></div>
@@ -163,6 +164,7 @@ export function mountBoard(host, ctx) {
   // the tab whose board this surface holds (ctx.docKey): every change names it, so one that lands after the tab changed
   // (the label field waits for a pause) reaches that board and no other
   let tabKey = null;
+  let previewing = null; // a layout shown but not applied yet: { before: the model as it was, ops }; nothing is written until Apply
 
   /* ---------- model io ---------- */
   function placeAuto() {
@@ -173,6 +175,7 @@ export function mountBoard(host, ctx) {
     for (const n of model.nodes) if (n.auto) autoPos.set(n.id, [n.x, n.y]);
   }
   function load(t, { keepGhosts = true } = {}) {
+    if (previewing) { previewing = null; host.querySelector('.bd-preview').hidden = true; } // new text: the preview no longer fits
     const prev = keepGhosts ? { nodes: [...model.nodes, ...ghosts.nodes], edges: [...model.edges, ...ghosts.edges] } : null;
     text = t; doc = parseBoardDoc(t); model = boardModel(doc);
     if (fileReadOnly) doc.readOnly = true; // the file's version is in its first page's front matter
@@ -247,6 +250,7 @@ export function mountBoard(host, ctx) {
   }
   /** save the model: only changed elements are rewritten; returns false when nothing could be written */
   function commit({ history = true } = {}) {
+    if (previewing) { cancelPreview(); return false; }
     if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); load(text, { keepGhosts: false }); render(); return false; }
     let next;
     try { next = writeBoardDoc(doc, model); } catch (e) { ctx.toast(e.message, { kind: 'error' }); load(text, { keepGhosts: false }); render(); return false; }
@@ -261,6 +265,7 @@ export function mountBoard(host, ctx) {
   }
   /** run operations through board-ops (locks, validation), then save */
   function run(ops, opts) {
+    if (previewing) cancelPreview(); // any other change first drops the layout that was only shown
     try { model = applyOps(model, ops, opts).model; } catch (e) { ctx.toast(e.message.replace(/^op \d+ \([\w_]+\): /, ''), { kind: 'error' }); return false; }
     return commit();
   }
@@ -812,7 +817,7 @@ export function mountBoard(host, ctx) {
     let t = ev.target;
     if (t.classList.contains('bd-wp-hit')) t = overG.querySelector(`.bd-wp[data-i="${t.dataset.i}"]`) || t;
     if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
-    if ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if ((doc.readOnly || presenting != null || previewing) && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
     const selE = bendEdge;
@@ -1019,7 +1024,8 @@ export function mountBoard(host, ctx) {
       { label: tr('board.edit-label'), key: 'Enter', run: () => editLabel([...sel][0]) },
       { label: tr('board.duplicate'), key: 'Mod+D', run: duplicate }, { label: tr('board.copy'), key: 'Mod+C', run: copy }, '-',
       { label: tr('board.bring-to-front'), run: () => zorder(1) }, { label: tr('board.send-to-back'), run: () => zorder(-1) },
-      ...(ns.length ? [{ label: anyLocked ? tr('board.unlock') : tr('board.lock'), key: 'Mod+Shift+L', run: toggleLock }] : []), '-',
+      ...(ns.length ? [{ label: anyLocked ? tr('board.unlock') : tr('board.lock'), key: 'Mod+Shift+L', run: toggleLock }, ns.some((n) => n.auto) ? { label: tr('board.pin'), run: () => pinSelection(true) } : { label: tr('board.unpin'), run: () => pinSelection(false) }] : []),
+      ...(ns.length === 1 && CONTAINERS.includes(ns[0].shape) ? [{ label: tr('board.layout-contents'), run: layoutContainer }] : []), '-',
       ...(g ? [{ label: tr('board.copy-link-to-shape'), run: () => ctx.copyRef?.(g.dataset.id, 'link') }, { label: tr('board.copy-embed-reference'), run: () => ctx.copyRef?.(g.dataset.id, 'embed') }, '-'] : []),
       { label: tr('board.delete'), danger: true, key: 'Delete', run: remove },
     ], at);
@@ -1066,6 +1072,7 @@ export function mountBoard(host, ctx) {
     if (e.target !== canvas) return;
     const m = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     if (linking) return linkKey(e);
+    if (previewing) { if (e.key === 'Escape') { e.preventDefault(); cancelPreview(); return; } if (e.key === 'Enter' && !m) { e.preventDefault(); applyPreview(); return; } if (e.key !== 'Tab') return; }
     if (presenting != null && !m && presentKey(e)) return;
     if (presenting != null && e.key !== 'Tab') return; // a walkthrough only views: no key edits the board
     const arrow = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
@@ -1313,19 +1320,40 @@ export function mountBoard(host, ctx) {
     commit();
   }
   function layoutAll(dir, engine) { if (run([{ op: 'layout', dir, ...(engine ? { engine } : {}) }])) fit(); }
+  // A layout is first shown, then applied or cancelled: the ops run on a copy and the canvas draws that; Apply runs the
+  // same ops for real (one undo step), Cancel puts the board back. Any other change cancels it first.
+  function previewOps(ops) {
+    let next; try { next = applyOps(model, ops).model; } catch (e) { ctx.toast(e.message.replace(/^op \d+ \([\w_]+\): /, ''), { kind: 'error' }); return; }
+    const was = new Map(model.nodes.map((n) => [n.id, n]));
+    const moved = next.nodes.filter((n) => { const b = was.get(n.id); return b && (n.x !== b.x || n.y !== b.y || n.w !== b.w || n.h !== b.h); }).length;
+    previewing = { before: model, ops }; model = next;
+    const bar = host.querySelector('.bd-preview'); bar.hidden = false; bar.querySelector('.bd-pv-n').textContent = tr('board.preview-n', { count: moved, n: moved });
+    render(); fit(); bar.querySelector('[data-pv="apply"]').focus();
+  }
+  function applyPreview() { const p = previewing; if (!p) return; previewing = null; host.querySelector('.bd-preview').hidden = true; model = p.before; if (run(p.ops)) fit(); else render(); canvas.focus(); }
+  function cancelPreview() { const p = previewing; if (!p) return; previewing = null; host.querySelector('.bd-preview').hidden = true; model = p.before; render(); fit(); canvas.focus(); }
+  host.querySelector('.bd-preview').onclick = (ev) => { const b = ev.target.closest('[data-pv]')?.dataset.pv; if (b === 'apply') applyPreview(); else if (b === 'cancel') cancelPreview(); };
   // ELK is loaded on first use. One guard when it is ready: the same document is active and its text (code-pane typing
   // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
   // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
-  function layoutElk(dir) {
+  function layoutPreview(dir, engine, extra = {}) {
+    if (previewing) cancelPreview();
+    const op = { op: 'layout', dir, ...(engine ? { engine } : {}), ...extra };
+    if (engine !== 'elk') { previewOps([op]); return; }
     const key = ctx.docKey?.(), page = pageIdx, docText = () => ctx.docText?.() ?? text, before = docText();
     const go = () => {
       if (drag) { setTimeout(go, 100); return; }
       if (ctx.docKey?.() === key) flushPending();
       if (ctx.docKey?.() !== key || pageIdx !== page || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
-      layoutAll(dir, 'elk');
+      previewOps([op]);
     };
     loadEngine('elk').then(go, (e) => ctx.toast(e.message, { kind: 'error' }));
   }
+  /** the engine a "place only new shapes" or container layout uses: the one the board was laid out with, else dagre */
+  const lastEngine = () => (ENGINES_NAMES.includes(model.layout?.engine) ? model.layout.engine : 'dagre');
+  const ENGINES_NAMES = ['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid'];
+  function pinSelection(on) { const ids = selNodes().map((n) => n.id); if (ids.length) run([{ op: on ? 'pin' : 'unpin', ids }]); }
+  function layoutContainer() { const c = selNodes()[0]; if (c && CONTAINERS.includes(c.shape)) layoutPreview(model.settings?.direction || 'LR', lastEngine() === 'elk' ? 'dagre' : lastEngine(), { container: c.id, scope: 'container' }); }
   function separate() {
     const next = separateLayout(text);
     if (next === text) return;
@@ -1371,7 +1399,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
-  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-elk'), run: () => layoutElk(model.settings?.direction || 'LR') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutAll('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
+  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutPreview('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutPreview('TB') }, { label: tr('board.right-to-left'), run: () => layoutPreview('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutPreview('BT') }, { label: tr('board.layout-elk'), run: () => layoutPreview(model.settings?.direction || 'LR', 'elk') }, { label: tr('board.layout-tree'), run: () => layoutPreview('TB', 'tree') }, { label: tr('board.layout-org'), run: () => layoutPreview('TB', 'org') }, { label: tr('board.layout-radial'), run: () => layoutPreview('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutPreview('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutPreview('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutPreview('LR', 'grid') }, '-', { label: tr('board.layout-new-only'), run: () => layoutPreview(model.settings?.direction || 'LR', lastEngine(), { scope: 'auto' }) }, { label: tr('board.layout-route'), run: () => layoutPreview('LR', 'route') }]);
   for (const m of ['pen', 'highlighter', 'eraser']) { const b = host.querySelector(`[data-b="${m}"]`); b.onclick = () => setPen(!(penOn && ink === m), m); b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); }
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;
@@ -1546,7 +1574,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       <div class="field"><label for="${uid}-nvotes">${tr('board.votes')}</label><input class="input" id="${uid}-nvotes" data-n-votes type="number" min="0" max="${MAX_VOTES}" step="1" value="${ns.every((x) => votesOf(x) === votesOf(n)) && votesOf(n) ? votesOf(n) : ''}"></div>
       <div class="field"><label for="${uid}-nlayer">${tr('board.layer')}</label><input class="input" id="${uid}-nlayer" data-n-layer list="${uid}-layers" placeholder="${tr('board.no-layer')}" value="${esc(ns.every((x) => layerOf(x) === layerOf(n)) ? layerOf(n) || '' : '')}"><datalist id="${uid}-layers">${layerNames(model).map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
       ${one ? notesHtml(n.id) : ''}
-      <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+      <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button><button class="btn" type="button" data-ins="pin" aria-pressed="${ns.every((x) => !x.auto)}" data-tip="${tr('board.pin-tip')}">${ns.every((x) => !x.auto) ? tr('board.unpin') : tr('board.pin')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="layout-contents">${tr('board.layout-contents')}</button>` : ''}${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
     if (one) { inspector.querySelector('[data-n="shape"]').value = n.shape; inspector.querySelector('[data-n-parent]').value = n.parent && containers.some((c) => c.id === n.parent) ? n.parent : ''; }
     inspector.querySelector('[data-n="line"]').value = n.style.line || (n.style.dashed ? 'dashed' : '');
     inspector.querySelector('[data-n="width"]').value = n.style.width || '';
@@ -1587,6 +1615,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (a === 'layout-lr') layoutAll('LR'); if (a === 'layout-tb') layoutAll('TB');
     if (a === 'delete') remove(); if (a === 'front') zorder(1); if (a === 'back') zorder(-1);
     if (a === 'lock') toggleLock(); if (a === 'separate') separate();
+    if (a === 'pin') pinSelection(selNodes().some((n) => n.auto)); if (a === 'layout-contents') layoutContainer();
     if (a === 'bold') { const on = !selNodes()[0]?.style.bold; setStyle('bold', on ? true : ''); }
     if (a === 'collapse') { const c = selNodes()[0]; if (c) run([{ op: 'collapse', id: c.id, collapsed: !c.collapsed }]); }
     if (a === 'bend') { const ed = selEdges()[0]; if (ed) addBend(ed); }
