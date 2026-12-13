@@ -235,7 +235,7 @@ The chat shows, next to the token meter, what the provider says is left of the l
 | OpenRouter | `GET /api/v1/key` with the key (at most once a minute): credit limit and what is left; nothing shown for a key with no limit | openrouter.ai/docs/api-reference/limits |
 | Gemini, xAI, a ChatGPT plan, models on this computer, a custom OpenAI server | nothing: no documented way, so nothing is shown rather than a guess | |
 
-The headers describe the per-minute window, not a monthly balance. OpenAI has no documented call for the remaining credit of an API key, and Anthropic's usage and cost API needs an admin key, so neither is used. The line shows the part nearest to running out (requests, tokens or credit); the title says when it refills.
+The headers describe the per-minute window, not a monthly balance. OpenAI has no documented call for the remaining credit of an API key, and Anthropic's usage and cost API needs an admin key, so neither is used. The line shows the part nearest to running out (requests, tokens or credit); the title says when it refills (for OpenRouter, only when the key has a reset period).
 
 ## Out of scope
 

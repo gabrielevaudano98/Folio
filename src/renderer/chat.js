@@ -283,7 +283,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     st = next; const fresh = seq === turnSeq; // a turn that started or ended while the state was read owns the buttons
     $('#chat-folder').textContent = host.dataset.folder || '';
     paintSel();
-    if (!convId && st.limit && st.limit.provider === chosen().provider) paintLimit(st.limit);
+    if (!convId) paintLimit(st.limit && st.limit.provider === chosen().provider ? st.limit : null);
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
     if (fresh) setBusy(st.busy); paintLayoutBtn();
