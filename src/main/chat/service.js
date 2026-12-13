@@ -10,7 +10,9 @@ import { createAgent } from './agent.js';
 import { kindOf, preview as artifactLines } from './artifact.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
+import path from 'node:path';
 import { createWeb, makeImage, saveNew } from './web.js';
+import { INSTRUCTIONS_NOTE as FOLIO_MD, MEMORY_NOTE as FOLIO_MEMORY_MD } from './context.js';
 import { buildSystem } from './prompt.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage, askMentionSource, mentionSource } from './context.js';
 import { createTurnLog } from './turns.js';
@@ -70,14 +72,19 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   /** the internet for the chat (#433): the person switched it on and approved this step; files are created inside the folder only, never replacing one */
   const webSvc = webTest || createWeb({ fetcher: webFetcher || ((u, o) => globalThis.fetch(u, o)) });
-  const newFile = (rel) => notes.resolve(rel, { notRoot: true });
+  const newFile = (rel) => { // the folder's own instruction and memory notes are never written from the internet: they steer every later chat
+    const abs = notes.resolve(rel, { notRoot: true }), top = path.relative(notes.resolve('.'), abs);
+    if ([FOLIO_MD, FOLIO_MEMORY_MD].some((n) => n.toLowerCase() === top.toLowerCase())) throw new Error(`${top} is the folder's own note for the chat and is not written from the internet.`);
+    return abs;
+  };
+  const sameRun = () => { const r = run, root = r?.root; return () => { if (!r || run !== r || r.ctrl.signal.aborted || settings.workspace !== root) throw new Error('The folder or the chat changed while the file was coming, so nothing was saved.'); }; };
   const webTools = {
     search: (q) => webSvc.search(q), page: (u) => webSvc.fetchPage(u),
-    download: (url, rel) => webSvc.download(url, newFile(rel)),
+    download: (url, rel) => webSvc.download(url, newFile(rel), sameRun()),
     image: async (prompt, rel) => {
       if (!/\.png$/i.test(String(rel))) throw new Error('Save the image as a .png file.');
-      const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch });
-      await saveNew(abs, bytes); return { bytes: bytes.length };
+      const still = sameRun(); const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch });
+      await saveNew(abs, bytes, still); return { bytes: bytes.length };
     },
   };
 

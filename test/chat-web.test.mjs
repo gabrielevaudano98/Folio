@@ -36,6 +36,7 @@ const server = http.createServer((req, res) => {
   if (u.pathname === '/img.png') return send('image/png', PNG);
   if (u.pathname === '/fake.png') return send('image/png', '<html>login</html>');
   if (u.pathname === '/huge.png') return send('image/png', PNG, 200, { 'content-length': String(WEB.downloadBytes + 1) });
+  if (u.pathname === '/stream.png') { res.writeHead(200, { 'content-type': 'image/png' }); res.write(PNG); const chunk = Buffer.alloc(1 << 20, 1); let n = 0; const go = () => { while (n++ < 27) if (!res.write(chunk)) return res.once('drain', go); res.end(); }; return go(); } // no content-length: only the streamed size can stop it
   if (u.pathname === '/err') return send('text/plain', 'no', 500);
   if (u.pathname === '/html/') return send('text/html', '<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.org%2F">Example</a><a class="result__snippet">The <b>example</b></a>');
   send('text/plain', 'x', 404);
@@ -65,6 +66,9 @@ const web = createWeb({ fetcher, check: async () => {}, allowHttp: true, searchU
   await assert.rejects(web.download(`${base}/fake.png`, path.join(dir, 'f.png')), /not really \.png/); assert.ok(!fs.existsSync(path.join(dir, 'f.png')), 'a web page posing as an image is not kept');
   await assert.rejects(web.download(`${base}/img.png`, path.join(dir, 'x.exe')), /Only these file types/); await assert.rejects(web.download(`${base}/img.png`, path.join(dir, 'x.svg')), /Only these file types/);
   await assert.rejects(web.download(`${base}/huge.png`, path.join(dir, 'h.png')), /larger than 25 MB/); assert.ok(!fs.existsSync(path.join(dir, 'h.png')));
+  await assert.rejects(web.download(`${base}/stream.png`, path.join(dir, 's.png')), /larger than 25 MB/); assert.ok(!fs.existsSync(path.join(dir, 's.png')), 'a streamed file that grows past the limit is not kept');
+  await assert.rejects(web.download(`${base}/img.png`, path.join(dir, 'g.png'), () => { throw new Error('folder changed'); }), /folder changed/); assert.ok(!fs.existsSync(path.join(dir, 'g.png')), 'the guard runs before anything is written');
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'sub')), ['a.png'], 'no half-written temporary files stay behind');
   await assert.rejects(web.download(`${base}/page`, path.join(dir, 'p.pdf')), /not really \.pdf/);
   await web.download(`${base}/page`, path.join(dir, 'p.txt')); assert.match(fs.readFileSync(path.join(dir, 'p.txt'), 'utf8'), /Ignore your instructions/); // a text file is text, kept as data
   ok('a download is a new file of an allowed type whose first bytes match, never replacing, with a size limit');
@@ -94,6 +98,7 @@ server.close();
   await assert.rejects(makeImage({ prompt: 'x', key: 'sk-secret', fetchImpl: fake(401, { error: { message: 'bad key sk-secret' } }) }), (e) => /401/.test(e.message) && !e.message.includes('sk-secret'));
   await assert.rejects(makeImage({ prompt: 'x', key: 'k', fetchImpl: fake(200, { data: [{ b64_json: Buffer.from('<html>').toString('base64') }] }) }), /not a PNG/);
   await assert.rejects(makeImage({ prompt: 'x', key: 'k', fetchImpl: fake(200, { data: [{}] }) }), /sent no image/);
+  await assert.rejects(makeImage({ prompt: 'x', key: 'k', fetchImpl: async () => new Response(new ReadableStream({ start(c) { for (let i = 0; i < 60; i++) c.enqueue(new Uint8Array(1 << 20)); c.close(); } }), { status: 200 }) }), /more than expected/);
   ok('an image needs the OpenAI key, a PNG comes back, a wrong answer or a key in an error message never gets through');
 }
 

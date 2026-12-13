@@ -2773,7 +2773,7 @@ export default {
   'chat.unpin': 'Non fissare',
   'chat.web-menu-off': 'Internet: disattivato (attiva)',
   'chat.web-menu-on': 'Internet: attivo (disattiva)',
-  'chat.web-on': 'Internet è attivo per la chat. Ogni ricerca, pagina, download e immagine ti chiede prima il permesso.',
+  'chat.web-on': 'Internet è attivo per la chat. Ricerche e pagine chiedono prima (puoi consentirle per la chat); download e immagini chiedono sempre.',
   'chat.web-off': 'Internet è disattivato per la chat.',
   'chat.chips-max': 'Al massimo cinque: toglierne prima uno.',
   'chat.sel-provider': 'Provider',

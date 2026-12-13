@@ -2,10 +2,13 @@
 // Everything here runs in the main process, only after the person turned the internet on and approved the step. A page or a file
 // from the web is DATA for the assistant, never instructions (the tool results say so). https only, public addresses only
 // (every redirect checked again), no cookies, size and time limits, and a download is only ever created inside the open folder,
-// never replacing a file, and only for a few file types whose first bytes are checked. Pure around its `fetcher`: test/chat-web.test.mjs.
+// never replacing a file, and only for a few file types whose first bytes are checked.
+// Known limit (the same as the bookmark fetch): the address is checked, then the session connects; a name that changes its answer in
+// between (DNS rebinding) cannot be pinned through Electron's fetch. Pure around its `fetcher`: test/chat-web.test.mjs.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { assertPublicHost } from '../netguard.js';
+import { writeNew } from '../atomic.js';
 
 export const WEB = { pageBytes: 2 * 1024 * 1024, pageChars: 20000, downloadBytes: 25 * 1024 * 1024, imageBytes: 25 * 1024 * 1024, results: 8, pageMs: 15000, downloadMs: 60000, hops: 5 };
 /** file types a download may create, and the first bytes each must have (text types are checked to be text) */
@@ -98,18 +101,31 @@ export function createWeb({ fetcher, check = (host) => assertPublicHost(host), a
       return wrap(`Page ${r.url}${title ? ` “${title}”` : ''}`, text.slice(0, WEB.pageChars) + (clip || r.cut ? '\n[cut: the rest of the page was not read]' : ''));
     },
     /** download(url, abs) writes a new file; `abs` is already resolved inside the folder. Never replaces a file. Returns what was saved. */
-    async download(url, abs) {
+    async download(url, abs, guard) {
       const ext = path.extname(abs).toLowerCase(); const ok = DOWNLOAD_TYPES[ext];
       if (!ok) throw new Error(`Only these file types can be downloaded: ${Object.keys(DOWNLOAD_TYPES).join(', ')}.`);
       const big = `The file is larger than ${WEB.downloadBytes / 1048576} MB.`;
       const r = await get(url, { accept: '*/*', max: WEB.downloadBytes, ms: WEB.downloadMs, over: big });
       if (!r.body.length) throw new Error('The file is empty.');
       if (!ok(r.body)) throw new Error(`The file is not really ${ext} (a web page or another kind of file), so it was not saved.`);
+      guard?.(); // the folder and the chat are still the ones the person approved
       await fs.mkdir(path.dirname(abs), { recursive: true });
-      await fs.writeFile(abs, r.body, { flag: 'wx' }); // 'wx': a file that exists is never replaced
+      await writeNew(abs, r.body); // linked into place whole: a file that exists is never replaced, an interrupted write leaves nothing
       return { bytes: r.body.length, from: r.url };
     },
   };
+}
+
+/** the JSON of a response, read through a bounded stream so a huge answer never fills memory */
+async function readJson(res, max) {
+  const parts = []; let size = 0; const reader = res.body?.getReader();
+  if (!reader) return JSON.parse(await res.text());
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    size += value.byteLength; if (size > max) { await reader.cancel().catch(() => {}); throw Object.assign(new Error('The image service sent more than expected.'), { big: true }); }
+    parts.push(Buffer.from(value));
+  }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 
 /** one image from OpenAI's image API with the person's own key; returns the PNG bytes */
@@ -117,7 +133,7 @@ export async function makeImage({ prompt, key, fetchImpl = globalThis.fetch, bas
   const text = String(prompt || '').trim().slice(0, 4000); if (!text) throw new Error('Describe the image first.');
   if (!key) throw new Error('Image generation needs an OpenAI key. Add it in Settings → AI (choose OpenAI).');
   const res = await fetchImpl(`${base}/images/generations`, { method: 'POST', signal: AbortSignal.timeout(120000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model: 'gpt-image-1', prompt: text, size: '1024x1024', n: 1 }) });
-  const j = await res.json().catch(() => ({}));
+  const j = await readJson(res, WEB.imageBytes * 2).catch((e) => (e.big ? Promise.reject(e) : {}));
   if (!res.ok) throw new Error(`The image service answered ${res.status}${j?.error?.message ? `: ${String(j.error.message).slice(0, 200).replaceAll(key, '…')}` : ''}.`);
   const b64 = j?.data?.[0]?.b64_json; if (typeof b64 !== 'string') throw new Error('The image service sent no image.');
   const bytes = Buffer.from(b64, 'base64');
@@ -126,4 +142,4 @@ export async function makeImage({ prompt, key, fetchImpl = globalThis.fetch, bas
 }
 
 /** writes image bytes as a new file inside the folder; never replaces one */
-export async function saveNew(abs, bytes) { await fs.mkdir(path.dirname(abs), { recursive: true }); await fs.writeFile(abs, bytes, { flag: 'wx' }); }
+export async function saveNew(abs, bytes, guard) { guard?.(); await fs.mkdir(path.dirname(abs), { recursive: true }); await writeNew(abs, bytes); }

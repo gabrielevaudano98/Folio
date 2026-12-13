@@ -2777,7 +2777,7 @@ export default {
   'chat.unpin': 'Unpin',
   'chat.web-menu-off': 'Internet: off (turn on)',
   'chat.web-menu-on': 'Internet: on (turn off)',
-  'chat.web-on': 'Internet is on for the chat. Every search, page, download and image asks you first.',
+  'chat.web-on': 'Internet is on for the chat. Searches and pages ask first (you can allow them for the chat); downloads and images ask every time.',
   'chat.web-off': 'Internet is off for the chat.',
   'chat.chips-max': 'Five at most: remove one first.',
   'chat.sel-provider': 'Provider',
