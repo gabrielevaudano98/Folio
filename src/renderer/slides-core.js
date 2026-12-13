@@ -551,8 +551,8 @@ export function setNotes(chunk, text) {
   return out + '\n';
 }
 export function setGlobal(fmRaw, key, value) {
-  if (typeof value === 'string' && /^#/.test(value)) value = `"${value}"`;
-  else if (key === 'title' && typeof value === 'string' && /(: | #)|^[\s"'&*!|>%@`\[\]{}-]|\s$/.test(value)) value = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`; // valid YAML for a title with a colon or a quote
+  if (key === 'title' && typeof value === 'string' && value && /[:#"'\\]|^[\s&*!|>%@`\[\]{}-]|\s$/.test(value)) value = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`; // one escaped, quoted path for a title: valid YAML for any text
+  else if (typeof value === 'string' && /^#/.test(value)) value = `"${value}"`;
   const re = new RegExp(`^${key}:.*$`, 'm');
   if (value == null || value === '') return fmRaw && re.test(fmRaw) ? fmRaw.replace(new RegExp(`^${key}:.*\\r?\\n`, 'm'), '') : fmRaw;
   if (!fmRaw) return `---\nmarp: true\n${key}: ${value}\n---\n\n`;
