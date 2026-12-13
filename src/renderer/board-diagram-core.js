@@ -8,7 +8,7 @@ const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/gim;
 export function diagramKind(text) {
   const t = String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '');
   for (const m of t.matchAll(FENCE)) {
-    const before = t.slice(0, m.index); if (before.lastIndexOf('<!--') > before.lastIndexOf('-->')) continue; // a fence inside a comment is not a diagram
+    const before = t.slice(0, m.index); if (before.lastIndexOf('<!--') > Math.max(before.lastIndexOf('-->'), before.lastIndexOf('--!>'))) continue; // a fence inside a comment is not a diagram
     return m[2].toLowerCase() !== 'board' ? m[2].toLowerCase() : null;
   }
   return null;
