@@ -250,7 +250,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) chips.length = 0; paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) { chips.length = 0; clearMedia(); } paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -299,8 +299,9 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     text = text.trim(); if (!text || busy) return;
     if (!ready()) { openSettings(); return; }
     log.querySelector('.chat-empty')?.remove();
-    if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
-    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
+    let oldFiles = '';
+    if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { oldFiles = old.querySelector('.chat-user-files')?.outerHTML || ''; while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (oldFiles) el.insertAdjacentHTML('beforeend', oldFiles); // Retry and Edit send the files of the message again if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
     try { const sent = again ? null : { files: await Promise.all(media.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
       const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; clearMedia(); paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
@@ -360,7 +361,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const mediaKind = (name) => { const x = String(name).split('.').pop().toLowerCase(); return Object.keys(EXT).find((k) => EXT[k].split(' ').includes(x)) || null; };
   const accepted = () => st?.providers?.[chosen().provider]?.attach || [];
   const b64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error(tr('chat.file-unreadable', { name: f.name }))); r.readAsDataURL(f); });
-  const clearMedia = () => { for (const x of media.splice(0)) if (x.url) URL.revokeObjectURL(x.url); };
+  function clearMedia() { for (const x of media.splice(0)) if (x.url) URL.revokeObjectURL(x.url); }
   function addFiles(list) {
     const ok = accepted();
     for (const file of list) {
@@ -516,7 +517,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
