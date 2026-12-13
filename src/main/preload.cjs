@@ -117,6 +117,13 @@ contextBridge.exposeInMainWorld('folio', {
     run: (input) => call('matting:run', input),
     remove: () => call('matting:remove'),
   },
+  plantuml: {
+    state: () => call('plantuml:state'),
+    install: (consent) => call('plantuml:install', consent),
+    cancel: () => call('plantuml:cancel'),
+    render: (source) => call('plantuml:render', source),
+    remove: () => call('plantuml:remove'),
+  },
   chat: {
     local: {
       state: () => call('chatlocal:state'),

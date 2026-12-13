@@ -56,7 +56,7 @@ const stem = (p) => base(p).replace(/(\.(slides|board|sheet))?\.(md|markdown|mdx
 
 /* ---------- document types: every type has a visual view and a code view ---------- */
 // the visual editors are loaded the first time a document of their type is opened, so startup parses only what pages need
-const SURFACES = { slides: () => import('./slides.js').then((m) => m.mountSlides), board: () => import('./board.js').then((m) => m.mountBoard), sheet: () => import('../sheets/ui/surface.js').then((m) => m.mountSheet) }; // Folio Sheets (src/sheets, docs/sheets)
+const SURFACES = { slides: () => import('./slides.js').then((m) => m.mountSlides), board: () => Promise.all([import('./board.js'), import('./board-diagram.js')]).then(([b, d]) => d.mountBoardOrDiagram(b.mountBoard)), sheet: () => import('../sheets/ui/surface.js').then((m) => m.mountSheet) }; // Folio Sheets (src/sheets, docs/sheets)
 const surfaceMods = {};
 const loadSurface = (type) => (surfaceMods[type] ||= SURFACES[type]().then((mount) => { surfaceMods[type].mount = mount; return mount; }, (e) => { delete surfaceMods[type]; throw e; }));
 const NEW_BOARD = (t) => `# ${t}\n\nA board in board-md. The block says what is on the board: shapes (\`id: shape "Label"\`) and connectors (\`a -> b "label"\`). Where things are drawn lives in the board-view comment under it, which the canvas keeps for you.\n\n\`\`\`board\nstart: terminator "Start"\nidea: rect "Write the idea"\nok: diamond "Clear?"\ndone: terminator "Share"\nnote: note "Double-click to edit, drag from the dots to connect"\n\nstart -> idea\nidea -> ok\nok -> done "yes"\nok.bottom -> idea.bottom "no" =retry\n\`\`\`\n\n<!-- board-view\nstart @40,60\nidea @230,55\nok @430,45\ndone @620,60\nnote @220,190 200x80\nretry {route: orthogonal}\n-->\n`;
@@ -103,6 +103,7 @@ function surfaceCtx(type) {
     onStatus: (s) => { S.surfaceStatus = s; renderStatus(); },
     resolveImage: resolveImg,
     matting: folio.matting,
+    plantuml: folio.plantuml,
     dataUrl: (src, note = S.active) => folio.dataUrl(src, note),
     readNote: (src, from) => readRelative(src, from),
     getPath: () => S.active,
@@ -1778,7 +1779,7 @@ async function newNote(folder = dirOf(S.active || ''), type, fromTemplate = fals
     const title = stem(file).replace(/\.slides$/i, '');
     const mdTpl = type === 'md' && res.template ? res.template : null;
     const asked = mdTpl ? await askFilled(mdTpl, { title }) : null; if (mdTpl && asked == null) return;
-    let content = mdTpl ? asked.split(CURSOR).join('') : (NEW_CONTENT[type] || NEW_CONTENT.md)(stem(file));
+    let content = mdTpl ? asked.split(CURSOR).join('') : type === 'board' && res.kind && res.kind !== 'board' ? (await import('./board-diagram-core.js')).newDiagramDoc(res.kind, stem(file).replace(/\.board$/i, '')) : (NEW_CONTENT[type] || NEW_CONTENT.md)(stem(file));
     if (tpl && tpl !== 'blank') { const T = await import('./slides-templates.js'); await ensureTemplate(tpl); content = T.newDeckFrom(tpl, title); }
     const p = await folio.create(file, content);
     if (folder) S.expanded.add(folder);
@@ -1801,6 +1802,8 @@ function newDocSheet({ folder, type = 'md', fromTemplate = false }) {
         </fieldset>
         <div class="field" style="margin-top:var(--space-md)"><label for="prompt-input">${tr('app.name')}</label>
           <input class="input" id="prompt-input" type="text" autocomplete="off" spellcheck="false" value="Untitled" required aria-describedby="prompt-help"><span class="field-help" id="prompt-help"></span></div>
+        <div class="field new-kind" style="margin-top:var(--space-sm)" hidden><label for="new-kind">${tr('diagram.board-kind')}</label>
+          <select class="rb-select" id="new-kind"><option value="board">${tr('diagram.kind-visual')}</option><option value="mermaid">${tr('diagram.kind-mermaid')}</option><option value="plantuml">${tr('diagram.kind-plantuml')}</option></select></div>
         <div class="field new-tpl" style="margin-top:var(--space-sm)"><label for="new-template">${tr('app.template')}</label>
           <select class="rb-select" id="new-template"><option value="">${tr('app.blank-page')}</option>${listTemplates(S.files).map((t, i) => `<option value="${i}">${esc(t.name)}${t.starter ? ' (starter)' : ''}</option>`).join('')}</select></div>
       </div>
@@ -1812,11 +1815,11 @@ function newDocSheet({ folder, type = 'md', fromTemplate = false }) {
       const v = input.value.trim();
       if (!v || /[\\:*?"<>|]/.test(v)) { $('#prompt-help', d).textContent = tr('app.bad-name'); $('#prompt-help', d).dataset.error = 'true'; input.focus(); return; }
       const tv = $('#new-template', d).value;
-      done({ name: v, type: d.querySelector('input[name=type]:checked').value, template: tv === '' ? null : listTemplates(S.files)[+tv] });
+      done({ name: v, type: d.querySelector('input[name=type]:checked').value, kind: $('#new-kind', d).value, template: tv === '' ? null : listTemplates(S.files)[+tv] });
     };
     d.querySelector('[data-cancel]').onclick = () => done(null);
     d.oncancel = () => resolve(null);
-    const tplField = $('.new-tpl', d), syncTpl = () => { tplField.hidden = d.querySelector('input[name=type]:checked').value !== 'md'; };
+    const tplField = $('.new-tpl', d), kindField = $('.new-kind', d), syncTpl = () => { const ty = d.querySelector('input[name=type]:checked').value; tplField.hidden = ty !== 'md'; kindField.hidden = ty !== 'board'; };
     d.querySelectorAll('input[name=type]').forEach((r) => r.addEventListener('change', syncTpl)); syncTpl();
     if (fromTemplate) { const sel = $('#new-template', d); sel.selectedIndex = Math.min(1, sel.options.length - 1); }
     d.showModal(); input.select();

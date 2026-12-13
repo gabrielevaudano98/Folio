@@ -103,6 +103,12 @@ export const COMPONENTS = {
     licenseUrl: 'https://github.com/xuebinqin/U-2-Net/blob/master/LICENSE', attribution: 'U2-Net (U-2-Net: Going Deeper with Nested U-Structure for Salient Object Detection), Xuebin Qin et al., Apache-2.0. ONNX export of the small u2netp weights from the rembg project.',
     files: [{ name: 'u2netp.onnx', url: 'https://github.com/danielgatis/rembg/releases/download/v0.0.0/u2netp.onnx', sha256: '309c8469258dda742793dce0ebea8e6dd393174f89934733ecc8b14c76f4ddd8', bytes: 4574861 }],
   },
+  /* Boards: PlantUML diagrams (#424). The MIT build of PlantUML renders them with Java; it downloads only after the person confirms (src/main/plantuml.js). */
+  'plantuml-mit': {
+    kind: 'diagram', name: 'PlantUML renderer', version: '1.2025.4', license: 'MIT',
+    attribution: 'PlantUML, Copyright (c) Arnaud Roques and contributors (MIT build)', licenseUrl: 'https://github.com/plantuml/plantuml/blob/master/license/mit.txt',
+    files: [{ name: 'plantuml.jar', url: 'https://github.com/plantuml/plantuml/releases/download/v1.2025.4/plantuml-mit-1.2025.4.jar', sha256: 'cb8bca6301c114eb66c6e6c55b4cd1962f380616c622e964596a24f94246bc41', bytes: 12967352 }],
+  },
   /* Folio Sheets: data connectors and Python, downloaded when the person first uses them (docs/sheets/README.md) */
   duckdb: {
     kind: 'data', name: 'Data connectors (DuckDB)', version: '2.0.1-r.1', license: 'MIT',
@@ -197,7 +203,7 @@ export function validateCatalog(components = COMPONENTS, features = FEATURES) {
   const okName = (n) => typeof n === 'string' && /^[\w.-]+$/.test(n) && !n.startsWith('.');
   for (const [id, c] of Object.entries(components)) {
     if (!/^[a-z0-9][a-z0-9.-]*$/.test(id)) errors.push(`${id}: bad id`);
-    if (!['runtime', 'vad', 'asr', 'llm', 'data', 'matting'].includes(c.kind)) errors.push(`${id}: bad kind`);
+    if (!['runtime', 'vad', 'asr', 'llm', 'data', 'matting', 'diagram'].includes(c.kind)) errors.push(`${id}: bad kind`);
     if (!c.license || !c.attribution) errors.push(`${id}: missing license or attribution`);
     const lists = c.files ? [c.files] : Object.values(c.platforms || {});
     if (!lists.length) errors.push(`${id}: no files`);

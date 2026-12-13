@@ -38,6 +38,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `board-consistency.js` | core | A board against its folder: `src:` paths gone or changed after the board (git or file times), links out of and into it; used by `folio check` and `check_board_consistency`. |
 | `merge-driver.js` | core | The git merge driver for `.board.md` (`folio merge-driver`, `--install` registers it): per-element merge through `mergeBoards`, falling back to `git merge-file` on a real conflict. |
 | `sheets-engine.js` | main | Starts and stops Folio Sheets' data engine (utilityProcess), resolves its paths, allows its methods. |
+| `plantuml.js` | main | PlantUML boards: consent-gated download of the MIT renderer (.jar) through the shared installer, and the Java process that draws SVG in the SANDBOX profile. |
 | `matting.js` | main | Slides background removal: consent-gated download of the model and runtime through the shared installer, and the engine process that runs it. |
 | `matting-worker.js` | main | The background removal engine (utilityProcess): ONNX Runtime Web (WASM) running U2-Netp; receives numbers, returns numbers. |
 | `ai-requests.js` | core | Queue of requests the user writes with "Ask AI"; assistants read and close them over MCP. |
@@ -234,6 +235,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-autoshape.js` | core | Autoshape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`). |
 | `board-icons.js` | core | Board icon packs: line glyphs by name (data, so packs can be added), drawn by kind `icon` or data `icon`. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
+| `board-diagram-core.js` | core | Mermaid and PlantUML boards: the kind of a `.board.md` from its first block, the block's source, and new-file text. |
+| `board-diagram.js` | surface | The text-diagram surface (source beside the drawing, SVG and PNG export) and the wrapper that picks it or the visual board. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |

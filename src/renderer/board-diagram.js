@@ -1,0 +1,119 @@
+// Folio — the surface of a Mermaid or PlantUML board (#424): the diagram's text on one side, the drawing on the other, and
+// SVG / PNG export. Mermaid is drawn by the bundled library (strict security level). PlantUML is drawn by the optional
+// renderer the person downloads first (src/main/plantuml.js); its SVG is shown as a picture, so nothing in it can run.
+// `mountBoardOrDiagram` wraps the visual board surface and picks by what the file holds, so the app sees one surface.
+import { t as tr } from './i18n.js';
+import { diagramKind, diagramSource, withDiagramSource } from './board-diagram-core.js';
+
+const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+let mermaidSeq = 0;
+async function drawMermaid(source, dark) {
+  const mermaid = (await import('mermaid')).default;
+  mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: dark ? 'dark' : 'neutral', flowchart: { htmlLabels: false }, htmlLabels: false });
+  return (await mermaid.render(`folio-diagram-${++mermaidSeq}`, source)).svg;
+}
+
+/** SVG text → PNG bytes at twice its size (white or dark background so a transparent picture stays readable) */
+async function svgToPng(svg, dark) {
+  const img = new Image(); img.src = svgUrl(svg); await img.decode();
+  const w = Math.max(1, img.naturalWidth || 800), h = Math.max(1, img.naturalHeight || 600), k = Math.min(2, 8000 / Math.max(w, h));
+  const c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+  const g = c.getContext('2d'); g.fillStyle = dark ? '#1c1c1c' : '#ffffff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+export function mountDiagram(host, ctx) {
+  host.classList.add('diagram-surface');
+  host.innerHTML = `<div class="diagram-bar"><span class="diagram-kind"></span><span class="diagram-sp"></span>
+      <button class="btn" type="button" data-act="svg">${tr('diagram.export-svg')}</button><button class="btn" type="button" data-act="png">${tr('diagram.export-png')}</button></div>
+    <div class="diagram-body"><textarea class="diagram-code" spellcheck="false" aria-label="${tr('diagram.source')}"></textarea>
+      <div class="diagram-view" role="img" aria-live="polite"></div></div>`;
+  const $ = (s) => host.querySelector(s);
+  const code = $('.diagram-code'), view = $('.diagram-view'), kindEl = $('.diagram-kind');
+  let text = '', kind = 'mermaid', svg = '', timer = 0, seq = 0, emitted = null;
+  const message = (m, extra = '') => { view.replaceChildren(); const p = document.createElement('p'); p.className = 'diagram-note'; p.textContent = m; view.append(p); if (extra) view.insertAdjacentHTML('beforeend', extra); };
+  const showSvg = (s) => { svg = s; const img = new Image(); img.alt = tr('diagram.drawing'); img.src = svgUrl(s); view.replaceChildren(img); };
+
+  async function plantumlSetup() {
+    const st = await ctx.plantuml.state();
+    const mb = (st.bytes / 1048576).toFixed(1);
+    view.replaceChildren();
+    const box = document.createElement('div'); box.className = 'diagram-note diagram-consent';
+    const p = document.createElement('p'); p.textContent = tr('diagram.plantuml-needs', { name: st.name, size: mb, license: st.license }); box.append(p);
+    const src = document.createElement('p'); src.className = 'diagram-small'; src.textContent = `${st.url}\nSHA-256 ${st.sha256}`; box.append(src);
+    if (!st.java) { const j = document.createElement('p'); j.textContent = tr('diagram.no-java'); box.append(j); }
+    const b = document.createElement('button'); b.className = 'btn btn-primary'; b.type = 'button'; b.textContent = tr('diagram.download', { size: mb });
+    b.onclick = async () => { b.disabled = true; b.textContent = tr('diagram.downloading'); try { await ctx.plantuml.install(true); } catch (e) { ctx.toast(e.message, { kind: 'error' }); } render(); };
+    box.append(b); view.append(box);
+  }
+  async function render() {
+    const mine = ++seq, src = diagramSource(text, kind);
+    if (!src.trim()) { svg = ''; return message(tr('diagram.empty')); }
+    try {
+      if (kind === 'mermaid') { const s = await drawMermaid(src, ctx.isDark?.()); if (mine === seq) showSvg(s); return; }
+      const st = await ctx.plantuml.state();
+      if (mine !== seq) return;
+      if (!st.ready) { svg = ''; return plantumlSetup(); }
+      const s = await ctx.plantuml.render(src); if (mine === seq) showSvg(s);
+    } catch (e) { if (mine === seq) { svg = ''; message(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); } }
+  }
+  const later = (ms = 350) => { clearTimeout(timer); timer = setTimeout(render, ms); };
+  code.addEventListener('input', () => {
+    text = withDiagramSource(text, code.value, kind); emitted = text;
+    ctx.onChange(text, ctx.docKey?.()); later();
+  });
+
+  async function exportAs(ext) {
+    if (!svg) return ctx.toast(tr('diagram.nothing-to-export'));
+    try {
+      const bytes = ext === 'png' ? await svgToPng(svg, false) : new TextEncoder().encode(svg);
+      const r = await ctx.saveBinary(ext, bytes); if (r) ctx.toast(tr('diagram.exported'));
+    } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
+  }
+  host.addEventListener('click', (e) => { const a = e.target.closest?.('[data-act]')?.dataset.act; if (a) exportAs(a); });
+
+  return {
+    setText(t) {
+      if (t === emitted) { emitted = null; return; } // our own edit coming back
+      text = t; kind = diagramKind(t) || kind;
+      kindEl.textContent = kind === 'plantuml' ? 'PlantUML' : 'Mermaid';
+      const src = diagramSource(t, kind); if (code.value !== src) code.value = src;
+      later(0);
+    },
+    setMode() {},
+    focus() { code.focus(); },
+    flush() {}, refresh() { later(0); }, gotoNode() {},
+    selectAtLine() {}, showChanges() { ctx.toast(tr('diagram.no-changes-view')); },
+    get svg() { return svg; },
+  };
+}
+
+/**
+ * The board surface the app mounts: the visual board as before, or the diagram surface when the file holds a Mermaid or
+ * PlantUML block. Each is built the first time it is needed; a file that changes kind (code view edit) switches.
+ */
+export function mountBoardOrDiagram(mountBoard) {
+  return (host, ctx) => {
+    let visual = null, diagram = null, active = null, visualEls = [];
+    const diagramHost = document.createElement('div'); diagramHost.style.cssText = 'position:absolute;inset:0'; diagramHost.hidden = true; host.append(diagramHost);
+    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    const use = (kind) => {
+      if (kind) {
+        if (!diagram) diagram = mountDiagram(diagramHost, ctx);
+        visualEls.forEach((el) => { el.hidden = true; }); diagramHost.hidden = false; active = diagram;
+      } else {
+        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); visualEls = [...host.children].filter((el) => !before.has(el)); }
+        visualEls.forEach((el) => { el.hidden = false; }); diagramHost.hidden = true; active = visual;
+      }
+      return active;
+    };
+    const own = {
+      setText(t) { const a = use(diagramKind(t)); a.setText(t); },
+    };
+    return new Proxy(own, {
+      get: (o, k) => (k in o ? o[k] : active ? active[k] : typeof k === 'string' && k !== 'then' ? (...a) => use(null)[k]?.(...a) : undefined), // before the first text, a call mounts the visual board
+      set: (o, k, v) => { o[k] = v; return true; },
+    });
+  };
+}

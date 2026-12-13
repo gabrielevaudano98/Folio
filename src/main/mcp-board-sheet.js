@@ -15,6 +15,7 @@ import { diffBoards } from '../renderer/board-diff.js';
 import { renderBoardSvg, sourceFromSvg } from '../renderer/board-render.js';
 import { viewModel, boardToStructurizr } from '../renderer/board-views.js';
 import { parseCsv, boardToCsv, parseSql, boardToSql, parseOutline, boardToOutline } from '../renderer/board-data.js';
+import { diagramKind } from '../renderer/board-diagram-core.js';
 import { pageSlice, pageLabel, splitPages, PAGE_HEAD } from '../renderer/board-pages.js';
 import { boardConsistency } from './board-consistency.js';
 import { BOARD_TEMPLATES, boardTemplateNames } from '../renderer/board-templates.js';
@@ -248,6 +249,8 @@ async function readBoard(notes, path, { create = false } = {}) {
   need(path, /\.board\.md$/i, '.board.md notes');
   let text;
   try { text = await notes.read(path); } catch (e) { if (!create) throw e; text = null; }
+  const kind = text == null ? null : diagramKind(text);
+  if (kind) throw new Error(`${path} is a ${kind === 'plantuml' ? 'PlantUML' : 'Mermaid'} board: its diagram is the text of its \`\`\`${kind} block, not shapes. The board tools work on visual boards only; read and edit this note with the note tools instead.`);
   return text;
 }
 // the board a call works on: one page of the file (the first when no page is named); a page is a board file of its own (board-pages.js)
