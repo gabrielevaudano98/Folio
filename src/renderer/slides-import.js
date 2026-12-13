@@ -309,7 +309,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       // a scatter's x values are data, not categories: Folio reads them from the first series column
       const table = c.chartType === 'scatterChart'
         ? [`| Point | X | ${items.map((s) => s.key).join(' | ')} |`, `|---|---|${items.map(() => '---').join('|')}|`, ...items[0].values.map((v, i) => `| ${i + 1} | ${v.x ?? ''} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)]
-        : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${String(cat).replace(/\s+/g, ' ').replace(/\|/g, '/').replace(/<!--/g, '<!-')} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
+        : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${until(String(cat).replace(/[\r\n]+/g, ' ').replace(/\|/g, '/'), /<!--/g, '<!-')} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
       return [`::: box ${attrs({ [own(el, 'c')]: 1, ...geo })}\n\`\`\`chart\n${keys}data:\n${table.join('\n')}\n\`\`\`\n:::`];
     }
     // shapes and text boxes
