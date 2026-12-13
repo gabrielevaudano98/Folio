@@ -1,5 +1,6 @@
 // Folio — main process.
 import { app, BrowserWindow, ipcMain, safeStorage, dialog, shell, nativeTheme, systemPreferences, Menu, clipboard, net, screen, session, utilityProcess, MessageChannelMain, desktopCapturer, Notification, Tray, nativeImage } from 'electron';
+import { Readable } from 'node:stream';
 import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import { readCapped as readFileCapped } from './read-capped.js';
@@ -370,6 +371,28 @@ h('workspace:reveal', (rel) => shell.showItemInFolder(rel ? notes.resolve(rel) :
 h('fs:tree', () => notes.tree());
 /* a bookmark's title and description, only when the person asks; an in-memory session, so no cookie of any other page is sent */
 let bookmarkSession = null, chatWebSession = null;
+/** fetch for the chat's internet: Electron's own fetch cancels a manual redirect, so this answers a redirect with its status and Location and lets the caller check the next address; no cookies are sent or kept */
+function chatWebFetch(url, init = {}) {
+  const sess = (chatWebSession ||= session.fromPartition('folio-chat-web', { cache: false }));
+  return new Promise((resolve, reject) => {
+    const req = net.request({ url, session: sess, method: 'GET', redirect: 'manual', credentials: 'omit', useSessionCookies: false });
+    for (const [k, v] of Object.entries(init.headers || {})) req.setHeader(k, v);
+    const stop = () => { req.abort(); reject(new Error('The request was stopped.')); };
+    if (init.signal?.aborted) return stop();
+    init.signal?.addEventListener('abort', stop, { once: true });
+    req.on('redirect', (status, _method, next) => { req.abort(); resolve(new Response(null, { status, headers: { location: next } })); });
+    req.on('response', (res) => {
+      try {
+        const headers = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) for (const item of Array.isArray(v) ? v : [v]) headers.append(k, String(item).replace(/[^\x20-\x7e]/g, '?'));
+        const empty = [101, 204, 205, 304].includes(res.statusCode);
+        resolve(new Response(empty ? null : Readable.toWeb(res), { status: res.statusCode, statusText: res.statusMessage, headers }));
+      } catch (e) { req.abort(); reject(e); }
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
 h('bookmark:fetch', (url) => fetchBookmark(url, { fetcher: (u, o) => (bookmarkSession ||= session.fromPartition('folio-bookmarks', { cache: false })).fetch(u, o) }));
 /* page icons for the sidebar (front matter `icon:`): only the first 2 KB of each page is read, a few pages at a time */
 /* the open comments of the workspace (command Open comments): every unresolved thread of the given pages */
@@ -972,7 +995,7 @@ createPlantuml({ installer: features.installer, h });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
   onConfig: () => notifyAssistant(), recording: () => features.active(),
-  webFetcher: (u, o) => (chatWebSession ||= session.fromPartition('folio-chat-web', { cache: false })).fetch(u, o), // the chat's internet: its own session, no cookies of the app
+  webFetcher: chatWebFetch, // the chat's internet: its own session, no cookies of the app
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'), planFile: () => path.join(app.getPath('userData'), 'ai-plan.json'),
   openExternal: (url) => { if (/^https:\/\/auth\.openai\.com\//.test(url)) shell.openExternal(url); }, // the sign-in page of OpenAI, nothing else

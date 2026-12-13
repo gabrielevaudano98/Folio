@@ -73,8 +73,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   /** the internet for the chat (#433): the person switched it on and approved this step; files are created inside the folder only, never replacing one */
   const webSvc = webTest || createWeb({ fetcher: webFetcher || ((u, o) => globalThis.fetch(u, o)) });
   const newFile = (rel) => { // the folder's own instruction and memory notes are never written from the internet: they steer every later chat
-    const abs = notes.resolve(rel, { notRoot: true }), top = path.relative(notes.resolve('.'), abs);
-    if ([FOLIO_MD, FOLIO_MEMORY_MD].some((n) => n.toLowerCase() === top.toLowerCase())) throw new Error(`${top} is the folder's own note for the chat and is not written from the internet.`);
+    const abs = notes.resolve(rel, { notRoot: true }), name = path.basename(abs); // by name at any depth: a link to the folder cannot reach the root note
+    if ([FOLIO_MD, FOLIO_MEMORY_MD].some((n) => n.toLowerCase() === name.toLowerCase())) throw new Error(`${name} is the folder's own note for the chat and is not written from the internet.`);
     return abs;
   };
   /** run just before the write: the chat, the folder, the permission to edit and the place are still what the person approved */
@@ -88,11 +88,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     };
   };
   const webTools = {
-    search: (q) => webSvc.search(q), page: (u) => webSvc.fetchPage(u),
-    download: (url, rel) => { const still = sameRun(rel); return webSvc.download(url, newFile(rel), still); },
+    search: (q) => webSvc.search(q, { signal: run?.ctrl?.signal }), page: (u) => webSvc.fetchPage(u, { signal: run?.ctrl?.signal }),
+    download: (url, rel) => { const still = sameRun(rel); return webSvc.download(url, newFile(rel), still, { signal: run?.ctrl?.signal }); },
     image: async (prompt, rel) => {
       if (!/\.png$/i.test(String(rel))) throw new Error('Save the image as a .png file.');
-      const still = sameRun(rel); const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch });
+      const still = sameRun(rel); const abs = newFile(rel); const bytes = await makeImage({ prompt, key: await keys.get('openai'), fetchImpl: fetchImpl || globalThis.fetch, signal: run?.ctrl?.signal });
       await saveNew(abs, bytes, still); return { bytes: bytes.length };
     },
   };

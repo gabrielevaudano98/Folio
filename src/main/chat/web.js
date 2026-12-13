@@ -22,17 +22,39 @@ export const DOWNLOAD_TYPES = {
 };
 const isText = (b) => !b.subarray(0, 4096).includes(0);
 const TEXT_TYPE = /^(text\/|application\/(json|xml|xhtml\+xml|ld\+json)|[^;]*\+(json|xml))/i;
-const BLOCK = /<\/?(p|div|br|li|ul|ol|h[1-6]|tr|table|section|article|header|footer|blockquote|pre|hr)\b[^>]*>/gi;
+const BLOCK_TAGS = new Set(['p', 'div', 'br', 'li', 'ul', 'ol', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'tr', 'table', 'section', 'article', 'header', 'footer', 'blockquote', 'pre', 'hr']);
+const SKIP_TAGS = new Set(['script', 'style', 'noscript', 'svg', 'template', 'iframe', 'head']);
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'" };
 const decode = (s) => s.replace(/&(#x[0-9a-f]+|#\d+|\w+);/gi, (m, e) => { if (e[0] !== '#') return ENT[e.toLowerCase()] ?? m; const n = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : +e.slice(1); return n > 0 && n <= 0x10ffff ? String.fromCodePoint(n) : m; });
-const oneLine = (s, max) => decode(String(s || '').replace(/<[^>]*>/g, ' ')).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+const oneLine = (s, max) => decode(String(s || '').slice(0, max * 8).replace(/<[^>]*>/g, ' ')).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+
+/** the page without tags: one pass over the text with indexOf, so a page of unclosed "<" can never take quadratic time; blocks become lines, scripts and styles are dropped */
+function stripTags(src) {
+  const low = src.toLowerCase(); let out = '', i = 0;
+  while (i < src.length) {
+    const lt = src.indexOf('<', i);
+    if (lt < 0) { out += src.slice(i); break; }
+    out += src.slice(i, lt);
+    if (src.startsWith('<!--', lt)) { const e = src.indexOf('-->', lt + 4); out += ' '; if (e < 0) break; i = e + 3; continue; }
+    const gt = src.indexOf('>', lt);
+    if (gt < 0) { out += src.slice(lt); break; } // a "<" that never closes is plain text
+    const m = /^(\/?)([a-z][a-z0-9]*)/i.exec(src.slice(lt + 1, Math.min(gt, lt + 40))); const name = m?.[2].toLowerCase();
+    if (m && !m[1] && SKIP_TAGS.has(name)) {
+      const c = low.indexOf(`</${name}`, gt); out += ' ';
+      if (c < 0) break; // never closed: the rest is not read
+      const e = src.indexOf('>', c); if (e < 0) break; i = e + 1; continue;
+    }
+    out += name && BLOCK_TAGS.has(name) ? '\n' : ' '; i = gt + 1;
+  }
+  return out;
+}
 
 /** { title, text } from an HTML page: scripts, styles and tags removed, blocks kept as lines */
 export function htmlToText(html) {
   const src = String(html || '');
-  const title = oneLine(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(src)?.[1], 160);
-  const body = src.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<(script|style|noscript|svg|template|iframe|head)\b[\s\S]*?<\/\1\s*>/gi, ' ').replace(BLOCK, '\n').replace(/<[^>]*>/g, ' ');
-  const text = decode(body).replace(/[^\S\n]+/g, ' ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const t0 = src.toLowerCase().indexOf('<title'), t1 = t0 < 0 ? -1 : src.indexOf('>', t0), t2 = t1 < 0 ? -1 : src.toLowerCase().indexOf('</title', t1);
+  const title = t2 < 0 ? '' : oneLine(src.slice(t1 + 1, Math.min(t2, t1 + 2001)), 160);
+  const text = decode(stripTags(src)).replace(/[^\S\n]+/g, ' ').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   return { title, text };
 }
 
@@ -57,15 +79,15 @@ export function parseResults(html, max = WEB.results) {
  */
 export function createWeb({ fetcher, check = (host) => assertPublicHost(host), allowHttp = false, searchUrl = 'https://html.duckduckgo.com/html/' }) {
   /** one request, redirects followed by hand so each address is checked; the body is read up to `max` bytes */
-  async function get(url, { accept, max, ms, over }) {
+  async function get(url, { accept, max, ms, over, signal: stop }) {
     let target; try { target = new URL(String(url)); } catch { throw new Error('That is not a web address.'); }
-    const signal = AbortSignal.timeout(ms);
+    const signal = stop ? AbortSignal.any([AbortSignal.timeout(ms), stop]) : AbortSignal.timeout(ms); // the time limit and the person's Stop
     for (let hop = 0; ; hop++) {
       if (hop > WEB.hops) throw new Error('Too many redirects.');
       if (target.protocol !== 'https:' && !(allowHttp && target.protocol === 'http:')) throw new Error('Only https:// addresses are used.');
       if (target.username || target.password) throw new Error('Addresses with a name or password are not used.');
       await check(target.hostname);
-      const res = await fetcher(target.href, { redirect: 'manual', signal, headers: { accept, 'user-agent': 'Folio' } });
+      const res = await fetcher(target.href, { redirect: 'manual', credentials: 'omit', signal, headers: { accept, 'user-agent': 'Folio' } });
       const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
       if (next) { await res.body?.cancel?.().catch(() => {}); target = new URL(next, target); continue; }
       if (!res.ok) { await res.body?.cancel?.().catch(() => {}); throw new Error(`The site answered ${res.status}.`); }
@@ -84,16 +106,16 @@ export function createWeb({ fetcher, check = (host) => assertPublicHost(host), a
 
   return {
     /** search(query) -> text for the model */
-    async search(query) {
+    async search(query, o = {}) {
       const q = String(query || '').trim().slice(0, 300); if (!q) throw new Error('Write what to search for.');
-      const r = await get(`${searchUrl}?${new URLSearchParams({ q })}`, { accept: 'text/html', max: WEB.pageBytes, ms: WEB.pageMs });
+      const r = await get(`${searchUrl}?${new URLSearchParams({ q })}`, { accept: 'text/html', max: WEB.pageBytes, ms: WEB.pageMs, signal: o.signal });
       const list = parseResults(r.body.toString('utf8'));
       if (!list.length) return wrap(`Search for “${q}”`, 'No results.');
       return wrap(`Search for “${q}”`, list.map((x, i) => `${i + 1}. ${x.title}\n   ${x.url}${x.snippet ? `\n   ${x.snippet}` : ''}`).join('\n'));
     },
     /** fetchPage(url) -> the text of a web page */
-    async fetchPage(url) {
-      const r = await get(url, { accept: 'text/html,text/plain,application/json;q=0.9', max: WEB.pageBytes, ms: WEB.pageMs });
+    async fetchPage(url, o = {}) {
+      const r = await get(url, { accept: 'text/html,text/plain,application/json;q=0.9', max: WEB.pageBytes, ms: WEB.pageMs, signal: o.signal });
       if (!TEXT_TYPE.test(r.type)) throw new Error(`That address is not a page of text (${r.type.split(';')[0] || 'unknown type'}). To keep a file, use download_file.`);
       const raw = r.body.toString('utf8'); const html = /html/i.test(r.type);
       const { title, text } = html ? htmlToText(raw) : { title: '', text: raw.trim() };
@@ -101,15 +123,16 @@ export function createWeb({ fetcher, check = (host) => assertPublicHost(host), a
       return wrap(`Page ${r.url}${title ? ` “${title}”` : ''}`, text.slice(0, WEB.pageChars) + (clip || r.cut ? '\n[cut: the rest of the page was not read]' : ''));
     },
     /** download(url, abs) writes a new file; `abs` is already resolved inside the folder. Never replaces a file. Returns what was saved. */
-    async download(url, abs, guard) {
+    async download(url, abs, guard, o = {}) {
       const ext = path.extname(abs).toLowerCase(); const ok = DOWNLOAD_TYPES[ext];
       if (!ok) throw new Error(`Only these file types can be downloaded: ${Object.keys(DOWNLOAD_TYPES).join(', ')}.`);
       const big = `The file is larger than ${WEB.downloadBytes / 1048576} MB.`;
-      const r = await get(url, { accept: '*/*', max: WEB.downloadBytes, ms: WEB.downloadMs, over: big });
+      const r = await get(url, { accept: '*/*', max: WEB.downloadBytes, ms: WEB.downloadMs, over: big, signal: o.signal });
       if (!r.body.length) throw new Error('The file is empty.');
       if (!ok(r.body)) throw new Error(`The file is not really ${ext} (a web page or another kind of file), so it was not saved.`);
       guard?.(); // the folder and the chat are still the ones the person approved
       await fs.mkdir(path.dirname(abs), { recursive: true });
+      guard?.(); // and again right before the file is linked into place
       await writeNew(abs, r.body); // linked into place whole: a file that exists is never replaced, an interrupted write leaves nothing
       return { bytes: r.body.length, from: r.url };
     },
@@ -129,10 +152,10 @@ async function readJson(res, max) {
 }
 
 /** one image from OpenAI's image API with the person's own key; returns the PNG bytes */
-export async function makeImage({ prompt, key, fetchImpl = globalThis.fetch, base = 'https://api.openai.com/v1' }) {
+export async function makeImage({ prompt, key, fetchImpl = globalThis.fetch, base = 'https://api.openai.com/v1', signal: stop }) {
   const text = String(prompt || '').trim().slice(0, 4000); if (!text) throw new Error('Describe the image first.');
   if (!key) throw new Error('Image generation needs an OpenAI key. Add it in Settings → AI (choose OpenAI).');
-  const res = await fetchImpl(`${base}/images/generations`, { method: 'POST', signal: AbortSignal.timeout(120000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model: 'gpt-image-1', prompt: text, size: '1024x1024', n: 1 }) });
+  const res = await fetchImpl(`${base}/images/generations`, { method: 'POST', signal: stop ? AbortSignal.any([AbortSignal.timeout(120000), stop]) : AbortSignal.timeout(120000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model: 'gpt-image-1', prompt: text, size: '1024x1024', n: 1 }) });
   const j = await readJson(res, WEB.imageBytes * 2).catch((e) => (e.big ? Promise.reject(e) : {}));
   if (!res.ok) throw new Error(`The image service answered ${res.status}${j?.error?.message ? `: ${String(j.error.message).slice(0, 200).replaceAll(key, '…')}` : ''}.`);
   const b64 = j?.data?.[0]?.b64_json; if (typeof b64 !== 'string') throw new Error('The image service sent no image.');
@@ -142,4 +165,4 @@ export async function makeImage({ prompt, key, fetchImpl = globalThis.fetch, bas
 }
 
 /** writes image bytes as a new file inside the folder; never replaces one */
-export async function saveNew(abs, bytes, guard) { guard?.(); await fs.mkdir(path.dirname(abs), { recursive: true }); await writeNew(abs, bytes); }
+export async function saveNew(abs, bytes, guard) { guard?.(); await fs.mkdir(path.dirname(abs), { recursive: true }); guard?.(); await writeNew(abs, bytes); }

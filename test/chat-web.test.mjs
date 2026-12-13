@@ -21,6 +21,14 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
   assert.deepEqual(r.map((x) => x.url), ['https://example.org/a?x=1', 'https://two.example/']); assert.equal(r[0].title, 'Ex one'); assert.equal(r[0].snippet, 'About "one"');
   ok('a page becomes plain text, search results give the real addresses and no javascript: links');
 }
+// 1b a page made of unclosed tags is read in linear time
+{
+  const t0 = Date.now();
+  for (const bad of ['<'.repeat(1_500_000), '<script '.repeat(200_000), '<title '.repeat(200_000) + 'x', '<p'.repeat(700_000)]) htmlToText(bad);
+  assert.ok(Date.now() - t0 < 3000, `unclosed tags took ${Date.now() - t0} ms`);
+  assert.equal(htmlToText('a<b and c<d>e').text, 'a e');
+  ok('unclosed tags cannot stall the reading of a page');
+}
 
 // 2 fetching, searching and downloading against a server on this computer (the test lets it through; the app never does)
 let hits = [];

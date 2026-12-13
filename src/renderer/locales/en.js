@@ -2226,6 +2226,7 @@ export default {
   'chat.plan-go': 'Do the ticked steps',
   'chat.allow-once': 'Allow once',
   'chat.allow-chat': 'Allow overwrites in this chat',
+  'chat.allow-web': 'Allow searches and pages in this chat',
   'chat.deny': 'Don’t allow',
   'chat.restore': 'Restore',
   'chat.restored': 'Restored {path}',

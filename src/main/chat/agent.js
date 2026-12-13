@@ -107,7 +107,7 @@ export function createAgent(d) {
             if (verdict.decision === 'deny') { d.emit({ ...base, status: 'denied', detail: verdict.reason }); results.push(res(`Not allowed: ${verdict.reason}`, true)); continue; }
             if (verdict.decision === 'ask') {
               d.emit({ ...base, status: 'waiting', detail: verdict.reason });
-              const answer = await Promise.race([d.ask({ id: c.id, name: c.name, args: c.args, reason: verdict.reason, remember: !!verdict.remember }), aborted]);
+              const answer = await Promise.race([d.ask({ id: c.id, name: c.name, args: c.args, reason: verdict.reason, remember: !!verdict.remember, grant: verdict.grant }), aborted]);
               if (answer === 'abort') { results.push(res('Stopped by the person.', true)); continue; }
               if (answer === 'deny') { d.emit({ ...base, status: 'denied', detail: 'You declined' }); results.push(res('The person declined this step. Do not retry it; ask what they want instead.', true)); continue; }
               if (answer === 'chat' && verdict.remember) conv.grants = { ...conv.grants, [verdict.grant || 'overwrites']: true };

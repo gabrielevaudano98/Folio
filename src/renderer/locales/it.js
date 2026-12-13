@@ -2222,6 +2222,7 @@ export default {
   'chat.plan-go': 'Esegui i passi selezionati',
   'chat.allow-once': 'Consenti una volta',
   'chat.allow-chat': 'Consenti le sovrascritture in questa chat',
+  'chat.allow-web': 'Consenti ricerche e pagine in questa chat',
   'chat.deny': 'Non consentire',
   'chat.restore': 'Ripristina',
   'chat.restored': 'Ripristinato {path}',
