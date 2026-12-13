@@ -3,7 +3,6 @@
 // tools' clear refusal, and the real window drawing a Mermaid board, offering the PlantUML download, and exporting PNG.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
