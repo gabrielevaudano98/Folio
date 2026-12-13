@@ -1260,7 +1260,8 @@ async function devShot(w) {
       if (s.dark !== undefined) nativeTheme.themeSource = s.dark ? 'dark' : 'light';
       if (s.picker) { const pc = picker.contents(); try { const v = pc ? await pc.executeJavaScript(s.picker) : null; if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { if (/disposed|destroyed/i.test(e.message)) { if (s.log) console.log('js', 'null'); } else console.error('[folio-error] shot picker js', e.message); } } // (a choice closes the window under the script) drives the capture picker's own page (dev tests only); logs null when no picker is open
       if (s.click || s.keys) { // real mouse clicks and key presses through the debugger protocol (tests)
-        const d = w.webContents.debugger; if (!d.isAttached()) d.attach('1.3');
+        const d = w.webContents.debugger; const mine = !d.isAttached(); if (mine) d.attach('1.3'); // a profile step may own the session: leave it attached
+        try {
         const MOD = { alt: 1, control: process.platform === 'darwin' ? 4 : 2, meta: 4, shift: 8 }; // 'Control' in a step is the shortcut key: Command on macOS
         if (s.click) { const [x, y, n = 1] = s.click; for (const type of ['mouseMoved', 'mousePressed', 'mouseReleased']) await d.sendCommand('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', clickCount: type === 'mouseMoved' ? 0 : n }); }
         for (const k of s.keys || []) { // 'a', 'Enter', 'Control+t', 'Shift+Tab'
@@ -1272,7 +1273,7 @@ async function devShot(w) {
           await d.sendCommand('Input.dispatchKeyEvent', { type: text ? 'keyDown' : 'rawKeyDown', ...base, text });
           await d.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', ...base }); await wait(60);
         }
-        try { d.detach(); } catch { /* already gone */ } // a later profile step attaches it again
+        } finally { if (mine) { try { d.detach(); } catch { /* already gone */ } } } // a later profile step attaches it again
       }
       if (s.js) { try { const v = await w.webContents.executeJavaScript(s.js); if (s.log) console.log('js', JSON.stringify(v)); } catch (e) { console.error('[folio-error] shot js', e.message); } }
       if (s.metrics) { // memory of every process, in MB (private bytes on Windows and macOS, working set on Linux)

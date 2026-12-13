@@ -12,6 +12,9 @@ assert.equal(shortcutFor(key('KeyT', { ctrlKey: true })), 'table'); assert.equal
 assert.equal(shortcutFor(key('KeyT', { metaKey: true }), true), 'table'); assert.equal(shortcutFor(key('KeyT', { metaKey: true })), null);
 assert.equal(shortcutFor(key('Semicolon', { ctrlKey: true })), 'date'); assert.equal(shortcutFor(key('Semicolon', { ctrlKey: true, shiftKey: true })), 'time');
 assert.equal(shortcutFor(key('Equal', { altKey: true })), 'autosum'); assert.equal(shortcutFor(key('Equal')), null); assert.equal(shortcutFor(key('KeyT', { ctrlKey: true, shiftKey: true })), null);
+// Italian layout: ; is Shift+comma, : is Shift+full stop, = is Shift+0 (the typed character decides)
+assert.equal(shortcutFor({ ...key('Comma', { ctrlKey: true, shiftKey: true }), key: ';' }), 'date'); assert.equal(shortcutFor({ ...key('Period', { ctrlKey: true, shiftKey: true }), key: ':' }), 'time');
+assert.equal(shortcutFor({ ...key('Digit0', { altKey: true, shiftKey: true }), key: '=' }), 'autosum'); assert.equal(shortcutFor({ ...key('Equal', { altKey: true }), key: '≠' }), 'autosum');
 assert.match(todayText(new Date(2026, 0, 5)), /^2026-01-05$/); assert.equal(nowText(new Date(2026, 0, 5, 9, 7)), '09:07'); ok('shortcut table: Ctrl+T, Ctrl+; and Ctrl+Shift+;, Alt+=');
 // pure: Excel's current region
 const grid = [['a', 'b', null], ['c', 'd', null], [null, null, null], [null, null, 'z']];
@@ -31,6 +34,9 @@ const steps = [{ wait: 2500 }, open('sheets/Rich.sheet.md'), { wait: 4000 },
   ev(`return [${S}.read('A2')[0][0], ${S}.ws().getActiveRange().getA1Notation(), ${S}.wb().isCellEditing()]`),
   // 2 F2 edits in place; Escape gives the old text back
   A2, { keys: ['F2'], wait: 300 }, { keys: ['x'], wait: 200 }, { keys: ['Escape'], wait: 300 }, ev(`return ${S}.read('A2')[0][0]`),
+  // F4 while editing a formula toggles the reference at the cursor (Univer's own)
+  ev(`${S}.ws().getRange('C8').setFormula('=A2+B2'); return 1`), { click: [560, 400], wait: 300 }, { keys: ['F2'], wait: 400 }, { keys: ['F4'], wait: 400 }, { keys: ['Enter'], wait: 400 },
+  ev(`return ['f4', ${S}.ws().getRange('C8').getFormula()]`),
   // 3 Ctrl+T makes a table of the block around the cell, with header, filter buttons and style; it is saved with the file
   A2, { keys: ['Control+t'], wait: 800 },
   ev(`const t = ${S}.wb().getTableList(); const f = ${S}.saveNow(); return [t.length, t[0] && JSON.stringify(t[0].range), /SHEET_TABLE_PLUGIN/.test(f)]`),
@@ -43,12 +49,14 @@ const steps = [{ wait: 2500 }, open('sheets/Rich.sheet.md'), { wait: 4000 },
   errors,
 ];
 const r = await runApp(w, steps);
- const [typing, typed, escaped, tbl, tbl2, , date, , sum, bold, unbold, errs] = [...r.js.slice(0, 11), r.js.at(-1)]; // each ev step logs its result, the cell-select steps log 1
+ const f4 = r.js.find((x) => x?.[0] === 'f4')?.[1]; r.js.splice(r.js.findIndex((x) => x?.[0] === 'f4') - 1, 2); // and its setup step, which logs 1
+const [typing, typed, escaped, tbl, tbl2, , date, , sum, bold, unbold, errs] = [...r.js.slice(0, 11), r.js.at(-1)]; // each ev step logs its result, the cell-select steps log 1
 assert.deepEqual(typing, [true], JSON.stringify(r.js)); assert.deepEqual(typed, ['hi', 'A3', false], JSON.stringify(typed)); ok('a click on a cell then typing replaces its text, with no double click; Enter commits and moves down');
 assert.equal(escaped, 'hi'); ok('F2 then Escape leaves the text as it was');
 assert.deepEqual(tbl, [1, '{"startRow":0,"endRow":4,"startColumn":0,"endColumn":5}', true], JSON.stringify(tbl)); assert.equal(tbl2, 1); ok('Ctrl+T makes a table of the data block, saved with the file; a second one is refused');
 assert.equal(date, 'number'); ok('Ctrl+; writes a date');
 assert.equal(sum, '=SUM(F2:F5)'); ok('Alt+= sums the numbers above');
 assert.equal(bold, true); assert.equal(unbold, false); ok("Univer's own Ctrl+B bolds the cell and Ctrl+Z undoes it");
+assert.equal(f4, '=A2+$B$2'); ok('F4 while editing a formula makes the reference at the cursor absolute');
 assert.deepEqual(errs, []); ok('no errors in the window');
 console.log(`\n${n} sheets keyboard checks passed`);

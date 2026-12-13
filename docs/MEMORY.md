@@ -254,7 +254,7 @@ Notes on the current focus (hand-written, keep short):
 - #105: terms read (see chat mode doc); what remains is a real Plus or Pro run of the ChatGPT sign-in and pinned hashes for any new local model.
 
 ## Sheets keyboard (1.8.2, #423)
-Univer's `disableAutoFocus` also blocks "type to edit" (Univer reads it as never start an edit from typing); `univer.js` lifts it on the first click or key in the grid. Excel shortcuts Univer lacks live in `src/sheets/ui/shortcuts.js`, bound on the window before Univer starts (it owns Alt+= and stops the event). Ctrl+T makes a table of the selection (or, on one cell, of the data block around it); tables already persist through `workbook.univer` (SHEET_TABLE_PLUGIN). Dev test hook: `{ click, keys }` steps in `devShot` send real input through the debugger protocol. Not done: F4 absolute-reference toggle while editing a formula.
+Univer's `disableAutoFocus` also blocks "type to edit" (Univer reads it as never start an edit from typing); `univer.js` lifts it on the first click or key in the grid. Excel shortcuts Univer lacks live in `src/sheets/ui/shortcuts.js`, bound on the window before Univer starts (it owns Alt+= and stops the event). Ctrl+T makes a table of the selection (or, on one cell, of the data block around it); tables already persist through `workbook.univer` (SHEET_TABLE_PLUGIN). Dev test hook: `{ click, keys }` steps in `devShot` send real input through the debugger protocol.
 
 ## Working with several agents (Claude and Codex)
 Rules are in [AGENTS.md](../AGENTS.md#working-rules-for-agents). In short: read this file and STATUS.md first, one agent per
