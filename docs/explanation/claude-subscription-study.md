@@ -18,7 +18,7 @@ Status: study only ([#432](https://github.com/gabrielevaudano98/folio/issues/432
 Folio is a third-party application. Offering "Sign in with Claude" and sending chat requests with the person's Free/Pro/Max/Ultra credentials is exactly what the page says is not permitted, and storing the token in Folio's keychain would be to "collect, store, or intermediate" it. So:
 
 1. **No OAuth sign-in with a Claude account in Folio.** Not implemented, and not planned.
-2. **The supported way stays the API key** (Settings → AI → Anthropic), billed on the person's Console account. Max/Ultra/Team plans include monthly API credits that work with such a key: this is the closest legitimate "use my plan" route and needs no code. Worth a line in the Settings help text.
+2. **The supported way stays the API key** (Settings → AI → Anthropic), billed on the person's Console account. Max/Ultra/Team plans include monthly API credits that work with a key from a Console organization linked to the plan (an unlinked key is billed as normal API use): this is the closest legitimate "use my plan" route and needs no code. Worth a line in the Settings help text.
 3. **Not the same as OpenAI.** The ChatGPT plan route (`openai-plan`) exists because OpenAI publishes a sign-in flow for open-source apps; Anthropic publishes none for third parties.
 
 ## Option left open: drive the person's own Claude Code
