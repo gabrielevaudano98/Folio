@@ -11,7 +11,8 @@ export async function classify(tool, args, ctx) {
   if (!ctx.allowWrite) return { decision: 'deny', reason: 'Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.' };
   const v = await automatic(tool, args, ctx);
   // manual mode (#435): every change is approved one by one; what already asks keeps its own reason and limits
-  return ctx.mode === 'manual' && v.decision === 'auto' ? { decision: 'ask', reason: 'Change your notes', remember: false } : v;
+  if (ctx.mode !== 'manual') return v;
+  return v.decision === 'auto' ? { decision: 'ask', reason: 'Change your notes', remember: false } : v.decision === 'ask' ? { ...v, remember: false } : v; // a grant for the chat must not outlive manual mode
 }
 
 async function automatic(tool, args, ctx) {

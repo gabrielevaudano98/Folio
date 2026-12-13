@@ -15,6 +15,7 @@ let n = 0; const ok = (m) => { n++; console.log('ok', m); };
   const edit = { name: 'append_to_note', write: true }, read = { name: 'read_note' }, del = { name: 'delete_path', write: true };
   assert.equal((await classify(edit, {}, ctx('auto'))).decision, 'auto'); assert.equal((await classify(edit, {}, ctx(undefined))).decision, 'auto');
   const m = await classify(edit, {}, ctx('manual')); assert.equal(m.decision, 'ask'); assert.equal(m.remember, false, 'manual mode never remembers: every change is asked');
+  const rep = { name: 'replace_section', write: true }; assert.equal((await classify(rep, {}, ctx('auto'))).remember, true); assert.equal((await classify(rep, {}, ctx('manual'))).remember, false, 'a manual approval never becomes a grant for the chat');
   assert.equal((await classify(read, {}, ctx('manual'))).decision, 'auto', 'reading needs no approval');
   assert.equal((await classify(del, {}, ctx('auto'))).decision, 'ask', 'a delete asks in automatic mode too');
   assert.equal((await classify(edit, {}, { ...ctx('manual'), allowWrite: false })).decision, 'deny', 'read-only for AI still wins');
