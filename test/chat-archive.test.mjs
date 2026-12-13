@@ -6,7 +6,7 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createChatStore, pageOf } from '../src/main/chat/store.js';
-import { workspace, runApp, open, errors } from './harness.mjs';
+import { workspace, runApp, errors } from './harness.mjs';
 
 let n = 0; const ok = (m) => { n++; console.log('ok', m); };
 const conv = (i, extra = {}) => ({ id: `conv-${String(i).padStart(4, '0')}`, title: `Chat number ${i}`, created: 1000 + i, updated: 1000 + i, grants: {}, messages: [{ role: 'user', text: `question ${i} about ${i % 2 ? 'apples' : 'pears'}` }, { role: 'assistant', text: `answer ${i}` }], ...extra });

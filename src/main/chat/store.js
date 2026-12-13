@@ -46,9 +46,10 @@ export function createChatStore(getRoot) {
       for (const n of names.filter((x) => x.endsWith('.json'))) {
         const f = path.join(dir(), n); seen.add(f);
         try {
-          const st = await fs.stat(f); const key = `${st.size}:${st.mtimeMs}`, hit = cache.get(f);
-          if (hit && hit.key === key) { out.push(hit.sum); continue; }
-          const c = JSON.parse(await fs.readFile(f, 'utf8')); if (!Array.isArray(c.messages)) continue;
+          const fh = await fs.open(f, 'r'); let st, raw; // one handle: the size and time stamp are those of the bytes read
+          try { st = await fh.stat(); const key0 = `${st.size}:${st.mtimeMs}`, hit0 = cache.get(f); if (hit0 && hit0.key === key0) { out.push(hit0.sum); continue; } raw = await fh.readFile('utf8'); } finally { await fh.close(); }
+          const key = `${st.size}:${st.mtimeMs}`;
+          const c = JSON.parse(raw); if (!Array.isArray(c.messages)) continue;
           const talk = c.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text);
           const last = talk.at(-1)?.text || '';
           const sum = { id: c.id, title: c.title || '', created: c.created || c.updated || 0, updated: c.updated || 0, usage: c.usage || null, pinned: c.pinned === true, archived: c.archived === true,

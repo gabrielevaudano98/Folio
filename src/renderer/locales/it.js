@@ -2771,7 +2771,6 @@ export default {
   'chat.rename': 'Rinomina',
   'chat.name': 'Nome',
   'chat.archive': 'Archivia',
-  'chat.restore': 'Ripristina',
   'chat.delete-title': 'Eliminare questa conversazione?',
   'chat.delete-body': '«{title}» e i suoi file di annullamento saranno rimossi da questa cartella. Non si può annullare.',
   'chat.no-match': 'Nessuna conversazione corrisponde.',

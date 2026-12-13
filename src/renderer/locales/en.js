@@ -2775,7 +2775,6 @@ export default {
   'chat.rename': 'Rename',
   'chat.name': 'Name',
   'chat.archive': 'Archive',
-  'chat.restore': 'Restore',
   'chat.delete-title': 'Delete this conversation?',
   'chat.delete-body': '“{title}” and its undo records will be removed from this folder. This cannot be undone.',
   'chat.no-match': 'No conversation matches.',
