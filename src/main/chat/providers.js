@@ -1,5 +1,6 @@
 // Folio — chat providers. One interface over Anthropic, OpenAI (and compatible endpoints) and Google.
-//   provider.stream({ system, messages, tools, signal, onText }) -> { text, toolCalls: [{id,name,args}], stop, usage }
+//   provider.stream({ system, messages, tools, signal, onText }) -> { text, toolCalls: [{id,name,args}], stop, usage, complete }
+//   (complete: the provider's closing event arrived, a normal finish; false when the stream ended or was cut without it. AI Writer takes an incomplete answer as cut.)
 // Messages are neutral: { role:'user', text } | { role:'assistant', text, toolCalls } | { role:'tool', results:[{id,name,text,isError}] }.
 // Pure Node (global fetch): tested against a fake server in test/chat-providers.test.mjs. The key is only ever put in a header
 // of a request to the provider's own host and never appears in an error message.
@@ -96,17 +97,18 @@ function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192 }) {
       if (last) last.content = typeof last.content === 'string' ? [{ type: 'text', text: last.content, ...cache }] : last.content.map((b, i, a) => (i === a.length - 1 ? { ...b, ...cache } : b));
       const body = { model, max_tokens: maxTokens, stream: true, system: [{ type: 'text', text: system, ...cache }], messages: wireMessages, ...(wireTools ? { tools: wireTools } : {}) };
       const res = await post(fetchImpl, `${host}/v1/messages`, { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, body, signal, key);
-      let text = ''; const blocks = new Map(); let stop = 'end', usage = {};
+      let text = ''; const blocks = new Map(); let stop = 'end', usage = {}, complete = false;
       for await (const ev of sse(res, signal)) {
         if (ev.type === 'message_start') { const u = ev.message?.usage || {}; usage.input = u.input_tokens; if (u.cache_read_input_tokens) usage.cacheRead = u.cache_read_input_tokens; if (u.cache_creation_input_tokens) usage.cacheWrite = u.cache_creation_input_tokens; }
         else if (ev.type === 'content_block_start' && ev.content_block?.type === 'tool_use') blocks.set(ev.index, { id: ev.content_block.id, name: ev.content_block.name, json: '' });
         else if (ev.type === 'content_block_delta') {
           if (ev.delta?.type === 'text_delta') { text += ev.delta.text; onText?.(ev.delta.text); }
           else if (ev.delta?.type === 'input_json_delta') { const b = blocks.get(ev.index); if (b) b.json += ev.delta.partial_json; }
-        } else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) stop = ev.delta.stop_reason === 'tool_use' ? 'tools' : ev.delta.stop_reason === 'max_tokens' ? 'length' : 'end'; if (ev.usage?.output_tokens != null) usage.output = ev.usage.output_tokens; }
+        } else if (ev.type === 'message_stop') complete = true;
+        else if (ev.type === 'message_delta') { if (ev.delta?.stop_reason) { stop = ev.delta.stop_reason === 'tool_use' ? 'tools' : ev.delta.stop_reason === 'max_tokens' ? 'length' : 'end'; } if (ev.usage?.output_tokens != null) usage.output = ev.usage.output_tokens; }
         else if (ev.type === 'error') throw new ProviderError(ev.error?.message || 'The provider stopped the answer.');
       }
-      return { text, toolCalls: [...blocks.values()].map((b) => ({ id: b.id, name: b.name, args: parseArgs(b.json) })), stop, usage };
+      return { text, toolCalls: [...blocks.values()].map((b) => ({ id: b.id, name: b.name, args: parseArgs(b.json) })), stop, usage, complete };
     },
   };
 }
@@ -129,7 +131,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
       const cap = !maxTokens ? {} : host === PROVIDERS.openai.host ? { max_completion_tokens: maxTokens * 4 } : { max_tokens: maxTokens };
       const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
       const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key);
-      let text = ''; const calls = new Map(); let stop = 'end', usage = {};
+      let text = ''; const calls = new Map(); let stop = 'end', usage = {}, complete = false;
       for await (const ev of sse(res, signal)) {
         if (ev.error) throw new ProviderError(ev.error.message || 'The provider stopped the answer.');
         if (ev.usage) { const c = ev.usage.prompt_tokens_details?.cached_tokens || 0; usage = { input: Math.max(0, (ev.usage.prompt_tokens || 0) - c), output: ev.usage.completion_tokens, ...(c ? { cacheRead: c } : {}) }; } // prompt_tokens counts the cached ones too: input is what was not
@@ -140,10 +142,10 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens }) {
           if (tc.id) c.id = tc.id; if (tc.function?.name) c.name += tc.function.name; if (tc.function?.arguments) c.json += tc.function.arguments;
           calls.set(tc.index ?? 0, c);
         }
-        if (ch.finish_reason) stop = ch.finish_reason === 'tool_calls' ? 'tools' : ch.finish_reason === 'length' ? 'length' : 'end';
+        if (ch.finish_reason) { complete = ch.finish_reason !== 'content_filter'; stop = ch.finish_reason === 'tool_calls' ? 'tools' : ch.finish_reason === 'length' ? 'length' : 'end'; }
       }
       const toolCalls = [...calls.values()].map((c, i) => ({ id: c.id || `call_${i}`, name: c.name, args: parseArgs(c.json) }));
-      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage };
+      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage, complete };
     },
   };
 }
@@ -192,7 +194,7 @@ function responses({ key, fetchImpl, baseUrl, model }) {
       }
       if (!completed) throw new ProviderError('The answer was cut off before it finished. Try again.');
       const toolCalls = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c], i) => ({ id: c.id || `call_${i}`, name: c.name, args: parseArgs(c.json) }));
-      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage };
+      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage, complete: true };
     },
   };
 }
@@ -208,7 +210,7 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
     async stream({ system, messages, tools, signal, onText }) {
       const body = { systemInstruction: { parts: [{ text: system }] }, contents: toWire(messages), ...(maxTokens ? { generationConfig: { maxOutputTokens: maxTokens } } : {}), ...(tools?.length ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] } : {}) };
       const res = await post(fetchImpl, `${host}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { 'x-goog-api-key': key }, body, signal, key);
-      let text = ''; const toolCalls = []; let stop = 'end', usage = {};
+      let text = ''; const toolCalls = []; let stop = 'end', usage = {}, complete = false;
       for await (const ev of sse(res, signal)) {
         if (ev.error) throw new ProviderError(ev.error.message || 'The provider stopped the answer.');
         if (ev.usageMetadata) { // thinking tokens are billed as output
@@ -218,9 +220,10 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
           if (p.text) { text += p.text; onText?.(p.text); }
           if (p.functionCall) toolCalls.push({ id: `g${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}_${toolCalls.length}`, name: p.functionCall.name, args: p.functionCall.args || {} });
         }
+        if (c.finishReason === 'STOP' || c.finishReason === 'MAX_TOKENS') complete = true; // a safety or recitation stop cut the text
         if (c.finishReason === 'MAX_TOKENS') stop = 'length';
       }
-      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage };
+      return { text, toolCalls, stop: toolCalls.length ? 'tools' : stop, usage, complete };
     },
   };
 }

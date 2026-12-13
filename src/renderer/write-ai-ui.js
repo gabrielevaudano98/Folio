@@ -12,7 +12,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
  */
 export function createWriterUI(d) {
   const { tr } = d;
-  let seq = 0, cur = null, pop = null;
+  let seq = 0, cur = null, pop = null, epoch = 0; // epoch: raised when the page changes, so a request that is still starting knows to stop
   const label = (id) => tr(`writer.act-${id}`);
   const langName = (code) => { try { return new Intl.DisplayNames([d.locale()], { type: 'language' }).of(code) || code; } catch { return code; } };
 
@@ -73,7 +73,9 @@ export function createWriterUI(d) {
     if (cur || pop) { (cur?.ui.root || pop.root).focus(); return; } // one request at a time
     const a = actionOf(actionId); if (!a) return;
     const adapter = d.adapter(); if (!adapter) return d.toast(tr('writer.pages-only'));
+    const path0 = d.context().path, epoch0 = epoch; // what this request is for: the page, the view's editor and the epoch must still be these after the wait
     const why = await d.refusal(actionId);
+    if (epoch !== epoch0 || d.adapter() !== adapter || d.context().path !== path0) return; // another page or view meanwhile: this request is no longer wanted, and no text of the old page is captured
     if (why) return d.toast(tr(`writer.refuse-${why}`), why === 'setup' ? { action: [tr('writer.setup'), () => d.openSetup()] } : { kind: 'error' });
     if (cur || pop) return;
     const target = adapter.capture(actionId);
@@ -127,6 +129,7 @@ export function createWriterUI(d) {
     const c = cur; if (!c || c.state !== 'ready') return;
     const why = await d.refusal(c.req.action); // "Let AI edit notes" or the lock may have changed while the preview was open
     if (cur !== c) return;
+    if (d.adapter() !== c.adapter || d.context().path !== c.ctx.path) { cur = null; cancelAnimationFrame(paintRaf); c.adapter.unmount(); return d.toast(tr('writer.stale'), { kind: 'error' }); } // the view or the page changed during the wait: the answer is not written into an editor that is not shown
     if (why && why !== 'recording') { close(); return d.toast(tr(`writer.refuse-${why}`), { kind: 'error' }); }
     if (!c.adapter.check()) { close(); return d.toast(tr('writer.stale'), { kind: 'error' }); }
     const ok = c.adapter.apply(c.result.write, { insert: c.insert });
@@ -144,22 +147,36 @@ export function createWriterUI(d) {
     const close = el('button', 'btn btn-quiet writer-discard'); close.type = 'button'; close.append(tr('writer.close'), el('kbd', null, 'Esc'));
     const body = el('div', 'writer-body writer-explain', tr('writer.working')); const live = el('div', 'visually-hidden'); live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
     root.append(head, body, close, live); document.body.append(root);
-    const r = adapter.rect() || { left: 80, right: 400, top: 120, bottom: 140 };
-    root.style.left = `${Math.max(8, Math.min(r.left, innerWidth - root.offsetWidth - 8))}px`;
-    const below = r.bottom + 8; root.style.top = `${below + root.offsetHeight > innerHeight - 8 ? Math.max(8, r.top - root.offsetHeight - 8) : below}px`;
-    pop = { id: ++seq, root, body, live, adapter, text: '' };
+    const rect = adapter.rect() || { left: 80, right: 400, top: 120, bottom: 140 };
+    pop = { id: ++seq, root, body, live, adapter, text: '', rect, raf: 0 };
+    place(pop);
     const p = pop; const stop = () => { d.folio.writer.stop(p.id).catch(() => {}); closePop(); adapter.focus(); };
     close.onclick = stop; root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); stop(); } });
     root.focus({ preventScroll: true });
-    d.folio.writer.start({ id: p.id, path: ctx.path, workspace: ctx.workspace, request: req }).catch((e) => { if (pop === p) { p.body.textContent = e.message; p.live.textContent = e.message; } });
+    d.folio.writer.start({ id: p.id, path: ctx.path, workspace: ctx.workspace, request: req }).catch((e) => { if (pop === p) show(p, e.message, true); });
   }
+  /** puts the popover next to the text and inside the window: below it when the answer fits there, else above it, else on the
+   *  side with more room; its height is capped to that room and the body scrolls. Called again whenever the text grows. */
+  function place(p) {
+    const { root, rect: r } = p; const m = 8;
+    root.style.left = `${Math.max(m, Math.min(r.left, innerWidth - root.offsetWidth - m))}px`;
+    root.style.maxBlockSize = ''; const h = root.offsetHeight - p.body.clientHeight + p.body.scrollHeight; // the height the answer would have with no cap
+    const below = innerHeight - (r.bottom + m) - m, above = r.top - m - m;
+    const useBelow = h <= below || below >= above;
+    const room = Math.max(96, Math.min(innerHeight - 2 * m, useBelow ? below : above));
+    root.style.maxBlockSize = `${room}px`;
+    const height = Math.min(h, room);
+    root.style.top = `${Math.max(m, Math.min(useBelow ? r.bottom + m : r.top - m - height, innerHeight - m - height))}px`;
+  }
+  const show = (p, text, announce) => { p.body.textContent = text; if (announce) p.live.textContent = text; if (!p.raf) p.raf = requestAnimationFrame(() => { p.raf = 0; if (pop === p) place(p); }); };
   function onPop(ev) {
-    if (ev.type === 'text') { pop.text += ev.text; pop.body.textContent = pop.text; }
-    else if (ev.type === 'done') { pop.body.textContent = ev.text.trim() || tr('writer.empty'); pop.live.textContent = pop.body.textContent; }
-    else if (ev.type === 'error') { pop.body.textContent = ev.message; pop.live.textContent = ev.message; }
+    if (ev.type === 'text') { pop.text += ev.text; show(pop, pop.text, false); }
+    else if (ev.type === 'done') show(pop, ev.text.trim() || tr('writer.empty'), true);
+    else if (ev.type === 'error') show(pop, ev.message, true);
     else if (ev.type === 'stopped') closePop();
   }
-  function closePop() { if (pop) { pop.root.remove(); pop = null; } }
+  addEventListener('resize', () => { if (pop) { pop.rect = pop.adapter.rect() || pop.rect; place(pop); } }); // the window changed size: the popover is placed again inside it
+  function closePop() { if (pop) { cancelAnimationFrame(pop.raf); pop.root.remove(); pop = null; } }
 
   /* ---------- the menu ---------- */
   async function menu(at, only = null) {
@@ -190,8 +207,8 @@ export function createWriterUI(d) {
     /** from the bubble, the palette or Mod+J: pick an action; with an id, run it at once (the / menu) */
     open(actionId = null, { at = null } = {}) { if (!actionId) return menu(at); if (actionId === 'custom') return instruct(); return start(actionId); },
     busy: () => !!cur,
-    cancel() { discarded(); closePop(); },
+    cancel() { epoch++; discarded(); closePop(); },
     /** the page changed under the preview (another tab, a reload): the preview goes, nothing is written */
-    drop() { if (cur) { if (cur.state === 'working') d.folio.writer.stop(cur.id).catch(() => {}); const c = cur; cur = null; c.adapter.unmount(); } if (pop) d.folio.writer.stop(pop.id).catch(() => {}); closePop(); },
+    drop() { epoch++; if (cur) { if (cur.state === 'working') d.folio.writer.stop(cur.id).catch(() => {}); const c = cur; cur = null; c.adapter.unmount(); } if (pop) d.folio.writer.stop(pop.id).catch(() => {}); closePop(); },
   };
 }

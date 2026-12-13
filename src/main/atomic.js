@@ -38,13 +38,17 @@ function serial(key, fn) {
  *  `expect` (a string): replace the file only if it still holds exactly that text. The file is read again, through a
  *  fresh handle, as the last step before the rename (the new text is already written and synced), so the window left is
  *  that read and the rename; writes from Folio itself are serialised per file. A mismatch removes the temporary file and
- *  throws an error with code CHANGED_ON_DISK. */
+ *  throws an error with code CHANGED_ON_DISK.
+ *  `guard` (a synchronous function): called inside the same serialised step, right before the rename and after the expected-text
+ *  check. If it throws, the temporary file is removed, the old file stays and the error is passed on. For a policy that may
+ *  change while the write waits its turn or is on its way to disk (an AI edit: "Let AI edit notes" turned off, a page locked,
+ *  another folder opened). */
 export async function writeAtomic(file, data, opts = {}) {
   // queued by the path as given, before anything is awaited, so writes to one path run in the order they were called
   // (resolving the link first let a later call that resolved sooner go first); then by the real target, for aliases
   return serial(path.resolve(file), () => writeResolved(file, data, opts));
 }
-async function writeResolved(file, data, { mode, expect }) {
+async function writeResolved(file, data, { mode, expect, guard }) {
   const target = await realTarget(file);
   return serial('real:' + target, async () => {
     const m = modeFor((await current(target))?.stat ?? null, mode);
@@ -62,7 +66,7 @@ async function writeResolved(file, data, { mode, expect }) {
         throw Object.assign(new Error('CHANGED_ON_DISK: the file changed since it was read'), { code: 'CHANGED_ON_DISK' });
       }
     }
-    await renameInto(tmp, target);
+    await renameInto(tmp, target, guard);
   });
 }
 /** the file a path really names: a link (even one whose target does not exist yet) writes through to its target */
@@ -72,10 +76,11 @@ async function realTarget(file) {
     return l?.isSymbolicLink() ? path.resolve(path.dirname(file), await fs.readlink(file)) : file;
   });
 }
-/** rename with retries while another program holds the file; on failure the temporary file is removed */
-async function renameInto(tmp, target) {
+/** rename with retries while another program holds the file; on failure the temporary file is removed. `guard` (synchronous) is asked
+ *  before every attempt, the first and each retry after a wait, with nothing awaited between it and the rename. */
+async function renameInto(tmp, target, guard) {
   for (let i = 0; ; i++) {
-    try { await fs.rename(tmp, target); return; }
+    try { guard?.(); await fs.rename(tmp, target); return; }
     catch (e) {
       if (BUSY.has(e.code) && i < 6) { await sleep(25 * 2 ** i); continue; } // about 1.6 s in all
       await fs.rm(tmp, { force: true });

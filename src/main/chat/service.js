@@ -85,25 +85,26 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     allowWrite: () => !!settings.allowWrite, exists, isDir, usageKey: modelKey,
   });
 
-  async function providerNow(key, p = settings.chat.provider, { maxTokens } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
+  async function providerNow(key, p = settings.chat.provider, { maxTokens, model: pinned, openaiBase: pinnedBase } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key; model and address are the ones that were checked (AI Writer pins them)
+    const base = pinnedBase !== undefined ? pinnedBase : settings.chat.openaiBase;
     if (PROVIDERS[p].local) { // a model on this computer: the server is started on first use
-      const model = settings.chat.models.local;
+      const model = pinned || settings.chat.models.local;
       if (!local || !model) throw new Error('Choose a model on this computer in Settings → AI.');
       const { baseUrl, key: k } = await local.ensure(model);
       return createProvider({ provider: p, key: k, model, baseUrl, fetchImpl, maxTokens });
     }
     if (PROVIDERS[p].plan) { // the access token lasts an hour: read it again for every request, so a long turn (or one waiting for approval) never uses an expired one
-      const model = settings.chat.models[p];
+      const model = pinned || settings.chat.models[p];
       if (!model) throw new Error('Choose a model in Settings → AI.');
       return { stream: async (a) => createProvider({ provider: p, key: await plan.token(), model, fetchImpl }).stream(a) };
     }
-    return createProvider({ provider: p, key, model: settings.chat.models[p], baseUrl: p === 'openai' && settings.chat.openaiBase ? settings.chat.openaiBase : undefined, fetchImpl, maxTokens });
+    return createProvider({ provider: p, key, model: pinned || settings.chat.models[p], baseUrl: p === 'openai' && base ? base : undefined, fetchImpl, maxTokens });
   }
-  async function needKey(p = settings.chat.provider) {
+  async function needKey(p = settings.chat.provider, base = settings.chat.openaiBase) { // base: the custom address the request was checked with
     if (PROVIDERS[p].local) return '';
     if (PROVIDERS[p].plan) return plan.token(); // renewed when about to expire
     const key = await keys.get(p);
-    if (!key && !(p === 'openai' && settings.chat.openaiBase)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
+    if (!key && !(p === 'openai' && base)) throw new Error(`Add your ${PROVIDERS[p].label} API key in Settings → AI.`);
     return key || '';
   }
 
@@ -283,10 +284,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:approve', async (id, answer) => { const r = approvals.get(id); if (!r) return false; approvals.delete(id); const plan = plans.delete(id); r(plan && Array.isArray(answer) ? answer.filter(Number.isInteger) : !plan && ['once', 'chat', 'deny'].includes(answer) ? answer : 'deny'); return true; });
 
   /** the meeting assistant (src/main/meeting/assistant.js) uses the provider chosen here; it never starts a model on this computer */
-  async function meetingAi() {
-    const p = settings.chat.provider;
+  const pinNow = () => ({ provider: settings.chat.provider, model: settings.chat.models[settings.chat.provider], openaiBase: settings.chat.openaiBase });
+  async function meetingAi(pin = pinNow()) {
+    const p = pin.provider;
     const hasKey = PROVIDERS[p] && !PROVIDERS[p].local ? !!(await keys.get(p).catch(() => null)) : false;
-    return meetingProviderInfo({ provider: p, model: settings.chat.models[p], openaiBase: settings.chat.openaiBase, hasKey });
+    return meetingProviderInfo({ provider: p, model: pin.model, openaiBase: pin.openaiBase, hasKey });
   }
   async function meetingProvider({ maxTokens } = {}) {
     const p = settings.chat.provider;
@@ -296,8 +298,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   /** AI Writer (writer.js): one completion with no tools, on the provider and model chosen for chat mode (a key, the ChatGPT plan, a local model or a custom address) */
   const writer = createWriter({
-    h, send: (ev) => { try { getWin()?.webContents.send('ai:assist-event', ev); } catch { /* window gone */ } }, settings, notes, recording, ready: async () => chatReady(await state()),
-    ai: { info: meetingAi, provider: async ({ maxTokens }) => { const p = settings.chat.provider; return providerNow(await needKey(p), p, { maxTokens }); } },
+    h, send: (ev) => { try { getWin()?.webContents.send('ai:assist-event', ev); } catch { /* window gone */ } }, settings, notes, recording,
+    // one provider, model and address is read when a request starts and used for the info, the readiness check and the provider itself, so a change made meanwhile cannot send a request somewhere the recording guard did not look at
+    ready: async (pin) => { const st = await state(); return chatReady({ ...st, config: { ...st.config, provider: pin.provider, openaiBase: pin.openaiBase, models: { ...st.config.models, [pin.provider]: pin.model } } }); },
+    ai: { pin: pinNow, info: meetingAi, provider: async ({ maxTokens }, pin) => providerNow(await needKey(pin.provider, pin.openaiBase), pin.provider, { maxTokens, model: pin.model, openaiBase: pin.openaiBase }) },
   });
 
   return { reset() { run?.ctrl.abort(); writer.abort(); cur = null; }, state, meetingAi, meetingProvider };

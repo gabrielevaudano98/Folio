@@ -2667,7 +2667,8 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 /* AI Writer: the panel under the text (page editor and code view), the Explain popover */
 .writer-target { background: var(--color-accent-soft); border-radius: var(--radius-xs); }
 .writer-panel, .writer-pop { display: grid; gap: var(--space-xs); padding: var(--space-sm); margin-block: var(--space-xs); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); font-size: var(--text-sm); line-height: 1.45; text-align: start; user-select: text; box-shadow: var(--shadow-control); }
-.writer-pop { position: fixed; z-index: var(--z-dropdown); inline-size: min(28rem, calc(100vw - 16px)); margin: 0; box-shadow: var(--shadow-pop); }
+.writer-pop { position: fixed; z-index: var(--z-dropdown); inline-size: min(28rem, calc(100vw - 16px)); max-block-size: calc(100vh - 16px); grid-template-rows: auto minmax(0, 1fr) auto; margin: 0; box-shadow: var(--shadow-pop); } /* the height is also set from the space left around the text (write-ai-ui.js); the body scrolls */
+.writer-pop .writer-body { max-block-size: none; }
 .writer-panel:focus-visible, .writer-pop:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .writer-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-sm); }
 .writer-name { font-weight: var(--weight-bold); }

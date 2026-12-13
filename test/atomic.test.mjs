@@ -1,6 +1,6 @@
 // Folio — atomic writes: the old or the new text, never a half; links keep their target; no temporary files left.
 import assert from 'node:assert/strict';
-import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path';
+import fs from 'node:fs'; import fsp from 'node:fs/promises'; import os from 'node:os'; import path from 'node:path';
 import { writeAtomic, writeAtomicSync, writeNew, replaceableTarget, replaceWith } from '../src/main/atomic.js';
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-atomic-'));
@@ -108,6 +108,27 @@ await t('replaceWith: a cancel before the rename leaves the old file and no temp
   const part = path.join(dir, '.keep.webm.folio-part'); fs.writeFileSync(part, 'new');
   await assert.rejects(replaceWith(f, part, { canceled: () => true }), (e) => e.code === 'CANCELED');
   assert.equal(fs.readFileSync(f, 'utf8'), 'old'); assert(!present(part));
+});
+await t('guard: runs inside the serialised step, right before the rename, and a refusal leaves the old file and no temporary file', async () => {
+  const f = path.join(dir, 'g.md'); fs.writeFileSync(f, 'old');
+  let on = true; const guard = () => { if (!on) throw new Error('refused late'); };
+  await writeAtomic(f, 'one', { guard }); assert.equal(fs.readFileSync(f, 'utf8'), 'one');
+  const p = writeAtomic(f, 'two', { guard }); on = false; // the policy changes after the call, before the write reaches its turn
+  await assert.rejects(p, /refused late/); assert.equal(fs.readFileSync(f, 'utf8'), 'one'); assert.deepEqual(leftovers(), []);
+  on = true; await writeAtomic(f, 'three', { guard, expect: 'one' }); assert.equal(fs.readFileSync(f, 'utf8'), 'three');
+  // after the expected-text check: a changed file wins over the guard's answer, and the guard is not asked for a write that was already refused
+  let asked = 0; await assert.rejects(writeAtomic(f, 'x', { expect: 'nope', guard: () => { asked++; } }), (e) => e.code === 'CHANGED_ON_DISK'); assert.equal(asked, 0);
+  // a write queued behind another one is judged when it reaches its turn, not when it was called
+  let ok = true; const slow = writeAtomic(f, 'first'); const late = writeAtomic(f, 'second', { guard: () => { if (!ok) throw new Error('switched'); } }); ok = false;
+  await assert.rejects(late, /switched/); await slow; assert.equal(fs.readFileSync(f, 'utf8'), 'first'); assert.deepEqual(leftovers(), []);
+});
+await t('guard: asked again before each rename retry while another program holds the file', async () => {
+  const f = path.join(dir, 'busy.md'); fs.writeFileSync(f, 'old');
+  const real = fsp.rename; let busy = 0; fsp.rename = async (...a) => { if (busy++ < 1) throw Object.assign(new Error('busy'), { code: 'EBUSY' }); return real(...a); };
+  let asked = 0; try {
+    await assert.rejects(writeAtomic(f, 'new', { guard: () => { if (++asked === 2) throw new Error('turned off meanwhile'); } }), /turned off meanwhile/);
+  } finally { fsp.rename = real; }
+  assert.equal(asked, 2); assert.equal(fs.readFileSync(f, 'utf8'), 'old'); assert.deepEqual(leftovers(), []);
 });
 await t('sync version, with a file mode', () => {
   const f = path.join(dir, 'settings.json'); writeAtomicSync(f, '{"a":1}', { mode: 0o600 }); writeAtomicSync(f, '{"a":2}', { mode: 0o600 });

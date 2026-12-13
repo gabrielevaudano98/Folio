@@ -242,7 +242,7 @@ async function boot() {
     refusal: async (action) => { const st = await folio.chat.state().catch(() => null); return writerRefusal({ action, allowWrite: !!st?.allowWrite, locked: isLocked(S.active), ready: chatReady(st) }); },
     toast, openSetup: () => openSettings('chat'), menu: (items, at) => showMenu(null, items, at || { x: Math.round(innerWidth / 2 - 100), y: 140 }),
     ask: (o) => prompt({ ...o, validate: false }),
-    applied: async () => { const t = activeTab(); if (!t) return; t.aiNext = true; flushSurface({ keepEditing: true }); await saveTab(t); },
+    applied: async () => { const t = activeTab(); if (!t) return; flushSurface({ keepEditing: true }); await saveTab(t, { ai: true }); }, // the save queued here, and only that one, is an AI edit: the mark travels with the save, not with the tab
   });
   $('#pane-rich').addEventListener('paste', async (e) => {
     const file = [...(e.clipboardData?.files || [])].find((f) => f.type.startsWith('image/'));
@@ -871,13 +871,15 @@ function renderTabsDirty() {
 }
 /** save a tab; resolves true when its text is on disk (or was already), false when the write failed (the tab keeps its text) */
 /** writes of one tab run one after another, each with the tab's text at that moment, so an older write can never land after a newer one */
-function saveTab(t) { return (t.saving = (t.saving || Promise.resolve()).then(() => saveTabNow(t))); }
-async function saveTabNow(t) {
-  if (t.text === t.saved) { t.aiNext = null; return true; }
+/** opts.ai: this save is an accepted AI Writer change (written only if the file still holds what the tab last saved, kept as an AI edit). It applies to this one save: a later save of the same tab, a retry after typing, or another accepted change has its own. */
+function saveTab(t, opts) { const text = t.text; return (t.saving = (t.saving || Promise.resolve()).then(() => saveTabNow(t, { ...opts, text }))); } // a save writes the text the tab had when it was queued: an ordinary save waiting ahead of an accepted AI change cannot write that change as plain text
+async function saveTabNow(t, { ai = false, text: queued } = {}) {
+  const text = queued ?? t.text;
+  if (text === t.saved) return true;
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
-  const text = t.text, before = t.saved, ai = t.aiNext; // an accepted AI Writer change is saved as an AI edit (version history), by whichever save runs first; a failed save keeps this, so a retry stays conditional on the file still holding `before`
-  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) { t.aiNext = null; noteAiWrite(t, before, text); } if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
-  catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
+  const before = t.saved;
+  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) noteAiWrite(t, before, text); if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
+  catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t, ai && t.text === text ? { ai: true } : undefined)] }); setSaveState('failed'); return false; } // Retry of a failed AI save stays an AI save while the text is still the accepted one; once the person has typed, it is an ordinary save
 }
 /** an AI Writer change was saved as an AI edit: light it in the margin and offer the banner, like an assistant's edit (onAiEdit) */
 function noteAiWrite(t, before, after) {

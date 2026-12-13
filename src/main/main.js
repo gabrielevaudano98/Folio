@@ -19,7 +19,7 @@ import { createGitLog } from './git-log.js';
 import { createAssets, isAssetPath } from './assets.js';
 import { createMatting } from './matting.js';
 import { duplicate } from './duplicate.js';
-import { assertUnlocked, isLockedPage, lockedTarget } from './locks.js';
+import { assertUnlocked, isLockedPage } from './locks.js';
 import { createReminders } from './reminders.js';
 import { buildServer, runTool, TOOLS, profileFilter } from './mcp-tools.js';
 import { startQa, pollQa, stopQa } from './qa.js';
@@ -39,6 +39,7 @@ import { createAssistant } from './meeting/assistant.js';
 import { createSheetsEngine } from './sheets-engine.js';
 import { createUpdater } from './updater.js';
 import { createChat } from './chat/service.js';
+import { aiWriteGuard } from './chat/writer.js';
 import { createLocal } from './chat/local/service.js';
 import { createRequests } from './ai-requests.js';
 import electronUpdater from 'electron-updater';
@@ -407,11 +408,15 @@ h('fs:info', async (rel) => { const st = await fs.stat(notes.resolve(rel)).catch
 async function writeNoteFile(rel, content, opts = {}) {
   if (shotFailWrites) throw new Error('disk full (test)'); // only set by the dev test runner (FOLIO_SHOT, unpackaged)
   const abs = notes.resolve(rel, { mustBeNote: true });
+  opts.guard?.(); // before anything is written, history included
   ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
-  try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch {}
+  opts.guard?.(); // the history below belongs to this folder: asked again before each step, so a folder opened meanwhile never receives this note's text
+  try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) { opts.guard?.(); await keep(rel, was, { reason: 'open', force: true }); } } } catch {}
+  opts.guard?.(); // a refusal inside the try above is not lost: it is raised here
   if (opts.ai && typeof opts.expect === 'string') await keep(rel, opts.expect, { reason: 'before-ai', force: true }); // an AI edit is kept with the text it replaced, as for an assistant's edit
-  try { opts.recheck?.(); /* an AI edit: editing may have been turned off, or the page locked, while the history was written */ await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
+  // opts.guard (an AI edit, see aiWriteGuard): the policy is checked again inside writeAtomic's serialised step, right before the rename, so "Let AI edit notes" turned off, a lock or another folder opened while the write waited cannot be missed
+  try { await writeAtomic(abs, content, { ...(typeof opts?.expect === 'string' ? { expect: opts.expect } : {}), ...(opts.guard ? { guard: opts.guard } : {}) }); }
   catch (e) { if (ownWrites.get(abs) === content) ownWrites.delete(abs); throw e; }
   const reason = opts.ai ? 'ai' : opts?.reason === 'review' ? 'review' : 'edit';
   keep(rel, content, { reason, force: reason !== 'edit', ...(opts.ai ? { by: opts.ai } : {}) });
@@ -424,13 +429,10 @@ h('fs:write', (rel, content, opts = {}) => writeNoteFile(rel, content, opts));
 h('ai:assist-accept', async (rel, before, after) => {
   if (typeof rel !== 'string' || typeof before !== 'string' || typeof after !== 'string' || after.length > 50e6) throw new Error('Bad request.');
   const abs = notes.resolve(rel, { mustBeNote: true, notRoot: true }); const r = notes.relOf(abs);
-  const check = () => {
-    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let AI Writer change text.');
-    const hit = lockedTarget(settings.lockedPages, settings.workspace, r); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it to let AI Writer change it.`);
-  };
-  check();
+  const guard = aiWriteGuard(settings, r); // remembers this folder; run again right before the bytes go to disk
+  guard();
   logActivity({ client: 'AI Writer', tool: 'write_note', path: r });
-  return writeNoteFile(r, after, { expect: before, ai: 'AI Writer', recheck: check });
+  return writeNoteFile(r, after, { expect: before, ai: 'AI Writer', guard });
 });
 const creating = new Set(); // names being created right now: two creations of one name from the app cannot both succeed
 h('fs:create', async (rel, content = '') => {
