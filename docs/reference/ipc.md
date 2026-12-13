@@ -112,6 +112,11 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `matting.cancel` | request | `matting:cancel` | `src/main/matting.js` |
 | `matting.run` | request | `matting:run` | `src/main/matting.js` |
 | `matting.remove` | request | `matting:remove` | `src/main/matting.js` |
+| `plantuml.state` | request | `plantuml:state` | **missing** |
+| `plantuml.install` | request | `plantuml:install` | **missing** |
+| `plantuml.cancel` | request | `plantuml:cancel` | **missing** |
+| `plantuml.render` | request | `plantuml:render` | **missing** |
+| `plantuml.remove` | request | `plantuml:remove` | **missing** |
 | `chat.state` | request | `chatlocal:state` | **missing** |
 | `chat.install` | request | `chatlocal:install` | **missing** |
 | `chat.cancel` | request | `chatlocal:cancel` | **missing** |
