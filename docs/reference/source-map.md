@@ -163,7 +163,6 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `page-table.js` | core + surface | GFM tables: grips, insert/move/sort, paste from spreadsheets, "Open as sheet". |
 | `page-ui.js` | surface | Callout menus and fold, collapsible headings, live TOC, breadcrumb, page break. |
 | `page-ribbon.js` | surface | The page ribbon: compact one-row layout and full Word-style tabs. |
-| `ribbon-tabs.js` | surface | Tabs for the Slides and Board toolbars (Home, Insert, Design…): one tab of controls at a time, keyboard tablist, fold button. |
 | `inserts.js` | data + logic | Everything you can insert, in one registry read by the `/` menu, `@` menu and palette. |
 | `page-mentions.js` | core | What the `[[`, `@`, `#` and `:` pickers offer (pages, people, dates, tags, emoji). |
 | `page-props.js` | core | YAML front matter as typed properties; edits rewrite only that property's lines. |
@@ -190,6 +189,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 
 | File | Kind | Responsibility |
 |---|---|---|
+| `ribbon-tabs.js` | surface | Tabs for the Slides and Board toolbars (Home, Insert, Design…): one tab of controls at a time, keyboard tablist, fold button. |
 | `slides-core.js` | core | slides-md engine (Marp superset): split, directives, layouts, render a slide to HTML. |
 | `slides-objects.js` | core | Placed objects (`::: box #id x= y= …`): parse, serialise, geometry. |
 | `slides-motion.js` | core | Transitions and animations as slides-md lines. |

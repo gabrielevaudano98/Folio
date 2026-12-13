@@ -16,16 +16,20 @@ export function ribbonTabs(bar, { key, tabs, assign, label, onSelect }) {
   strip.className = 'rb-tabs rb-tabs-bar';
   strip.innerHTML = `<div class="rb-tablist" role="tablist" aria-label="${label}">${tabs.map((id) => `<button type="button" role="tab" class="rb-tab" data-tab="${id}" aria-selected="false" tabindex="-1">${tr('ribbon.' + id)}</button>`).join('')}</div><span class="rb-spacer"></span><button type="button" class="rb rb-fold" aria-expanded="true" aria-label="${tr('ribbon.collapse')}" data-tip="${tr('ribbon.collapse')}">⌃</button>`;
   bar.before(strip);
-  const btns = [...strip.querySelectorAll('.rb-tab')]; const fold = strip.querySelector('.rb-fold');
+  const uid = `rb-${key}-${Math.random().toString(36).slice(2, 7)}`;
+  bar.id = bar.id || `${uid}-panel`; bar.setAttribute('role', 'tabpanel');
+  const btns = [...strip.querySelectorAll('.rb-tab')]; for (const b of btns) { b.id = `${uid}-${b.dataset.tab}`; b.setAttribute('aria-controls', bar.id); }
+  const fold = strip.querySelector('.rb-fold');
   const saved = store(`folio.ribbon.${key}`); let cur = tabs.includes(saved) ? saved : tabs[0];
   const select = (id, focus) => {
     cur = id; bar.dataset.tab = id; store(`folio.ribbon.${key}`, id);
-    for (const b of btns) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); }
+    for (const b of btns) { const on = b.dataset.tab === id; b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1; if (on && focus) b.focus(); if (on) bar.setAttribute('aria-labelledby', b.id); }
     onSelect?.(id);
   };
   const collapse = (on) => { bar.hidden = on; fold.setAttribute('aria-expanded', String(!on)); store(`folio.ribbon.${key}.folded`, on ? '1' : '0'); };
-  strip.querySelector('.rb-tablist').addEventListener('click', (e) => { const b = e.target.closest('.rb-tab'); if (!b) return; select(b.dataset.tab); if (bar.hidden) collapse(false); });
-  strip.querySelector('.rb-tablist').addEventListener('dblclick', (e) => { if (e.target.closest('.rb-tab')) collapse(!bar.hidden); });
+  let wasFolded = false; // the fold state before this click gesture, so a double-click toggles that and not what the first click did
+  strip.querySelector('.rb-tablist').addEventListener('click', (e) => { const b = e.target.closest('.rb-tab'); if (!b) return; if (e.detail <= 1) wasFolded = bar.hidden; select(b.dataset.tab); if (bar.hidden) collapse(false); });
+  strip.querySelector('.rb-tablist').addEventListener('dblclick', (e) => { if (e.target.closest('.rb-tab')) collapse(!wasFolded); });
   strip.querySelector('.rb-tablist').addEventListener('keydown', (e) => {
     const i = tabs.indexOf(cur); const to = { ArrowRight: (i + 1) % tabs.length, ArrowLeft: (i + tabs.length - 1) % tabs.length, Home: 0, End: tabs.length - 1 }[e.key];
     if (to === undefined) return; e.preventDefault(); select(tabs[to], true);

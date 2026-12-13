@@ -694,6 +694,8 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .rb-tab[hidden] { display: none; }
 .rb-tabs .rb-mode { margin-bottom: 2px; }
 /* tabbed toolbar of Slides and Board (#422): one tab's controls at a time; undo, export and present stay on every tab */
+.rb-tabs-bar .rb-tablist { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.rb-tabs-bar .rb-fold { flex-shrink: 0; }
 .rb-tabs-bar { background: var(--color-chrome); border-bottom: 0; flex-shrink: 0; }
 .rb-tabbed .sf-sep { display: none; }
 .rb-tabbed[data-tab="home"] [data-rt]:not([data-rt~="home"]) { display: none; }
