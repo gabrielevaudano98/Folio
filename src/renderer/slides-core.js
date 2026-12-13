@@ -91,7 +91,9 @@ export function parseFrontmatter(text) {
   const data = {};
   for (const line of m[1].split(/\r?\n/)) {
     const kv = line.match(/^([\w-]+):\s*(.*)$/);
-    if (kv) data[kv[1]] = kv[2].replace(/^["']|["']$/g, '');
+    if (!kv) continue;
+    const dq = /^"((?:[^"\\]|\\.)*)"\s*$/.exec(kv[2]); // a double-quoted scalar: \" and \\ are escapes
+    data[kv[1]] = dq ? dq[1].replace(/\\(["\\])/g, '$1') : kv[2].replace(/^["']|["']$/g, '');
   }
   return { raw: m[0], data, body: text.slice(m[0].length) };
 }
@@ -550,10 +552,11 @@ export function setNotes(chunk, text) {
 }
 export function setGlobal(fmRaw, key, value) {
   if (typeof value === 'string' && /^#/.test(value)) value = `"${value}"`;
+  else if (key === 'title' && typeof value === 'string' && /(: | #)|^[\s"'&*!|>%@`\[\]{}-]|\s$/.test(value)) value = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`; // valid YAML for a title with a colon or a quote
   const re = new RegExp(`^${key}:.*$`, 'm');
   if (value == null || value === '') return fmRaw && re.test(fmRaw) ? fmRaw.replace(new RegExp(`^${key}:.*\\r?\\n`, 'm'), '') : fmRaw;
   if (!fmRaw) return `---\nmarp: true\n${key}: ${value}\n---\n\n`;
-  return re.test(fmRaw) ? fmRaw.replace(re, `${key}: ${value}`) : fmRaw.replace(/\n---\r?\n?$/, `\n${key}: ${value}\n---\n`);
+  return re.test(fmRaw) ? fmRaw.replace(re, () => `${key}: ${value}`) : fmRaw.replace(/\n---\r?\n?$/, () => `\n${key}: ${value}\n---\n`);
 }
 
 export const TEMPLATES = {
