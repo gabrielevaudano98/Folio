@@ -66,6 +66,19 @@ const LINK_OK = /^(https?:\/\/|mailto:)[^\s"'<>]+$/i;
 /** inline Markdown of a label as runs `{t, b, i, u, code, href}`; null when the label has none (it is then drawn as plain text, as it always was) */
 /** is the character before position j escaped, i.e. an odd run of backslashes ends there (walked back from j) */
 const oddBackslashes = (s, j) => { let n = 0; for (let k = j - 1; k >= 0 && s[k] === '\\'; k--) n++; return n % 2 === 1; };
+/** `[text](address)` at the start of `s`; the address may hold balanced parentheses (`/a_(b)`), no spaces, up to 500 characters */
+function linkAt(s) {
+  const m = /^\[([^\][]+)\]\(/.exec(s); if (!m) return null;
+  let depth = 1, j = m[0].length;
+  for (; j < s.length && j - m[0].length <= 500; j++) {
+    const ch = s[j];
+    if (/\s/.test(ch)) return null;
+    if (ch === '(') depth++;
+    else if (ch === ')' && --depth === 0) break;
+  }
+  const href = s.slice(m[0].length, j);
+  return depth === 0 && href.length >= 1 && href.length <= 500 ? { text: m[1], href, len: j + 1 } : null;
+}
 export function inlineRuns(text) {
   const s = String(text ?? '');
   if (!/[*_`+[]/.test(s)) return null;
@@ -78,7 +91,7 @@ export function inlineRuns(text) {
       const c = src[i];
       if (c === '\\' && /[\\`*_+[\]()]/.test(src[i + 1] || '')) { buf += src[i + 1]; i += 2; continue; }
       if (c === '`') { const j = src.indexOf('`', i + 1); if (j > i + 1) { flush(); out.push({ t: src.slice(i + 1, j), ...st, code: true }); i = j + 1; continue; } }
-      if (c === '[') { const m = /^\[([^\][]+)\]\(([^)\s]{1,500})\)/.exec(src.slice(i, i + 800)); if (m && LINK_OK.test(m[2])) { flush(); scan(m[1], { ...st, href: m[2], u: true }); i += m[0].length; continue; } }
+      if (c === '[') { const m = linkAt(src.slice(i, i + 800)); if (m && LINK_OK.test(m.href)) { flush(); scan(m.text, { ...st, href: m.href, u: true }); i += m.len; continue; } }
       let hit = false;
       for (const [d, key] of [['**', 'b'], ['++', 'u'], ['*', 'i'], ['_', 'i']]) {
         if (!src.startsWith(d, i)) continue;

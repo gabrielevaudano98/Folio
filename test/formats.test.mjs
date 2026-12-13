@@ -3067,6 +3067,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   // inline Markdown and placeholders
   assert.equal(inlineRuns('plain 2*3 and a_b'), null); assert.equal(inlineRuns('x * y * z'), null);
   assert.deepEqual(inlineRuns('a **b** _c_ ++d++ `e` [f](https://x.org)').filter((r) => r.t.trim()).map((r) => [r.t, !!r.b, !!r.i, !!r.u, !!r.code, r.href || '']), [['a ', false, false, false, false, ''], ['b', true, false, false, false, ''], ['c', false, true, false, false, ''], ['d', false, false, true, false, ''], ['e', false, false, false, true, ''], ['f', false, false, true, false, 'https://x.org']]);
+  assert.equal(inlineRuns('[ref](https://example.org/a_(b))').find((r) => r.href).href, 'https://example.org/a_(b)'); // balanced parentheses stay in the address
+  assert.equal(inlineRuns('[ref](https://example.org/a_(b)'), null); // unbalanced: not a link
   assert.equal(inlineRuns('[x](javascript:alert(1))'), null); // only web and mail addresses become links
   assert.equal(fillPlaceholders('%owner% %missing% %id%', { id: 'q', data: { owner: 'ann' } }), 'ann %missing% q'); ok('inline Markdown (bold, italic, underline, code, links) and %key% placeholders; look-alikes and unsafe links stay plain');
 }
