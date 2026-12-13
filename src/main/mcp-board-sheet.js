@@ -432,9 +432,9 @@ async function folderFind(notes, a) {
   for (const path of files) {
     if (scanned >= MAX_BOARDS) { stoppedBy = `${MAX_BOARDS} boards`; break; }
     let text; try { text = await notes.read(path); } catch { continue; }
-    if (diagramKind(text)) continue; // text diagrams have no shapes to find
     bytes += Buffer.byteLength(text, 'utf8'); if (bytes > MAX_BYTES) { stoppedBy = '20 MB of boards'; break; }
     scanned++;
+    if (diagramKind(text)) continue; // text diagrams have no shapes to find
     const pages = splitPages(text);
     for (const pg of pages) {
       let model; try { model = boardModel(parseBoardDoc(pg.text)); } catch { continue; }
@@ -572,7 +572,9 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const fmt = a.format || detectDiagram(src) || (/<svg[\s>]/.test(src) ? 'svg' : (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
       if (fmt === 'svg') { const s = sourceFromSvg(src); if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).'); src = s; }
       const reader = { outline: parseOutline, csv: parseCsv, sql: parseSql, d2: parseD2, dot: parseDot, canvas: parseCanvas, drawio: readDrawio, bpmn: parseBpmn, tfstate: parseTfstate, excalidraw: parseExcalidraw }[fmt];
-      let exists = true; try { refuseDiagram(a.path, await notes.read(a.path)); } catch (e) { if (/ board: its diagram/.test(e.message)) throw e; exists = false; }
+      let existing = null; try { existing = await notes.read(a.path); } catch { /* new note */ }
+      refuseDiagram(a.path, existing);
+      const exists = existing != null;
       const mode = a.mode || (exists ? 'merge' : 'new');
       if (mode === 'new') {
         if (exists) throw new Error(`${a.path} exists; use mode "merge" or "replace", or another path.`);
