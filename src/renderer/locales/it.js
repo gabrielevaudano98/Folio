@@ -2771,6 +2771,7 @@ export default {
   'chat.pinned': 'Fissata',
   'chat.pin': 'Fissa in alto',
   'chat.unpin': 'Non fissare',
+  'chat.chips-max': 'Al massimo cinque: toglierne prima uno.',
   'chat.add-context': 'Aggiungi contesto',
   'chat.add-open': 'La nota aperta',
   'chat.add-note': 'Una nota della cartella…',

@@ -208,14 +208,16 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
   /** what the composer attached with its chips: notes of the folder by path (at most five) and the open note; they are read like @ mentions */
   async function chips(o) {
-    const out = (Array.isArray(o.attach) ? o.attach : []).filter((x) => typeof x === 'string' && x && x.length < 500).slice(0, CTX.mentions);
+    const out = (Array.isArray(o.attach) ? o.attach : []).filter((x) => { if (typeof x !== 'string' || !x || x.length >= 500) return false; try { notes.resolve(x, { mustBeNote: true, notRoot: true }); return true; } catch { return false; } }).slice(0, CTX.mentions); // notes of this folder only
     if (o.openNote === true) { const open = await askOpenNote().catch(() => null); if (open?.path && !out.includes(open.path)) out.push(open.path); }
     return out.slice(0, CTX.mentions);
   }
   h('chat:send', async (text, o = {}) => {
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
     o = o && typeof o === 'object' ? o : {};
-    return startTurn(text, { also: await chips(o), instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
+    const root = settings.workspace, also = await chips(o);
+    if (root !== settings.workspace) throw new Error('The folder changed before the chat started, so nothing was sent.');
+    return startTurn(text, { also, instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
   });
 
   /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,

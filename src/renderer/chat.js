@@ -230,7 +230,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; paintChips(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; if (was !== next) chips.length = 0; paintChips(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -312,7 +312,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
   plusMenu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
-    if (a === 'open') { if (!chips.some((x) => x.open)) chips.push({ open: true }); paintChips(); input.focus(); }
+    if (a === 'open') { if (!chips.some((x) => x.open) && chips.length < 5) chips.push({ open: true }); else if (!chips.some((x) => x.open)) toast(tr('chat.chips-max')); paintChips(); input.focus(); }
     else if (a === 'note') { const at = input.selectionStart ?? input.value.length, ins = at && !/\s/.test(input.value[at - 1]) ? ' @' : '@'; input.value = input.value.slice(0, at) + ins + input.value.slice(at); const pos = at + ins.length; input.focus(); input.setSelectionRange(pos, pos); await suggest(); chipPick = !pop.hidden; }
     else if (a === 'instr') { const t = await prompt({ title: tr('chat.add-instr'), label: tr('chat.instr-label'), value: convInstr, hint: tr('chat.instr-hint'), action: tr('chat.save'), allowEmpty: true, validate: false }); if (t == null) return; convInstr = t.trim().slice(0, 2000); paintChips(); input.focus(); }
   });
@@ -330,7 +330,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   function pickMention(i) {
     const p = popItems[i]; if (p == null) return; const caret = input.selectionStart ?? input.value.length;
-    if (chipPick) { input.value = input.value.slice(0, popFrom) + input.value.slice(caret); input.setSelectionRange(popFrom, popFrom); closeMention(); if (!chips.some((x) => x.path === p) && chips.filter((x) => x.path).length < 5) chips.push({ path: p }); paintChips(); grow(); input.focus(); return; }
+    if (chipPick) { input.value = input.value.slice(0, popFrom) + input.value.slice(caret); input.setSelectionRange(popFrom, popFrom); closeMention(); if (!chips.some((x) => x.path === p) && chips.length < 5) chips.push({ path: p }); else if (chips.length >= 5) toast(tr('chat.chips-max')); paintChips(); grow(); input.focus(); return; }
     const ins = /\s/.test(p) ? `@"${p}" ` : `@${p} `; input.value = input.value.slice(0, popFrom) + ins + input.value.slice(caret); const pos = popFrom + ins.length; input.setSelectionRange(pos, pos);
     closeMention(); grow(); input.focus();
   }
@@ -339,7 +339,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   input.setAttribute('role', 'combobox'); input.setAttribute('aria-expanded', 'false'); input.setAttribute('aria-autocomplete', 'list'); input.setAttribute('aria-controls', 'chat-mention');
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 200) + 'px'; input.style.overflowY = input.scrollHeight > 200 ? 'auto' : 'hidden'; };
   input.addEventListener('input', () => { grow(); suggest(); });
-  input.addEventListener('blur', () => setTimeout(closeMention, 120));
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) closeMention(); }, 120));
   input.addEventListener('keydown', (e) => {
     if (!pop.hidden && popItems.length) {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); popAt = (popAt + (e.key === 'ArrowDown' ? 1 : popItems.length - 1)) % popItems.length; paintMention(); return; }
@@ -440,7 +440,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; convInstr = ''; paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 

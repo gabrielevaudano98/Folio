@@ -2775,6 +2775,7 @@ export default {
   'chat.pinned': 'Pinned',
   'chat.pin': 'Pin to top',
   'chat.unpin': 'Unpin',
+  'chat.chips-max': 'Five at most: remove one first.',
   'chat.add-context': 'Add context',
   'chat.add-open': 'The open note',
   'chat.add-note': 'A note of the folder…',
