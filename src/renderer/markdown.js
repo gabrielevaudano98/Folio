@@ -359,5 +359,6 @@ export async function hydrateCharts(root, readNote) {
   }
 }
 export function exportDocument(title, bodyHtml, css, articleAttrs = '') {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${css}</style></head><body><article class="prose"${articleAttrs}>${bodyHtml}</article></body></html>`;
+  // the policy keeps an exported file from calling out when it is opened anywhere (#380): pictures and media only embedded or local
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: file:; media-src 'self' data: file:; style-src 'unsafe-inline'; font-src 'self' data: file:"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${css}</style></head><body><article class="prose"${articleAttrs}>${bodyHtml}</article></body></html>`;
 }

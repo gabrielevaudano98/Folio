@@ -147,6 +147,7 @@ const RAW = [
   ['test/save-fail-ui.test.mjs', 'ui'],
   ['test/security-app.test.mjs', 'ui'],
   ['test/remote-images.test.mjs', 'ui'],
+  ['test/export-remote.test.mjs', 'ui'],
   ['test/page-actions-ui.test.mjs', 'ui'],
   ['test/quickwins-ui.test.mjs', 'ui'],
   ['test/search-ui.test.mjs', 'ui'],
