@@ -53,7 +53,7 @@ export function createChatStore(getRoot) {
           const talk = c.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text);
           const last = talk.at(-1)?.text || '';
           const sum = { id: c.id, title: c.title || '', created: c.created || c.updated || 0, updated: c.updated || 0, usage: c.usage || null, pinned: c.pinned === true, archived: c.archived === true,
-            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 20000).toLowerCase() };
+            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 400000).toLowerCase() };
           cache.set(f, { key, sum }); out.push(sum);
         } catch { /* damaged file: skipped */ }
       }
@@ -63,6 +63,7 @@ export function createChatStore(getRoot) {
     /** rename, pin or archive a stored conversation without changing its last-activity time */
     async patch(id, p) {
       const r = getRoot(); plain(r); const f = file(id, r);
+      if ((await fs.lstat(f)).isSymbolicLink()) throw new Error('That conversation file is a link, so Folio will not change it.');
       const c = JSON.parse(await fs.readFile(f, 'utf8')); if (!Array.isArray(c.messages)) throw new Error('That conversation could not be read.');
       if (typeof p.title === 'string') c.title = p.title.replace(/\s+/g, ' ').trim().slice(0, 120);
       if (typeof p.pinned === 'boolean') { if (p.pinned) c.pinned = true; else delete c.pinned; }

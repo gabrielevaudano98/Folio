@@ -47,7 +47,7 @@ const r = await runApp(w, [
   step("window.__folioRun('ask-ai')", 700),
   log("({check:!!document.querySelector('#prompt-check')})"),
   dlg('just note it', true),
-  log("folio.chat.state().then((s)=>({convs:s.conversations.length}))"),
+  log("folio.chat.list({}).then((s)=>({convs:s.items.length}))"),
   log("({users:[...document.querySelectorAll('.chat-user')].map((u)=>u.dataset.text)})"),
   errors,
 ], {}, 180000);

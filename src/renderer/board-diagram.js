@@ -77,7 +77,7 @@ export function mountDiagram(host, ctx) {
   return {
     setText(t) {
       if (t === emitted) { emitted = null; return; } // our own edit coming back
-      emitted = null; // a different document is loading: no echo to wait for
+      seq++; emitted = null; // a different document is loading: no echo to wait for
       text = t; kind = diagramKind(t) || kind; svg = ''; // the old drawing is not exportable while the new one is pending
       kindEl.textContent = kind === 'plantuml' ? 'PlantUML' : 'Mermaid';
       const src = diagramSource(t, kind); if (code.value !== src) code.value = src;

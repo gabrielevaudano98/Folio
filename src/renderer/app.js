@@ -2509,7 +2509,7 @@ function chatMod() {
   return (chatP ||= import('./chat.js').then((m) => ({ m, view: m.createChat({
     folio, host: $('#chat'), toast, openSettings: (which) => openSettings(typeof which === 'string' ? which : undefined),
     openNote: (p) => { setChatLayout('dock'); openFile(p).catch((e) => toast(e.message, { kind: 'error' })); },
-    setLayout: setChatLayout, getLayout: () => chatLayout(), prompt, confirm: confirmSheet,
+    setLayout: setChatLayout, getLayout: () => chatLayout(), prompt: (o) => prompt({ ...o, validate: false }), confirm: confirmSheet,
   }) })));
 }
 const chatLayout = () => (S.settings.chatLayout === 'dock' ? 'dock' : 'full');

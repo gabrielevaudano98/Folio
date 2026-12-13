@@ -50,7 +50,7 @@ const r = await runApp(w, [
   log("folio.read('Plan.md').then(()=>'still there',()=>'gone')"),
   { js: "document.querySelector('#chat-layout').click();1", wait: 900 },
   log("({layout:document.querySelector('#app').dataset.chatLayout,w:Math.round(document.querySelector('#chat').getBoundingClientRect().width),right:Math.round(document.querySelector('#workspace').getBoundingClientRect().right-document.querySelector('#chat').getBoundingClientRect().left)})"),
-  log("folio.chat.state().then(s=>({convs:s.conversations.length}))"),
+  log("folio.chat.list({}).then(s=>({convs:s.items.length}))"),
   log('window.__ai'),
   errors,
   // project context: meter with a price, undo this step, @ suggestions and attached notes, retry, edit and send again

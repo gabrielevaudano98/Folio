@@ -111,7 +111,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const state = async () => ({
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan }])),
     config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
-    busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null, conversations: settings.workspace ? (await page({ limit: 30 })).items : [],
+    busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
   });
   h('chat:state', state);
   h('chat:config', async (patch = {}) => {
@@ -154,7 +154,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   });
   h('chat:list', (p) => page(p));
   /** rename, pin or archive: the stored file changes, and so does the open copy, whose next save would otherwise undo it */
-  const mark = async (id, patch) => { const c = await store.patch(id, patch); if (cur?.id === id) { for (const k of ['pinned', 'archived']) { if (c[k]) cur[k] = true; else delete cur[k]; } cur.title = c.title; } return state(); };
+  const mark = async (id, patch) => { if (run && cur?.id === id) throw new Error('Stop the answer first.'); const c = await store.patch(id, patch); if (cur?.id === id) { for (const k of ['pinned', 'archived']) { if (c[k]) cur[k] = true; else delete cur[k]; } cur.title = c.title; } return state(); };
   h('chat:rename', (id, title) => { if (typeof title !== 'string' || !title.trim()) throw new Error('Give the conversation a name.'); return mark(id, { title }); });
   h('chat:pin', (id, on) => mark(id, { pinned: on === true }));
   h('chat:archive', (id, on) => mark(id, { archived: on === true }));

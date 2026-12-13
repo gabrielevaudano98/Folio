@@ -38,6 +38,14 @@ const raw = JSON.parse(await fs.readFile(path.join(dir, 'conv-0005.json'), 'utf8
 assert.equal((await store.load('conv-0006')).archived, undefined);
 ok('pin, rename and archive change the file but not its last activity; the rest of the conversation is untouched');
 
+// a conversation file that is a link is never rewritten
+{
+  const outside = path.join(root, 'outside.json'); await fs.writeFile(outside, JSON.stringify(conv(99)));
+  let linked = true; try { await fs.symlink(outside, path.join(dir, 'conv-0099.json')); } catch { linked = false; }
+  if (linked) { await assert.rejects(store.patch('conv-0099', { pinned: true }), /link/); assert.ok(!('pinned' in JSON.parse(await fs.readFile(outside, 'utf8')))); ok('a linked conversation file is not changed'); }
+  await fs.rm(path.join(dir, 'conv-0099.json'), { force: true });
+}
+
 // 3 the window
 const w = workspace('chat-archive', 47397);
 fsSync.mkdirSync(path.join(w.ws, '.folio', 'chat'), { recursive: true });

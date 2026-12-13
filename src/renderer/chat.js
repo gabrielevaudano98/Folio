@@ -196,9 +196,10 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /* ---------- history of a stored conversation ---------- */
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
-    if (was !== next) { drafts.set(was || '', { text: input.value, top: scroll.scrollTop }); }
-    view++; log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
-    if (!c) return empty();
+    if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
+    const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
+    if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
     let turn = -1;
     for (const [i, m] of c.messages.entries()) {
@@ -210,7 +211,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     }
     if (turn >= 0) changedRow(turn, changes[turn]);
     bubble = null; turnActions(); scroll.scrollTop = scroll.scrollHeight;
-    if (was !== next) { const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; } // the draft and the place in the conversation come back
+    comeBack();
   }
   function empty() {
     const ok = ready(); const planSetup = !!st?.providers?.[st.config.provider]?.plan;
