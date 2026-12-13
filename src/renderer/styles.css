@@ -2379,6 +2379,7 @@ img.remote-blocked { display: inline-block; min-width: 8em; min-height: 3em; out
 .chat-model { font-size: var(--text-xs); color: var(--color-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-actions { display: flex; gap: var(--space-3xs); }
 /* project context: meter, turn actions, undo row, edit-in-place, @ suggestions (tokens only, grey) */
+.chat-limit.is-low { color: var(--color-warn); font-weight: 600; }
 .chat-meter { font-size: var(--text-xs); color: var(--color-faint); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-turn-actions { align-self: flex-end; display: flex; gap: var(--space-sm); margin-top: calc(-1 * var(--space-2xs)); }
 .chat-changed { display: flex; align-items: baseline; gap: var(--space-sm); font-size: var(--text-sm); color: var(--color-muted); }

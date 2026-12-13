@@ -224,6 +224,19 @@ and 15 s for a page, 60 s for a download, results wrapped with "content from the
 created with an exclusive create inside the open folder (hidden and `.asset` paths refused, locked pages respected). The image
 key and the search text go only to those services. Known limit, shared with the bookmark fetch: a name that changes its answer between the address check and the connection (DNS rebinding) cannot be pinned through Electron's fetch. A file named `FOLIO.md` or `FOLIO-memory.md` is never written from the internet, in any folder. The requests carry no cookies, follow redirects by hand through Electron's request API (each address is checked), and stop when the person presses Stop. Not done: other image providers, reading PDFs, and undo for a download.
 
+## Limits and credit (#434)
+
+The chat shows, next to the token meter, what the provider says is left of the limit of the person's own key, and only where a provider documents a way to read it. It is a line of numbers and a time held in memory (never saved, never a key or an account detail); it turns to the warning colour when a tenth or less is left.
+
+| Provider | What is read | Source |
+| --- | --- | --- |
+| Anthropic | `anthropic-ratelimit-requests-*` and `-tokens-*` headers of every answer: limit, remaining, refill time (RFC 3339) | platform.claude.com/docs/en/api/rate-limits |
+| OpenAI (its own address) | `x-ratelimit-*-requests` and `-tokens` headers: limit, remaining, time until refill (`6m0s`) | developers.openai.com/api/docs/guides/rate-limits |
+| OpenRouter | `GET /api/v1/key` with the key (at most once a minute): credit limit and what is left; nothing shown for a key with no limit | openrouter.ai/docs/api-reference/limits |
+| Gemini, xAI, a ChatGPT plan, models on this computer, a custom OpenAI server | nothing: no documented way, so nothing is shown rather than a guess | |
+
+The headers describe the per-minute window, not a monthly balance. OpenAI has no documented call for the remaining credit of an API key, and Anthropic's usage and cost API needs an admin key, so neither is used. The line shows the part nearest to running out (requests, tokens or credit); the title says when it refills.
+
 ## Out of scope
 
 Accounts, Folio-hosted models, sharing a chat, sending note text anywhere except the provider the person chose, and any

@@ -70,6 +70,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `chat/openai-plan.js` | main | Sign in with ChatGPT for open-source apps: PKCE sign-in on a loopback callback, token refresh and the encrypted token store, so the chat can use a Plus or Pro plan. |
 | `chat/context.js` | core | What the chat knows beyond the note list: `@` mentions, relevant-note selection, the instructions and memory note names, the fenced context block. |
 | `chat/turns.js` | main | Turn-level undo: the text of every note a turn changed, kept in `.folio/chat/undo/`, and putting it back without overwriting later edits; also the baseline for the per-change review (`review`, `settle`). |
+| `chat/limits.js` | core | The limits a provider reports for the person's key (#434): rate-limit headers (Anthropic, OpenAI), OpenRouter's key credit; the tightest one and whether it is nearly used up. |
 | `chat/usage.js` | core | The token and cost meter: adding usage, cost from a price the person entered. |
 | `chat/artifact.js` | core | The few plain lines on a chat artifact card (kind of file, title, first lines, counts); pure text, nothing rendered. |
 | `chat/web.js` | main | The chat's internet (#433): search, read a page, download a file into the folder, make an image; public addresses only, size limits, never replaces a file. |

@@ -25,7 +25,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const root = host;
   root.innerHTML = `
     <header class="chat-head">
-      <div class="chat-id"><span class="chat-folder" id="chat-folder"></span><span class="chat-model" id="chat-model"></span><span class="chat-meter" id="chat-meter" hidden></span></div>
+      <div class="chat-id"><span class="chat-folder" id="chat-folder"></span><span class="chat-model" id="chat-model"></span><span class="chat-meter" id="chat-meter" hidden></span><span class="chat-meter chat-limit" id="chat-limit" role="status" hidden></span></div>
       <div class="chat-actions">
         <button class="icon-btn" type="button" id="chat-history" aria-haspopup="menu" aria-label="${esc(tr('chat.conversations'))}" data-tip="${esc(tr('chat.conversations'))}">${icons.more}</button>
         <button class="icon-btn" type="button" id="chat-new" aria-label="${esc(tr('chat.new'))}" data-tip="${esc(tr('chat.new'))}">${icons.plus}</button>
@@ -134,7 +134,18 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       if (!r.stale) { const left = changes[index] || 0; const refocus = !panel.querySelector('[data-review-act]') && log.querySelector(`[data-review-turn="${index}"]`) === document.activeElement; changedRow(index, left); if (!left) input.focus(); else if (refocus) log.querySelector(`[data-review-turn="${index}"]`)?.focus(); } // the row and its buttons are gone: focus goes back to the composer
     } catch (er) { all.forEach((b) => (b.disabled = false)); toast(er.message, { kind: 'error' }); }
   }
-  function paintMeter(total, cost) {
+  /** what the provider says about the limits of the key (#434): one discreet line, only when the provider reports it */
+  function paintLimit(l) {
+    const el = $('#chat-limit'); el.classList.remove('is-low');
+    if (!l || !l.limit || (l.kind === 'rate' && l.resetAt && l.resetAt < Date.now())) { el.hidden = true; el.textContent = ''; return; }
+    const num = (n) => (l.id === 'credit' ? (n < 100 ? n.toFixed(2) : String(Math.round(n))) : tokens(n));
+    el.textContent = l.id === 'credit' ? tr('chat.limit-credit', { left: num(l.remaining), limit: num(l.limit) }) : tr('chat.limit-rate', { what: tr(`chat.limit-${l.id}`), left: num(l.remaining), limit: num(l.limit) });
+    const secs = l.resetAt ? Math.max(0, Math.round((l.resetAt - Date.now()) / 1000)) : null;
+    el.title = [secs != null ? tr('chat.limit-reset', { when: secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min` }) : l.resets ? tr('chat.limit-resets', { when: l.resets }) : '', l.low ? tr('chat.limit-low') : ''].filter(Boolean).join(' · ');
+    el.classList.toggle('is-low', !!l.low); el.hidden = false;
+  }
+  function paintMeter(total, cost, limit) {
+    paintLimit(limit);
     const m = $('#chat-meter'); if (!total || !(total.input + total.output + total.cacheRead + total.cacheWrite)) { m.hidden = true; return; }
     const prompt = total.input + total.cacheRead + total.cacheWrite;
     m.hidden = false; m.textContent = tr('chat.meter', { input: tokens(prompt), output: tokens(total.output) }) + (cost != null ? ' · ' + tr('chat.meter-cost', { cost: cost < 1 ? cost.toFixed(3) : cost.toFixed(2) }) : '');
@@ -223,8 +234,9 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') }) + (ev.tokens ? ' · ' + tr('chat.context-size', { n: tokens(ev.tokens) }) : '')); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); if (ev.skipped?.length) line(tr('chat.skipped', { names: ev.skipped.join(', ') })); }
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
-    else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'limit') paintLimit(ev.limit);
+    else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost, ev.limit); }
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost, c.limit); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -232,7 +244,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) chips.length = 0; paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) chips.length = 0; paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
