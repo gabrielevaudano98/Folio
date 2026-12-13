@@ -183,7 +183,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return out;
   }
   const page = async (opts) => pageOf(await store.list(), opts);
-  const state = async () => (settings.chat.provider === 'openrouter' && await refreshCredit(), {
+  const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan }])),
     config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
     usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
