@@ -1888,7 +1888,7 @@ export default {
   'cmd.redo-file': 'Redo file action',
   'cmd.nav-back': 'Go back',
   'cmd.nav-forward': 'Go forward',
-  'cmd.import-pptx': 'Import PowerPoint or template (.pptx, .potx)…',
+  'cmd.import-pptx': 'Import PowerPoint or template (.pptx, .potx, .potm, .otp, .odp)…',
   'cmd.export-handouts': 'Export slide handouts as PDF…',
   'cmd.export-notes': 'Export slide notes pages as PDF…',
   'menu.import-powerpoint': 'Import PowerPoint…',

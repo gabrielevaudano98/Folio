@@ -1884,7 +1884,7 @@ export default {
   'cmd.redo-file': 'Ripeti l’azione sui file',
   'cmd.nav-back': 'Vai indietro',
   'cmd.nav-forward': 'Vai avanti',
-  'cmd.import-pptx': 'Importa PowerPoint o modello (.pptx, .potx)…',
+  'cmd.import-pptx': 'Importa PowerPoint o modello (.pptx, .potx, .potm, .otp, .odp)…',
   'cmd.export-handouts': 'Esporta dispense delle slide in PDF…',
   'cmd.export-notes': 'Esporta pagine di note delle slide in PDF…',
   'menu.import-powerpoint': 'Importa PowerPoint…',

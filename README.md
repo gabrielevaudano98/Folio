@@ -1,135 +1,185 @@
+<div align="center">
+
+<img src="build/icon.png" alt="Folio" width="120">
+
 # Folio
+
+**Notes, slides, boards and sheets, all plain Markdown, all editable by your AI.**
+
+*Appunti, slide, lavagne e fogli di calcolo: tutto Markdown, tutto modificabile dalla tua AI.*
 
 [![CI](https://github.com/gabrielevaudano98/folio/actions/workflows/ci.yml/badge.svg)](https://github.com/gabrielevaudano98/folio/actions/workflows/ci.yml)
 [![CodeQL](https://github.com/gabrielevaudano98/folio/actions/workflows/codeql.yml/badge.svg)](https://github.com/gabrielevaudano98/folio/actions/workflows/codeql.yml)
+[![Release](https://img.shields.io/github/v/release/gabrielevaudano98/folio?include_prereleases&label=release)](https://github.com/gabrielevaudano98/folio/releases)
+[![Downloads](https://img.shields.io/github/downloads/gabrielevaudano98/folio/total?label=downloads)](https://github.com/gabrielevaudano98/folio/releases)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-black)](LICENSE)
+[![Platforms](https://img.shields.io/badge/macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-lightgrey)](#download--scarica)
+[![MCP](https://img.shields.io/badge/MCP-built--in-black)](#connect-your-ai)
+
+[**Download**](https://github.com/gabrielevaudano98/folio/releases) · [English](#english) · [Italiano](#italiano) · [Docs](docs/README.md) · [Roadmap](docs/ROADMAP.md)
+
+<br>
+
+<img src="docs/images/write.png" alt="Folio page editor" width="900">
+
+</div>
 
 > Based on Folio by Gabriele Vaudano (https://github.com/gabrielevaudano98/folio)
 
-Editor Markdown per **macOS, Windows e Linux (AppImage)** con un server **MCP** integrato: Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code (e qualsiasi client MCP) possono leggere, cercare e modificare le tue note, e ogni modifica dell'AI ti appare in tempo reale, evidenziata, con **Annulla** e **Rivedi**.
+---
 
-Le note restano file `.md` normali sul tuo disco. Quattro tipi di documento, ognuno con vista **Visuale** e vista **Codice** (e Split):
+## English
 
-| File | Tipo | Vista visuale |
-| --- | --- | --- |
-| `nome.md` | Pagina | Editor stile Word con barra multifunzione |
-| `nome.slides.md` | Slide (slides-md, compatibile Marp) | Miniature, layout, temi, note relatore, presentazione, export PowerPoint e PDF |
-| `nome.board.md` | Lavagna (board-md) | Canvas stile draw.io: forme generali, flowchart, UML, ER, architettura, connettori UML, auto-layout, export PNG/SVG |
-| `nome.sheet.md` | Foglio (sheet-md) | Griglia stile Excel: formule (~390 funzioni, CERCA.VERT/XLOOKUP), formati, riempimento, copia/incolla con Excel, più fogli, Kanban stile Airtable, export Excel e CSV |
+Folio is a desktop app for **macOS, Windows and Linux** where everything you create is a plain `.md` file on your disk, and where **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code and any MCP client** can read, search and edit your documents through a built-in **MCP server**. While Folio is open with AI access on, every change the AI makes shows up live, highlighted, with **Undo** and **Review**. No lock-in, no cloud account, no proprietary format.
 
-La sintassi completa dei formati è in [`docs/FORMATS.md`](docs/FORMATS.md).
+### Why Folio
 
-## Funzioni
+- **Your files stay yours.** Plain Markdown in a normal folder. Open them in any editor, sync them with git, Dropbox or iCloud.
+- **AI that can actually work in your documents.** 80+ MCP tools: read, search, edit sections, suggest changes and comment, and work on slides, boards and sheets element by element.
+- **You stay in control.** Local server on `127.0.0.1` with a token, no access outside the open folder, and a read-only switch. While Folio is open, every AI edit can be reviewed; while it is closed, edits go straight to the folder and are saved in version history.
+- **Four document types, one app.** Pages, slides, boards and sheets, each with a visual view and a code view.
+- **Fast and robust.** Lossless round-trip (opening a file never rewrites it), atomic writes, per-tab undo, version history.
 
-**Editor**
-- **Write (WYSIWYG live)**: titoli, grassetto, corsivo, link, citazioni, liste, checkbox cliccabili, immagini e righe orizzontali appaiono già formattati; la sintassi Markdown ricompare solo sulla riga dove hai il cursore (stile Typora/Obsidian). Tabelle, codice e formule restano in sorgente e si vedono renderizzati in Split/Read
-- **Split** (sorgente + anteprima sincronizzati) e **Read** — `⌘1` `⌘2` `⌘3`
-- Schede, albero cartelle con drag & drop, rinomina, cestino di sistema
-- **Annulla e ripeti ovunque**: `⌘Z` / `⇧⌘Z` (su Windows anche `Ctrl+Y`) valgono per pagine, slide, lavagne e fogli, con la cronologia **separata per ogni scheda** (cambiare scheda non la perde). Pulsanti nella barra del titolo, menu Modifica e palette
-- **Annulla azioni sui file**: crea, rinomina, sposta ed elimina si annullano con `⌘⌥Z` (o `⌘Z` con l'elenco file in primo piano, o il pulsante *Annulla* nella notifica). Gli elementi eliminati tornano con il loro contenuto
-- **Indietro e avanti tra le note**: `Alt+←` / `Alt+→` (macOS `⌘⌥←` / `⌘⌥→`), pulsanti nella barra, tasti laterali del mouse, swipe sul trackpad
-- Salvataggio automatico, ricarica se il file cambia su disco
-- Palette comandi `⌘⇧P`, apertura rapida `⌘P`, ricerca in tutte le note `⌘⇧F`, cerca/sostituisci `⌘F`
-- Formattazione: `⌘B` `⌘I` `⌘K` (link) `⌘E` (codice) `⌘L` (task), liste che continuano con Invio
-- Incolla o trascina immagini e allegati → salvati nella cartella nascosta `.asset/` accanto alla nota
-- Indice ("On this page") con sezione corrente, modalità Focus `⌘.`
-- Esporta in **PDF** e **HTML**
+### One app, four document types
 
-**Slide** (`.slides.md`, compatibili Marp)
-- Editor visuale stile PowerPoint: oggetti posizionati liberamente (testo, forme, linee e connettori, icone, immagini, video, tabelle, grafici, equazioni, diagrammi SmartArt, forme libere), allinea/distribuisci/raggruppa, pannello Formato, unione di forme
-- **Template**: galleria con 8 template (colori, font, sfondi, master con segnaposto per titolo e testo, varianti di colore), template tuoi nella cartella `Templates/`, "Salva come template". Guida: [docs/TEMPLATES.md](docs/TEMPLATES.md)
-- Master, sezioni, slide nascoste, ordinamento, struttura, commenti, trova e sostituisci, controllo accessibilità, Design ideas, riferimenti vivi ad altri documenti
-- Transizioni (24 effetti e Morph), animazioni di entrata, enfasi, uscita e percorsi, con pannello Animazioni
-- Link su qualsiasi oggetto, Zoom di slide e sezioni, presentazioni personalizzate, loop, kiosk e avanzamento automatico
-- Vista relatore con finestra per il pubblico, penna, evidenziatore, laser, schermo nero, lente, prove dei tempi, registrazione della narrazione e domande del pubblico in rete locale
-- Strumenti MCP per lavorare sulle slide oggetto per oggetto (posizione, stile, animazioni, link, alt text, note, idee di design)
-- Presentazione, esportazione PDF, stampati (handout) e pagine note
-- PowerPoint in entrata e in uscita: export .pptx fedele 1:1 con master, layout con segnaposto e colori del tema; import di .pptx come deck e di .potx come template
+| | |
+|---|---|
+| **Pages** `name.md`<br>Word-style editor with a ribbon, live Markdown, callouts, tables, Mermaid, KaTeX, wiki links, PDF and HTML export. | **Slides** `name.slides.md`<br>PowerPoint-style editor, 8 templates, transitions, animations, presenter view, import and export of `.pptx`, PDF export. |
+| <img src="docs/images/write.png" alt="Pages" width="440"> | <img src="docs/images/slides.png" alt="Slides" width="440"> |
+| **Boards** `name.board.md`<br>draw.io-style canvas: flowcharts, UML, ER, architecture, auto-layout, Mermaid and draw.io import, PNG and SVG export. | **Sheets** `name.sheet.md`<br>Excel-grade grid on Univer: ~390 functions, charts, pivots, `.xlsx` import and export, Kanban, fast recalculation. |
+| <img src="docs/images/board.png" alt="Boards" width="440"> | <img src="docs/images/sheet.png" alt="Sheets" width="440"> |
 
-**Anteprima**
-- GitHub Flavored Markdown, task cliccabili (aggiornano il sorgente), tabelle, note a piè di pagina
-- Callout `> [!NOTE]`, `[!TIP]`, `[!WARNING]`…
-- `[[Wiki link]]` tra note (crea la nota se manca)
-- Diagrammi **Mermaid**, formule **KaTeX**, codice evidenziato, front-matter YAML
+*Screenshots are taken from the real app, running on the sample workspace described in [docs/images/README.md](docs/images/README.md).*
 
-**Design**
-- Stile Apple: font di sistema (SF Pro / Segoe UI Variable), barra laterale traslucida (vibrancy su macOS, Mica su Windows), tema chiaro/scuro automatico
-- Palette **solo scala di grigi + bianco/nero**: l'accento è il nero (bianco in modalità scura); stati e differenze sono resi con peso, filetti, segni +/− e parole, mai con il colore
-- Seguite le regole di [Hallmark](https://github.com/nutlope/hallmark) per le "app screen": token OKLCH, nessuna etichetta in maiuscoletto, focus visibile ovunque, `prefers-reduced-motion`, stati vuoti/caricamento/errore disegnati, colore usato solo come segnale
+### Highlights
 
-**Altro**
-- Interfaccia in **italiano e inglese** (Impostazioni → Lingua)
-- **Cronologia delle versioni** per ogni documento (anche i commit git), confronto e ripristino
-- **Registratore di riunioni** opzionale (Windows): trascrizione locale con Whisper e note verificate sulla trascrizione; nulla lascia il computer
-- Stato del progetto, lavori in corso e prossimi passi: [docs/STATUS.md](docs/STATUS.md). Documentazione completa: [docs/README.md](docs/README.md)
+- **Write, Split, Read** views, tabs, folder tree, quick open `⌘P`, command palette `⌘⇧P`, search across all notes `⌘⇧F`
+- **Chat mode** with your own API keys (BYOK) or local models, bound to a folder, with `@` mentions and per-turn undo
+- Paste or drag images and files: they are stored in a hidden `.asset/` folder next to the note
+- **Version history** for every document (git commits too), compare and restore
+- **Optional meeting recorder** (Windows): local Whisper transcription, nothing leaves your computer
+- **Italian and English** interface, light and dark themes, accessible by design (visible focus, reduced motion)
+- Built-in **auto-update** from GitHub releases (only when you ask, or if you turn it on)
 
-## Collegare la tua AI
+### Download / Scarica
 
-Apri **AI → Connect AI Assistants…** (`⌘⇧A`) oppure clicca il riquadro in basso nella barra laterale:
+Get the latest build from the [**Releases page**](https://github.com/gabrielevaudano98/folio/releases).
 
-| App | Come |
-| --- | --- |
-| Claude Desktop, Cursor, VS Code, Windsurf, LM Studio | Pulsante **Connect** (scrive la config MCP e fa un backup della precedente). Poi riavvia l'app. |
-| Claude Code | Copia il comando `claude mcp add folio …` mostrato nel pannello |
-| Altri client | URL Streamable HTTP `http://127.0.0.1:47321/mcp` + token Bearer (dal pannello) |
+| Platform | File |
+|---|---|
+| macOS | `Folio-<version>-universal.dmg` |
+| Windows | `Folio-Setup-<version>-<arch>.exe` (`x64` or `arm64`) or `Folio-Portable-<version>.exe` |
+| Linux | `Folio-<version>-x86_64.AppImage` |
 
-Il bridge stdio usa l'eseguibile stesso di Folio (`--mcp-stdio`), quindi **non serve installare Node**. Se Folio è aperto, le chiamate passano dall'app (evidenziazioni live, undo, nota aperta); se è chiuso, lavora direttamente sull'ultima cartella aperta.
+> Builds are **not code-signed yet** (signing arrives with 2.0). On macOS, open the app the first time with right click, then Open. On Windows, SmartScreen asks for confirmation: choose *More info*, then *Run anyway*.
 
-**Strumenti MCP:** 84 strumenti, tra cui `list_notes`, `read_note`, `search_notes`, `get_outline`, `read_section`/`replace_section`, `edit_note` (trova/sostituisci esatto), `suggest_edit` e `add_comment` (proposte da accettare o rifiutare), `get_sheet_values`, la cronologia delle versioni e gli strumenti per slide, lavagne (forme e connettori) e fogli (celle) elemento per elemento. Elenco completo: [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md).
+### Connect your AI
 
-**Sicurezza:** server solo su `127.0.0.1` con token e controllo Host/Origin; nessun accesso fuori dalla cartella aperta; scrittura solo su `.md/.markdown/.mdx/.txt`; interruttore "Let AI edit notes" per la sola lettura.
+Open **AI → Connect AI Assistants…** (`⌘⇧A`) or click the box at the bottom of the sidebar.
 
-## Compilare
+| App | How |
+|---|---|
+| Claude Desktop, Cursor, VS Code, Windsurf, LM Studio | Click **Connect**: Folio writes the MCP config (and backs up the old one). Restart the app. |
+| Claude Code | Copy the `claude mcp add folio …` command shown in the panel |
+| Any other client | Streamable HTTP URL `http://127.0.0.1:<port>/mcp` plus the Bearer token from the panel. The default port is 47321. |
 
-Requisiti: Node 22.12 o successivo.
+The stdio bridge uses Folio's own executable (`--mcp-stdio`), so **you do not need Node**. Full tool list: [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md). File formats: [docs/FORMATS.md](docs/FORMATS.md).
+
+### Build from source
+
+Node 22.12 or later.
 
 ```bash
-npm install
-npm start              # sviluppo
-npm run test:mcp       # test end-to-end del server MCP
-npm run dist:mac       # su un Mac → release/Folio-<versione>-universal.dmg
-npm run dist:win       # su Windows → installer x64/arm64 + portable
+git clone https://github.com/gabrielevaudano98/folio.git
+cd folio
+npm ci
+npm start          # development
+npm test           # formats, MCP end to end, UI smoke tests
+npm run dist:mac   # or dist:win, dist:linux
 ```
 
-Il workflow `.github/workflows/release.yml` compila **macOS (.dmg universale)**, **Windows (.exe)** e **Linux (.AppImage)** e pubblica una release quando un merge su `main` cambia la versione in `package.json` (vedi [docs/how-to/release.md](docs/how-to/release.md)).
+### Roadmap
 
-### Firma
-Senza certificati l'app non è firmata: su macOS la prima apertura va fatta con clic destro → Apri; su Windows SmartScreen chiede conferma. Per macOS il workflow di release è pronto: aggiungi i secret indicati in `release.yml` (certificato Developer ID e notarizzazione Apple). La firma per Windows non è ancora configurata (issue #4).
+Follow the plan in [docs/ROADMAP.md](docs/ROADMAP.md) and the current state in [docs/STATUS.md](docs/STATUS.md). Next up: **2.0 with signed and notarized builds**, then more Sheets, Slides and Board power features.
 
-### Aggiornamenti
-Folio controlla le release su GitHub solo se lo chiedi (Impostazioni → Aggiornamenti: "Controlla ora", oppure attiva il controllo automatico, spento di default). L'installer Windows può scaricare e installare l'aggiornamento dopo la tua conferma, anche senza firma. Su macOS (senza firma Developer ID il sistema rifiuta gli aggiornamenti automatici) e nel portable Folio avvisa e apre la pagina della release. Dettagli in [docs/explanation/updates.md](docs/explanation/updates.md).
+### Contributing
 
-## Struttura
+Issues, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) (structure, invariants, commands), and report security problems as described in [SECURITY.md](SECURITY.md). If Folio is useful to you, a **star** helps other people find it.
 
+---
+
+## Italiano
+
+Folio è un'app desktop per **macOS, Windows e Linux** in cui tutto ciò che crei è un normale file `.md` sul tuo disco, e in cui **Claude, Cursor, VS Code, Windsurf, LM Studio, Claude Code e qualsiasi client MCP** possono leggere, cercare e modificare i tuoi documenti tramite un **server MCP** integrato. Con Folio aperto e l'accesso AI attivo, ogni modifica dell'AI appare subito, evidenziata, con **Annulla** e **Rivedi**. Nessun lock-in, nessun account cloud, nessun formato proprietario.
+
+### Perché Folio
+
+- **I tuoi file restano tuoi.** Markdown semplice in una cartella normale: aprili con qualsiasi editor, sincronizzali con git, Dropbox o iCloud.
+- **Un'AI che lavora davvero nei tuoi documenti.** Oltre 80 strumenti MCP: leggere, cercare, modificare sezioni, proporre modifiche e commentare, lavorare su slide, lavagne e fogli elemento per elemento.
+- **Il controllo è tuo.** Server locale su `127.0.0.1` con token, nessun accesso fuori dalla cartella aperta, interruttore di sola lettura. Con Folio aperto ogni modifica dell'AI si può rivedere; con Folio chiuso viene scritta direttamente nella cartella e salvata nella cronologia.
+- **Quattro tipi di documento in un'app.** Pagine, slide, lavagne e fogli, ognuno con vista visuale e vista codice.
+- **Veloce e robusto.** Round-trip senza perdite (aprire un file non lo riscrive mai), scritture atomiche, annulla per ogni scheda, cronologia delle versioni.
+
+### Quattro tipi di documento
+
+| File | Tipo | Cosa offre |
+|---|---|---|
+| `nome.md` | **Pagina** | Editor stile Word con barra multifunzione, Markdown dal vivo, callout, tabelle, Mermaid, KaTeX, wiki link, export PDF e HTML |
+| `nome.slides.md` | **Slide** | Editor stile PowerPoint, 8 template, transizioni, animazioni, vista relatore, import ed export `.pptx`, export PDF |
+| `nome.board.md` | **Lavagna** | Canvas stile draw.io: flowchart, UML, ER, architettura, auto-layout, import Mermaid e draw.io, export PNG e SVG |
+| `nome.sheet.md` | **Foglio** | Griglia di livello Excel su Univer: ~390 funzioni, grafici, pivot, import ed export `.xlsx`, Kanban, ricalcolo veloce |
+
+Le immagini sopra sono screenshot dell'app reale. La sintassi dei formati è in [docs/FORMATS.md](docs/FORMATS.md).
+
+### In evidenza
+
+- Viste **Write, Split e Read**, schede, albero cartelle, apertura rapida `⌘P`, palette comandi `⌘⇧P`, ricerca in tutte le note `⌘⇧F`
+- **Modalità Chat** con le tue chiavi API (BYOK) o modelli locali, legata a una cartella, con menzioni `@` e annulla per ogni turno
+- Incolla o trascina immagini e allegati: finiscono nella cartella nascosta `.asset/` accanto alla nota
+- **Cronologia delle versioni** per ogni documento (anche i commit git), confronto e ripristino
+- **Registratore di riunioni** opzionale (Windows): trascrizione locale con Whisper, nulla lascia il computer
+- Interfaccia in **italiano e inglese**, tema chiaro e scuro, accessibilità curata (focus visibile, movimento ridotto)
+- **Aggiornamento automatico** dalle release di GitHub (solo se lo chiedi o lo attivi)
+
+### Scarica
+
+Scarica l'ultima versione dalla [**pagina delle Release**](https://github.com/gabrielevaudano98/folio/releases): `.dmg` per macOS, `.exe` (installer o portable) per Windows, `.AppImage` per Linux.
+
+> Le build **non sono ancora firmate** (la firma arriva con la 2.0). Su macOS la prima apertura va fatta con clic destro → Apri. Su Windows SmartScreen chiede conferma: scegli *Ulteriori informazioni*, poi *Esegui comunque*.
+
+### Collega la tua AI
+
+Apri **AI → Connect AI Assistants…** (`⌘⇧A`) oppure clicca il riquadro in basso nella barra laterale.
+
+| App | Come |
+|---|---|
+| Claude Desktop, Cursor, VS Code, Windsurf, LM Studio | Pulsante **Connect**: Folio scrive la config MCP (con backup della precedente). Poi riavvia l'app. |
+| Claude Code | Copia il comando `claude mcp add folio …` mostrato nel pannello |
+| Altri client | URL Streamable HTTP `http://127.0.0.1:<porta>/mcp` più il token Bearer dal pannello. La porta predefinita è 47321. |
+
+Il bridge stdio usa l'eseguibile stesso di Folio (`--mcp-stdio`): **non serve installare Node**. Elenco degli strumenti: [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md).
+
+### Compilare dai sorgenti
+
+Node 22.12 o successivo.
+
+```bash
+git clone https://github.com/gabrielevaudano98/folio.git
+cd folio
+npm ci
+npm start          # sviluppo
+npm test           # formati, MCP end to end, smoke test dell'interfaccia
+npm run dist:mac   # oppure dist:win, dist:linux
 ```
-src/main/main.js        processo principale: finestra, file, watcher, server MCP HTTP, connessioni
-src/main/notes.js       operazioni sulle note (condivise da app e MCP)
-src/main/mcp-tools.js   definizione degli strumenti MCP
-src/mcp/stdio.js        bridge stdio per i client MCP
-src/renderer/rich.js    editor visuale delle pagine (TipTap 3)
-src/renderer/slides*.js motore slides-md, editor, export PowerPoint (pptxgenjs)
-src/renderer/board*.js  motore board-md e canvas (SVG, dagre per l'auto-layout)
-src/renderer/sheet*.js  motore sheet-md, griglia, export Excel (hot-formula-parser, JSZip)
-src/renderer/           interfaccia (CodeMirror 6, markdown-it, token di design)
-build.mjs               build con esbuild
-```
 
-Ogni file di `src/`, una riga ciascuno: [docs/reference/source-map.md](docs/reference/source-map.md).
+### Roadmap e contributi
 
-## Licenza
+Piano in [docs/ROADMAP.md](docs/ROADMAP.md), stato attuale in [docs/STATUS.md](docs/STATUS.md). Prossimo passo: **2.0 con build firmate e notarizzate**. Idee, issue e pull request sono benvenute: leggi [CONTRIBUTING.md](CONTRIBUTING.md) e [AGENTS.md](AGENTS.md), e segnala i problemi di sicurezza come in [SECURITY.md](SECURITY.md). Se Folio ti è utile, una **stella** aiuta altri a trovarlo.
 
-Folio è software libero sotto **GNU AGPL-3.0** (vedi [LICENSE](LICENSE)), con un termine aggiuntivo di attribuzione ai sensi della sezione 7(b) (vedi [NOTICE](NOTICE)):
+---
 
-- puoi usarlo, studiarlo, modificarlo e distribuirlo, anche commercialmente;
-- se distribuisci una versione modificata **o la offri come servizio in rete**, devi pubblicarne il codice sorgente completo sotto AGPL-3.0;
-- devi conservare, senza modificarla, l'attribuzione **"Based on Folio by Gabriele Vaudano (https://github.com/gabrielevaudano98/folio)"** nel NOTICE, nel README e nella finestra Informazioni.
+<div align="center">
 
-Il progetto chiede inoltre di riportare ogni miglioramento con una pull request su `main`: vedi [CONTRIBUTING.md](CONTRIBUTING.md).
+Released under the [AGPL-3.0](LICENSE) · Based on Folio by Gabriele Vaudano · Built with Electron, TipTap, CodeMirror, Univer and the Model Context Protocol
 
-## Sviluppo e qualità
-
-- `npm test` esegue i test di round-trip dei formati, i test MCP end-to-end e uno smoke test dell'interfaccia (su Linux con `xvfb-run`).
-- La CI (GitHub Actions) li esegue a ogni push e pull request, poi crea i pacchetti Windows, macOS e Linux; i tag `v*` pubblicano una release.
-- CodeQL analizza la sicurezza, Dependabot aggiorna le dipendenze.
-- Review con agenti: [cubic](https://cubic.dev) legge `cubic.yaml` e `AGENTS.md`; scrivendo `@claude` in una issue o PR risponde Claude Code (serve il secret `ANTHROPIC_API_KEY`).
-- Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md) e le Issues del repository.
+</div>

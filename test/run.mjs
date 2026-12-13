@@ -13,6 +13,7 @@ const enabled = { always: true, ui: display, visual: display && process.platform
 const KINDS = ['always', 'ui', 'visual'];
 const RAW = [
   ['dist/test/formats.test.mjs'],
+  ['dist/test/slides-template-import.test.mjs'],
   ['dist/test/board-corpus.test.mjs'],
   ['dist/test/board-layout.test.mjs'],
   ['dist/test/sheets.test.mjs'],
@@ -176,7 +177,7 @@ if (process.env.FOLIO_LIST === '1') { for (const [f, a = '', k = ''] of mine) co
 
 const run = (f, ...args) => execFileSync(process.execPath, [f, ...args], { stdio: 'inherit' });
 if (mine.some(([f]) => f.startsWith('dist/test/'))) {
-  await esbuild.build({ entryPoints: ['test/formats.test.mjs', 'test/board-corpus.test.mjs', 'test/board-layout.test.mjs', 'test/mcp-gating.test.mjs', 'test/sheets.test.mjs', 'test/fql.test.mjs', 'test/sheets-engine.test.mjs'], alias: { jquery: './src/sheets/core/jquery-lite.cjs' }, bundle: true, platform: 'node', format: 'esm', outdir: 'dist/test', outExtension: { '.js': '.mjs' }, logLevel: 'error', loader: { '.md': 'text' }, banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" } });
+  await esbuild.build({ entryPoints: ['test/formats.test.mjs', 'test/slides-template-import.test.mjs', 'test/board-corpus.test.mjs', 'test/board-layout.test.mjs', 'test/mcp-gating.test.mjs', 'test/sheets.test.mjs', 'test/fql.test.mjs', 'test/sheets-engine.test.mjs'], alias: { jquery: './src/sheets/core/jquery-lite.cjs' }, bundle: true, platform: 'node', format: 'esm', outdir: 'dist/test', outExtension: { '.js': '.mjs' }, logLevel: 'error', loader: { '.md': 'text' }, banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" } });
 }
 if (shards > 1) console.log(`shard ${shard}/${shards}: ${mine.length} of ${STEPS.length} steps`);
 let skipped = 0;
