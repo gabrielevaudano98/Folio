@@ -41,6 +41,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
         <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
         <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
+        <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
       </div>
       <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
       <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
@@ -200,7 +201,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const card = document.createElement('div'); card.className = 'chat-approve'; card.setAttribute('role', 'group'); card.setAttribute('aria-label', tr('chat.approval'));
     const target = [ev.args?.path, ev.args?.from && `${ev.args.from} → ${ev.args.to}`].filter(Boolean).join(', ');
     card.innerHTML = `<p class="chat-approve-title">${esc(ev.reason || '')}</p><p class="chat-approve-target">${esc(target)}</p>${ev.args?.reason ? `<p class="chat-approve-why">${esc(ev.args.reason)}</p>` : ''}
-      <div class="chat-approve-btns"><button class="btn" type="button" data-answer="once">${esc(tr('chat.allow-once'))}</button>${ev.remember ? `<button class="btn" type="button" data-answer="chat">${esc(tr('chat.allow-chat'))}</button>` : ''}<button class="btn btn-quiet" type="button" data-answer="deny">${esc(tr('chat.deny'))}</button></div>`;
+      <div class="chat-approve-btns"><button class="btn" type="button" data-answer="once">${esc(tr('chat.allow-once'))}</button>${ev.remember ? `<button class="btn" type="button" data-answer="chat">${esc(tr(ev.grant === 'web' ? 'chat.allow-web' : 'chat.allow-chat'))}</button>` : ''}<button class="btn btn-quiet" type="button" data-answer="deny">${esc(tr('chat.deny'))}</button></div>`;
     el.after(card); card.querySelector('[data-answer="deny"]').focus({ preventScroll: false }); // a stray Enter declines, never approves
     card.onclick = async (e) => { const b = e.target.closest('[data-answer]'); if (!b) return; card.remove(); (log.querySelector('.chat-approve [data-answer]') || input).focus(); try { await folio.chat.approve(ev.id, b.dataset.answer); } catch (er) { toast(er.message, { kind: 'error' }); } };
     scroll.scrollTop = scroll.scrollHeight;
@@ -334,10 +335,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   chipsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (!b) return; const i = Number(b.dataset.chip); if (i < 0) convInstr = ''; else chips.splice(i, 1); paintChips(); input.focus(); });
   const closePlus = () => { plusMenu.hidden = true; plus.setAttribute('aria-expanded', 'false'); };
-  plus.addEventListener('click', () => { const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
+  let webBusy = false;
+  const paintWeb = () => { const on = !!st?.config?.web, b = $('#chat-plus-web'); b.setAttribute('aria-checked', String(on)); b.textContent = tr(on ? 'chat.web-menu-on' : 'chat.web-menu-off'); };
+  plus.addEventListener('click', () => { paintWeb(); const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
   document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
   plusMenu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
+    if (a === 'web') { if (webBusy) return; webBusy = true; try { await folio.chat.config({ web: !st.config.web }); await refresh(); plus.focus(); toast(tr(st.config.web ? 'chat.web-on' : 'chat.web-off')); } catch (er) { toast(er.message, { kind: 'error' }); } finally { webBusy = false; } return; }
     if (a === 'open') { if (!chips.some((x) => x.open) && chips.length < 5) chips.push({ open: true }); else if (!chips.some((x) => x.open)) toast(tr('chat.chips-max')); paintChips(); input.focus(); }
     else if (a === 'note') { const at = input.selectionStart ?? input.value.length, ins = at && !/\s/.test(input.value[at - 1]) ? ' @' : '@'; input.value = input.value.slice(0, at) + ins + input.value.slice(at); const pos = at + ins.length; input.focus(); input.setSelectionRange(pos, pos); await suggest(); chipPick = !pop.hidden; }
     else if (a === 'instr') { const t = await prompt({ title: tr('chat.add-instr'), label: tr('chat.instr-label'), value: convInstr, hint: tr('chat.instr-hint'), action: tr('chat.save'), allowEmpty: true, validate: false }); if (t == null) return; convInstr = t.trim().slice(0, 2000); paintChips(); input.focus(); }

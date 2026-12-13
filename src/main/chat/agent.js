@@ -54,6 +54,8 @@ export function describe(name, a = {}) {
  * @param {(ev)=>void} d.emit
  * @param {(conv)=>Promise<void>} d.save
  * @param {()=>boolean} d.allowWrite
+ * @param {()=>boolean} [d.web] is the internet switched on (#433)
+ * @param {()=>Array} [d.offered] the tools to offer the model this time (default: all of d.tools)
  * @param {(p:string)=>Promise<boolean>} d.exists
  */
 export function createAgent(d) {
@@ -72,7 +74,7 @@ export function createAgent(d) {
       try {
         for (let step = 0; step < LIMITS.steps; step++) {
           if (signal?.aborted) break;
-          const r = await d.provider({}).stream({ system, messages: fitContext(conv.messages), tools: d.tools, signal, onText: (delta) => d.emit({ type: 'text', delta }) });
+          const r = await d.provider({}).stream({ system, messages: fitContext(conv.messages), tools: d.offered ? d.offered() : d.tools, signal, onText: (delta) => d.emit({ type: 'text', delta }) });
           usage = addUsage(usage, r.usage); conv.usage = addUsage(conv.usage, r.usage);
           const key = d.usageKey?.() || ''; conv.usageBy = { ...conv.usageBy, [key]: addUsage(conv.usageBy?.[key], r.usage) }; // kept per model: each has its own price
           conv.messages.push({ role: 'assistant', text: r.text, toolCalls: r.toolCalls });
@@ -101,14 +103,14 @@ export function createAgent(d) {
               const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${picked.length < steps.length ? ` Not approved, so leave alone: ${steps.map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`)).filter(Boolean).join('; ')}.` : ''} Do only the approved steps.`;
               d.emit({ ...base, status: 'done', detail: `${picked.length} of ${steps.length} steps approved` }); results.push(res(out)); continue;
             }
-            const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites, mode: conv.select?.mode });
+            const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites, mode: conv.select?.mode, web: !!d.web?.(), webGranted: !!conv.grants?.web });
             if (verdict.decision === 'deny') { d.emit({ ...base, status: 'denied', detail: verdict.reason }); results.push(res(`Not allowed: ${verdict.reason}`, true)); continue; }
             if (verdict.decision === 'ask') {
               d.emit({ ...base, status: 'waiting', detail: verdict.reason });
-              const answer = await Promise.race([d.ask({ id: c.id, name: c.name, args: c.args, reason: verdict.reason, remember: !!verdict.remember }), aborted]);
+              const answer = await Promise.race([d.ask({ id: c.id, name: c.name, args: c.args, reason: verdict.reason, remember: !!verdict.remember, grant: verdict.grant }), aborted]);
               if (answer === 'abort') { results.push(res('Stopped by the person.', true)); continue; }
               if (answer === 'deny') { d.emit({ ...base, status: 'denied', detail: 'You declined' }); results.push(res('The person declined this step. Do not retry it; ask what they want instead.', true)); continue; }
-              if (answer === 'chat' && verdict.remember) conv.grants = { ...conv.grants, overwrites: true };
+              if (answer === 'chat' && verdict.remember) conv.grants = { ...conv.grants, [verdict.grant || 'overwrites']: true };
             }
             if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
             if (signal?.aborted) { results.push(res('Stopped by the person.', true)); continue; } // Stop may have arrived while the step was being judged
