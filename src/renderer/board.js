@@ -803,13 +803,16 @@ export function mountBoard(host, ctx) {
     if (run([{ op: 'add', kind: CUSTOM_SHAPE, label: file.name.replace(/\.svg$/i, ''), x: snap(x - p.w / 2), y: snap(y - p.h / 2), w: p.w, h: p.h, data: { svg: p.src } }])) { sel = new Set([model.nodes.at(-1).id]); render(); }
   }
   const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
+  /** what a press lands on: a guide's hit band lies over the canvas, so a bend point (or its hit square) under it wins, else a bend snapped to a guide could never be grabbed */
+  const pressTarget = (ev) => (ev.target.classList.contains('bd-guide-hit') ? document.elementsFromPoint(ev.clientX, ev.clientY).find((x) => x.classList.contains('bd-wp') || x.classList.contains('bd-wp-hit')) : null) || ev.target;
   svg.addEventListener('pointerdown', (ev) => {
-    if (!ev.target.classList.contains('bd-guide-hit')) guidePress = null; // a press elsewhere disarms the guide double-click
+    const hit = pressTarget(ev);
+    if (!hit.classList.contains('bd-guide-hit')) guidePress = null; // a press elsewhere disarms the guide double-click
     if (linking) stopLink();
     canvas.focus();
     if (!editorEl.hidden) return;
     const [mx, my] = toModel(ev);
-    let t = ev.target;
+    let t = hit;
     if (t.classList.contains('bd-wp-hit')) t = overG.querySelector(`.bd-wp[data-i="${t.dataset.i}"]`) || t;
     if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
@@ -990,11 +993,11 @@ export function mountBoard(host, ctx) {
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
-    const gp = ev.target.classList.contains('bd-guide-hit') ? { axis: ev.target.dataset.axis, v: Number(ev.target.dataset.v) }
+    const hit = pressTarget(ev), gp = hit.classList.contains('bd-guide-hit') ? { axis: hit.dataset.axis, v: Number(hit.dataset.v) }
       : guidePress && guidePress.tab === tabKey && ev.timeStamp - guidePress.at < 800 ? guidePress : null;
     guidePress = null;
     if (gp) { run([{ op: 'guides', [gp.axis]: (model.guides?.[gp.axis] || []).filter((x) => x !== gp.v) }]); return; }
-    if (ev.target.classList.contains('bd-wp') || ev.target.classList.contains('bd-wp-hit')) { const e = bendEdge(); if (e?.via) { const i = Number(ev.target.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
+    if (hit.classList.contains('bd-wp') || hit.classList.contains('bd-wp-hit')) { const e = bendEdge(); if (e?.via) { const i = Number(hit.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
     const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
     if (g) editLabel(g.dataset.id);
     else if (eg) editLabel('e:' + eg.dataset.e);
