@@ -28,15 +28,15 @@ export function mountDiagram(host, ctx) {
   host.innerHTML = `<div class="diagram-bar"><span class="diagram-kind"></span><span class="diagram-sp"></span>
       <button class="btn" type="button" data-act="svg">${tr('diagram.export-svg')}</button><button class="btn" type="button" data-act="png">${tr('diagram.export-png')}</button></div>
     <div class="diagram-body"><textarea class="diagram-code" spellcheck="false" aria-label="${tr('diagram.source')}"></textarea>
-      <div class="diagram-view" role="img" aria-live="polite"></div></div>`;
+      <div class="diagram-view" aria-live="polite"></div></div>`;
   const $ = (s) => host.querySelector(s);
   const code = $('.diagram-code'), view = $('.diagram-view'), kindEl = $('.diagram-kind');
   let text = '', kind = 'mermaid', svg = '', timer = 0, seq = 0, emitted = null;
   const message = (m, extra = '') => { view.replaceChildren(); const p = document.createElement('p'); p.className = 'diagram-note'; p.textContent = m; view.append(p); if (extra) view.insertAdjacentHTML('beforeend', extra); };
   const showSvg = (s) => { svg = s; const img = new Image(); img.alt = tr('diagram.drawing'); img.src = svgUrl(s); view.replaceChildren(img); };
 
-  async function plantumlSetup() {
-    const st = await ctx.plantuml.state();
+  async function plantumlSetup(mine) {
+    const st = await ctx.plantuml.state(); if (mine !== seq) return;
     const mb = (st.bytes / 1048576).toFixed(1);
     view.replaceChildren();
     const box = document.createElement('div'); box.className = 'diagram-note diagram-consent';
@@ -54,7 +54,7 @@ export function mountDiagram(host, ctx) {
       if (kind === 'mermaid') { const s = await drawMermaid(src, ctx.isDark?.()); if (mine === seq) showSvg(s); return; }
       const st = await ctx.plantuml.state();
       if (mine !== seq) return;
-      if (!st.ready) { svg = ''; return plantumlSetup(); }
+      if (!st.ready) { svg = ''; return plantumlSetup(mine); }
       const s = await ctx.plantuml.render(src); if (mine === seq) showSvg(s);
     } catch (e) { if (mine === seq) { svg = ''; message(String(e.message || e).replace(/^Error invoking remote method '[^']*': (Error: )?/, '')); } }
   }
@@ -67,7 +67,7 @@ export function mountDiagram(host, ctx) {
   async function exportAs(ext) {
     if (!svg) return ctx.toast(tr('diagram.nothing-to-export'));
     try {
-      const bytes = ext === 'png' ? await svgToPng(svg, false) : new TextEncoder().encode(svg);
+      const bytes = ext === 'png' ? await svgToPng(svg, ctx.isDark?.()) : new TextEncoder().encode(svg);
       const r = await ctx.saveBinary(ext, bytes); if (r) ctx.toast(tr('diagram.exported'));
     } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }
@@ -103,7 +103,7 @@ export function mountBoardOrDiagram(mountBoard) {
         if (!diagram) diagram = mountDiagram(diagramHost, ctx);
         visualEls.forEach((el) => { el.hidden = true; }); diagramHost.hidden = false; active = diagram;
       } else {
-        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); visualEls = [...host.children].filter((el) => !before.has(el)); }
+        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); host.append(diagramHost); visualEls = [...host.children].filter((el) => !before.has(el)); }
         visualEls.forEach((el) => { el.hidden = false; }); diagramHost.hidden = true; active = visual;
       }
       return active;

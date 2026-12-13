@@ -16,7 +16,7 @@ export const javaFound = (exec = execFile) => new Promise((resolve) => { try { e
 /** runs the renderer: source in, SVG text out (spawn is replaceable for tests) */
 export function renderWith(jar, source, { spawnFn = spawn, ms = RUN_MS } = {}) {
   return new Promise((resolve, reject) => {
-    const c = spawnFn('java', ['-Djava.awt.headless=true', '-jar', jar, '-tsvg', '-pipe', '-nometadata'], { env: { ...process.env, PLANTUML_SECURITY_PROFILE: 'SANDBOX' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+    const c = spawnFn('java', ['-Djava.awt.headless=true', '-jar', jar, '-tsvg', '-pipe', '-nometadata'], { env: { ...process.env, PLANTUML_SECURITY_PROFILE: 'SANDBOX' }, windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
     const out = []; let size = 0, done = false;
     const end = (fn, v) => { if (done) return; done = true; clearTimeout(timer); fn(v); };
     const timer = setTimeout(() => { c.kill(); end(reject, new Error('PlantUML took too long and was stopped.')); }, ms);

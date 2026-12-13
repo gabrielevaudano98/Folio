@@ -245,12 +245,16 @@ const cellText = (v) => (v === null || v === undefined ? '' : String(v));
 // texts this process has seen, by revision, so a stale write can list what changed since the client read the board
 const seen = new Map();
 function remember(text) { const r = revisionOf(text); seen.delete(r); seen.set(r, text); while (seen.size > 64) seen.delete(seen.keys().next().value); return r; }
+/** a Mermaid or PlantUML board is text, not shapes: no board tool reads, merges into or replaces it */
+function refuseDiagram(path, text) {
+  const kind = text == null ? null : diagramKind(text);
+  if (kind) throw new Error(`${path} is a ${kind === 'plantuml' ? 'PlantUML' : 'Mermaid'} board: its diagram is the text of its \`\`\`${kind} block, not shapes. The board tools work on visual boards only; read and edit this note with the note tools instead.`);
+}
 async function readBoard(notes, path, { create = false } = {}) {
   need(path, /\.board\.md$/i, '.board.md notes');
   let text;
   try { text = await notes.read(path); } catch (e) { if (!create) throw e; text = null; }
-  const kind = text == null ? null : diagramKind(text);
-  if (kind) throw new Error(`${path} is a ${kind === 'plantuml' ? 'PlantUML' : 'Mermaid'} board: its diagram is the text of its \`\`\`${kind} block, not shapes. The board tools work on visual boards only; read and edit this note with the note tools instead.`);
+  refuseDiagram(path, text);
   return text;
 }
 // the board a call works on: one page of the file (the first when no page is named); a page is a board file of its own (board-pages.js)
@@ -428,6 +432,7 @@ async function folderFind(notes, a) {
   for (const path of files) {
     if (scanned >= MAX_BOARDS) { stoppedBy = `${MAX_BOARDS} boards`; break; }
     let text; try { text = await notes.read(path); } catch { continue; }
+    if (diagramKind(text)) continue; // text diagrams have no shapes to find
     bytes += Buffer.byteLength(text, 'utf8'); if (bytes > MAX_BYTES) { stoppedBy = '20 MB of boards'; break; }
     scanned++;
     const pages = splitPages(text);
@@ -476,6 +481,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const t = Object.hasOwn(BOARD_TEMPLATES, a.template) ? BOARD_TEMPLATES[a.template] : null;
       if (!t) { const near = nearest(a.template, boardTemplateNames()); throw new Error(`No template "${a.template}"; templates: ${boardTemplateNames().join(', ')}${near.length ? `; did you mean ${near.join(', ')}?` : ''}`); }
       let old = null; try { old = await notes.read(a.path); } catch { old = null; }
+      refuseDiagram(a.path, old);
       const exists = old != null;
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
       if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
@@ -543,6 +549,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'create_flow': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
       let old = null; try { old = await notes.read(a.path); } catch { old = null; }
+      refuseDiagram(a.path, old);
       const exists = old != null;
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
       // a board from a newer Folio is never replaced by an older format
@@ -565,7 +572,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const fmt = a.format || detectDiagram(src) || (/<svg[\s>]/.test(src) ? 'svg' : (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
       if (fmt === 'svg') { const s = sourceFromSvg(src); if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).'); src = s; }
       const reader = { outline: parseOutline, csv: parseCsv, sql: parseSql, d2: parseD2, dot: parseDot, canvas: parseCanvas, drawio: readDrawio, bpmn: parseBpmn, tfstate: parseTfstate, excalidraw: parseExcalidraw }[fmt];
-      let exists = true; try { await notes.read(a.path); } catch { exists = false; }
+      let exists = true; try { refuseDiagram(a.path, await notes.read(a.path)); } catch (e) { if (/ board: its diagram/.test(e.message)) throw e; exists = false; }
       const mode = a.mode || (exists ? 'merge' : 'new');
       if (mode === 'new') {
         if (exists) throw new Error(`${a.path} exists; use mode "merge" or "replace", or another path.`);

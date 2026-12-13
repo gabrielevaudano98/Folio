@@ -25,7 +25,7 @@ export const diagramSource = (text, kind = diagramKind(text)) => (kind && blockO
 /** the text with the diagram block's source replaced (everything else kept byte for byte) */
 export function withDiagramSource(text, source, kind = diagramKind(text)) {
   text = String(text); const b = kind && blockOf(text, kind);
-  if (!b) return text;
+  if (!b || source === b.source) return text; // nothing changed: the file stays byte for byte
   const nl = text.includes('\r\n') ? '\r\n' : '\n';
   const body = String(source).replace(/\r?\n/g, nl).replace(/(\r?\n)*$/, '');
   return text.slice(0, b.start) + (body ? body + nl : '') + text.slice(b.end);

@@ -5,6 +5,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { findRefs, resolveTarget } from '../renderer/refs-syntax.js';
+import { diagramKind } from '../renderer/board-diagram-core.js';
 import { boardTargets } from '../renderer/board-pages.js';
 import { boardIssues } from '../renderer/board-lint.js';
 import { sourceFromSvg, pngText, PNG_KEY } from '../renderer/board-render.js';
@@ -43,7 +44,7 @@ export async function checkFolder(root) {
   const boardOf = (f) => { if (!boards.has(f)) boards.set(f, boardTargets(texts.get(f))); return boards.get(f); }; // every page of the file
   for (const f of md) {
     // board lint: errors fail, warnings are shown
-    if (/\.board\.md$/i.test(f)) {
+    if (/\.board\.md$/i.test(f) && !diagramKind(texts.get(f))) { // Mermaid and PlantUML boards are text: no shapes to lint
       for (const { doc, model, offset } of boardOf(f).pages) {
         for (const i of boardIssues(doc, model, { layout: false })) {
           const item = { path: f, line: (i.line || 0) + (i.line ? offset : 0), code: i.code, message: offset ? i.message.replace(/^Line (\d+)/, (_, n) => `Line ${Number(n) + offset}`) : i.message }; // the message names a line of the page; the file's line is what an editor jumps to

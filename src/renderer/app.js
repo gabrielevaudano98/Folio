@@ -1771,8 +1771,8 @@ async function newNote(folder = dirOf(S.active || ''), type, fromTemplate = fals
   const res = await newDocSheet({ folder, type, fromTemplate });
   if (!res) return;
   const { name } = res; type = res.type;
-  const ext = type === 'md' ? '.md' : `.${type}.md`;
-  const file = (folder ? folder + '/' : '') + (/\.(md|markdown|mdx|txt)$/i.test(name) ? name : name + ext);
+  const ext = type === 'md' ? '.md' : `.${type}.md`, typed = type === 'md' ? /\.(md|markdown|mdx|txt)$/i : new RegExp(`\\.${type}\\.md$`, 'i');
+  const file = (folder ? folder + '/' : '') + (typed.test(name) ? name : name + ext);
   let tpl = null;
   if (type === 'slides') { tpl = await slideTemplateGallery({ mode: 'new' }); if (tpl == null) return; }
   try {
