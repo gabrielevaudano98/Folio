@@ -755,7 +755,7 @@ function writeCore(doc, model) {
       code.push({ lines: out, node: n.id });
     } else if (it.type === 'edges') {
       const pairs = it.keys.map((k) => { const o = doc.edges.get(k), e = medges.get(k); return e ? [edgeCodeFields(e, mode, o), edgeCodeFields(o, doc.mode, o)] : null; });
-      if (pairs.every((p) => p && J(p[0]) === J(p[1]))) { code.push({ lines: keep(it), edges: it.keys }); continue; }
+      if (pairs.every((p) => p && J(p[0]) === J(p[1]))) { code.push({ lines: keep(it), edges: it.keys, st: it.st, raw: L[it.start].t }); continue; }
       const raw = L[it.start].t, end = L[it.start].e || eol;
       if (!it.many) { if (pairs[0]) code.push({ lines: [{ t: edgeLine(it.st, raw, pairs[0][0], pairs[0][1]), e: end }], edges: it.keys }); continue; }
       // a line that draws several connectors: a fan-out keeps its unchanged targets together, changed ones get a line each
@@ -811,10 +811,14 @@ function writeCore(doc, model) {
     if (d.src != null || d.after == null) continue;
     const ci = code.findIndex((x) => x.edges && x.edges.length > 1 && x.edges.includes(d.after) && x.edges.at(-1) !== d.after && x.edges.every((k) => medges.has(k)));
     if (ci < 0) continue;
-    const ent = code[ci], tailC = (ent.lines.at(-1).t.match(/\s\/\/.*$/) || [''])[0];
+    const ent = code[ci], ind = ent.lines[0].t.match(/^\s*/)[0];
+    // the trailing comment as written (the lexer knows where it starts, with or without a space before it); every new line keeps the indent
+    const ct = ent.st?.toks?.find((t) => t.k === 'comment'), last = ent.lines.at(-1).t;
+    const lineAll = ent.lines.map((l) => l.t).join('\n'), cm = /\s\/\/.*$/m.exec(lineAll), outsideQuotes = cm && ((lineAll.slice(0, cm.index).match(/"/g) || []).length % 2) === 0; // a // inside a quoted label is no comment
+    const tailC = ct && ent.lines.length === 1 && last === ent.raw ? /\s*$/.exec(last.slice(0, ct.s))[0] + last.slice(ct.s) : outsideQuotes ? cm[0] : '';
     const parts = ent.edges.map((k, n) => {
       const e = medges.get(k);
-      return { lines: [{ t: edgeLine(null, '', edgeCodeFields(e, mode, doc.edges.get(k))) + (n === ent.edges.length - 1 ? tailC : ''), e: n === ent.edges.length - 1 ? ent.lines.at(-1).e || eol : eol }], edges: [k] };
+      return { lines: [{ t: ind + edgeLine(null, '', edgeCodeFields(e, mode, doc.edges.get(k))) + (n === ent.edges.length - 1 ? tailC : ''), e: n === ent.edges.length - 1 ? ent.lines.at(-1).e || eol : eol }], edges: [k] };
     });
     code.splice(ci, 1, ...parts);
   }

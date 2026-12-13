@@ -1,7 +1,7 @@
 // Folio — draw.io (diagrams.net) and Excalidraw in and out of board-md. The readers return the import shape the other
 // formats share ({ direction, nodes, edges, drawings?, report }), so merging by id and the report work the same; both
 // formats carry places and sizes, so nothing needs a layout. Writers return { text, warnings }.
-import { CONTAINERS, ER_MARKERS, containerMap, autoLayout, penFromTrace } from './board-core.js';
+import { CONTAINERS, ER_MARKERS, penPoints, containerMap, autoLayout, penFromTrace } from './board-core.js';
 import { idMaker, opFor, HEX } from './board-formats.js';
 
 /* ---------- a small XML reader: indexOf scans only, so no input makes it backtrack ---------- */
@@ -372,20 +372,8 @@ export function parseExcalidraw(source) {
   return { direction: null, nodes, edges, drawings, report };
 }
 
-/** the points of a pen path (M, m, L and l only), relative to the drawing's place */
-export function penPoints(src) {
-  const t = String(src).replace(/([MmLl])/g, ' $1 ').replace(/(\d)-/g, '$1 -').trim().split(/[\s,]+/).filter(Boolean);
-  const pts = []; let cmd = 'M', x = 0, y = 0;
-  for (let i = 0; i < t.length;) {
-    if (/^[MmLl]$/.test(t[i])) { cmd = t[i++]; continue; }
-    const dx = Number(t[i]), dy = Number(t[i + 1]); i += 2;
-    if (!Number.isFinite(dx) || !Number.isFinite(dy)) break;
-    if (cmd === 'M' || cmd === 'L') { x = dx; y = dy; } else { x += dx; y += dy; }
-    pts.push([x, y]);
-    if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
-  }
-  return pts;
-}
+/** the points of a pen path (the one reader the canvas uses: M, m, L and l, coordinates apart by a comma, space, sign or dot) */
+export { penPoints };
 const hash = (s) => { let h = 2166136261; for (const ch of String(s)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return (h >>> 0) % 2147483646 + 1; };
 /** an Excalidraw scene from a board model: shapes with their labels bound, connectors bound to both ends, frames, pen strokes */
 export function boardToExcalidraw(model) {

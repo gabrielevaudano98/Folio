@@ -78,7 +78,7 @@ export function inlineRuns(text) {
       const c = src[i];
       if (c === '\\' && /[\\`*_+[\]()]/.test(src[i + 1] || '')) { buf += src[i + 1]; i += 2; continue; }
       if (c === '`') { const j = src.indexOf('`', i + 1); if (j > i + 1) { flush(); out.push({ t: src.slice(i + 1, j), ...st, code: true }); i = j + 1; continue; } }
-      if (c === '[') { const m = /^\[([^\]]+)\]\(([^)\s]+)\)/.exec(src.slice(i)); if (m && LINK_OK.test(m[2])) { flush(); scan(m[1], { ...st, href: m[2], u: true }); i += m[0].length; continue; } }
+      if (c === '[') { const m = /^\[([^\][]+)\]\(([^)\s]{1,500})\)/.exec(src.slice(i, i + 800)); if (m && LINK_OK.test(m[2])) { flush(); scan(m[1], { ...st, href: m[2], u: true }); i += m[0].length; continue; } }
       let hit = false;
       for (const [d, key] of [['**', 'b'], ['++', 'u'], ['*', 'i'], ['_', 'i']]) {
         if (!src.startsWith(d, i)) continue;
@@ -325,6 +325,8 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
     }
     const wide = Math.max(...wrapText(labelPlain(n.label, n), Math.max(20, n.w - 12), fs, !!s.bold, measure).map((l) => measure(l, fs, !!s.bold)));
     if (wide > n.w) grow(n.x + n.w / 2 - wide / 2, n.y, n.x + n.w / 2 + wide / 2, n.y + n.h);
+    const th = wrapText(labelPlain(n.label, n), Math.max(20, labelBox(n).w), fs, !!s.bold, measure).length * fs * 1.3; // many lines run past the shape: the export grows to hold them
+    if (th > n.h) grow(n.x, n.y + n.h / 2 - th / 2, n.x + n.w, n.y + n.h / 2 + th / 2);
   }
   for (const e of edges) {
     const a = by.get(e.from), c = by.get(e.to);

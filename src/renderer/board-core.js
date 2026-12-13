@@ -350,11 +350,19 @@ export function applyCollapse(model) {
 export function penPoints(path) { return penPaths(path).flat(); }
 /** the same points, one list per subpath (an M starts a new one); coordinates may be separated by a comma or spaces */
 export function penPaths(path) {
-  const paths = []; let cur = null, cmd = 'M', cx = 0, cy = 0;
-  const re = /([MmLl])|(-?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*,\s*|\s+|(?=[-.]))(-?(?:\d+(?:\.\d+)?|\.\d+))/g; let m;
-  while ((m = re.exec(String(path)))) {
-    if (m[1]) { cmd = m[1]; continue; }
-    const x = Number(m[2]), y = Number(m[3]);
+  // a scanner with sticky matches (no search, no nested quantifiers), so a hostile string is read in linear time
+  const src = String(path), paths = [], NUM = /-?(?:\d+(?:\.\d*)?|\.\d+)/y, SEP = /\s*(?:,\s*)?/y;
+  let cur = null, cmd = 'M', cx = 0, cy = 0, i = 0;
+  while (i < src.length) {
+    const ch = src[i];
+    if (/[MmLl]/.test(ch)) { cmd = ch; i++; continue; }
+    NUM.lastIndex = i; const mx = NUM.exec(src);
+    if (!mx) { i++; continue; }
+    SEP.lastIndex = i + mx[0].length; const ms = SEP.exec(src), j = SEP.lastIndex;
+    NUM.lastIndex = j; const my = ms && NUM.exec(src);
+    if (!my) { i += mx[0].length; continue; }
+    i = j + my[0].length;
+    const x = Number(mx[0]), y = Number(my[0]);
     if (cmd === 'M' || cmd === 'L') { cx = x; cy = y; } else { cx += x; cy += y; }
     if (cmd === 'M' || cmd === 'm' || !cur) { cur = []; paths.push(cur); }
     cur.push([cx, cy]);
