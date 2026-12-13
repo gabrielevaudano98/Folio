@@ -8,7 +8,15 @@ export const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$
 
 const clip = (s, n = 110) => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const plain = (s) => clip(String(s).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+|>\s*|[*+-]\s+|\d+[.)]\s+)+/, '').replace(/[*_`~]/g, ''));
-const body = (text) => String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').split(/\r?\n/).filter((l) => !/^\s*<!--/.test(l));
+const body = (text) => { // front matter and hidden comments (also those over several lines) are not shown
+  const out = []; let hidden = false;
+  for (const l of String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').split(/\r?\n/)) {
+    if (hidden) { if (/(-->|--!>)/.test(l)) hidden = false; continue; }
+    if (/^\s*<!--/.test(l)) { if (!/(-->|--!>)/.test(l)) hidden = true; continue; }
+    out.push(l);
+  }
+  return out;
+};
 const MAX = 4;
 
 /** { kind, title, lines, count } for a document's text; `count` is the slides, rows or lines when that is useful */

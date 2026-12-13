@@ -33,6 +33,7 @@ assert.equal(odd.title, '2024 Q3 review'); assert.deepEqual(odd.lines, ['2024 nu
 const fenced = preview('F.slides.md', '# A\n\n```\n---\n```\n\n***\n\n# B\n');
 assert.equal(fenced.count, 2);
 assert.deepEqual(preview('E.sheet.md', '| a \\| b | c |\n|--|--|\n').lines, ['a | b · c']);
+assert.deepEqual(preview('H.md', '# H\n\n<!--\nsecret\n-->\nshown').lines, ['shown']);
 ok('numbers stay, rules are not lines, fences hold their dashes, escaped pipes stay in the cell');
 
 console.log(`\n${n} chat artifact checks passed`);
