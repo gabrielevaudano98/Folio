@@ -7,23 +7,17 @@ export const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$
   : /\.(md|markdown|mdx|txt)$/i.test(p) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : 'file';
 
 const clip = (s, n = 110) => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
-const plain = (s) => clip(String(s).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+|>\s*|[*+-]\s+|\d+[.)]\s+)+/, '').replace(/[*_`~]/g, ''));
-const body = (text) => { // front matter and hidden comments (also those over several lines) are not shown
-  const out = []; let hidden = false;
-  for (const l of String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').split(/\r?\n/)) {
-    if (hidden) { if (/(-->|--!>)/.test(l)) hidden = false; continue; }
-    if (/^\s*<!--/.test(l)) { if (!/(-->|--!>)/.test(l)) hidden = true; continue; }
-    out.push(l);
-  }
-  return out;
-};
+const plain = (s) => clip(String(s).slice(0, 600).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+|>\s*|[*+-]\s+|\d+[.)]\s+)+/, '').replace(/[*_`~]/g, ''));
+/** front matter and hidden text (HTML comments, also over several lines, and %%…%%) left out, wherever they start */
+const hide = (text, open, close) => { let out = '', at = 0; for (;;) { const i = text.indexOf(open, at); if (i < 0) return out + text.slice(at); out += text.slice(at, i); const j = text.indexOf(close, i + open.length); if (j < 0) return out; at = j + close.length; } };
+const body = (text) => hide(hide(hide(String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, ''), '<!--', '-->'), '<!--', '--!>'), '%%', '%%').split(/\r?\n/);
 const MAX = 4;
 
 /** { kind, title, lines, count } for a document's text; `count` is the slides, rows or lines when that is useful */
 export function preview(p, text) {
   const kind = kindOf(p), ls = body(text);
   if (kind === 'slides') {
-    const slides = []; let cur = []; let fence = false; for (const l of ls) { if (/^\s*(`{3,}|~{3,})/.test(l)) fence = !fence; if (!fence && /^(---|\*\*\*|___)\s*$/.test(l)) { slides.push(cur); cur = []; } else cur.push(l); } slides.push(cur);
+    const slides = []; let cur = []; let fence = ''; for (const l of ls) { const m = /^\s*(`{3,}|~{3,})/.exec(l); if (m) { if (!fence) fence = m[1][0]; else if (m[1][0] === fence) fence = ''; } if (!fence && /^(---|\*\*\*|___)\s*$/.test(l)) { slides.push(cur); cur = []; } else cur.push(l); } slides.push(cur);
     const live = slides.filter((s) => s.some((l) => l.trim()));
     const head = (s) => { const h = s.find((l) => /^#{1,3}\s/.test(l)); return plain(h || s.find((l) => l.trim()) || ''); };
     return { kind, title: live[0] ? head(live[0]) : '', lines: live.slice(0, MAX).map((s, i) => `${i + 1}. ${head(s)}`), count: live.length };

@@ -7,7 +7,7 @@ import { chatReady } from './chat-route.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
-const MADE = /^(create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|reorder|generate)_/; // a step that makes or changes a document
+const MADE = /^((create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|reorder|generate)_|(restyle|remove)_object$)/; // a step that makes or changes a document
 const ART_KIND = { note: 'chat.art-note', slides: 'chat.art-slides', board: 'chat.art-board', sheet: 'chat.art-sheet', image: 'chat.art-image', pdf: 'chat.art-pdf', file: 'chat.art-file' };
 const ART_STATE = { created: 'chat.art-created', modified: 'chat.art-modified', moved: 'chat.art-moved', waiting: 'chat.art-waiting' };
 const TYPE_ICON = { slides: 'slides', board: 'board', sheet: 'sheet' };
@@ -154,8 +154,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   /** the card under a step that made or changed a document: icon, name, type, state and a few lines; a click opens it beside the chat */
   async function artifactCard(ev, el) {
-    const p = ev.args?.to || ev.args?.path; const old = log.querySelector(`.chat-artifact[data-for="${CSS.escape(ev.id)}"]`);
-    if (!p || typeof p !== 'string' || ev.name === 'create_folder' || !MADE.test(ev.name || '') || !['done', 'waiting'].includes(ev.status)) { old?.remove(); return; }
+    const p = ev.name === 'move_note' ? ev.args?.to : ev.args?.path; // only a move has a destination: `to` of other tools is a link target const old = log.querySelector(`.chat-artifact[data-for="${CSS.escape(ev.id)}"]`);
+    if (!p || typeof p !== 'string' || ev.name === 'create_folder' || !/\.[A-Za-z0-9]+$/.test(p) || !MADE.test(ev.name || '') || !['done', 'waiting'].includes(ev.status)) { old?.remove(); return; }
     const kind = kindOf(p), name = p.split('/').pop(), state = ev.status === 'waiting' ? 'waiting' : /^create_|^clone_|^duplicate_|^import_|^generate_/.test(ev.name) ? 'created' : /^(move_note|rename_note)$/.test(ev.name) ? 'moved' : 'modified';
     const card = old || document.createElement('div'); card.className = 'chat-artifact'; card.dataset.for = ev.id; card.dataset.kind = kind; card.dataset.state = state;
     const label = `${tr(ART_KIND[kind])} · ${tr(ART_STATE[state])}`;
@@ -213,7 +213,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
-    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 

@@ -34,6 +34,8 @@ const fenced = preview('F.slides.md', '# A\n\n```\n---\n```\n\n***\n\n# B\n');
 assert.equal(fenced.count, 2);
 assert.deepEqual(preview('E.sheet.md', '| a \\| b | c |\n|--|--|\n').lines, ['a | b · c']);
 assert.deepEqual(preview('H.md', '# H\n\n<!--\nsecret\n-->\nshown').lines, ['shown']);
+assert.deepEqual(preview('I.md', 'Visible <!--\nsecret\n--> more\n%%hidden%% tail').lines, ['Visible more', 'tail']);
+assert.equal(preview('T.slides.md', '# A\n```\n~~~\n---\n~~~\n```\n---\n# B').count, 2);
 ok('numbers stay, rules are not lines, fences hold their dashes, escaped pipes stay in the cell');
 
 console.log(`\n${n} chat artifact checks passed`);

@@ -244,7 +244,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:preview', async (p) => {
     if (typeof p !== 'string' || !p) throw new Error('Bad path.');
     const kind = kindOf(p); if (!['note', 'slides', 'board', 'sheet'].includes(kind)) return { kind, title: '', lines: [], count: 0 };
-    try { notes.resolve(p); return artifactLines(p, String(await notes.read(p)).slice(0, 60000)); } catch { return { kind, title: '', lines: [], count: 0, missing: true }; }
+    try {
+      const fh = await fs.open(notes.resolve(p), 'r'); let text; // the first 60 KB only, never the whole file
+      try { const buf = Buffer.alloc(60000), { bytesRead } = await fh.read(buf, 0, buf.length, 0); text = buf.subarray(0, bytesRead).toString('utf8'); } finally { await fh.close(); }
+      return artifactLines(p, text);
+    } catch { return { kind, title: '', lines: [], count: 0, missing: true }; }
   });
   /** the notes a step edited, to review change by change (see turns.review) */
   h('chat:review', async (index) => {
