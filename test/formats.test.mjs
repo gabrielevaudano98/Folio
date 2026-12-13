@@ -2863,6 +2863,12 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const { boardSvg } = await import('../src/renderer/refs.js');
     const svg = boardSvg('```board\nu: lifeline\nv: lifeline\ng: group "Group"\nu ->> v "go"\nloop "x"\nv -->> u "back"\nend\n```\n');
     assert.ok(svg.includes('b-seq-frame') && svg.indexOf('Group') > -1 && svg.indexOf('Group') < svg.indexOf('b-seq-frame'), 'containers are drawn before the sequence frames');
+    // a `//` inside a quoted label is not a comment: a split fan-out line does not copy it onto the last connector
+    const qfan = '```board\na: lifeline\nb: lifeline\nc: lifeline\n  a ->> b, c "x // y"\n```\n';
+    const qout = edit(qfan, [{ op: 'sequence', fragments: [{ kind: 'loop', from: 1, to: 1 }] }]);
+    assert.equal(qout, '```board\na: lifeline\nb: lifeline\nc: lifeline\nloop\n  a ->> b "x // y"\nend\n  a ->> c "x // y"\n```\n');
+    // hostile pen paths read fast
+    for (const hostile of ['M' + '1'.repeat(50000) + 'x', 'M1' + ' '.repeat(50000) + 'x', 'M' + '1.'.repeat(30000), 'M1' + ' ,'.repeat(30000) + 'x']) { const t1 = Date.now(); C.penPaths(hostile); assert.ok(Date.now() - t1 < 1000, 'a hostile path reads in linear time'); }
     // pen paths with trailing and leading dots are kept byte for byte by a board, and a long digit run reads fast
     const dots = '```board\na: rect\n```\n\n<!-- board-view\npen p1 @10,10 "M.5.5 L100.,0 l.5-.5"\n-->\n';
     assert.equal(edit(dots, [{ op: 'update', id: 'a', label: 'A' }]).includes('pen p1 @10,10 "M.5.5 L100.,0 l.5-.5"'), true);

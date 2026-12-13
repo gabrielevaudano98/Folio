@@ -90,7 +90,7 @@ const r2 = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   open('Wp2.board.md'), { js: '1', wait: 1000 }, { js: helpers, wait: 50 },
   step(`const [x,y]=__bd.mid('${HIT}');__bd.fire('pointerdown',x,y,'${HIT}');__bd.fire('pointerup',x,y)`, 300),
   log(`(() => { const a = document.querySelector('${B} .bd-wpadd[data-i="1"]').getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2, t = document.elementFromPoint(x, y); return [t.getAttribute('class'), Math.round(document.querySelectorAll('${B} .bd-wp')[1].getBoundingClientRect().left - document.querySelectorAll('${B} .bd-wp')[0].getBoundingClientRect().left)]; })()`),
-  step(`const a = document.querySelector('${B} .bd-wpadd[data-i="1"]').getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2, t = document.elementFromPoint(x, y), pe = (type, dy) => t.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y + dy, button: 0, pointerId: 1, buttons: type === 'pointerup' ? 0 : 1 })); pe('pointerdown', 0); pe('pointermove', 20); pe('pointermove', 50); pe('pointerup', 50)`, 500),
+  step(`const a = document.querySelector('${B} .bd-wpadd[data-i="1"]').getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2, t = document.elementFromPoint(x, y), pe = (type, dy) => (type === 'pointerdown' ? t : __bd.svg()).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y + dy, button: 0, pointerId: 1, buttons: type === 'pointerup' ? 0 : 1 })); pe('pointerdown', 0); pe('pointermove', 20); pe('pointermove', 50); pe('pointerup', 50)`, 500),
   log(count('.bd-wp')),
   errors]);
 assert.equal(r2.js.length, 3, r2.log.slice(-2500));

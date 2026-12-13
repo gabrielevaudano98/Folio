@@ -792,7 +792,8 @@ function writeCore(doc, model) {
     const ent = code[ci], ind = ent.lines[0].t.match(/^\s*/)[0];
     // the trailing comment as written (the lexer knows where it starts, with or without a space before it); every new line keeps the indent
     const ct = ent.st?.toks?.find((t) => t.k === 'comment'), last = ent.lines.at(-1).t;
-    const tailC = ct && ent.lines.length === 1 && last === ent.raw ? /\s*$/.exec(last.slice(0, ct.s))[0] + last.slice(ct.s) : (ent.lines.map((l) => l.t).join('\n').match(/\s\/\/.*$/m) || [''])[0];
+    const lineAll = ent.lines.map((l) => l.t).join('\n'), cm = /\s\/\/.*$/m.exec(lineAll), outsideQuotes = cm && ((lineAll.slice(0, cm.index).match(/"/g) || []).length % 2) === 0; // a // inside a quoted label is no comment
+    const tailC = ct && ent.lines.length === 1 && last === ent.raw ? /\s*$/.exec(last.slice(0, ct.s))[0] + last.slice(ct.s) : outsideQuotes ? cm[0] : '';
     const parts = ent.edges.map((k, n) => {
       const e = medges.get(k);
       return { lines: [{ t: ind + edgeLine(null, '', edgeCodeFields(e, mode, doc.edges.get(k))) + (n === ent.edges.length - 1 ? tailC : ''), e: n === ent.edges.length - 1 ? ent.lines.at(-1).e || eol : eol }], edges: [k] };
