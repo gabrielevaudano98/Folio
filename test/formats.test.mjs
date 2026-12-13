@@ -1430,7 +1430,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   assert.equal(changed(split, out).length, 3); assert.match(out, /ok @430,45 \{fill: #e3e3e3\}\nstart @40,60\n/);
   ok('board-md v1: bring to front moves one view line');
   // architecture rules: `forbid` lines are kept as written, with their trailing comment, through opening and unrelated edits
-  const arch = fs.readFileSync(new URL('./board-corpus/architecture.board.md', import.meta.url), 'utf8');
+  const arch = '# Architecture\n\n```board\nweb: rect "Web" #ui\napi: rect "API" #service\ndb: cylinder "Database" #data\ncache: rect "Cache" {layer: data}\n\nweb -> api -> db\nweb -> db "shortcut"\napi -- cache\n```\n\n<!-- board-view\nlayout dagre 3.1.3 LR\nforbid #ui -> #data // the UI goes through the API\nforbid #service -> layer data\n-->\n';
   { const d = parseBoardDoc(arch); assert.equal(writeBoardDoc(d, boardModel(d)), arch); assert.deepEqual(loadBoard(arch).model.forbids, [{ from: '#ui', to: '#data' }, { from: '#service', to: 'layer data' }]); }
   out = edit(arch, [{ op: 'update', id: 'web', label: 'Website' }]);
   assert.deepEqual(changed(arch, out).length, 1); assert.match(out, /^web: rect "Website" #ui$/m);
