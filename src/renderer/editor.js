@@ -6,6 +6,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { syntaxHighlighting, syntaxTree, indentOnInput, bracketMatching } from '@codemirror/language';
 import { classHighlighter } from '@lezer/highlight';
+import { aiWriterField } from './write-ai-code.js';
 import { search, searchKeymap, highlightSelectionMatches, openSearchPanel } from '@codemirror/search';
 
 /* heading sizes and code-block wells, by line */
@@ -252,7 +253,7 @@ export function createEditor(parent, { onChange, onCursor, onScroll, onPasteImag
     EditorView.lineWrapping,
     markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }),
     syntaxHighlighting(classHighlighter),
-    blockLines, aiField,
+    blockLines, aiField, aiWriterField,
     search({ top: true }),
     placeholder('Start writing…'),
     keymap.of([

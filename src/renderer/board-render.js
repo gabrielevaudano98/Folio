@@ -64,11 +64,14 @@ export function fillPlaceholders(text, el) {
 }
 const LINK_OK = /^(https?:\/\/|mailto:)[^\s"'<>]+$/i;
 /** inline Markdown of a label as runs `{t, b, i, u, code, href}`; null when the label has none (it is then drawn as plain text, as it always was) */
+/** is the character before position j escaped, i.e. an odd run of backslashes ends there (walked back from j) */
+const oddBackslashes = (s, j) => { let n = 0; for (let k = j - 1; k >= 0 && s[k] === '\\'; k--) n++; return n % 2 === 1; };
 export function inlineRuns(text) {
   const s = String(text ?? '');
   if (!/[*_`+[]/.test(s)) return null;
   const out = [];
   const scan = (src, st) => {
+    const dead = new Set();
     let i = 0, buf = '';
     const flush = () => { if (buf) { out.push({ t: buf, ...st }); buf = ''; } };
     while (i < src.length) {
@@ -80,14 +83,14 @@ export function inlineRuns(text) {
       for (const [d, key] of [['**', 'b'], ['++', 'u'], ['*', 'i'], ['_', 'i']]) {
         if (!src.startsWith(d, i)) continue;
         const prev = src[i - 1] || '', after = src[i + d.length] || '';
-        if (!after || /\s/.test(after) || after === d[0] || (d === '_' && /\w/.test(prev))) continue; // opens only before text, and `_` not inside a word
+        if (dead.has(d) || !after || /\s/.test(after) || after === d[0] || (d === '_' && /\w/.test(prev))) continue; // opens only before text, and `_` not inside a word
         let j = i + d.length, close = -1;
         while ((j = src.indexOf(d, j)) >= 0) {
           const bef = src[j - 1], aft = src[j + d.length] || '';
-          if (j > i + d.length && !(/\\+$/.exec(src.slice(0, j))?.[0].length % 2) && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d)) { close = j; break; }
+          if (j > i + d.length && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d) && !(bef === '\\' && oddBackslashes(src, j))) { close = j; break; }
           j += d.length;
         }
-        if (close < 0) continue;
+        if (close < 0) { dead.add(d); continue; } // no later opener of this mark can find a closer either
         flush(); scan(src.slice(i + d.length, close), { ...st, [key]: true }); i = close + d.length; hit = true; break;
       }
       if (hit) continue;

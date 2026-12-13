@@ -50,7 +50,7 @@ assert(files.get('new.sheet.md').includes('## First'));
 await assert.rejects(run('add_sheet', { path: 's.sheet.md', name: 'costs' }), /already exists/);
 ok('add_sheet appends or creates; duplicate names and bad addresses are refused');
 await assert.rejects(run('set_cells', { path: 'x.md', cells: { A1: 1 } }), /\.sheet\.md/);
-const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions', 'get_frames', 'check_board_consistency'];
+const readers = ['get_board_reference', 'get_board', 'describe_board', 'find_shapes', 'list_shape_kinds', 'get_board_issues', 'render_board', 'export_board', 'diff_board_versions', 'get_frames', 'get_board_rules', 'check_board_consistency'];
 assert.deepEqual(BOARD_SHEET_TOOLS.filter((t) => !t.write).map((t) => t.name).sort(), [...readers].sort());
 assert(BOARD_SHEET_TOOLS.filter((t) => t.write).every((t) => t.annotations.readOnlyHint === false));
 ok('the tools refuse other file types and every write tool is marked as writing');
@@ -416,5 +416,80 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   files.set('newer.board.md', '---\nboard:\n  version: 99\n---\n\n```board\n```\n\n' + second);
   await assert.rejects(run('apply_board_ops', { path: 'newer.board.md', page: 'Second', ops: [{ op: 'add', id: 'z' }] }), /newer version/, 'a newer first page makes every page read-only');
   ok('MCP board tools take a page: reads, dry run, write (only that page changes), stale revision, unknown page, read-only first page');
+}
+{
+  // set_rules, set_layer, get_board_rules (#109)
+  const R = 'rules.board.md';
+  const src = '# R\n\n```board\na: rect "A" #critical {status: blocked}\nb: rect "B"\na -> b\n```\n<!-- board-view\na @0,0 100x60\nb @200,0 100x60\n#critical {fill: #fdd}\n-->\n';
+  files.set(R, src);
+  await run('set_rules', { path: R, rules: [{ tag: 'critical', style: { fill: '#fdd' } }, { when: { key: 'status', op: '=', value: 'blocked' }, style: { stroke: '#d33' } }] });
+  assert.equal(files.get(R), src.replace('#critical {fill: #fdd}\n', '#critical {fill: #fdd}\nwhen status = blocked {stroke: #d33}\n'), 'a new rule is one new line; the old rule line and the code are untouched');
+  const br = await run('get_board_rules', { path: R }); assert.deepEqual(br.rules.map((r) => r.match), ['#critical', 'when']);
+  await run('set_rules', { path: R, rules: [{ tag: 'critical', style: { fill: '#fdd' } }] });
+  assert.equal(files.get(R), src, 'removing a rule restores the file byte for byte');
+  await run('set_rules', { path: R, rules: [] }); assert.ok(!files.get(R).includes('#critical {fill'), 'an empty list clears them'); assert.ok(files.get(R).includes('a: rect "A" #critical {status: blocked}'));
+  await assert.rejects(run('set_rules', { path: R, rules: [{ tag: 'x', style: { fill: 'a;b' } }] }), /may not hold/);
+  await assert.rejects(run('set_rules', { path: R, rules: [{ tag: 'x', when: { key: 'k', op: '=', value: 'v' }, style: { fill: 'red' } }] }), /either tag or when/);
+  await assert.rejects(run('set_rules', { path: R, rules: [{ tag: 'x', style: {} }] }), /at least one style key/);
+  const dry = await run('apply_board_ops', { path: R, ops: [{ op: 'rules', rules: [{ tag: 'q', style: { fill: '#eee' } }] }], dry_run: true }); assert.ok(dry.changes.rules, 'the change summary names the rules');
+  files.set('inl.board.md', '# I\n\n```board\na: rect "A" @0,0 #t\n```\n');
+  await run('set_rules', { path: 'inl.board.md', rules: [{ tag: 't', style: { fill: '#eee' } }] });
+  assert.ok(/#t \{fill: #eee\}/.test(files.get('inl.board.md')) && (await run('get_board_rules', { path: 'inl.board.md' })).rules.length === 1, 'an inline board moves its look to a view section for a rule');
+  { // review fixes: order, numeric values, comment injection, locked replace and layer removal
+    const O = 'order.board.md';
+    files.set(O, '# O\n\n```board\na: rect "A" #x #y\n```\n<!-- board-view\n#x {width: 2} // note\n#y {fill: #eee}\n-->\n');
+    await run('set_rules', { path: O, rules: [{ tag: 'x', style: { width: 2 } }, { tag: 'y', style: { fill: '#eee' } }] });
+    assert.ok(files.get(O).includes('#x {width: 2} // note'), 'an unchanged numeric rule keeps its comment');
+    await run('set_rules', { path: O, rules: [{ tag: 'y', style: { fill: '#eee' } }, { tag: 'x', style: { width: 2 } }] });
+    assert.match(files.get(O), /#y \{fill: #eee\}\n#x \{width: 2\} \/\/ note/, 'the order of the list is the order in the file (later wins)');
+    await assert.rejects(run('set_rules', { path: O, rules: [{ tag: 'x', style: { fill: 'a-->b' } }] }), /may not hold/);
+    files.set('lk.board.md', '# L\n\n```board\na: rect "A"\n```\n<!-- board-view\na @0,0 locked\n-->\n');
+    await assert.rejects(run('create_board', { path: 'lk.board.md', template: 'flowchart', replace: true }), /locked shape/);
+    await run('create_board', { path: 'lk.board.md', template: 'flowchart', replace: true, force: true });
+    files.set('ll.board.md', '# L\n\n```board\na: rect "A" @0,0 {layer: d}\n```\n<!-- board-view\nlayer d locked\n-->\n');
+    await assert.rejects(run('set_layer', { path: 'll.board.md', name: 'd', remove: true }), /locked/);
+    await run('set_layer', { path: 'll.board.md', name: 'd', remove: true, force: true });
+  }
+  { const O = 'order.board.md';
+    files.set('lf.board.md', '# L\n\n```board\na: rect "A"\n```\n<!-- board-view\nlayer d locked\n-->\n');
+    await assert.rejects(run('set_layer', { path: 'lf.board.md', name: 'd', ids: ['a'] }), /locked/);
+    files.set('dr.board.md', '# D\n\n```board\n```\n<!-- board-view\npen p @0,0 "M0,0 l4,2" locked\n-->\n');
+    await assert.rejects(run('create_board', { path: 'dr.board.md', template: 'flowchart', replace: true }), /locked/);
+    await run('set_rules', { path: O, rules: [{ tag: 'x', style: { bold: true } }, { tag: 'y', style: { bold: false, fill: 'red' } }] });
+    assert.ok(files.get(O).includes('#y {bold: false; fill: red}'), 'an explicit false is written');
+    await assert.rejects(run('set_rules', { path: O, rules: [{ tag: 'x', when: undefined, style: { fill: 'red' } }, { when: { key: 'k', op: '=', value: 'a\\b' }, style: { fill: 'red' } }] }), /backslashes/);
+  }
+  ok('set_rules, create_board and set_layer review fixes');
+  ok('set_rules writes one line per rule, removing one restores the bytes, bad input is refused');
+  await run('set_layer', { path: R, name: 'drafts', ids: ['a'], hidden: true });
+  let gr = await run('get_board_rules', { path: R }); assert.deepEqual(gr.layers, [{ name: 'drafts', hidden: true, locked: false, shapes: ['a'] }]);
+  await run('set_layer', { path: R, name: 'drafts', hidden: false, locked: true });
+  await assert.rejects(run('update_shape', { path: R, id: 'a', x: 5 }), /locked/);
+  await run('update_shape', { path: R, id: 'a', x: 5, force: true });
+  await run('set_layer', { path: R, name: 'drafts', remove: true, force: true });
+  gr = await run('get_board_rules', { path: R }); assert.deepEqual(gr.layers, []);
+  ok('set_layer hides, locks (a locked layer refuses a move) and removes a layer with its shapes');
+  // create_board
+  for (const tpl of ['flowchart', 'c4-context', 'org-chart', 'mind-map', 'sequence']) {
+    await run('create_board', { path: `t-${tpl}.board.md`, template: tpl });
+    const g = await run('get_board', { path: `t-${tpl}.board.md` }); assert.ok(g.shapes.length >= 3 && g.connectors.length >= 3, tpl);
+    assert.deepEqual((await run('get_board_issues', { path: `t-${tpl}.board.md`, layout: false })).issues.filter((i) => i.severity === 'error'), [], tpl);
+  }
+  await assert.rejects(run('create_board', { path: 't-flowchart.board.md', template: 'flowchart' }), /exists/);
+  await run('create_board', { path: 't-flowchart.board.md', template: 'flowchart', title: 'Mine', replace: true }); assert.ok(files.get('t-flowchart.board.md').includes('# Mine'));
+  await assert.rejects(run('create_board', { path: 'x.board.md', template: 'flowchat' }), /did you mean flowchart/);
+  ok('create_board writes the five templates, refuses an existing board and an unknown template');
+  // find_shapes across the folder
+  const many = Array.from({ length: 7 }, (_, i) => `n${i}: rect "Billing ${i}"`).join('\n');
+  files.set('f1.board.md', `# F1\n\n\`\`\`board\n${many}\n\`\`\`\n`); files.set('f2.board.md', '# F2\n\n```board\nx: rect "Billing x" #zed\n```\n\n## Page: Two\n\n```board\ny: rect "Billing y"\n```\n');
+  const nf = { ...notes, notePaths: async () => ({ paths: [...files.keys()], capped: false }) };
+  const runF = (name, a) => runBoardSheetTool(nf, name, a, wrote);
+  const all = await runF('find_shapes', { scope: 'folder', text: 'billing', limit: 5 });
+  assert.equal(all.total, 9); assert.equal(all.shapes.length, 5); assert.equal(all.next_offset, 5); assert.equal(all.shapes[0].path, 'f1.board.md');
+  const rest = await runF('find_shapes', { scope: 'folder', text: 'billing', limit: 5, offset: 5 }); assert.equal(rest.shapes.length, 4); assert.ok(!rest.next_offset);
+  assert.ok(rest.shapes.some((s) => s.path === 'f2.board.md' && s.page === 'Two' && s.id === 'y'));
+  assert.deepEqual((await runF('find_shapes', { scope: 'folder', tag: 'zed' })).shapes.map((s) => s.id), ['x']);
+  await assert.rejects(runF('find_shapes', { text: 'a' }), /Give the path/);
+  ok('find_shapes scope folder searches every board and page, paginated, each hit with its path');
 }
 console.log(`\n${n} board and sheet tool checks passed`);

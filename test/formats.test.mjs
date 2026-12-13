@@ -1963,6 +1963,21 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     { const m = loadBoard(l0).model; assert.equal(isLocked({ ...m, layers: { null: { locked: true } } }, m.nodes[1]), false, 'no layer is no layer called null'); }
     assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'two words', hidden: true }]), /name is the layer/);
     assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'layer', name: 'x', hidden: 'yes' }]), /hidden is true or false/);
+    // style rules (op rules, MCP set_rules): one view line each; a rule already there is kept byte for byte, a dropped one goes, undo restores
+    { const r0 = '# R\n\n```board\na: rect "A" #hot {status: blocked}\nb: rect "B"\na -> b\n```\n\n<!-- board-view\nlayout dagre 1 LR\n#hot {fill: #fdd} // keep this note\na @0,0\nb @200,0\n-->\n';
+      const two = [{ tag: 'hot', style: { fill: '#fdd' } }, { when: { key: 'status', op: '=', value: 'blocked' }, style: { stroke: '#d33' } }];
+      const r1 = edit(r0, [{ op: 'rules', rules: two }]);
+      assert.equal(r1, r0.replace('#hot {fill: #fdd} // keep this note\n', '#hot {fill: #fdd} // keep this note\nwhen status = blocked {stroke: #d33}\n'), 'a new rule is one new line after the others');
+      assert.deepEqual(loadBoard(r1).model.rules.map((x) => x.match), ['#hot', 'when']);
+      assert.equal(edit(r1, [{ op: 'rules', rules: two.slice(0, 1) }]), r0, 'dropping the rule restores the file');
+      assert.equal(edit(r0, [{ op: 'rules', rules: [{ tag: 'hot', style: { fill: '#fdd' } }] }]), r0, 'the same rules change nothing');
+      assert.ok(!edit(r0, [{ op: 'rules', rules: [] }]).includes('#hot {fill'), 'an empty list removes them');
+      assert.equal(edit(r0, [{ op: 'rules', rules: [{ when: { key: 'owner', op: '=', value: 'Ada Lovelace' }, style: { fill: '#eee' } }] }]).match(/when owner = "Ada Lovelace" \{fill: #eee\}/)?.length, 1, 'a value with a space is quoted and read back');
+      const d = parseBoardDoc(r0), rr = applyOps(boardModel(d), [{ op: 'rules', rules: two }]);
+      assert.equal(writeBoardDoc(d, applyOps(rr.model, rr.inverse).model), r0, 'undo');
+      assert.match(edit('# N\n\n```board\na: rect "A" #hot\n```\n', [{ op: 'rules', rules: two.slice(0, 1) }]), /<!-- board-view\n#hot \{fill: #fdd\}\n-->/, 'a board with only code gets a view section');
+      assert.throws(() => applyOps(loadBoard(r0).model, [{ op: 'rules', rules: [{ tag: 'x y', style: { fill: 'red' } }] }]), /tag is a tag name/);
+    }
     assert.throws(() => applyOps(loadBoard(l0).model, [{ op: 'set_data', id: 'b', data: { layer: 'two words' } }]), /layer name may use/);
     assert.equal(loadBoard(edit(l0, [{ op: 'set_data', ids: ['a', 'b'], data: { layer: 'x' } }])).model.nodes.filter((n) => layerOf(n) === 'x').length, 2, 'set_data takes ids');
     // a locked layer locks its shapes like `locked` does; force overrides; a locked shape is still unlocked by its own flag only

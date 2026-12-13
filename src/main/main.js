@@ -19,7 +19,7 @@ import { createGitLog } from './git-log.js';
 import { createAssets, isAssetPath } from './assets.js';
 import { createMatting } from './matting.js';
 import { duplicate } from './duplicate.js';
-import { assertUnlocked, isLockedPage } from './locks.js';
+import { assertUnlocked, isLockedPage, lockedTarget } from './locks.js';
 import { createReminders } from './reminders.js';
 import { buildServer, runTool, TOOLS, profileFilter } from './mcp-tools.js';
 import { startQa, pollQa, stopQa } from './qa.js';
@@ -404,18 +404,33 @@ h('fs:info', async (rel) => { const st = await fs.stat(notes.resolve(rel)).catch
 // rename (the new text is already written and synced), so a change made outside Folio since the caller looked is not
 // overwritten; throws CHANGED_ON_DISK. The window left is that read and the rename, one file-system round trip. opts.reason: keep the written
 // text as its own version with that reason ('review'), after the write succeeded.
-h('fs:write', async (rel, content, opts = {}) => {
+async function writeNoteFile(rel, content, opts = {}) {
   if (shotFailWrites) throw new Error('disk full (test)'); // only set by the dev test runner (FOLIO_SHOT, unpackaged)
   const abs = notes.resolve(rel, { mustBeNote: true });
   ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
   try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch {}
-  try { await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
+  if (opts.ai && typeof opts.expect === 'string') await keep(rel, opts.expect, { reason: 'before-ai', force: true }); // an AI edit is kept with the text it replaced, as for an assistant's edit
+  try { opts.recheck?.(); /* an AI edit: editing may have been turned off, or the page locked, while the history was written */ await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
   catch (e) { if (ownWrites.get(abs) === content) ownWrites.delete(abs); throw e; }
-  const reason = opts?.reason === 'review' ? 'review' : 'edit';
-  keep(rel, content, { reason, force: reason !== 'edit' });
+  const reason = opts.ai ? 'ai' : opts?.reason === 'review' ? 'review' : 'edit';
+  keep(rel, content, { reason, force: reason !== 'edit', ...(opts.ai ? { by: opts.ai } : {}) });
   reminders.update(notes.relOf(abs), content); // our own writes are not echoed by the watcher
   return true;
+}
+h('fs:write', (rel, content, opts = {}) => writeNoteFile(rel, content, opts));
+// AI Writer's Accept: the window has changed the text in its editor (one undo step) and asks for it to be saved as an AI edit.
+// Refused when "Let AI edit notes" is off or the page is locked, and written only if the file still holds `before`.
+h('ai:assist-accept', async (rel, before, after) => {
+  if (typeof rel !== 'string' || typeof before !== 'string' || typeof after !== 'string' || after.length > 50e6) throw new Error('Bad request.');
+  const abs = notes.resolve(rel, { mustBeNote: true, notRoot: true }); const r = notes.relOf(abs);
+  const check = () => {
+    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let AI Writer change text.');
+    const hit = lockedTarget(settings.lockedPages, settings.workspace, r); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it to let AI Writer change it.`);
+  };
+  check();
+  logActivity({ client: 'AI Writer', tool: 'write_note', path: r });
+  return writeNoteFile(r, after, { expect: before, ai: 'AI Writer', recheck: check });
 });
 const creating = new Set(); // names being created right now: two creations of one name from the app cannot both succeed
 h('fs:create', async (rel, content = '') => {
@@ -689,10 +704,11 @@ h('export:folder', async (rel) => {
   return { dest, pages: n };
 });
 h('export:html', async (rel, html) => {
-  const r = await dialog.showSaveDialog(win, { defaultPath: rel.replace(/\.\w+$/, '.html').split('/').pop(), filters: [{ name: 'HTML', extensions: ['html'] }] });
+  const htmlName = rel.replace(/\.\w+$/, '.html').split('/').pop();
+  const r = !app.isPackaged && process.env.FOLIO_EXPORT_DIR ? { filePath: path.join(process.env.FOLIO_EXPORT_DIR, htmlName) } : await dialog.showSaveDialog(win, { defaultPath: htmlName, filters: [{ name: 'HTML', extensions: ['html'] }] }); // tests: no dialog, as for PDF
   if (r.canceled || !r.filePath) return null;
   const out = await exportPath(r.filePath, 'html');
-  await fs.writeFile(out, html, 'utf8'); shell.showItemInFolder(out); return out;
+  await fs.writeFile(out, html, 'utf8'); if (!process.env.FOLIO_EXPORT_DIR) shell.showItemInFolder(out); return out;
 });
 h('export:binary', async (rel, ext, bytes) => {
   // one extension (excalidraw) or a double one whose last part the save dialog filters by (drawio.svg)
@@ -750,6 +766,17 @@ h('fs:data-url', async (src, noteRel) => {
   const buf = await fs.readFile(abs);
   return `data:${mime};base64,${buf.toString('base64')}`;
 });
+// the hidden print window gets its own in-memory session that refuses every request that is not a local file or embedded
+// data, so no PDF export (pages, slides, boards, sheets) calls out, whatever the HTML holds (#380)
+let printSessionCache = null;
+function printSession() {
+  if (printSessionCache) return printSessionCache;
+  printSessionCache = session.fromPartition('folio-print', { cache: false });
+  const local = (url) => { try { const u = new URL(url); return /^(data|blob):$/.test(u.protocol) || (u.protocol === 'file:' && (!u.hostname || u.hostname.toLowerCase() === 'localhost')); } catch { return false; } }; // file://host/… is a network share
+  printSessionCache.webRequest.onBeforeRequest((d, cb) => cb({ cancel: !local(d.url) }));
+  printSessionCache.setPermissionRequestHandler((_wc, _p, cb) => cb(false)); printSessionCache.setPermissionCheckHandler(() => false); // a print page needs no permission
+  return printSessionCache;
+}
 h('export:pdf', async (rel, html, opts = {}) => {
   const suffix = /^[a-z-]{1,20}$/.test(opts.suffix || '') ? ` ${opts.suffix}` : '';
   const pdfName = rel.replace(/(\.(slides|board|sheet))?\.\w+$/, `${suffix}.pdf`).split('/').pop();
@@ -759,7 +786,7 @@ h('export:pdf', async (rel, html, opts = {}) => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'folio-export-')); // owner-only, so nobody can plant a link where the file goes
   const tmp = path.join(tmpDir, 'export.html');
   await fs.writeFile(tmp, html, 'utf8');
-  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  const pw = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false, session: printSession() } });
   let pdf;
   try {
     await pw.loadFile(tmp);
@@ -941,7 +968,7 @@ const chatLocal = createLocal({ installer: features.installer, h, settings, save
 createMatting({ installer: features.installer, h, utilityProcess, workerPath: path.join(__dirname, 'matting-worker.cjs') });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
-  onConfig: () => notifyAssistant(),
+  onConfig: () => notifyAssistant(), recording: () => features.active(),
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'), planFile: () => path.join(app.getPath('userData'), 'ai-plan.json'),
   openExternal: (url) => { if (/^https:\/\/auth\.openai\.com\//.test(url)) shell.openExternal(url); }, // the sign-in page of OpenAI, nothing else
