@@ -1,0 +1,26 @@
+// Folio — compress picture and artistic effects (#441): the size maths, the saved name, and that every effect preset is a
+// value the picture's `adjust` attribute understands (it becomes CSS filters and survives a slides-md round trip).
+import assert from 'node:assert/strict';
+import { fitSize, compressedName, ART_PRESETS } from '../src/renderer/slides-compress.js';
+import { adjustCss, scanObjects, setObjectAttrs } from '../src/renderer/slides-objects.js';
+
+assert.deepEqual(fitSize(4000, 3000), [1920, 1440]); assert.deepEqual(fitSize(3000, 4000), [1440, 1920]);
+assert.deepEqual(fitSize(800, 600), [800, 600], 'a small picture is never enlarged'); assert.deepEqual(fitSize(0, 0), [0, 0]);
+assert.deepEqual(fitSize(10000, 1), [1920, 1], 'the short side never drops below 1 px');
+console.log('  ✓ pictures are reduced to a longer side of 1920 px and never enlarged');
+
+assert.equal(compressedName('Photo.JPG', 'jpg'), 'Photo-small.jpg'); assert.equal(compressedName('a-small.png', 'jpg'), 'a-small.jpg', 'compressing twice does not stack suffixes'); assert.equal(compressedName('', 'png'), 'picture-small.png');
+console.log('  ✓ the compressed copy gets its own name');
+
+for (const [k, v] of Object.entries(ART_PRESETS)) {
+  if (v === null) { assert.equal(k, 'none'); continue; }
+  const css = adjustCss(v);
+  assert.equal(css.length, v.split(',').length, `every part of "${k}" is a known filter`);
+}
+console.log('  ✓ every effect preset is made of filters the picture understands');
+
+const base = '![](a.png){#p1 x=10 y=20 w=300 h=200}\n';
+const set = setObjectAttrs(base, 0, { adjust: ART_PRESETS.sepia });
+assert.equal(scanObjects(set)[0].attrs.adjust, ART_PRESETS.sepia, set);
+assert.equal(scanObjects(setObjectAttrs(set, 0, { adjust: null }))[0].attrs.adjust, undefined, 'None removes the effect');
+console.log('  ✓ an effect is written to the slides file and None removes it');
