@@ -4,6 +4,11 @@
 // Pure Node (global fetch): tested against a fake server in test/chat-providers.test.mjs. The key is only ever put in a header
 // of a request to the provider's own host and never appears in an error message.
 
+/** model ids offered when OpenAI's own list cannot be read (or is empty): the person can always pick one, or type another */
+export const PLAN_MODELS = ['gpt-5', 'gpt-5-mini', 'gpt-4.1', 'gpt-4.1-mini', 'o4-mini'];
+/** keeps the ids a chat can use: drops embeddings, speech, images, moderation and the like */
+export const chatModelIds = (ids) => [...new Set(ids.map(String))].filter((id) => /^(gpt-|o\d|chatgpt-|codex-)/i.test(id) && !/(embed|whisper|tts|transcribe|audio|realtime|image|dall|moderation|search-preview|instruct)/i.test(id)).sort();
+
 export const PROVIDERS = {
   anthropic: { label: 'Anthropic', host: 'https://api.anthropic.com', models: ['claude-sonnet-5-5', 'claude-opus-5-5', 'claude-haiku-5-5'], custom: false },
   openai: { label: 'OpenAI', host: 'https://api.openai.com/v1', models: [], custom: true },
@@ -12,7 +17,7 @@ export const PROVIDERS = {
   openrouter: { label: 'OpenRouter', host: 'https://openrouter.ai/api/v1', models: [], custom: false, wire: 'openai' },
   local: { label: 'On this computer', host: 'http://127.0.0.1', models: [], custom: false, wire: 'openai', local: true },
   // the person's ChatGPT Plus or Pro plan through OpenAI's "Sign in with ChatGPT" for open-source apps (openai-plan.js); the key is the access token
-  'openai-plan': { label: 'ChatGPT plan (Plus or Pro)', host: 'https://api.openai.com/v1', models: [], custom: false, wire: 'responses', plan: true },
+  'openai-plan': { label: 'ChatGPT plan (Plus or Pro)', host: 'https://api.openai.com/v1', models: PLAN_MODELS, custom: false, wire: 'responses', plan: true },
   xai: { label: 'xAI (Grok)', host: 'https://api.x.ai/v1', models: [], custom: false, wire: 'openai' },
 };
 export const DEFAULT_MODEL = { anthropic: 'claude-sonnet-5-5', openai: '', google: '', openrouter: '', xai: '', local: '', 'openai-plan': '' };

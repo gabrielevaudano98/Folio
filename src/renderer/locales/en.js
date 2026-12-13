@@ -2277,6 +2277,8 @@ export default {
   'chatplan.sign-out': 'Sign out',
   'chatplan.waiting': 'Waiting for your browser…',
   'chatplan.model-help': 'A model your account can use (the list comes from OpenAI)',
+  'chatplan.model-other': 'Other model…',
+  'chatplan.model-fallback': 'Showing common models instead. You can still pick one or type its name.',
   'chatplan.terms': 'Needs a ChatGPT Plus or Pro plan. OpenAI allows open-source apps to offer this through its own sign-in; it is a preview, and OpenAI can change or end it. Usage counts against your plan, and you can switch it off in ChatGPT settings. Folio keeps no password: only the sign-in, encrypted by your operating system.',
   'chatlocal.your-computer': 'This computer',
   'chatlocal.facts': '{cores} processor cores, {ram} GB memory, {disk} GB free disk. Folio only reads these numbers here to suggest a model; nothing is sent anywhere.',

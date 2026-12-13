@@ -2441,7 +2441,7 @@ img.remote-blocked { display: inline-block; min-width: 8em; min-height: 3em; out
 .chat-menu-row > button:first-child { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-sm); font: inherit; font-size: var(--text-sm); color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .chat-menu-row > button:first-child:hover { background: var(--color-hover); }
 .chat-menu-empty { margin: 0; padding: var(--space-sm); font-size: var(--text-sm); color: var(--color-muted); }
-#cs-status[data-bad="true"] { color: var(--color-ink); font-weight: var(--weight-medium); }
+#cs-status[data-bad="true"], #cs-model-err[data-bad="true"] { color: var(--color-ink); font-weight: var(--weight-medium); }
 /* per-page appearance (page-appearance.js): font, small text, full width, cover, floating contents, the Appearance popover */
 .rich-page[data-font="serif"] .rich-prose, #preview[data-font="serif"] { --font-sans: var(--font-serif); --font-display: var(--font-serif); }
 .rich-page[data-font="mono"] .rich-prose, #preview[data-font="mono"] { --font-sans: var(--font-mono); --font-display: var(--font-mono); }

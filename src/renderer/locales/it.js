@@ -2273,6 +2273,8 @@ export default {
   'chatplan.sign-out': 'Esci',
   'chatplan.waiting': 'In attesa del browser…',
   'chatplan.model-help': 'Un modello che il tuo account può usare (l’elenco arriva da OpenAI)',
+  'chatplan.model-other': 'Altro modello…',
+  'chatplan.model-fallback': 'Mostro i modelli più comuni. Puoi sceglierne uno o scrivere il nome.',
   'chatplan.terms': 'Serve un piano ChatGPT Plus o Pro. OpenAI permette alle app open source di offrirlo con il proprio accesso; è un’anteprima e OpenAI può cambiarla o chiuderla. L’uso conta nel tuo piano e puoi disattivarlo nelle impostazioni di ChatGPT. Folio non conserva password: solo l’accesso, cifrato dal sistema operativo.',
   'chatlocal.your-computer': 'Questo computer',
   'chatlocal.facts': '{cores} core del processore, {ram} GB di memoria, {disk} GB liberi su disco. Folio legge questi numeri solo qui per consigliarti un modello; non viene inviato nulla.',

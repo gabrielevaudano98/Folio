@@ -3,7 +3,7 @@
 // "Let AI edit notes", version history, the live ai:edit highlight and undo) applies unchanged.
 import fs from 'node:fs/promises';
 import { z } from 'zod';
-import { PROVIDERS, DEFAULT_MODEL, createProvider, checkEndpoint, meetingProviderInfo } from './providers.js';
+import { PROVIDERS, PLAN_MODELS, chatModelIds, DEFAULT_MODEL, createProvider, checkEndpoint, meetingProviderInfo } from './providers.js';
 import { createKeyStore } from './keystore.js';
 import { createChatStore } from './store.js';
 import { createAgent } from './agent.js';
@@ -130,12 +130,14 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:plan-signin', async () => { try { await plan.signIn(); } catch (e) { throw e instanceof PlanError ? e : new Error(`Sign-in failed: ${e.message}`); } onConfig?.(); return state(); });
   h('chat:plan-cancel', async () => { plan.cancelSignIn(); return true; });
   h('chat:plan-signout', async () => { await plan.signOut(); onConfig?.(); return state(); });
-  /** the models this ChatGPT account may use, from OpenAI's own list */
+  /** the models this ChatGPT account may use, from OpenAI's own list; never empty: when the list cannot be read, the known ids come back with the reason */
   h('chat:plan-models', async () => {
-    const token = await plan.token();
-    let res; try { res = await (fetchImpl || globalThis.fetch)('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${token}` }, redirect: 'error' }); } catch (e) { throw new Error(`Could not reach OpenAI: ${e.cause?.code || e.message}`); }
-    if (!res.ok) throw new Error(`OpenAI did not give the list of models (HTTP ${res.status}).`);
-    const j = await res.json().catch(() => ({})); return (Array.isArray(j.data) ? j.data : []).map((m) => String(m.id)).filter(Boolean).sort().slice(0, 200);
+    const fallback = (error) => ({ models: PLAN_MODELS, fallback: true, error });
+    let token; try { token = await plan.token(); } catch (e) { return fallback(e.message); }
+    let res; try { res = await (fetchImpl || globalThis.fetch)('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${token}` }, redirect: 'error' }); } catch (e) { return fallback(`Could not reach OpenAI: ${e.cause?.code || e.message}`); }
+    if (!res.ok) { const j = await res.json().catch(() => null); const why = typeof j?.error?.message === 'string' ? `: ${j.error.message.split(token).join('[token]').slice(0, 160)}` : ''; return fallback(`OpenAI did not give the list of models (HTTP ${res.status})${why}`); }
+    const j = await res.json().catch(() => null); const models = chatModelIds((Array.isArray(j?.data) ? j.data : []).map((m) => m?.id).filter(Boolean)).slice(0, 200);
+    return models.length ? { models, fallback: false, error: '' } : fallback('OpenAI’s list had no chat models for this account.');
   });
   h('chat:key-test', async () => {
     const pr = settings.chat.provider; const r = await (await providerNow(await needKey(pr), pr)).stream({ system: 'Reply with the single word: ok', messages: [{ role: 'user', text: 'ping' }], tools: [] });
