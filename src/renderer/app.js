@@ -3375,7 +3375,7 @@ function bindChrome() {
   $('#view-switch').onkeydown = (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
     const views = viewsFor(curType()).map(([id]) => id); const i = views.indexOf(app.dataset.modeView);
-    const v = views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length]; setView(v); $(`#view-switch [data-view="${v}"]`)?.focus();
+    const v = views[(i + (e.key === 'ArrowRight' ? 1 : 2)) % 3]; setView(v); $(`#view-switch [data-view="${v}"]`).focus();
   };
   $('#btn-more').onclick = (e) => showMenu(e.currentTarget, [
     ...(S.active ? [{ label: tr('app.duplicate'), run: () => duplicatePath(S.active, false) }, { label: tr('app.move-to'), run: () => moveToPicker(S.active, false) },

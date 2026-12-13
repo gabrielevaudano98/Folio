@@ -171,6 +171,23 @@ const fillAttr = (fill) => {
  * saveAsset(name, bytes) stores a picture or clip next to the deck and returns its relative path.
  * With template: true (always for .potx) the result is a Folio template: the layouts as masters, one sample slide each.
  */
+/** One-level `c:multiLvlStrRef` categories become a plain `c:strRef` (what pptxtojson reads). A single linear scan: an unclosed or hostile tag cannot make it quadratic. */
+export function flattenCategories(x) {
+  const OPEN = '<c:multiLvlStrRef>', CLOSE = '</c:multiLvlStrRef>';
+  let out = '', i = 0;
+  for (;;) {
+    const a = x.indexOf(OPEN, i); if (a < 0) break;
+    const b = x.indexOf(CLOSE, a + OPEN.length); if (b < 0) break;
+    const body = x.slice(a + OPEN.length, b), n = body.split('<c:lvl>').length - 1;
+    const cache = body.match(/<c:ptCount val="\d+"\s*\/>/)?.[0], f = body.match(/<c:f>[^<]*<\/c:f>/)?.[0] || '';
+    const from = body.indexOf('<c:lvl>'), to = body.indexOf('</c:lvl>', from);
+    out += x.slice(i, a);
+    out += n === 1 && cache && to > from ? `<c:strRef>${f}<c:strCache>${cache}${body.slice(from + 7, to)}</c:strCache></c:strRef>` : x.slice(a, b + CLOSE.length);
+    i = b + CLOSE.length;
+  }
+  return out + x.slice(i);
+}
+
 export async function importPowerPoint(buf, { name = 'Presentation', template = false, saveAsset, parse } = {}) {
   let zip = await JSZip.loadAsync(buf);
   const ct = (await zip.file('[Content_Types].xml')?.async('string')) || '';
@@ -226,11 +243,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
 
   // pptxgenjs and PowerPoint write bar-chart categories as a one-level multiLvlStrRef; the reader only understands strRef
   for (const f of Object.keys(zip.files).filter((n) => /^ppt\/charts\/chart[^/]*\.xml$/.test(n))) {
-    const x = await zip.file(f).async('string');
-    const y = x.replace(/<c:multiLvlStrRef>([\s\S]*?)<\/c:multiLvlStrRef>/g, (all, body) => {
-      const cache = body.match(/<c:ptCount val="\d+"\/>/)?.[0], levels = body.match(/<c:lvl>[\s\S]*?<\/c:lvl>/g) || [], pts = levels.length === 1 ? levels[0].slice(7, -8) : undefined; // only a one-level reference is flattened
-      return cache && pts !== undefined ? `<c:strRef>${body.match(/<c:f>[\s\S]*?<\/c:f>/)?.[0] || ''}<c:strCache>${cache}${pts}</c:strCache></c:strRef>` : all;
-    });
+    const x = await zip.file(f).async('string'), y = flattenCategories(x);
     if (y !== x) zip.file(f, y);
   }
   const out = await zip.generateAsync({ type: 'arraybuffer' });
