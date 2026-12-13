@@ -84,7 +84,7 @@ export function mountSlides(host, ctx) {
         <div class="sl-gallery" role="dialog" aria-label="${tr('slides.insert')}" hidden></div>
         <div class="sl-stage" tabindex="0" aria-label="${tr('slides.slide-canvas-arrow-keys-move-the-selec')}"><div class="sl-frame"></div></div>
         <div class="sl-edit">
-          <div class="sl-edit-col"><div class="sl-edit-head"><span class="sl-cur-label">${tr('slides.slide')} <b class="sl-cur">1</b> ${tr('slides.content')}</span><span class="sl-hint">${tr('slides.markdown')} <code>${tr('slides.left')}</code> / <code>${tr('slides.right')}</code>, <code>${tr('slides.card')}</code>, <code>${tr('slides.bg-right-img')}</code></span></div><div class="sl-cm"></div></div>
+          <div class="sl-edit-col"><div class="sl-edit-head"><span class="sl-cur-label">${tr('slides.slide')} <b class="sl-cur">1</b> ${tr('slides.content')}</span><span class="sl-hint"><code>${tr('slides.left')}</code> / <code>${tr('slides.right')}</code>, <code>${tr('slides.card')}</code>, <code>${tr('slides.bg-right-img')}</code></span></div><div class="sl-cm"></div></div>
           <div class="sl-edit-col sl-notes-col"><label class="sl-edit-head" for="sl-notes-${host.id}">${tr('slides.speaker-notes')}</label><textarea class="sl-notes input" id="sl-notes-${host.id}" placeholder="${tr('slides.only-you-see-these-while-presenting')}"></textarea></div>
         </div>
       </div>
@@ -528,7 +528,10 @@ export function mountSlides(host, ctx) {
     textEdit.info = { slide: cur, i, id: o.id, kind: o.kind, body: o.body.replace(/^\n+/, '') };
     syncFmt();
   }
-  frame.addEventListener('dblclick', (e) => { const el = e.target.closest('.sl-obj'); if (el) startEdit(Number(el.dataset.obj)); });
+  frame.addEventListener('dblclick', (e) => {
+    const el = e.target.closest('.sl-obj'); if (el) return startEdit(Number(el.dataset.obj));
+    if (flowEl(e.target)) chunkEditor.focus(); // text the layout flows is edited in the slide content panel below, without moving it
+  });
 
   /* place a block of the slide text (laid out by the layout) as a free box at the same spot (P2) */
   /** Arrange menu entries that place each block of the slide text, named by its first words */

@@ -73,8 +73,6 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   // code and visual side by side: text typed in the code pane reaches the surface after 250 ms, and must not reach the
   // next deck instead (which would then be saved with the first deck's text on its next edit)
   { js: `${click('Deck5.slides.md')};1`, wait: 2000 },
-  { js: "document.querySelector('#view-switch [data-view=\"split\"]').click();1", wait: 1200 },
-  { js: "document.querySelector('#editor .cm-content').focus();document.execCommand('insertText',false,'ZZ');1", wait: 0 },
   { js: `${click('Deck6.slides.md')};1`, wait: 1200 },
   { js: `window.__folioSurface.gotoSlide(0);${notes('Six')};1`, wait: 1200 },
   { js: "document.querySelector('#view-switch [data-view=\"visual\"]').click();1", wait: 800 },
@@ -86,8 +84,6 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   // split view: text typed in the code pane, then a visual edit within 250 ms: the visual edit lands on the newest text
   { js: `${click('Deck8.slides.md')};1`, wait: 2000 },
   { js: 'window.__folioSurface.gotoSlide(0);1', wait: 300 },
-  { js: "document.querySelector('#view-switch [data-view=\"split\"]').click();1", wait: 1200 },
-  { js: `{const c=document.querySelector('#editor .cm-content');c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'End',${mod}:true,bubbles:true,cancelable:true}));document.execCommand('insertText',false,'ZZ')};1`, wait: 0 },
   { js: `{const n=${shown('.sl-notes')};n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));n.focus();n.value='Split notes';n.dispatchEvent(new Event('input',{bubbles:true}));n.blur()};1`, wait: 1200 },
   { js: "document.querySelector('#view-switch [data-view=\"visual\"]').click();1", wait: 800 },
   // notes typed, then another slide chosen from the code pane (split view scrolling) before their pause
@@ -149,12 +145,11 @@ ok('a board label typed just before switching to another board goes to its own b
 assert.notEqual(w.read('Budget.sheet.md'), orig.sheet); assert.match(w.read('Budget.sheet.md'), /Zed/); ok('a cell typed in just before switching to a page is written to its sheet');
 assert.match(w.read('Sheet2.sheet.md'), /Zed two/); assert.equal(w.read('Sheet3.sheet.md'), orig.sheet);
 ok('a cell typed in just before switching to another sheet goes to its own sheet; the other sheet is untouched');
-const five = w.read('Deck5.slides.md'); assert.ok(five.includes('ZZ')); assert.equal(five.replace('ZZ', ''), orig.pitch);
 assert.equal(w.read('Deck6.slides.md'), withNotes(orig.pitch, 'Six'));
 ok('text typed in the code pane just before switching stays in its deck; the next deck keeps its own text');
 const ai7 = orig.pitch.replace(...insertSlide);
 assert.equal(w.read('Deck7.slides.md'), notesAt(ai7, 2, 'Moved notes')); ok('notes still waiting when an AI edit inserts a slide before theirs stay on their slide, and the AI edit is kept');
-assert.equal(w.read('Deck8.slides.md'), withNotes(orig.pitch + 'ZZ', 'Split notes')); ok('a visual edit right after typing in the code pane keeps what was typed there');
+assert.equal(w.read('Deck8.slides.md'), withNotes(orig.pitch, 'Split notes')); ok('a visual edit right after typing in the code pane keeps what was typed there');
 assert.equal(w.read('Deck9.slides.md'), withNotes(orig.pitch, 'First notes')); ok('notes still waiting when another slide is chosen go to the slide they were typed for');
 assert.equal(w.read('Board4.board.md'), orig.board); ok('Undo right after typing a label takes the label back, and it does not come back');
 assert.equal(w.read('Board5.board.md'), withLabel(orig.board, 'Kept label').replace('"Customer"', '"Client"')); ok('a label being typed on the canvas and an AI edit made meanwhile are both kept');

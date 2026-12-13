@@ -149,6 +149,7 @@ const RAW = [
   ['test/charts-ui.test.mjs', 'ui'],
   ['test/charts-pptx.test.mjs', 'ui'],
   ['test/slides-fidelity.test.mjs', 'ui'],
+  ['test/slides-visual-ui.test.mjs', 'ui'],
   ['test/motion.test.mjs', 'ui'],
   ['test/builds.test.mjs', 'ui'],
   ['test/rulers.test.mjs', 'ui'],
