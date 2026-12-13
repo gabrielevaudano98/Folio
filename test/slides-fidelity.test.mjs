@@ -40,14 +40,15 @@ const imp = await run([
 assert.deepEqual(imp.js.at(-1), [], imp.log.slice(-2000));
 
 // words a person reads in a deck source: no directives, comments, fences' keys or markdown punctuation
+const COMMENT = new RegExp('<' + '!--([\\s\\S]*?)--' + '>', 'g'); // a deck comment
 const words = (md, { keepNotes = false } = {}) => {
   let t = md.replace(/^---\n[\s\S]*?\n---\n/, '');
-  t = t.replace(/<!--([\s\S]*?)-->/g, (c, b) => (keepNotes && !/^\s*(layout|transition|animate|hidden|section|master|_)/.test(b) ? b : ''));
+  t = t.replace(COMMENT, (c, b) => (keepNotes && !/^\s*(layout|transition|animate|hidden|section|master|_)/.test(b) ? b : ''));
   t = t.replace(/^```chart\n([\s\S]*?)^```/gm, (_, b) => b.split('\n').filter((l) => !/^(type|data|source|secondary|labels):|^\|\s*-/.test(l) && !/^[a-z0-9]+:/.test(l) || /^title:/.test(l)).map((l) => l.replace(/^title:/, '')).join(' '));
   t = t.replace(/^(:::.*|animate:.*)$/gm, (l) => (l.startsWith(':::') ? '' : ''));
   return new Set((t.match(/[\p{L}\p{N}]{2,}/gu) || []).map((w) => w.toLowerCase()));
 };
-const xmlText = (xml) => (xml.match(/<a:t[^>]*>([^<]*)<\/a:t>/g) || []).map((x) => x.replace(/<[^>]+>/g, '')).join(' ');
+const xmlText = (xml) => [...xml.matchAll(/<a:t[^>]*>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(' ');
 const rows = [];
 for (const n of names) {
   const src = fs.readFileSync(path.join(ws, `${n}.slides.md`), 'utf8');
