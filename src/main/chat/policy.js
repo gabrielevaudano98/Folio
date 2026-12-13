@@ -33,7 +33,6 @@ async function automatic(tool, args, ctx) {
   }
 }
 
-const hostOf = (u) => { try { return new URL(String(u)).host; } catch { return String(u).slice(0, 80); } };
 /** the internet (#433): off until the person turns it on, then every step asks. Reading may be allowed for the rest of the chat; a download or an image never. */
 function internet(tool, args, ctx) {
   if (!ctx.web) return { decision: 'deny', reason: 'The internet is off. The person can turn it on from the + menu of the chat.' };
