@@ -2,7 +2,7 @@
 // anchors, relative placement, org chart, routing-only, laying out one container, and compound-graph fixtures compared
 // across dagre and ELK.
 import assert from 'node:assert/strict';
-import { loadBoard, writeBoardDoc, parseBoardDoc, boardModel } from '../src/renderer/board-doc.js';
+import { loadBoard, writeBoardDoc } from '../src/renderer/board-doc.js';
 import { applyOps } from '../src/renderer/board-ops.js';
 import { ENGINES, loadEngine } from '../src/renderer/board-layout.js';
 
