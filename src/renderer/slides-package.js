@@ -19,7 +19,7 @@ export async function loadPackage(buf, limits = LIMITS) {
     if (/^(\/|[a-z]:)|(^|\/)\.\.(\/|$)|\\|\0/i.test(zip.files[n].unsafeOriginalName || n)) throw new Error('This template has a part with an unsafe path, so it was not imported.');
     const e = zip.files[n]; if (e.dir) continue;
     const u = e._data?.uncompressedSize;
-    if (typeof u !== 'number') throw new Error('This template has a part whose size cannot be checked, so it was not imported.');
+    if (typeof u !== 'number') continue; // an empty part has no size field; JSZip checks the real size of every other part when it is read
     if (u > limits.entryBytes) throw new Error('A part of this template is too large to import safely.');
     total += u;
   }
@@ -43,4 +43,23 @@ export async function scanPackage(zip, kind) {
     if (has(/^Object \d+\/|^ObjectReplacements\//i).length) report.push('Embedded objects were left out.');
   }
   return report;
+}
+
+/** a text part read with a cap on the bytes it really inflates to (the zip header's size is the file's own claim) */
+export function readText(zip, name, max = 64 * 1024 * 1024) {
+  const f = zip.file(name); if (!f) return Promise.resolve('');
+  return new Promise((resolve, reject) => {
+    let n = 0, done = false; const parts = [];
+    const st = f.internalStream('uint8array');
+    st.on('data', (c) => {
+      if (done) return;
+      n += c.length;
+      if (n > max) { done = true; st.pause(); reject(new Error('A part of this template is too large to import safely.')); return; }
+      parts.push(c);
+    }).on('error', (e) => { if (!done) { done = true; reject(e); } }).on('end', () => {
+      if (done) return; done = true;
+      const all = new Uint8Array(n); let o = 0; for (const c of parts) { all.set(c, o); o += c.length; }
+      resolve(new TextDecoder().decode(all));
+    }).resume();
+  });
 }

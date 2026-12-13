@@ -3,7 +3,7 @@
 // master pages become masters with placeholders and backgrounds, drawing styles give the colours and fonts,
 // one sample slide per master. Anything else is listed in the report.
 import { SIZES } from './slides-core.js';
-import { loadPackage, scanPackage } from './slides-package.js';
+import { loadPackage, scanPackage, readText } from './slides-package.js';
 
 const unxml = (s) => String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Math.min(parseInt(n, 16) || 32, 0x10ffff))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&');
 const round = (n) => Math.round(n * 10) / 10;
@@ -36,22 +36,22 @@ const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v.toLowerCase() : null);
 const q = (v) => { const t = String(v).replace(/[\r\n\u2028\u2029]+/g, ' '); return /[\s"]/.test(t) ? `"${t.replace(/"/g, "'")}"` : t; };
 const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '' && !Number.isNaN(v)).map(([k, v]) => `${k}=${q(v)}`).join(' ');
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
-// no comment marks survive, even ones made by removing others (repeat until stable); ends `-->` and `--!>` too
-const until = (s, re) => { for (let p = null; p !== s;) { p = s; s = s.replace(re, ''); } return s; };
-const safeText = (s) => until(String(s).replace(/[\r\n]+/g, ' '), /<!--|--!?>/g).trim();
+// literal text stays literal: Markdown and HTML-comment characters are backslash-escaped in one linear pass (no `<!--`, `-->` or `![` survives)
+const safeText = (s) => String(s).replace(/[\r\n]+/g, ' ').replace(/[\\`*_[\]<>#|~!]/g, '\\$&').replace(/^([-+]|\d+[.)])(?=\s)/, '\\$1').trim();
 
 export async function importOdf(buf, { name = 'Presentation', saveAsset, onReport } = {}) {
   const zip = await loadPackage(buf);
   const mime = (await zip.file('mimetype')?.async('string')) || '';
   if (!/^application\/vnd\.oasis\.opendocument\.presentation(-template)?$/.test(mime.trim())) throw new Error('This file is not an OpenDocument presentation.');
   const report = await scanPackage(zip, 'odf');
-  const stylesX = parseXml((await zip.file('styles.xml')?.async('string')) || '<x/>');
-  const contentX = parseXml((await zip.file('content.xml')?.async('string')) || '<x/>');
+  const stylesX = parseXml((await readText(zip, 'styles.xml')) || '<x/>');
+  const contentX = parseXml((await readText(zip, 'content.xml')) || '<x/>');
   // style tables from both files
   const styles = {};
   for (const root of [stylesX, contentX]) for (const s of all(root, 'style:style')) styles[s.a['style:name']] = s;
   const prop = (st, tag, key, depth = 0) => { if (!st || depth > 5) return undefined; const p = first(st, tag); const v = p?.a[key]; return v !== undefined ? v : prop(styles[st.a['style:parent-style-name']], tag, key, depth + 1); };
-  const fontOf = (st) => { const f = prop(st, 'style:text-properties', 'fo:font-family') || prop(st, 'style:text-properties', 'style:font-name'); return f ? f.replace(/['"]/g, '').trim() : null; };
+  const faces = {}; for (const f of all(stylesX, 'style:font-face')) if (f.a['style:name'] && f.a['svg:font-family']) faces[f.a['style:name']] = f.a['svg:font-family'];
+  const fontOf = (st) => { const f = prop(st, 'style:text-properties', 'fo:font-family') || faces[prop(st, 'style:text-properties', 'style:font-name')] || prop(st, 'style:text-properties', 'style:font-name'); return f ? f.replace(/['"]/g, '').trim() : null; };
   const fillOf = (st) => { const gp = prop(st, 'style:drawing-page-properties', 'draw:fill'); const c = prop(st, 'style:drawing-page-properties', 'draw:fill-color') || prop(st, 'style:drawing-page-properties', 'draw:background-color'); return gp === 'none' ? null : hex(c); };
 
   // page size → nearest Folio size

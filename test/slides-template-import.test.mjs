@@ -48,6 +48,9 @@ const odf = async (extra = {}) => { const z = new JSZip(); z.file('mimetype', 'a
 
 // safety
 {
+  const lit = await importOdf(await (async () => { const z = new JSZip(); z.file('mimetype', 'application/vnd.oasis.opendocument.presentation-template'); z.file('styles.xml', ODF); z.file('content.xml', CONTENT.replace('Sample title', 'A **b** ![x](http://e/x.png) &lt;!-- c --&gt;')); return ab(await z.generateAsync({ type: 'nodebuffer' })); })(), { name: 'Lit' });
+  assert(lit.includes('# A \\*\\*b\\*\\* \\!\\[x')); assert(!/<!--\s*c/.test(lit)); ok('ODF text stays literal: Markdown and comment marks are escaped');
+  const emptyZip = new JSZip(); emptyZip.file('empty.txt', ''); emptyZip.file('a.txt', 'x'); assert((await loadPackage(ab(await emptyZip.generateAsync({ type: 'nodebuffer' })))).file('empty.txt'), 'an empty part is accepted');
   await assert.rejects(importOdf(await (async () => { const z = new JSZip(); z.file('mimetype', 'text/plain'); return ab(await z.generateAsync({ type: 'nodebuffer' })); })()), /not an OpenDocument/);
   assert.throws(() => parseXml('<!DOCTYPE x [<!ENTITY a "b">]><x>&a;</x>'), /XML feature/);
   const deep = '<a>'.repeat(300); assert.throws(() => parseXml(deep), /nested too deeply/);
