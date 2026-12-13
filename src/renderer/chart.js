@@ -35,7 +35,7 @@ export function parseChartSpec(src) {
     const m = lines[i].match(KEY_LINE);
     if (!m) continue;
     const k = m[1].toLowerCase();
-    if (k === 'data') { spec.data = lines.slice(i + 1).filter((l) => /^\s*\|/.test(l)).filter((l) => !/^\s*\|?\s*:?-+/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())); break; }
+    if (k === 'data') { spec.data = lines.slice(i + 1).filter((l) => /^\s*\|/.test(l)).filter((l) => !/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l)).map((l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim())); break; }
     spec[k] = m[2].trim();
   }
   spec.stacked = truthy(spec.stacked);
