@@ -11,7 +11,7 @@ const round = (n) => Math.round(n * 10) / 10;
 /** a tiny XML tree: {tag, a, kids, text}; refuses a DOCTYPE and nesting deeper than 200 */
 export function parseXml(xml) {
   if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('This file uses an XML feature Folio does not read, so it was not imported.');
-  const root = { tag: '#root', a: {}, kids: [], text: '' }; const stack = [root];
+  const root = { tag: '#root', a: {}, kids: [], text: '' }; const stack = [root]; let nodes = 0;
   for (const m of xml.matchAll(/<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<(\/?)([\w:.-]+)((?:\s+[\w:.-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g)) {
     const top = stack[stack.length - 1];
     if (m[1] !== undefined) { top.kids.push({ tag: '#text', text: m[1] }); continue; }
@@ -19,6 +19,7 @@ export function parseXml(xml) {
     if (!m[3]) continue;
     if (m[2]) { if (stack.length > 1) stack.pop(); continue; }
     const a = {}; for (const x of m[4].matchAll(/([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) a[x[1]] = unxml(x[2] ?? x[3]);
+    if (++nodes > 400000) throw new Error('This file has too many elements to import safely.');
     const node = { tag: m[3], a, kids: [] }; top.kids.push(node);
     if (!m[5]) { if (stack.length > 200) throw new Error('This file is nested too deeply to import.'); stack.push(node); }
   }
