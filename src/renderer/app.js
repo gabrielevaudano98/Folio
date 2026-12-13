@@ -732,6 +732,7 @@ async function closeTab(p = S.active) {
   if (p === S.active) flushSurface();
   while (t.text !== t.saved) if (!(await saveTab(t))) return; // typing during the write saves again; a failed write keeps the tab open with its text (the toast offers Retry)
   folio.historySnapshot(t.path, t.text, 'close', false).catch(() => {});
+  if (p === S.active) writerUI?.drop(); // the tab is removed before activate() runs, which would otherwise find no tab to drop the AI Writer preview of
   const i = S.tabs.indexOf(t);
   S.tabs.splice(i, 1);
   setTimeout(() => forgetTab(t), 0); // after the next tab is shown, so a surface lets go of the closed one

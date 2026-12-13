@@ -7,6 +7,7 @@ import { syntaxTree } from '@codemirror/language';
 import { actionOf, LIMITS } from './write-ai.js';
 
 const setTarget = StateEffect.define();
+const HEADING = /^ {0,3}#{1,6}(\s|$)/; // an ATX heading line is a block of its own
 const FENCE = /^\s*(`{3,}|~{3,})/m;
 /** a position inside fenced or indented code */
 const inCode = (state, pos) => { for (let n = syntaxTree(state).resolveInner(pos, 1); n; n = n.parent) if (n.name === 'FencedCode' || n.name === 'CodeBlock') return true; return false; };
@@ -52,7 +53,8 @@ export function codeWriter(view) {
         if (!line.text.trim()) { if (!a.empty) return null; from = to = at = line.from; text = ''; blank = true; }
         else {
           let s = line.number, e = line.number;
-          const edge = (n) => !d.line(n).text.trim() || FENCE.test(d.line(n).text) || inCode(view.state, d.line(n).from);
+          const head = HEADING.test(line.text);
+          const edge = (n) => !d.line(n).text.trim() || FENCE.test(d.line(n).text) || head || HEADING.test(d.line(n).text) || inCode(view.state, d.line(n).from);
           while (s > 1 && !edge(s - 1)) s--;
           while (e < d.lines && !edge(e + 1)) e++;
           from = d.line(s).from; to = d.line(e).to; text = d.sliceString(from, to); at = to;
