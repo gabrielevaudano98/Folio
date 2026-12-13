@@ -241,6 +241,27 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   s = await shapes(); assert.ok(Object.values(s).every((x) => !x.auto && x.x != null && x.y != null), 'ELK placed everything'); assert.deepEqual([s.l.x, s.l.y], [40, 400], 'a locked shape stays under ELK');
   assert.match(files.get('al.board.md'), /\nlayout elk 0\.12\.2 TB\n/);
   ok('align_shapes, distribute_shapes, tidy_board and layout_board (ELK too) place shapes; set_frames and get_frames group them into frames');
+  // layout_board: preview writes nothing and lists the moves; pin and unpin alone; container scope; engines org and route
+  files.set('lp.board.md', '# L\n\n```board\ng: group "G"\nx: rect in g\ny: rect in g\nz: rect\nx -> y\nz -> x\n```\n\n<!-- board-view\ng @100,100 500x300\nx @120,140\ny @120,300\nz @700,100\n-->\n');
+  const lpBefore = files.get('lp.board.md');
+  const pv = await run('layout_board', { path: 'lp.board.md', engine: 'tree', dir: 'TB', preview: true });
+  assert.equal(pv.dry_run, true); assert.ok(pv.moves.length && pv.moves.every((m) => m.id && m.to), JSON.stringify(pv.moves)); assert.equal(files.get('lp.board.md'), lpBefore, 'a preview writes nothing');
+  await run('layout_board', { path: 'lp.board.md', container: 'g', dir: 'LR' });
+  const lp = Object.fromEntries((await run('get_board', { path: 'lp.board.md' })).shapes.map((x) => [x.id, x]));
+  assert.ok(lp.x.x < lp.y.x && lp.z.x === 700 && lp.g.w === 500, 'only the container is laid out: ' + JSON.stringify(lp));
+  files.set('lq.board.md', '# L\n\n```board\na: rect\nb: rect\na -> b\n```\n');
+  await run('layout_board', { path: 'lq.board.md', pin: ['b'] });
+  assert.match(files.get('lq.board.md'), /\nb @\d+,\d+/); assert.doesNotMatch(files.get('lq.board.md'), /\na @/); assert.doesNotMatch(files.get('lq.board.md'), /\nlayout /, 'pin alone lays nothing out');
+  await assert.rejects(run('layout_board', { path: 'lq.board.md', pin: [] }), /at least one id/);
+  await assert.rejects(run('layout_board', { path: 'lq.board.md', container: '' }), /container is the id/);
+  await run('layout_board', { path: 'lq.board.md', unpin: ['b'] }); assert.doesNotMatch(files.get('lq.board.md'), /\nb @/);
+  await run('apply_board_ops', { path: 'lq.board.md', ops: [{ op: 'pin', id: 'a' }, { op: 'add', id: 'c', kind: 'rect', below: 'a' }] });
+  assert.match(files.get('lq.board.md'), /\nc @\d+,\d+/);
+  files.set('lr.board.md', '# L\n\n```board\na: rect\nb: rect\na -> b =l\n```\n\n<!-- board-view\na @40,40\nb @300,40\nl via 100,300 200,300\n-->\n');
+  await run('layout_board', { path: 'lr.board.md', engine: 'route' });
+  assert.doesNotMatch(files.get('lr.board.md'), /via/); assert.match(files.get('lr.board.md'), /a @40,40/); assert.match(files.get('lr.board.md'), /b @300,40/);
+  await run('layout_board', { path: 'lq.board.md', engine: 'org' }); assert.match(files.get('lq.board.md'), /\nlayout org 1 TB\n/);
+  ok('layout_board previews, lays out one container, pins and unpins, and runs the org chart');
 }
 // Mermaid in and out through MCP
 const imp = await run('import_diagram', { path: 'm.board.md', source: 'flowchart LR\n  a[Ask] --> b{Ok?}\n  b -->|yes| c[Ship]\n  click a "https://x"\n', mode: 'new' });
