@@ -146,7 +146,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
-  const view = async (c) => ({ id: c.id, title: c.title, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
+  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
   h('chat:new', async () => { if (run) throw new Error('Wait for the answer to finish, or stop it.'); cur = null; return state(); });
   h('chat:open', async (id) => {
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
@@ -162,6 +162,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:current', async () => (cur ? view(cur) : null));
   h('chat:delete', async (id) => { if (run && cur?.id === id) throw new Error('Stop the answer first.'); await store.remove(id); if (cur?.id === id) cur = null; return state(); });
 
+  const CONV_INSTRUCTIONS = 2000;
   /** the notes attached to a message: the ones named with @, then the ones Folio judges relevant. Reading never throws. */
   async function attachments(text, list) {
     const files = list.map((f) => f.path);
@@ -177,7 +178,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text) } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
@@ -186,27 +187,35 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     try {
       await before?.();
       conv = cur = cur || store.create(); index = conv.messages.length;
+      if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(mentions, list)]);
       items = att.items; for (const p of also) if (!items.some((i) => i.path === p)) { const t = await readOrNull(p); if (t != null) items.unshift({ path: p, text: t, how: 'mention' }); } // a note named by the app is attached whatever the size of the folder
       unresolved = att.unresolved.filter((n) => !also.includes(n)); skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
-        instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
+        instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars) + (conv.instructions ? `\n\nFor this conversation only:\n${conv.instructions}` : ''), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
         files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
       });
     } catch (e) { run = null; throw e; }
     if (ctrl.signal.aborted || cur !== conv || run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); } // reset() aborts and drops the conversation while the context loads
     run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
-    if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped });
+    if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped, tokens: Math.ceil(context.length / 4) });
     agent.run(conv, text, { system, signal: ctrl.signal, context }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
       .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.max(unrecorded.get(conv.id) ?? -1, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
       .finally(() => { dropApprovals(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
     return { id: conv.id, index };
   }
-  h('chat:send', async (text) => {
+  /** what the composer attached with its chips: notes of the folder by path (at most five) and the open note; they are read like @ mentions */
+  async function chips(o) {
+    const out = (Array.isArray(o.attach) ? o.attach : []).filter((x) => typeof x === 'string' && x && x.length < 500).slice(0, CTX.mentions);
+    if (o.openNote === true) { const open = await askOpenNote().catch(() => null); if (open?.path && !out.includes(open.path)) out.push(open.path); }
+    return out.slice(0, CTX.mentions);
+  }
+  h('chat:send', async (text, o = {}) => {
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
-    return startTurn(text);
+    o = o && typeof o === 'object' ? o : {};
+    return startTurn(text, { also: await chips(o), instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
   });
 
   /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,

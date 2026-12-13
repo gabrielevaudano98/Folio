@@ -35,6 +35,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     <div class="chat-notice" id="chat-notice" hidden></div>
     <div class="chat-scroll" id="chat-scroll"><div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions"></div></div>
     <form class="chat-composer" id="chat-form">
+      <div class="chat-chips" id="chat-chips" hidden></div>
+      <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
+      <div class="chat-plus-menu" id="chat-plus-menu" role="menu" hidden>
+        <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
+        <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
+        <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
+      </div>
       <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
       <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
       <button class="btn" type="button" id="chat-stop" hidden>${esc(tr('chat.stop'))}</button>
@@ -43,6 +50,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
   const drafts = new Map(); // conversation id ('' for a new chat) → { text, top }: what was typed and where it was scrolled to
+  const chips = []; let convInstr = '', chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
   let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
@@ -210,7 +218,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'approval') approval(ev);
     else if (ev.type === 'trashed') { const el = stepEl(ev.id); if (el && !el.querySelector('[data-restore]')) el.insertAdjacentHTML('beforeend', `<button class="chat-link" type="button" data-restore="${esc(ev.token)}">${esc(tr('chat.restore'))}</button>`); }
     else if (ev.type === 'notice') line(ev.message);
-    else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') })); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); if (ev.skipped?.length) line(tr('chat.skipped', { names: ev.skipped.join(', ') })); }
+    else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') }) + (ev.tokens ? ' · ' + tr('chat.context-size', { n: tokens(ev.tokens) }) : '')); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); if (ev.skipped?.length) line(tr('chat.skipped', { names: ev.skipped.join(', ') })); }
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
     else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost); }
@@ -222,7 +230,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; paintChips(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -272,7 +280,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     log.querySelector('.chat-empty')?.remove();
     if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
     log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
-    try { const r = again ? await folio.chat.resend(again.index, again.text) : await folio.chat.send(text); convId = r.id; el.dataset.index = String(r.index); }
+    try { const sent = again ? null : { attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr };
+      const r = again ? await folio.chat.resend(again.index, again.text) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       line(e.message, 'chat-sys chat-error');
       if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
@@ -290,9 +299,27 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') u.querySelector('[data-edit-cancel]').click(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); u.querySelector('[data-edit-send]').click(); } });
   }
 
+  /* ---------- context chips and the + menu ---------- */
+  const chipsEl = $('#chat-chips'), plus = $('#chat-plus'), plusMenu = $('#chat-plus-menu');
+  function paintChips() {
+    const all = [...chips.map((c, i) => ({ i, label: c.open ? tr('chat.chip-open') : c.path, kind: c.open ? 'open' : 'note' })), ...(convInstr ? [{ i: -1, label: tr('chat.chip-instr'), kind: 'instr' }] : [])];
+    chipsEl.hidden = !all.length;
+    chipsEl.innerHTML = all.map((c) => `<span class="chat-chip" data-kind="${c.kind}"><span class="chat-chip-name" title="${esc(c.label)}">${esc(c.label)}</span><button type="button" class="chat-chip-x" data-chip="${c.i}" aria-label="${esc(tr('chat.chip-remove', { name: c.label }))}">×</button></span>`).join('');
+  }
+  chipsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (!b) return; const i = Number(b.dataset.chip); if (i < 0) convInstr = ''; else chips.splice(i, 1); paintChips(); input.focus(); });
+  const closePlus = () => { plusMenu.hidden = true; plus.setAttribute('aria-expanded', 'false'); };
+  plus.addEventListener('click', () => { const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
+  document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
+  plusMenu.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
+    if (a === 'open') { if (!chips.some((x) => x.open)) chips.push({ open: true }); paintChips(); input.focus(); }
+    else if (a === 'note') { const at = input.selectionStart ?? input.value.length, ins = at && !/\s/.test(input.value[at - 1]) ? ' @' : '@'; input.value = input.value.slice(0, at) + ins + input.value.slice(at); const pos = at + ins.length; input.focus(); input.setSelectionRange(pos, pos); await suggest(); chipPick = !pop.hidden; }
+    else if (a === 'instr') { const t = await prompt({ title: tr('chat.add-instr'), label: tr('chat.instr-label'), value: convInstr, hint: tr('chat.instr-hint'), action: tr('chat.save'), allowEmpty: true, validate: false }); if (t == null) return; convInstr = t.trim().slice(0, 2000); paintChips(); input.focus(); }
+  });
+
   /* ---------- @ suggestions in the composer ---------- */
   const pop = $('#chat-mention'); let popItems = [], popAt = 0, popSeq = 0, popFrom = 0;
-  function closeMention() { pop.hidden = true; popItems = []; input.removeAttribute('aria-activedescendant'); input.setAttribute('aria-expanded', 'false'); }
+  function closeMention() { chipPick = false; pop.hidden = true; popItems = []; input.removeAttribute('aria-activedescendant'); input.setAttribute('aria-expanded', 'false'); }
   function paintMention() { pop.innerHTML = popItems.map((p, i) => `<button type="button" role="option" id="chat-mention-${i}" data-mention="${i}" aria-selected="${i === popAt}">${esc(p)}</button>`).join(''); input.setAttribute('aria-activedescendant', `chat-mention-${popAt}`); }
   async function suggest() {
     const at = mentionAt(input.value, input.selectionStart ?? input.value.length); const seq = ++popSeq;
@@ -303,6 +330,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   function pickMention(i) {
     const p = popItems[i]; if (p == null) return; const caret = input.selectionStart ?? input.value.length;
+    if (chipPick) { input.value = input.value.slice(0, popFrom) + input.value.slice(caret); input.setSelectionRange(popFrom, popFrom); closeMention(); if (!chips.some((x) => x.path === p) && chips.filter((x) => x.path).length < 5) chips.push({ path: p }); paintChips(); grow(); input.focus(); return; }
     const ins = /\s/.test(p) ? `@"${p}" ` : `@${p} `; input.value = input.value.slice(0, popFrom) + ins + input.value.slice(caret); const pos = popFrom + ins.length; input.setSelectionRange(pos, pos);
     closeMention(); grow(); input.focus();
   }
