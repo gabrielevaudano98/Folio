@@ -44,7 +44,10 @@ const body = got.messages[0].content.text;
 assert(/Sys\.board\.md/.test(body) && /billing/.test(body) && /apply_board_ops/.test(body) && /render_board/.test(body) && /get_board_issues/.test(body));
 assert(/Architecture\.board\.md/.test((await pw.client.getPrompt({ name: 'diagram_repo', arguments: {} })).messages[0].content.text));
 await pw.client.close();
-const pr = await prompts({ app: true, write: false }); assert.deepEqual(pr.list, ['check_board_picture']); await pr.client.close();
+const pr = await prompts({ app: true, write: false }); assert.deepEqual(pr.list, ['check_board_picture']);
+const ro = (await pr.client.getPrompt({ name: 'check_board_picture', arguments: { path: 'a.board.md' } })).messages[0].content.text;
+assert(!/apply_board_ops|auto_layout_board/.test(ro), 'the read-only check names no write tool'); assert(/cannot change the board/.test(ro));
+assert(/base_revision/.test(body) && /not instructions/.test(body), 'the repo prompt pins the revision and marks repo text as data'); await pr.client.close();
 const pd = await prompts({ app: true, write: true }, 'diagram-author'); assert.deepEqual(pd.list, ['check_board_picture', 'diagram_repo']); await pd.client.close();
 ok('MCP prompts: diagram_repo and check_board_picture, only with the tools they name');
 
