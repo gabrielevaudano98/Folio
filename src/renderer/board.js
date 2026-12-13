@@ -6,7 +6,7 @@ import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
-import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
+import { applyOps, LIMITS, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
@@ -22,7 +22,7 @@ import { boardSteps, viewShowing } from './board-present.js';
 import { framesToPptx } from './board-pptx.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
-import { rulerTicks, snapToGuides } from './board-guides.js';
+import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide, guideFits } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'], vsdx: [parseVsdx, 'Visio'] };
 import { perDoc } from './history.js';
 
@@ -102,8 +102,8 @@ export function mountBoard(host, ctx) {
           <g class="bd-guides"></g>
           <rect class="bd-marquee" hidden/>
         </svg>
-        <svg class="bd-ruler bd-ruler-x" xmlns="${NS}" aria-hidden="true" hidden></svg>
-        <svg class="bd-ruler bd-ruler-y" xmlns="${NS}" aria-hidden="true" hidden></svg>
+        <svg class="bd-ruler bd-ruler-x" xmlns="${NS}" tabindex="0" role="button" aria-label="${tr('board.guide-add-y')}" hidden></svg>
+        <svg class="bd-ruler bd-ruler-y" xmlns="${NS}" tabindex="0" role="button" aria-label="${tr('board.guide-add-x')}" hidden></svg>
         <svg class="bd-minimap" xmlns="${NS}" aria-hidden="true" hidden></svg>
         <div class="bd-legend" role="note" aria-label="${tr('board.legend')}" hidden></div>
         <div class="bd-ranking" role="region" aria-label="${tr('board.ranking')}" hidden></div>
@@ -547,9 +547,45 @@ export function mountBoard(host, ctx) {
     for (const a of ['x', 'y']) for (const v of list(a)) {
       const p = Math.round(v * view.k + (a === 'x' ? view.x : view.y)) + 0.5;
       const d = a === 'x' ? `M${p},0 V${r.height}` : `M0,${p} H${r.width}`;
-      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
+      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="${-LIMITS.coord}" aria-valuemax="${LIMITS.coord}" aria-valuenow="${v}" aria-label="${esc(guideName(a, v))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
     }
+    const had = guidesG.contains(document.activeElement) ? document.activeElement.dataset : null; // a redraw keeps the focus on the guide
     guidesG.innerHTML = h;
+    if (had) focusGuide(had.axis, Number(had.v));
+  }
+  function guideName(axis, v) { return axis === 'x' ? tr('board.guide-name-x', { v }) : tr('board.guide-name-y', { v }); }
+  function focusGuide(axis, v) { const el = [...guidesG.querySelectorAll('.bd-guide-hit')].find((x) => x.dataset.axis === axis && Number(x.dataset.v) === v); if (el) el.focus(); else canvas.focus(); }
+  // from the keyboard: Enter or Space on a ruler adds a guide across the middle of what is shown (focused, to move with
+  // the arrows); on a guide the arrows move it (Shift 50, Alt 1), Delete removes it, Escape returns to the canvas
+  function addGuideAt(axis) {
+    if (locked()) return;
+    const r = canvas.getBoundingClientRect(), v = snap(axis === 'x' ? (r.width / 2 - view.x) / view.k : (r.height / 2 - view.y) / view.k);
+    if (!guideFits(model.guides?.[axis], v)) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); return; }
+    if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, 0) }])) { say(tr('board.say-guide', { name: guideName(axis, v) })); focusGuide(axis, v); }
+  }
+  for (const [el, axis] of [[rulerX, 'y'], [rulerY, 'x']]) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); addGuideAt(axis); } });
+  guidesG.addEventListener('keydown', (ev) => {
+    const t = ev.target; if (!t.classList?.contains('bd-guide-hit') || locked()) return;
+    const axis = t.dataset.axis, v = Number(t.dataset.v), arrow = (axis === 'x' ? { ArrowLeft: -1, ArrowRight: 1 } : { ArrowUp: -1, ArrowDown: 1 })[ev.key];
+    if (arrow) {
+      ev.preventDefault(); ev.stopPropagation();
+      const nv = v + arrow * (ev.altKey ? 1 : ev.shiftKey ? 50 : GRID);
+      if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, nv - v) }])) { say(tr('board.say-guide', { name: guideName(axis, nv) })); focusGuide(axis, nv); }
+    } else if (ev.key === 'Delete' || ev.key === 'Backspace') {
+      ev.preventDefault(); ev.stopPropagation();
+      if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, null) }])) { say(tr('board.say-guide-removed')); canvas.focus(); }
+    } else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); canvas.focus(); }
+  });
+  /** Arrange > Guides: the guides as the view line writes them, edited as text. The board and tab are captured before the dialog */
+  async function editGuides() {
+    if (locked()) { ctx.toast(tr('board.read-only-toast')); return; }
+    const key = tabKey + '#' + pageIdx, was = guidesText(model.guides), at = () => tabKey + '#' + pageIdx;
+    const typed = await ctx.prompt({ title: tr('board.guides'), label: tr('board.guides-label'), value: was, hint: tr('board.guides-hint'), action: tr('app.apply'), allowEmpty: true, validate: false });
+    if (typed == null) return;
+    if (key !== at() || guidesText(model.guides) !== was) { ctx.toast(tr('board.page-changed'), { kind: 'error' }); return; }
+    const g = parseGuidesText(typed);
+    if (!g) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); return; }
+    run([{ op: 'guides', x: g.x, y: g.y }]);
   }
   function startGuide(ev, axis, from) {
     if (doc.readOnly || ev.button !== 0) return;
@@ -569,6 +605,7 @@ export function mountBoard(host, ctx) {
     const now = (model.guides?.[d.axis] || []).filter((v) => v !== d.from);
     if (away || d.v == null) { if (d.from != null) run([{ op: 'guides', [d.axis]: now }]); else drawGuides(); return; }
     if (d.v === d.from) { drawGuides(); return; }
+    if (!guideFits(now, d.v)) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); drawGuides(); return; } // a full side keeps what it has
     run([{ op: 'guides', [d.axis]: [...now, d.v] }]);
   }
   // the minimap: the whole board small in a corner, the part on screen framed; a click or drag there moves the view.
@@ -1394,6 +1431,7 @@ export function mountBoard(host, ctx) {
     ...(layerNames(model).length ? [{ head: tr('board.layers') }, ...layerNames(model).flatMap((l) => { const st = model.layers?.[l] || {}; return [
       { label: tr(st.hidden ? 'board.layer-show' : 'board.layer-hide', { name: l }), run: () => run([{ op: 'layer', name: l, hidden: !st.hidden }]) },
       { label: tr(st.locked ? 'board.layer-unlock' : 'board.layer-lock', { name: l }), run: () => run([{ op: 'layer', name: l, locked: !st.locked }]) }]; }), '-'] : []),
+    { label: tr('board.guides'), run: editGuides },
     { label: tr('board.add-page'), run: newPage },
     ...(pageIdx > 0 && !locked() ? [{ label: tr('board.rename-page'), run: () => changePage('rename') }, { label: tr('board.delete-page'), run: () => changePage('delete') }] : []), '-',
     { head: tr('board.align-two-or-more-shapes') }, { label: tr('board.align-left'), run: () => align('left') }, { label: tr('board.align-center'), run: () => align('center') }, { label: tr('board.align-right'), run: () => align('right') },
