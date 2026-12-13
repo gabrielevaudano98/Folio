@@ -170,7 +170,7 @@ export function serializeBoard(model) {
     const op = Object.entries(ARROWS).find(([, k]) => k.line === e.line && (k.start || null) === (e.start || null) && (k.end || null) === (e.end || null))?.[0];
     const st = { ...e.style };
     if (!op) { st.line = e.line; st.start = e.start || 'none'; st.end = e.end || 'none'; }
-    out.push(`${e.from}${e.fromPort ? '.' + e.fromPort : ''} ${op || '--'} ${e.to}${e.toPort ? '.' + e.toPort : ''}${e.label ? ' ' + q(e.label) : ''}${styleStr(st)}`);
+    out.push(`${e.from}${e.fromPort && !isFractionPort(e.fromPort) ? '.' + e.fromPort : ''} ${op || '--'} ${e.to}${e.toPort && !isFractionPort(e.toPort) ? '.' + e.toPort : ''}${e.label ? ' ' + q(e.label) : ''}${styleStr(st)}`);
   }
   if (model.comments.length) out.push(...model.comments);
   return out.join('\n');
@@ -328,6 +328,22 @@ export function ports(n) {
   // a BPMN event is a circle in the middle of its box: its ports are on the circle, whatever the box's proportions
   if (n.shape?.startsWith('event-')) { const r = Math.min(n.w, n.h) / 2; return { top: [cx, cy - r], right: [cx + r, cy], bottom: [cx, cy + r], left: [cx - r, cy] }; }
   return { top: [cx, n.y], right: [n.x + n.w, cy], bottom: [cx, n.y + n.h], left: [n.x, cy] };
+}
+/** a port is a side or a point of the shape's box as fractions `fx,fy` (0 to 1: `0.25,1` is a quarter along the bottom edge) */
+const FRACTION = /^(0(?:\.\d{1,3})?|1(?:\.0{1,3})?),(0(?:\.\d{1,3})?|1(?:\.0{1,3})?)$/;
+export const isFractionPort = (p) => typeof p === 'string' && FRACTION.test(p);
+export const portOk = (p) => ['top', 'right', 'bottom', 'left'].includes(p) || isFractionPort(p);
+/** where a port is on a shape */
+export function portAt(n, p) {
+  if (!isFractionPort(p)) return ports(n)[p];
+  const [fx, fy] = p.split(',').map(Number);
+  return [Math.round((n.x + fx * n.w) * 100) / 100, Math.round((n.y + fy * n.h) * 100) / 100];
+}
+/** the side a port leaves by: itself, or the nearest side of the box for a fraction port */
+export function sideOf(n, p) {
+  if (!isFractionPort(p)) return p;
+  const [fx, fy] = p.split(',').map(Number), d = { left: fx * n.w, right: (1 - fx) * n.w, top: fy * n.h, bottom: (1 - fy) * n.h };
+  return ['top', 'right', 'bottom', 'left'].reduce((best, k) => (d[k] < d[best] ? k : best), 'left');
 }
 function pickPorts(a, b, e) {
   const pa = ports(a), pb = ports(b);
@@ -564,10 +580,10 @@ export function edgeAnchors(a, b, e) {
   if (e.via?.length) {
     const pt = (p) => ({ x: p[0], y: p[1], w: 0, h: 0 });
     const [fp] = pickPorts(a, pt(e.via[0]), { fromPort: e.fromPort }), [, tp] = pickPorts(pt(e.via.at(-1)), b, { toPort: e.toPort });
-    return [ports(a)[fp], ...e.via.map((p) => [p[0], p[1]]), ports(b)[tp]];
+    return [portAt(a, fp), ...e.via.map((p) => [p[0], p[1]]), portAt(b, tp)];
   }
   const [fp, tp] = pickPorts(a, b, e);
-  return [ports(a)[fp], ports(b)[tp]];
+  return [portAt(a, fp), portAt(b, tp)];
 }
 /** the waypoint index a new point at p goes to: the segment of `pts` (anchors) nearest p */
 export function waypointIndex(pts, p) {
@@ -580,29 +596,106 @@ export function waypointIndex(pts, p) {
   }
   return best;
 }
-export function edgePath(a, b, e, obstacles) {
+/** the length of a polyline, and the point `t` (0 to 1) of the way along it with the direction there */
+export function pointAlong(line, t) {
+  const lens = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1])), total = lens.reduce((x, y) => x + y, 0);
+  let want = Math.max(0, Math.min(1, t)) * total;
+  for (let i = 0; i < lens.length; i++) {
+    if (want <= lens[i] || i === lens.length - 1) {
+      const k = lens[i] ? Math.min(1, want / lens[i]) : 0, [x1, y1] = line[i], [x2, y2] = line[i + 1];
+      return { x: Math.round((x1 + (x2 - x1) * k) * 100) / 100, y: Math.round((y1 + (y2 - y1) * k) * 100) / 100, dx: lens[i] ? (x2 - x1) / lens[i] : 1, dy: lens[i] ? (y2 - y1) / lens[i] : 0 };
+    }
+    want -= lens[i];
+  }
+  return { x: line[0][0], y: line[0][1], dx: 1, dy: 0 };
+}
+/** the fraction (0 to 1, to 3 places) of a polyline's length where the point nearest p lies: where a dragged label lands */
+export function nearestAlong(line, p) {
+  const lens = line.slice(1).map((q, i) => Math.hypot(q[0] - line[i][0], q[1] - line[i][1])), total = lens.reduce((x, y) => x + y, 0) || 1;
+  let best = 0, bd = Infinity, run = 0;
+  for (let i = 0; i < lens.length; i++) {
+    const [x1, y1] = line[i], [x2, y2] = line[i + 1], dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+    const k = l2 ? Math.max(0, Math.min(1, ((p[0] - x1) * dx + (p[1] - y1) * dy) / l2)) : 0, d = Math.hypot(p[0] - (x1 + k * dx), p[1] - (y1 + k * dy));
+    if (d < bd) { bd = d; best = (run + k * lens[i]) / total; }
+    run += lens[i];
+  }
+  return Math.round(best * 1000) / 1000;
+}
+const HOP = 6;
+/** where a polyline crosses earlier ones at a right angle, away from corners: segment index → hop centres, in travel order (line jumps) */
+function hopsOver(line, prior) {
+  const out = new Map(), axis = (p, q) => (p[1] === q[1] && p[0] !== q[0] ? 'h' : p[0] === q[0] && p[1] !== q[1] ? 'v' : null);
+  const edge = HOP + 10;
+  for (let i = 0; i < line.length - 1; i++) {
+    const p = line[i], q = line[i + 1], ax = axis(p, q); if (!ax) continue;
+    const len = Math.abs(ax === 'h' ? q[0] - p[0] : q[1] - p[1]), hits = [];
+    for (const other of prior) for (let j = 0; j < other.length - 1; j++) {
+      const u = other[j], v = other[j + 1], bx = axis(u, v); if (!bx || bx === ax) continue;
+      const [hx, hy] = ax === 'h' ? [u[0], p[1]] : [p[0], u[1]]; // where the two lines would meet
+      const along = ax === 'h' ? Math.abs(hx - p[0]) : Math.abs(hy - p[1]), sameDir = ax === 'h' ? (hx - p[0]) * (q[0] - p[0]) >= 0 : (hy - p[1]) * (q[1] - p[1]) >= 0;
+      const inOther = ax === 'h' ? hy > Math.min(u[1], v[1]) && hy < Math.max(u[1], v[1]) : hx > Math.min(u[0], v[0]) && hx < Math.max(u[0], v[0]);
+      if (sameDir && inOther && along > edge && along < len - edge) hits.push([hx, hy, along]);
+    }
+    hits.sort((m, n) => m[2] - n[2]);
+    const kept = hits.filter((h, k) => !k || h[2] - hits[k - 1][2] > 2 * HOP + 2); // two crossings too close for two hops give one
+    if (kept.length) out.set(i, kept.map((h) => [h[0], h[1]]));
+  }
+  return out;
+}
+/** a polyline as a path: corners rounded when `round`, and a hop (a small half circle) over each crossing in `hops` */
+function polyD(clean, hops, round) {
+  let d = `M${clean[0]}`;
+  const seg = (k, ex, ey) => {
+    const hs = hops?.get(k); if (!hs) return ` L${ex},${ey}`;
+    const [px, py] = clean[k], [qx, qy] = clean[k + 1], l = Math.hypot(qx - px, qy - py) || 1, ux = (qx - px) / l, uy = (qy - py) / l, sweep = ux > 0 || uy > 0 ? 1 : 0;
+    return hs.map(([hx, hy]) => ` L${hx - ux * HOP},${hy - uy * HOP} A${HOP},${HOP} 0 0 ${sweep} ${hx + ux * HOP},${hy + uy * HOP}`).join('') + ` L${ex},${ey}`;
+  };
+  for (let i = 1; i < clean.length - 1; i++) {
+    const [px, py] = clean[i - 1], [cx, cy] = clean[i], [nx, ny] = clean[i + 1];
+    if (!round) { d += seg(i - 1, cx, cy); continue; }
+    const r = 8, d1 = Math.min(r, Math.hypot(cx - px, cy - py) / 2), d2 = Math.min(r, Math.hypot(nx - cx, ny - cy) / 2);
+    const u1 = [(cx - px) / (Math.hypot(cx - px, cy - py) || 1), (cy - py) / (Math.hypot(cx - px, cy - py) || 1)];
+    const u2 = [(nx - cx) / (Math.hypot(nx - cx, ny - cy) || 1), (ny - cy) / (Math.hypot(nx - cx, ny - cy) || 1)];
+    d += seg(i - 1, cx - u1[0] * d1, cy - u1[1] * d1) + ` Q${cx},${cy} ${cx + u2[0] * d2},${cy + u2[1] * d2}`;
+  }
+  return d + seg(clean.length - 2, clean[clean.length - 1][0], clean[clean.length - 1][1]);
+}
+/**
+ * The path of a connector: `d`, the label spot `mid`, and `line`, the polyline it follows (`exact` when `d` is that polyline,
+ * so the others can hop over it). `prior` holds the polylines of the connectors drawn before this one: with style `jumps`
+ * this connector hops over each one it crosses at a right angle. A `labelAt` (0 to 1) moves `mid` along `line`.
+ */
+export function edgePath(a, b, e, obstacles, prior) {
+  const r = edgePathBase(a, b, e, obstacles, prior);
+  if (e.labelAt != null && r.line) { const q = pointAlong(r.line, e.labelAt); r.mid = [q.x, q.y]; }
+  return r;
+}
+function edgePathBase(a, b, e, obstacles, prior) {
   if (e.seq) { // a message: a horizontal line between the lifelines, or a small loop back to the same one
     const { y, dx1, dx2 } = e.seq, x1 = a.x + a.w / 2 + dx1, x2 = b.x + b.w / 2;
-    if (a === b || a.id === b.id) { const x = x1 + (dx1 ? 0 : SEQ.bar / 2), r = x + 36; return { d: `M${x},${y} H${r} V${y + SEQ.self} H${x2 + SEQ.bar / 2}`, mid: [(x + r) / 2, y - 12] }; }
-    return { d: `M${x1},${y} H${x2 + dx2}`, mid: [(x1 + x2) / 2, y - 12] };
+    if (a === b || a.id === b.id) { const x = x1 + (dx1 ? 0 : SEQ.bar / 2), r = x + 36; return { d: `M${x},${y} H${r} V${y + SEQ.self} H${x2 + SEQ.bar / 2}`, mid: [(x + r) / 2, y - 12], line: [[x, y], [r, y], [r, y + SEQ.self], [x2 + SEQ.bar / 2, y + SEQ.self]] }; }
+    return { d: `M${x1},${y} H${x2 + dx2}`, mid: [(x1 + x2) / 2, y - 12], line: [[x1, y], [x2 + dx2, y]] };
   }
-  const [fp, tp] = pickPorts(a, b, e);
-  const [x1, y1] = ports(a)[fp], [x2, y2] = ports(b)[tp];
+  const [fp0, tp0] = pickPorts(a, b, e);
+  const [x1, y1] = portAt(a, fp0), [x2, y2] = portAt(b, tp0), fp = sideOf(a, fp0), tp = sideOf(b, tp0);
   const route = e.style.route || 'orthogonal';
+  const jumpy = !!e.style.jumps && prior?.length;
   if (e.via?.length) {
     // waypoints: straight segments through each point, leaving and entering on the sides facing the first and last point
     const pt = (p) => ({ x: p[0], y: p[1], w: 0, h: 0 });
     const [fp2] = pickPorts(a, pt(e.via[0]), { fromPort: e.fromPort }), [, tp2] = pickPorts(pt(e.via.at(-1)), b, { toPort: e.toPort });
-    const pts = [ports(a)[fp2], ...e.via, ports(b)[tp2]];
+    const pts = [portAt(a, fp2), ...e.via, portAt(b, tp2)];
     const k = Math.floor((pts.length - 1) / 2);
-    return { d: 'M' + pts.map((p) => p.join(',')).join(' L'), mid: [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2] };
+    const hops = jumpy ? hopsOver(pts, prior) : null;
+    return { d: hops?.size ? polyD(pts, hops, false) : 'M' + pts.map((p) => p.join(',')).join(' L'), mid: [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2], line: pts, exact: true };
   }
-  if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y] }; }
-  if (route === 'straight') return { d: `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2] };
+  if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y], line: Array.from({ length: 17 }, (_, i) => { const t = i / 16, u = 1 - t, c = [[x, y - 12], [x + 60, y - 60], [x + 60, y + 60], [x, y + 12]]; return [0, 1].map((k) => Math.round((u * u * u * c[0][k] + 3 * u * u * t * c[1][k] + 3 * u * t * t * c[2][k] + t * t * t * c[3][k]) * 100) / 100); }) }; }
+  if (route === 'straight') { const line = [[x1, y1], [x2, y2]], hops = jumpy ? hopsOver(line, prior) : null; return { d: hops?.size ? polyD(line, hops, false) : `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2], line, exact: true }; }
   if (route === 'curved') {
     const k = Math.max(40, Math.hypot(x2 - x1, y2 - y1) / 3);
     const c1 = [x1 + DIR[fp][0] * k, y1 + DIR[fp][1] * k], c2 = [x2 + DIR[tp][0] * k, y2 + DIR[tp][1] * k];
-    return { d: `M${x1},${y1} C${c1} ${c2} ${x2},${y2}`, mid: [(x1 + 3 * c1[0] + 3 * c2[0] + x2) / 8, (y1 + 3 * c1[1] + 3 * c2[1] + y2) / 8] };
+    const line = Array.from({ length: 17 }, (_, i) => { const t = i / 16, u = 1 - t; return [Math.round((u * u * u * x1 + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * x2) * 100) / 100, Math.round((u * u * u * y1 + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * y2) * 100) / 100]; });
+    return { d: `M${x1},${y1} C${c1} ${c2} ${x2},${y2}`, mid: [(x1 + 3 * c1[0] + 3 * c2[0] + x2) / 8, (y1 + 3 * c1[1] + 3 * c2[1] + y2) / 8], line };
   }
   // orthogonal with a little lead-out from each port
   const L = 20;
@@ -619,19 +712,11 @@ export function edgePath(a, b, e, obstacles) {
     const avoid = blockers(a, b, obstacles);
     if (avoid.length && pathHits(clean, avoid, 2)) { const r = routeAround(clean[0], s, t, clean.at(-1), fp, tp, avoid); if (r) clean = r; }
   }
-  const r = 8; let d = `M${clean[0]}`;
-  for (let i = 1; i < clean.length - 1; i++) {
-    const [px, py] = clean[i - 1], [cx, cy] = clean[i], [nx, ny] = clean[i + 1];
-    const d1 = Math.min(r, Math.hypot(cx - px, cy - py) / 2), d2 = Math.min(r, Math.hypot(nx - cx, ny - cy) / 2);
-    const u1 = [(cx - px) / (Math.hypot(cx - px, cy - py) || 1), (cy - py) / (Math.hypot(cx - px, cy - py) || 1)];
-    const u2 = [(nx - cx) / (Math.hypot(nx - cx, ny - cy) || 1), (ny - cy) / (Math.hypot(nx - cx, ny - cy) || 1)];
-    d += ` L${cx - u1[0] * d1},${cy - u1[1] * d1} Q${cx},${cy} ${cx + u2[0] * d2},${cy + u2[1] * d2}`;
-  }
-  d += ` L${clean[clean.length - 1]}`;
+  const d = polyD(clean, jumpy ? hopsOver(clean, prior) : null, true);
   // label at the middle of the longest segment
   let best = 0, mid = [(x1 + x2) / 2, (y1 + y2) / 2];
   for (let i = 1; i < clean.length; i++) { const l = Math.hypot(clean[i][0] - clean[i - 1][0], clean[i][1] - clean[i - 1][1]); if (l > best) { best = l; mid = [(clean[i][0] + clean[i - 1][0]) / 2, (clean[i][1] + clean[i - 1][1]) / 2]; } }
-  return { d, mid, pts: clean };
+  return { d, mid, pts: clean, line: clean, exact: true };
 }
 
 /* ---------- shape outlines (SVG markup inside a group translated to x,y) ---------- */

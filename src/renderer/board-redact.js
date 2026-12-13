@@ -19,6 +19,7 @@ export function redactModel(src, what = []) {
     if (on.has('labels')) {
       if (c.label) { count[c.shape] = (count[c.shape] || 0) + 1; c.label = `${c.shape} ${count[c.shape]}`; }
       c.body = [];
+      if (c.data?.tooltip != null) { c.data = { ...c.data }; delete c.data.tooltip; } // the hover text and what %key% placeholders show are text too
     }
     if (on.has('data')) { const l = layerOf(c); c.data = l ? { layer: l } : {}; c.tags = []; } // the layer stays: a hidden layer must stay out of the export
     return c;
@@ -26,6 +27,7 @@ export function redactModel(src, what = []) {
   const edges = model.edges.map((e) => {
     const c = { ...e };
     if (on.has('labels') && c.label) c.label = '[redacted]';
+    if (on.has('labels') && c.data && ('startLabel' in c.data || 'endLabel' in c.data || 'tooltip' in c.data)) { c.data = { ...c.data }; delete c.data.startLabel; delete c.data.endLabel; delete c.data.tooltip; }
     if (on.has('data')) { c.data = {}; c.tags = []; }
     return c;
   });

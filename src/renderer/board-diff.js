@@ -4,7 +4,7 @@
 
 const J = (v) => JSON.stringify(v ?? null);
 const SHAPE_FIELDS = ['shape', 'parent', 'tags', 'body', 'style', 'locked', 'collapsed'];
-const EDGE_FIELDS = ['op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via'];
+const EDGE_FIELDS = ['op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via', 'labelAt'];
 
 const dataNoStatus = (n) => { const { status, ...rest } = n.data || {}; return rest; };
 const placed = (n) => !n.auto && n.x != null && n.y != null;

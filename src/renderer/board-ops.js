@@ -6,7 +6,7 @@ import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout, 
 import { LAYER_NAME, layerOf, isLocked, layerState } from './board-layers.js';
 import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
 import { fitShape, drawingPoints, AUTOSHAPE_KINDS } from './board-autoshape.js';
-import { ID_RE, PORTS, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, MAX_VOTES, normGuides } from './board-doc.js';
+import { ID_RE, PORTS, portOk, labelAtOk, NODE_STYLE_KEYS, EDGE_STYLE_KEYS, nearest, PEN_PATH_RE, IMAGE_SRC_RE, STATUSES, NOTE_KINDS, statusOf, MAX_VOTES, normGuides } from './board-doc.js';
 
 const RULE_LIMIT = 50, WHEN_OPS = ['=', '!=', '>', '>=', '<', '<='];
 /** one style rule as the view keeps it; a tag rule names the tag, a `when` rule a data key (or `connections`) compared with a value; the style is plain `key: value` pairs */
@@ -123,7 +123,7 @@ export function applyOps(model, ops, opts = {}) {
     const size = (v) => (v == null ? v : (typeof v !== 'number' || !Number.isFinite(v) ? fail('w and h are numbers') : clamp(Math.round(v), LIMITS.minW, LIMITS.maxW)));
     const tagList = (t) => { if (t == null) return t; const l = (Array.isArray(t) ? t : [t]).map((x) => String(x).replace(/^#/, '')); for (const x of l) if (!/^[\w-]+$/.test(x)) fail(`tag "${x}" may use letters, digits, - and _`); return [...new Set(l)]; };
     const lockedGuard = (n, what) => { if (isLocked(m, n) && !opts.force) fail(`${n.id} is locked; unlock it first, or pass force: true to ${what} it anyway`); };
-    const port = (p) => { if (p == null) return null; if (!PORTS.includes(p)) fail(`a port is one of ${PORTS.join(', ')}`); return p; };
+    const port = (p) => { if (p == null) return null; if (!portOk(p)) fail(`a port is one of ${PORTS.join(', ')}, or a point of the shape as fractions "0.25,1" (0 to 1, x then y)`); return p; };
     const parentOk = (id, parent) => {
       if (parent == null) return null;
       const p = nodeOf(parent, 'container');
@@ -240,6 +240,7 @@ export function applyOps(model, ops, opts = {}) {
           if (op.data !== undefined) e.data = attrs(op.data, e.data, 'data');
           if (op.tags !== undefined) e.tags = tagList(op.tags) || [];
           if (op.via !== undefined) e.via = op.via == null ? null : op.via.map((p) => [coord(p[0]), coord(p[1])]);
+          if (op.labelAt !== undefined) { if (op.labelAt != null && !labelAtOk(op.labelAt)) fail('labelAt is a number from 0 to 1 (how far along the connector the label sits), or null for the middle'); e.labelAt = op.labelAt == null ? null : Math.round(op.labelAt * 1000) / 1000; }
           if (op.reverse) { [e.from, e.to] = [e.to, e.from]; [e.fromPort, e.toPort] = [e.toPort, e.fromPort]; [e.start, e.end] = [e.end, e.start]; }
           setEnds(e, op, fail);
           if (op.new_id !== undefined) { if (op.new_id && (!ID_RE.test(op.new_id) || m.nodes.some((n) => n.id === op.new_id) || m.edges.some((x) => x !== e && x.id === op.new_id) || (m.drawings || []).some((d) => d.id === op.new_id))) fail(`the id "${op.new_id}" cannot be used`); e.id = op.new_id || null; }
@@ -644,7 +645,7 @@ export function summarize(before, after) {
   for (const [id, n] of aN) { const b = bN.get(id); if (!b) s.added.push(id); else { if (['shape', 'label', 'parent', 'tags', 'data', 'body', 'style', 'locked', 'collapsed'].some((f) => J(n[f]) !== J(b[f]))) s.changed.push(id); if (!n.auto && (n.x !== b.x || n.y !== b.y || n.w !== b.w || n.h !== b.h || b.auto)) s.moved.push(id); } }
   for (const id of bN.keys()) if (!aN.has(id)) s.removed.push(id);
   const name = (e) => `${e.from} ${e.op} ${e.to}${e.id ? ` (=${e.id})` : ''}`;
-  for (const [k, e] of aE) { const b = bE.get(k); if (!b) s.connected.push(name(e)); else if (['from', 'to', 'op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via', 'id'].some((f) => J(e[f]) !== J(b[f]))) s.reconnected.push(name(e)); }
+  for (const [k, e] of aE) { const b = bE.get(k); if (!b) s.connected.push(name(e)); else if (['from', 'to', 'op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via', 'labelAt', 'id'].some((f) => J(e[f]) !== J(b[f]))) s.reconnected.push(name(e)); }
   for (const [k, e] of bE) if (!aE.has(k)) s.disconnected.push(name(e));
   const bD = new Map((before.drawings || []).map((d) => [d.id, d])), aD = new Map((after.drawings || []).map((d) => [d.id, d]));
   s.drawn = [...aD.keys()].filter((id) => !bD.has(id)); s.erased = [...bD.keys()].filter((id) => !aD.has(id));
