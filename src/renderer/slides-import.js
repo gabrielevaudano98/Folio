@@ -166,11 +166,6 @@ const fillAttr = (fill) => {
   return null;
 };
 
-/**
- * a .pptx or .potx as slides-md.
- * saveAsset(name, bytes) stores a picture or clip next to the deck and returns its relative path.
- * With template: true (always for .potx) the result is a Folio template: the layouts as masters, one sample slide each.
- */
 /** One-level `c:multiLvlStrRef` categories become a plain `c:strRef` (what pptxtojson reads). A single linear scan: an unclosed or hostile tag cannot make it quadratic. */
 export function flattenCategories(x) {
   const OPEN = '<c:multiLvlStrRef>', CLOSE = '</c:multiLvlStrRef>';
@@ -188,6 +183,11 @@ export function flattenCategories(x) {
   return out + x.slice(i);
 }
 
+/**
+ * a .pptx or .potx as slides-md.
+ * saveAsset(name, bytes) stores a picture or clip next to the deck and returns its relative path.
+ * With template: true (always for .potx) the result is a Folio template: the layouts as masters, one sample slide each.
+ */
 export async function importPowerPoint(buf, { name = 'Presentation', template = false, saveAsset, parse } = {}) {
   let zip = await JSZip.loadAsync(buf);
   const ct = (await zip.file('[Content_Types].xml')?.async('string')) || '';
