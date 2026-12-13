@@ -260,7 +260,11 @@ function movesOf(before, after) {
   const was = new Map(before.nodes.map((n) => [n.id, n])), out = [];
   for (const n of after.nodes) {
     const b = was.get(n.id); if (!b) continue;
-    if (n.x == null || n.auto) { if (b.x != null && !b.auto) out.push({ id: n.id, from: [b.x, b.y], to: null }); continue; } // handed back to auto layout
+    if (n.x == null || n.auto) { // handed back to auto layout, or only resized while auto
+      if (b.x != null && !b.auto) out.push({ id: n.id, from: [b.x, b.y], to: null });
+      else if (b.w !== n.w || b.h !== n.h) out.push({ id: n.id, from: null, to: null, size: [n.w, n.h] });
+      continue;
+    }
     const from = b.x == null || b.auto ? null : [b.x, b.y];
     if (from && from[0] === n.x && from[1] === n.y && b.w === n.w && b.h === n.h) continue;
     out.push({ id: n.id, from, to: [n.x, n.y], ...(b.w !== n.w || b.h !== n.h ? { size: [n.w, n.h] } : {}) });

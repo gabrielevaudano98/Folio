@@ -77,6 +77,7 @@ await loadEngine('elk');
   assert.equal(mv.q.y + mv.q.h + 50, mv.api.y, 'move above');
   assert.throws(() => applyOps(loadBoard(src).model, [{ op: 'add', id: 'k', below: 'api', above: 'db' }]), /one of/);
   assert.throws(() => applyOps(loadBoard(src).model, [{ op: 'add', id: 'k', x: 1, y: 2, below: 'api' }]), /not both/);
+  assert.throws(() => applyOps(loadBoard(src).model, [{ op: 'add', id: 'k', below: 'api' }]), /pin it first/);
   console.log('  ✓ pin and unpin round-trip; add and move place a shape below, above, left_of or right_of another');
 }
 

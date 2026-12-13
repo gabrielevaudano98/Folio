@@ -123,6 +123,7 @@ export function applyOps(model, ops, opts = {}) {
         if (op.id != null && (m.drawings || []).some((d) => d.id === op.id)) fail(`the id "${op.id}" names a drawing; pick another id`);
         if ((op.x == null) !== (op.y == null)) fail('give x and y together, or neither to let auto layout place the shape');
         const rel = relativeKey(op, fail);
+        if (rel && op.id != null && op[rel] === op.id) fail('a shape cannot be placed against itself');
         if (rel && op.x != null) fail(`give x and y, or ${rel}, not both`);
         const id = op.id ?? makeId(m, op.label || shape);
         touchN(id);
@@ -391,7 +392,7 @@ export function applyOps(model, ops, opts = {}) {
           const sub = { nodes: kids.map((n) => ({ ...clone(n), parent: n.parent === c.id ? null : n.parent })), edges: m.edges.filter((e) => ids.has(e.from) && ids.has(e.to)), settings: m.settings };
           const keepIds = new Set(kids.filter((n) => isLocked(m, n) && !opts.force).map((n) => n.id));
           for (const n of sub.nodes) if (n.x == null || n.y == null) n.auto = true;
-          autoLayout(sub, { dir: dirOf?.get(c.id) || dir, all: true, engine, keep: keepIds, dirOf });
+          autoLayout(sub, { dir: (engine === 'elk' && dirOf?.get(c.id)) || dir, all: true, engine, keep: keepIds, dirOf });
           const placed = sub.nodes.filter((n) => !keepIds.has(n.id));
           if (placed.length) {
             const x0 = Math.min(...placed.map((n) => n.x)), y0 = Math.min(...placed.map((n) => n.y));
@@ -588,6 +589,7 @@ function relativeKey(op, fail = (m) => { throw new BoardOpError(m); }) {
 function placeNear(m, op, rel, n, ref, fail) {
   const gap = op.gap == null ? 50 : op.gap;
   if (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0 || gap > 5000) fail('gap is a number from 0 to 5000');
+  if (ref.auto || ref.x == null) fail(`${ref.id} has no stored position, so a place against it would move with it; pin it first (op pin)`);
   const b = drawnBoxes(m).get(ref.id);
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   const x = rel === 'below' || rel === 'above' ? cx - n.w / 2 : rel === 'right_of' ? b.x + b.w + gap : b.x - gap - n.w;

@@ -1374,6 +1374,10 @@ export function mountBoard(host, ctx) {
   }
   function applyPreview() { const p = previewing; if (!p) return; previewing = null; host.querySelector('.bd-preview').hidden = true; model = p.before; if (run(p.ops)) fit(); else render(); canvas.focus(); }
   function cancelPreview() { const p = previewing; if (!p) return; previewing = null; host.querySelector('.bd-preview').hidden = true; model = p.before; render(); fit(); canvas.focus(); }
+  // an edit never meets the preview model: a press on a shape, line, button or field, a double-click or typing outside the bar drops the preview first
+  const EDITY = '.b-node, .b-edge, button, input, select, textarea, [contenteditable]';
+  for (const t of ['pointerdown', 'dblclick', 'input', 'change']) host.addEventListener(t, (ev) => { if (previewing && !ev.target.closest?.('.bd-preview') && ev.target.closest?.(EDITY)) { cancelPreview(); ctx.toast(tr('board.preview-dropped')); } }, true);
+  host.querySelector('.bd-preview').onkeydown = (ev) => { if (ev.key === 'Escape') { ev.preventDefault(); cancelPreview(); } };
   host.querySelector('.bd-preview').onclick = (ev) => { const b = ev.target.closest('[data-pv]')?.dataset.pv; if (b === 'apply') applyPreview(); else if (b === 'cancel') cancelPreview(); };
   // ELK is loaded on first use. One guard when it is ready: the same document is active and its text (code-pane typing
   // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
