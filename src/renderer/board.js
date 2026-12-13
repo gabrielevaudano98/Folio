@@ -68,6 +68,7 @@ export function mountBoard(host, ctx) {
       <button class="btn" type="button" data-b="pen" aria-pressed="false" data-tip="${tr('board.pen-tip')}">${tr('board.pen')}</button>
       <button class="btn" type="button" data-b="highlighter" aria-pressed="false" data-tip="${tr('board.highlighter-tip')}">${tr('board.highlighter')}</button>
       <button class="btn" type="button" data-b="eraser" aria-pressed="false" data-tip="${tr('board.eraser-tip')}">${tr('board.eraser')}</button>
+      <button class="btn" type="button" data-b="autoshape" data-tip="${tr('board.autoshape-tip')}">${tr('board.autoshape')}</button>
       <button class="btn" type="button" data-b="image">${tr('board.image')}</button>
       <div class="sf-sep"></div>
       <button class="rb" type="button" data-b="zoom-out" aria-label="${tr('board.zoom-out')}">${icons.minus || '−'}</button>
@@ -1414,6 +1415,12 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
   host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutAll('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutAll('TB') }, { label: tr('board.right-to-left'), run: () => layoutAll('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutAll('BT') }, { label: tr('board.layout-elk'), run: () => layoutElk(model.settings?.direction || 'LR') }, { label: tr('board.layout-tree'), run: () => layoutAll('TB', 'tree') }, { label: tr('board.layout-radial'), run: () => layoutAll('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutAll('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutAll('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutAll('LR', 'grid') }]);
   for (const m of ['pen', 'highlighter', 'eraser']) { const b = host.querySelector(`[data-b="${m}"]`); b.onclick = () => setPen(!(penOn && ink === m), m); b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); }
+  host.querySelector('[data-b="autoshape"]').onclick = () => { // the selected pen strokes become their best-fitting shapes, as one undo step
+    if (doc.readOnly) return ctx.toast(tr('board.read-only-toast'));
+    const ops = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d?.kind === 'pen').map((d) => ({ op: 'autoshape', id: d.id }));
+    if (!ops.length) return ctx.toast(tr('board.autoshape-pick'));
+    if (run(ops)) { sel = new Set(model.nodes.slice(-ops.length).map((n) => n.id)); render(); }
+  };
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif';

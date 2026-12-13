@@ -1,6 +1,7 @@
 // Folio format tests: round-trips must be lossless, formulas and charts must compute.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fitShape } from '../src/renderer/board-autoshape.js';
 import { iconOf, iconPath, iconNames } from '../src/renderer/board-icons.js';
 import { customSvgSrc, parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, applyEdgeStyle, autoLayout } from '../src/renderer/board-core.js';
 import { parseWorkbook, serializeWorkbook, evaluator, shiftFormula } from '../src/renderer/sheet-core.js';
@@ -2096,6 +2097,29 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.ok(!boardIssues(L.doc, L.model).some((i) => i.code === 'duplicate-connector'), 'a message sent twice is not a duplicate');
     const svg = renderBoardSvg(L.model); assert.ok(svg.includes('login') && (svg.match(/class="b-shape" x=/g) || []).length >= 3, 'activation bars in the export');
     ok('board-md v1: sequence messages (->>, -->>) round-trip; lifelines in a row, messages top to bottom, activation bars, lifelines grow');
+  }
+  // autoshape: a closed rough pen stroke becomes the best-fitting shape; one undo step; open strokes are refused
+  {
+    const ring = (n, f) => Array.from({ length: n }, (_, i) => f((i / n) * 2 * Math.PI));
+    const jig = (p, i) => [p[0] + ((i * 7) % 5) - 2, p[1] + ((i * 11) % 5) - 2];
+    const circle = ring(40, (a) => [100 + 50 * Math.cos(a), 100 + 30 * Math.sin(a)]).map(jig);
+    assert.equal(fitShape([...circle, circle[0]]).kind, 'ellipse');
+    assert.equal(fitShape([[0, 0], [60, 2], [118, -1], [120, 40], [121, 80], [60, 82], [0, 79], [1, 40], [0, 3]]).kind, 'rect');
+    assert.equal(fitShape([[50, 0], [100, 40], [50, 80], [0, 40], [50, 1]]).kind, 'diamond');
+    assert.equal(fitShape([[50, 0], [100, 80], [0, 80], [50, 2]]).kind, 'triangle');
+    assert.equal(fitShape([[0, 0], [50, 10], [100, 40], [150, 90]]), null, 'an open stroke is not a shape');
+    const base = '```board\na: rect "A"\n```\n\n<!-- board-view\na @0,0\n-->\n';
+    const drawn = edit(base, [{ op: 'draw', kind: 'pen', id: 'p', x: 200, y: 50, src: 'M0,0 l60,2 58,-3 2,40 1,40 -61,2 -60,-3 1,-40 -1,-38', style: { stroke: '#333', width: 3 } }]);
+    const D = loadBoard(drawn), r = applyOps(D.model, [{ op: 'autoshape', id: 'p', as: 'box' }]);
+    assert.ok(!r.model.drawings.some((d) => d.id === 'p'));
+    const box = r.model.nodes.find((n) => n.id === 'box');
+    assert.deepEqual([box.shape, box.x, box.y, box.style.stroke, box.style.width], ['rect', 200, 49, '#333', '3']);
+    const out = writeBoardDoc(D.doc, r.model), O = loadBoard(out);
+    assert.equal(writeBoardDoc(O.doc, O.model), out, 'round-trips');
+    assert.equal(writeBoardDoc(D.doc, applyOps(r.model, r.inverse).model), drawn, 'one undo gives the stroke back');
+    assert.throws(() => applyOps(D.model, [{ op: 'autoshape', id: 'nope' }]), /No pen stroke/);
+    assert.throws(() => applyOps(applyOps(D.model, [{ op: 'update_drawing', id: 'p', locked: true }]).model, [{ op: 'autoshape', id: 'p' }]), /locked/);
+    ok('autoshape: a closed rough stroke becomes the best-fitting rect, ellipse, diamond or triangle; open and locked strokes are refused; one undo');
   }
   // a highlighter stroke is a pen stroke with a wide, see-through look: nothing new in the format
   {
