@@ -15,7 +15,7 @@ Status: study only ([#432](https://github.com/gabrielevaudano98/folio/issues/432
 
 ## What this means for Folio
 
-Folio is a third-party application. Offering "Sign in with Claude" and sending chat requests with the person's Free/Pro/Max/Ultra credentials is exactly what the page says is not permitted, and storing the token in Folio's keychain would be "collecting, storing or intermediating" it. So:
+Folio is a third-party application. Offering "Sign in with Claude" and sending chat requests with the person's Free/Pro/Max/Ultra credentials is exactly what the page says is not permitted, and storing the token in Folio's keychain would be to "collect, store, or intermediate" it. So:
 
 1. **No OAuth sign-in with a Claude account in Folio.** Not implemented, and not planned.
 2. **The supported way stays the API key** (Settings → AI → Anthropic), billed on the person's Console account. Max/Ultra/Team plans include monthly API credits that work with such a key: this is the closest legitimate "use my plan" route and needs no code. Worth a line in the Settings help text.

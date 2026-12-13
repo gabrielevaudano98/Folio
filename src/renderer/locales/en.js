@@ -2310,7 +2310,7 @@ export default {
   'chat.open-folder-first': 'Open a folder first: the chat works on one folder.',
   'chat.ask-busy': 'The chat is still answering. Wait for it to finish, or stop it, then ask again.',
   'chat.settings-title': 'AI chat',
-  'chat.settings-note': 'Your own key for Chat mode, or, for your ChatGPT Plus or Pro plan, through OpenAI’s sign-in for open-source apps. Claude and Gemini subscriptions cannot be used here: their providers do not allow other apps to sign in with them.',
+  'chat.settings-note': 'Your own key for Chat mode, or, for your ChatGPT Plus or Pro plan, through OpenAI’s sign-in for open-source apps. Claude and Gemini subscriptions cannot be used here: their providers do not allow other apps to sign in with them. For Claude, use an API key from the Claude Console: Max, Ultra and Team plans include monthly API credits for it.',
   'chat.provider': 'Provider',
   'chat.model': 'Model',
   'chat.model-help': 'The model name as the provider writes it',
