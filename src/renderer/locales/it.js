@@ -597,6 +597,7 @@ export default {
   'board.unpin': 'Sblocca posizione',
   'board.pin-tip': "Una forma fissata resta dov'è quando la lavagna viene disposta di nuovo",
   'board.preview-layout': 'Anteprima della disposizione',
+  'board.preview-dropped': "L'anteprima è stata chiusa perché la lavagna è cambiata; ripeti la modifica.",
   'board.preview-apply': 'Applica',
   'board.preview-cancel': 'Annulla',
   'board.preview-n_one': 'Anteprima: si sposta 1 forma',

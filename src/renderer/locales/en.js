@@ -601,6 +601,7 @@ export default {
   'board.unpin': 'Unpin',
   'board.pin-tip': 'A pinned shape stays where it is when the board is laid out again',
   'board.preview-layout': 'Layout preview',
+  'board.preview-dropped': "The preview was dropped because the board changed; make the change again.",
   'board.preview-apply': 'Apply',
   'board.preview-cancel': 'Cancel',
   'board.preview-n_one': 'Preview: 1 shape moves',

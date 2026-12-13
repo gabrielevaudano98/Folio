@@ -255,12 +255,13 @@ function hint(after, created, issues) {
 function movesOf(before, after) {
   const was = new Map(before.nodes.map((n) => [n.id, n])), out = [];
   for (const n of after.nodes) {
-    const b = was.get(n.id); if (!b || n.x == null) continue;
+    const b = was.get(n.id); if (!b) continue;
+    if (n.x == null || n.auto) { if (b.x != null && !b.auto) out.push({ id: n.id, from: [b.x, b.y], to: null }); continue; } // handed back to auto layout
     const from = b.x == null || b.auto ? null : [b.x, b.y];
     if (from && from[0] === n.x && from[1] === n.y && b.w === n.w && b.h === n.h) continue;
     out.push({ id: n.id, from, to: [n.x, n.y], ...(b.w !== n.w || b.h !== n.h ? { size: [n.w, n.h] } : {}) });
   }
-  return out.slice(0, 500);
+  return out;
 }
 async function boardWriteNow(notes, a, wrote, verb, make, { create = false, title = '', dryRun = false, force: forceOps = false } = {}) {
   let whole = await readBoard(notes, a.path, { create });
@@ -515,7 +516,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'distribute_shapes': return single(boardWrite)(notes, a, wrote, 'Distributed', () => [{ op: 'distribute', ids: a.ids, axis: a.axis || 'horizontal', ...(a.gap != null ? { gap: a.gap } : {}) }]);
     case 'tidy_board': return single(boardWrite)(notes, a, wrote, 'Tidied', () => [{ op: 'tidy', ...(a.ids ? { ids: a.ids } : {}) }]);
     case 'layout_board': {
-      const pins = a.pin?.length || a.unpin?.length, wantsLayout = !pins || a.engine || a.scope || a.container;
+      const pins = a.pin?.length || a.unpin?.length, wantsLayout = !pins || a.engine || a.scope || a.container || a.dir || a.dirs;
       return single(boardWrite)(notes, a, wrote, 'Laid out', () => [
         ...(a.unpin?.length ? [{ op: 'unpin', ids: a.unpin }] : []), ...(a.pin?.length ? [{ op: 'pin', ids: a.pin }] : []),
         ...(wantsLayout ? [{ op: 'layout', dir: a.dir || 'LR', engine: a.engine || 'dagre', scope: a.container ? 'container' : a.scope || 'all', ...(a.container ? { container: a.container } : {}), ...(a.dirs ? { dirs: a.dirs } : {}) }] : []),

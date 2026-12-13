@@ -250,7 +250,7 @@ export function mountBoard(host, ctx) {
   }
   /** save the model: only changed elements are rewritten; returns false when nothing could be written */
   function commit({ history = true } = {}) {
-    if (previewing) { cancelPreview(); return false; }
+    if (previewing) { cancelPreview(); ctx.toast(tr('board.preview-dropped')); return false; }
     if (doc.readOnly) { ctx.toast(tr('board.read-only-toast')); load(text, { keepGhosts: false }); render(); return false; }
     let next;
     try { next = writeBoardDoc(doc, model); } catch (e) { ctx.toast(e.message, { kind: 'error' }); load(text, { keepGhosts: false }); render(); return false; }
@@ -1336,12 +1336,15 @@ export function mountBoard(host, ctx) {
   // ELK is loaded on first use. One guard when it is ready: the same document is active and its text (code-pane typing
   // and outside edits included) is what it was when the layout was asked for; otherwise the layout is skipped with a
   // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
+  let layoutReq = 0;
   function layoutPreview(dir, engine, extra = {}) {
-    if (previewing) cancelPreview();
+    layoutReq++; if (previewing) cancelPreview();
     const op = { op: 'layout', dir, ...(engine ? { engine } : {}), ...extra };
     if (engine !== 'elk') { previewOps([op]); return; }
     const key = ctx.docKey?.(), page = pageIdx, docText = () => ctx.docText?.() ?? text, before = docText();
+    const mine = ++layoutReq;
     const go = () => {
+      if (mine !== layoutReq || previewing) return; // a newer layout was asked for while ELK loaded
       if (drag) { setTimeout(go, 100); return; }
       if (ctx.docKey?.() === key) flushPending();
       if (ctx.docKey?.() !== key || pageIdx !== page || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
@@ -1353,7 +1356,7 @@ export function mountBoard(host, ctx) {
   const lastEngine = () => (ENGINES_NAMES.includes(model.layout?.engine) ? model.layout.engine : 'dagre');
   const ENGINES_NAMES = ['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid'];
   function pinSelection(on) { const ids = selNodes().map((n) => n.id); if (ids.length) run([{ op: on ? 'pin' : 'unpin', ids }]); }
-  function layoutContainer() { const c = selNodes()[0]; if (c && CONTAINERS.includes(c.shape)) layoutPreview(model.settings?.direction || 'LR', lastEngine() === 'elk' ? 'dagre' : lastEngine(), { container: c.id, scope: 'container' }); }
+  function layoutContainer() { const c = selNodes()[0]; if (c && CONTAINERS.includes(c.shape)) layoutPreview(model.settings?.direction || 'LR', lastEngine(), { container: c.id, scope: 'container' }); }
   function separate() {
     const next = separateLayout(text);
     if (next === text) return;

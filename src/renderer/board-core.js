@@ -267,7 +267,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   // next to what it is connected to; the placed ones never move, and a free shape that lands on one is pushed clear of it
   const fixedTop = !all && ENGINES[engine]?.anchored && rest.length
     ? model.nodes.filter((n) => !free.has(n.id) && !need.includes(n) && n.x != null && !n.auto && !parentOf.get(n.id) && n.shape !== 'lifeline') : [];
-  if (fixedTop.length && lifeRight === 0) { lay(rest, 0, 0, fixedTop); clearOf(rest, model, free, parentOf, dir, keep); }
+  if (fixedTop.length) { lay(rest, 0, 0, fixedTop); clearOf(rest, model, free, parentOf, dir, keep); }
   else lay(rest, ox, 0);
   // empty containers (and anything the engine did not place) go in a row below
   let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));
@@ -307,7 +307,7 @@ function clearOf(rest, model, free, parentOf, dir, keep) {
   for (const n of rest.filter((q) => !parentOf.get(q.id) || !mine.has(parentOf.get(q.id)))) {
     if (n.x == null) continue;
     const group = model.nodes.filter((q) => q === n || (mine.has(q.id) && topOf(q.id) === n.id));
-    for (let i = 0; i < 200; i++) {
+    for (;;) { // each step moves past the shape it hit, so this ends
       const box = { x: Math.min(...group.map((q) => q.x)), y: Math.min(...group.map((q) => q.y)), w: 0, h: 0 };
       box.w = Math.max(...group.map((q) => q.x + q.w)) - box.x; box.h = Math.max(...group.map((q) => q.y + q.h)) - box.y;
       const other = [...staying, ...placed].find((o) => hit(box, o));

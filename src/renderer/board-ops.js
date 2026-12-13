@@ -121,7 +121,7 @@ export function applyOps(model, ops, opts = {}) {
         if (op.id != null && m.edges.some((e) => e.id === op.id)) fail(`the id "${op.id}" names a connector; pick another id`);
         if (op.id != null && (m.drawings || []).some((d) => d.id === op.id)) fail(`the id "${op.id}" names a drawing; pick another id`);
         if ((op.x == null) !== (op.y == null)) fail('give x and y together, or neither to let auto layout place the shape');
-        const rel = relativeKey(op);
+        const rel = relativeKey(op, fail);
         if (rel && op.x != null) fail(`give x and y, or ${rel}, not both`);
         const id = op.id ?? makeId(m, op.label || shape);
         touchN(id);
@@ -130,7 +130,7 @@ export function applyOps(model, ops, opts = {}) {
           x: coord(op.x) ?? null, y: coord(op.y) ?? null, w: size(op.w) ?? dw, h: size(op.h) ?? dh, sized: op.w != null || op.h != null, auto: op.x == null, style: {}, locked: !!op.locked, codeStyle: {}, codePos: null, codeSize: null, src: { code: null, view: null } };
         n.style = style(n, op.style);
         fitAuto(n);
-        if (rel) { const at = placeNear(m, op, rel, n, nodeOf(op[rel])); n.x = at[0]; n.y = at[1]; n.auto = false; }
+        if (rel) { const at = placeNear(m, op, rel, n, nodeOf(op[rel]), fail); n.x = at[0]; n.y = at[1]; n.auto = false; }
         if (exists) m.nodes[m.nodes.indexOf(exists)] = { ...n, implicit: false, src: exists.src }; // a name only connectors used becomes a shape of its own (written)
         else m.nodes.push(n);
         created.push(id);
@@ -228,13 +228,13 @@ export function applyOps(model, ops, opts = {}) {
       }
       case 'move': {
         const list = ids(op.id ?? op.ids).map((id) => nodeOf(id));
-        const rel = relativeKey(op);
+        const rel = relativeKey(op, fail);
         if (rel) {
           if (list.length !== 1) fail(`${rel} moves one shape`);
           if (op.x != null || op.y != null || op.dx != null || op.dy != null) fail(`give ${rel} or x, y, dx, dy, not both`);
           const n = list[0]; lockedGuard(n, 'move'); touchN(n.id);
           if (n.id === op[rel]) fail('a shape cannot be placed against itself');
-          const at = placeNear(m, op, rel, n, nodeOf(op[rel])); n.x = at[0]; n.y = at[1]; pin(n);
+          const at = placeNear(m, op, rel, n, nodeOf(op[rel]), fail); n.x = at[0]; n.y = at[1]; pin(n);
         } else if (op.x != null || op.y != null) {
           if (list.length !== 1) fail('x and y move one shape; use dx and dy for several');
           const n = list[0]; lockedGuard(n, 'move'); touchN(n.id);
@@ -366,6 +366,7 @@ export function applyOps(model, ops, opts = {}) {
         if (!['all', 'auto', 'container'].includes(scope)) fail('scope is all, auto or container');
         if (op.dirs != null && (typeof op.dirs !== 'object' || Array.isArray(op.dirs) || Object.values(op.dirs).some((d) => !['LR', 'RL', 'TB', 'BT'].includes(d)))) fail('dirs maps a container id to LR, RL, TB or BT');
         const dirOf = op.dirs ? new Map(Object.entries(op.dirs).map(([id, d]) => [nodeOf(id).id, d])) : null;
+        if (ENGINES[engine].routeOnly && scope === 'container') fail('route re-routes the whole board; leave container out');
         if (ENGINES[engine].routeOnly) { // routing only: no shape moves; the connectors forget their bend points and take the router's route
           for (const e of m.edges) {
             const a = m.nodes.find((n) => n.id === e.from), b = m.nodes.find((n) => n.id === e.to);
@@ -380,7 +381,7 @@ export function applyOps(model, ops, opts = {}) {
           // lay out what is in one container, inside it: the container keeps its place (and its size when it has one)
           const c = nodeOf(op.container ?? op.id); if (!CONTAINERS.includes(c.shape)) fail(`${c.id} is a ${c.shape}, not a container`);
           lockedGuard(c, 'lay out'); touchN(c.id);
-          const hadSize = c.sized && !c.auto;
+          const hadSize = !!c.sized;
           const parentOf = containerMap(m.nodes), under = (n) => { for (let p = parentOf.get(n.id); p; p = parentOf.get(p)) if (p === c.id) return true; return false; };
           const kids = m.nodes.filter(under);
           if (!kids.length) fail(`${c.id} holds no shapes`);
@@ -561,20 +562,21 @@ function drawnBoxes(m) {
 }
 const REL = { below: 'below', above: 'above', left_of: 'left_of', right_of: 'right_of' };
 /** the one relative-placement key an op carries (below, above, left_of, right_of), if any */
-function relativeKey(op) {
+function relativeKey(op, fail = (m) => { throw new BoardOpError(m); }) {
   const keys = Object.keys(REL).filter((k) => op[k] != null);
-  if (keys.length > 1) throw new BoardOpError(`give one of ${Object.keys(REL).join(', ')}, not ${keys.join(' and ')}`);
+  if (keys.length > 1) fail(`give one of ${Object.keys(REL).join(', ')}, not ${keys.join(' and ')}`);
   return keys[0] || null;
 }
 /** a place for n next to the shape it is named against (below api): centred on it, gap apart (50 unless `gap`), snapped to the grid */
-function placeNear(m, op, rel, n, ref) {
+function placeNear(m, op, rel, n, ref, fail) {
   const gap = op.gap == null ? 50 : op.gap;
-  if (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0 || gap > 5000) throw new BoardOpError('gap is a number from 0 to 5000');
+  if (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0 || gap > 5000) fail('gap is a number from 0 to 5000');
   const b = drawnBoxes(m).get(ref.id);
   const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
   const x = rel === 'below' || rel === 'above' ? cx - n.w / 2 : rel === 'right_of' ? b.x + b.w + gap : b.x - gap - n.w;
   const y = rel === 'left_of' || rel === 'right_of' ? cy - n.h / 2 : rel === 'below' ? b.y + b.h + gap : b.y - gap - n.h;
-  return [gridSnap(x), gridSnap(y)];
+  const lim = (v) => Math.max(-LIMITS.coord, Math.min(LIMITS.coord, gridSnap(v)));
+  return [lim(x), lim(y)];
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
 const gridSnap = (v) => Math.round(v / 10) * 10; // the canvas grid
