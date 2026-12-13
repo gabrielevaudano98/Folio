@@ -822,6 +822,7 @@ export function mountBoard(host, ctx) {
   svg.addEventListener('wheel', hidePopover, { passive: true });
   svg.addEventListener('pointerdown', (ev) => {
     hidePopover();
+    { const la = ev.target.closest?.('a.b-link[data-href]'); if (la && /^(https?|mailto):/i.test(la.dataset.href) && (ev.ctrlKey || ev.metaKey || doc.readOnly || presenting != null)) { ev.preventDefault(); window.folio?.openExternal?.(la.dataset.href); return; } } // opened on press: the redraw after a select would remove the link before a click
     if (!ev.target.classList.contains('bd-guide-hit')) guidePress = null; // a press elsewhere disarms the guide double-click
     if (linking) stopLink();
     canvas.focus();
