@@ -28,7 +28,7 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`document.querySelector('${B} .bd-guide-hit').focus()`, 100), key('ArrowRight', { shiftKey: true }), key('Escape'),
   log(`[${guides}, document.activeElement === ${canvas}]`), // 5
   undo, undo, undo, undo, undo,
-  log(guides), // 6
+  log(guides), { js: '1', wait: 2000 }, // 6; the save is debounced
   errors]);
 
 console.log('\nboard: guides from the keyboard'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
