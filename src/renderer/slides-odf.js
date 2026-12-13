@@ -117,7 +117,6 @@ export async function importOdf(buf, { name = 'Presentation', saveAsset, onRepor
         out.push(`${head}\n${t.join('\n\n')}${t.length ? '\n' : ''}:::`);
         continue;
       }
-      if (n.tag === 'draw:line') continue;
       unsupported++;
     }
     return out;
