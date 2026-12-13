@@ -37,7 +37,7 @@ const q = (v) => { const t = String(v).replace(/[\r\n\u2028\u2029]+/g, ' '); ret
 const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '' && !Number.isNaN(v)).map(([k, v]) => `${k}=${q(v)}`).join(' ');
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
 // literal text stays literal: Markdown and HTML-comment characters are backslash-escaped in one linear pass (no `<!--`, `-->` or `![` survives)
-const safeText = (s) => String(s).replace(/[\r\n]+/g, ' ').replace(/[\\`*_[\]<>#|~!]/g, '\\$&').replace(/^([-+]|\d+[.)])(?=\s)/, '\\$1').trim();
+const safeText = (s) => String(s).replace(/[\r\n]+/g, ' ').trim().replace(/[\\`*_[\]<>#|~!]/g, '\\$&').replace(/^(\d+)([.)])(?=\s|$)/, '$1\\$2').replace(/^([-+])(?=\s|$)/, '\\$1').replace(/^(?:-{3,}|={2,})$/, (m) => m.replace(/./g, '\\$&'));
 
 export async function importOdf(buf, { name = 'Presentation', saveAsset, onReport } = {}) {
   const zip = await loadPackage(buf);
