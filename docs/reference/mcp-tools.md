@@ -946,3 +946,12 @@ Add a sheet (a table under a ## heading) to a .sheet.md note, creating the note 
 | `path` | string | yes | Path of a .sheet.md note |
 | `name` | string | yes |  |
 | `rows` | array | no |  |
+
+## Prompts
+
+User-invoked templates (`prompts/list`). A prompt is offered only when the tool it sends an assistant to is offered.
+
+| Prompt | Needs | Arguments | Description |
+|---|---|---|---|
+| `diagram_repo` | `apply_board_ops` | `path`, `focus` | Read a code repository and draw its architecture as a Folio board with apply_board_ops, then check the picture. |
+| `check_board_picture` | `render_board` | `path` | A checklist for verifying a board you drew: render it, look at it, fix what a reader would trip over. |
