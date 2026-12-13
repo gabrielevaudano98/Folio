@@ -2737,6 +2737,28 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal(geo(loadBoard(F.boardFromImport(await I.readDrawio(svg)).text).model), geo(B));
     await assert.rejects(I.readDrawio('<svg></svg>'), /carries no draw.io diagram/);
     await assert.rejects(I.readDrawio('<html></html>'), /no mxGraphModel/);
+    // Terraform state (JSON): resources tagged by type, dependencies as connectors, round-trips through the board writer
+    {
+      const { parseTfstate } = await import('../src/renderer/board-terraform.js');
+      const st = JSON.stringify({ version: 4, terraform_version: '1.9.0', serial: 1, resources: [
+        { mode: 'managed', type: 'aws_vpc', name: 'main', provider: 'provider["registry.terraform.io/hashicorp/aws"]', instances: [{ attributes: {} }] },
+        { mode: 'managed', type: 'aws_instance', name: 'web', instances: [{ dependencies: ['aws_vpc.main', 'aws_vpc.main', 'data.aws_ami.u', 'module.x'] }, { dependencies: [] }] },
+        { mode: 'data', type: 'aws_ami', name: 'u', instances: [{}] }, { module: 'module.net', mode: 'managed', type: 'aws_subnet', name: 's', instances: [{ dependencies: ['module.net.aws_vpc.v'] }] }, { name: 'bad' }] });
+      assert.equal(F.detectDiagram(st), 'tfstate');
+      assert.equal(F.detectDiagram('{"resources":[]}'), null);
+      const T = parseTfstate(st);
+      assert.deepEqual(T.nodes.map((n) => [n.id, n.tags, n.shape]), [['aws_vpc_main', ['aws_vpc'], 'rect'], ['aws_instance_web', ['aws_instance'], 'rect'], ['data_aws_ami_u', ['aws_ami'], 'rounded'], ['module_net_aws_subnet_s', ['aws_subnet'], 'rect']]);
+      assert.deepEqual(T.nodes[0].data, { type: 'aws_vpc', provider: 'aws' });
+      assert.equal(T.nodes[1].data.instances, '2');
+      assert.deepEqual(T.edges.map((e) => [e.from, e.to]), [['aws_instance_web', 'aws_vpc_main'], ['aws_instance_web', 'data_aws_ami_u']]);
+      assert.equal(T.report.length, 3, 'a loose resource and two dependencies outside the state are listed');
+      assert.throws(() => parseTfstate('{"a":1}'), /not Terraform state/);
+      assert.throws(() => parseTfstate('nope'), /not valid JSON/);
+      const text = F.boardFromImport(T, { title: 'Infra' }).text;
+      assert.equal(edit(text, []), text, 'the imported board writes back unchanged');
+      const m = loadBoard(text).model;
+      assert.equal(m.nodes.length, 4); assert.equal(m.edges.length, 2);
+    }
     // BPMN 2.0 XML: in (kinds, lanes, flows, DI bounds), out, and back in with the same meaning
     {
       const { parseBpmn, boardToBpmn } = await import('../src/renderer/board-bpmn.js');

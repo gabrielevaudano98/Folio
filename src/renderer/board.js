@@ -12,6 +12,7 @@ import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, 
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { parseBpmn, boardToBpmn } from './board-bpmn.js';
+import { parseTfstate } from './board-terraform.js';
 import { parseVsdx, boardToVsdx } from './board-vsdx.js';
 import { readDrawio, boardToDrawio, drawioSvg, parseExcalidraw, boardToExcalidraw } from './board-interop.js';
 import { viewModel, boardViews, boardToStructurizr } from './board-views.js';
@@ -23,7 +24,7 @@ import { framesToPptx } from './board-pptx.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
 import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide, guideFits } from './board-guides.js';
-const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'], vsdx: [parseVsdx, 'Visio'] };
+const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'], tfstate: [parseTfstate, 'Terraform state'], vsdx: [parseVsdx, 'Visio'] };
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -1074,7 +1075,7 @@ export function mountBoard(host, ctx) {
     const s = e.dataTransfer.getData('text/x-folio-shape');
     if (s) { e.preventDefault(); const [mx, my] = toModel(e); addShape(s, [mx, my]); return; }
     // a diagram file from another tool merges by id, as a paste does
-    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|bpmn|vsdx|excalidraw|canvas|d2|dot|gv|mmd|csv|tsv|sql)$/i.test(x.name));
+    const dia = [...(e.dataTransfer.files || [])].find((x) => /\.(drawio|bpmn|vsdx|excalidraw|canvas|d2|dot|gv|mmd|csv|tsv|sql|tfstate)$/i.test(x.name));
     // the file is read after the drop: if another board is shown by then, it is not merged into that one
     const key = tabKey;
     if (dia && /\.vsdx$/i.test(dia.name)) { e.preventDefault(); const bytes = new Uint8Array(await dia.arrayBuffer()); if (tabKey === key) importDiagram('vsdx', bytes); return; }

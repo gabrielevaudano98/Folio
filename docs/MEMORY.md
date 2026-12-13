@@ -273,3 +273,4 @@ the PR description what you changed and what is left.
 - 2026-12-12: Board spec and conformance corpus (#110): docs/board-spec.md, test/board-corpus/, test/board-corpus.test.mjs (bundled with formats). Next: icon packs, Terraform, architecture rules.
 - 2026-12-12: redacted export drops hidden-layer shapes before the writers (#394 review follow-up).
 - 2026-12-13: Board links (#110): opening `[[Board#part]]` switches the canvas to the page holding the shape or named (`partTarget` in board-pages.js), then selects it.
+- 2026-12-13: Terraform state import (#110): `board-terraform.js` reads `terraform.tfstate` JSON only (resource shapes tagged by type, dependencies as connectors); HCL, icon packs, autoshape, history replay, libavoid and the VS Code plugin remain in the tail.
