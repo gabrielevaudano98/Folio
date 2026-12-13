@@ -402,8 +402,8 @@ export function boardToCanvas(model) {
   });
   const edges = m.edges.map((e, i) => {
     const out = { id: e.id || `e${i + 1}`, fromNode: e.from, toNode: e.to };
-    if (e.fromPort) out.fromSide = e.fromPort;
-    if (e.toPort) out.toSide = e.toPort;
+    if (SIDES.includes(e.fromPort)) out.fromSide = e.fromPort; // a fraction port has no side in JSON Canvas
+    if (SIDES.includes(e.toPort)) out.toSide = e.toPort;
     if (e.start) out.fromEnd = 'arrow';
     if (!e.end) out.toEnd = 'none';
     if (e.label) out.label = e.label;

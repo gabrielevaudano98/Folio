@@ -2858,4 +2858,46 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
    assert.match(a, /\.b-sketch \.b-shape[^}]*filter:url\(#b-sketch\)/);
   assert.equal(sourceFromSvg(a), src); ok('the hand-drawn export is deterministic, styled in the SVG itself and embeds the unchanged board source');
 }
+// board render features (#109): line jumps, flow, label place, start/end labels, port points, inline Markdown, placeholders, tooltips
+{
+  const { parseBoardDoc, boardModel, writeBoardDoc, loadBoard } = await import('../src/renderer/board-doc.js');
+  const { applyOps } = await import('../src/renderer/board-ops.js');
+  const { renderBoardSvg, inlineRuns, fillPlaceholders, FLOW_CSS } = await import('../src/renderer/board-render.js');
+  const src = '# X\n\n```board\na: rect "A" {owner: ann; tooltip: Owned by %owner%}\nb: rect "B"\nc: rect "C"\nd: rect "D"\na -> b "**go** to %id%" =e1 {startLabel: 1; endLabel: n}\nc -> d =e2\n```\n\n<!-- board-view\na @0,0 100x60\nb @300,0 100x60\nc @150,-100 100x60\nd @150,100 100x60\ne1 {jumps; flow; underline} from=0.25,1 to=left labelat=0.35\ne2 {route: straight}\n-->\n';
+  const doc = parseBoardDoc(src), model = boardModel(doc);
+  assert.equal(writeBoardDoc(doc, model), src); // opening writes nothing
+  const e1 = model.edges.find((e) => e.id === 'e1');
+  assert.deepEqual([e1.fromPort, e1.toPort, e1.labelAt, e1.style.jumps, e1.style.flow, e1.style.underline, e1.data.startLabel], ['0.25,1', 'left', 0.35, true, true, true, '1']);
+  ok('a view line with a fraction port, labelat, and jumps/flow/underline flags reads and round-trips byte for byte');
+  const edit = (ops) => writeBoardDoc(doc, applyOps(boardModel(doc), ops).model);
+  const moved = edit([{ op: 'update_connector', id: 'e1', labelAt: 0.8 }]);
+  assert.equal(moved.split('\n').filter((l, i) => l !== src.split('\n')[i]).length, 1); assert.match(moved, /e1 \{jumps; flow; underline\} from=0\.25,1 to=left labelat=0\.8\n/);
+  assert.equal(edit([{ op: 'update_connector', id: 'e1', labelAt: null }]).includes('labelat'), false);
+  assert.match(edit([{ op: 'update_connector', id: 'e2', fromPort: '0.5,0', labelAt: 0.5 }]), /\ne2 \{route: straight\} from=0\.5,0 labelat=0\.5\n/);
+  assert.throws(() => applyOps(boardModel(doc), [{ op: 'update_connector', id: 'e1', labelAt: 2 }]), /labelAt/);
+  assert.throws(() => applyOps(boardModel(doc), [{ op: 'update_connector', id: 'e1', fromPort: '1.5,0' }]), /port/);
+  assert.match(edit([{ op: 'update_connector', id: 'e2', style: { flow: true, jumps: true } }]), /\ne2 \{route: straight; flow; jumps\}\n/);
+  ok('update_connector sets labelAt and fraction ports (one line changes) and refuses a value outside 0..1');
+  // inline form: a fraction port moves the layout to a view section (the code line has no place for it)
+  const inl = '```board\na: rect "A" @0,0\nb: rect "B" @200,0\na -> b =e1\n```\n', idoc = parseBoardDoc(inl);
+  const iw = writeBoardDoc(idoc, applyOps(boardModel(idoc), [{ op: 'update_connector', id: 'e1', fromPort: '0.5,1' }]).model);
+  assert.match(iw, /e1 [^\n]*from=0\.5,1/); assert.equal(parseBoardDoc(iw).errors.length, 0); assert.equal(boardModel(parseBoardDoc(iw)).edges[0].fromPort, '0.5,1');
+  ok('a fraction port on an inline board separates its layout and reads back');
+  // rendering
+  const svg = renderBoardSvg(loadBoard(src).model);
+  assert.match(svg, /<tspan font-weight="600">go<\/tspan>/); assert.match(svg, /to e1/); assert.match(svg, /<title>Owned by ann<\/title>/); assert.match(svg, /text-decoration="underline"/);
+  assert.ok(svg.includes(FLOW_CSS) && /class="b-edge-line b-flow"/.test(svg)); assert.match(svg, />1<\/text>/); assert.match(svg, />n<\/text>/);
+  assert.equal(renderBoardSvg(loadBoard(src).model), svg); // deterministic
+  const plain = renderBoardSvg(loadBoard('```board\na: rect "A" @0,0\nb: rect "B" @200,0\na -> b "x*y 50% a_b_c"\n```\n').model);
+  assert.ok(!plain.includes('b-flow') && !plain.includes('keyframes') && !plain.includes('<title>A') && plain.includes('x*y 50% a_b_c')); ok('a board without these features draws as before (no flow rule, plain text kept)');
+  // line jumps: the later connector hops over the one it crosses; the earlier is a plain line
+  const x = '```board\na: rect "A"\nb: rect "B"\nc: rect "C"\nd: rect "D"\na -> b =h\nc -> d =v\n```\n\n<!-- board-view\na @0,100 60x40\nb @400,100 60x40\nc @200,0 60x40\nd @200,300 60x40\nh {route: straight}\nv {route: straight; jumps}\n-->\n';
+  const jx = renderBoardSvg(loadBoard(x).model), noj = renderBoardSvg(loadBoard(x.replace('; jumps', '')).model);
+  assert.match(jx, /d="M230,40 L230,114 A6,6 0 0 1 230,126 L230,300"/); assert.ok(!noj.includes(' A6,6')); ok('line jumps: a connector with jumps hops over a crossing one at a right angle; without the flag nothing changes');
+  // inline Markdown and placeholders
+  assert.equal(inlineRuns('plain 2*3 and a_b'), null); assert.equal(inlineRuns('x * y * z'), null);
+  assert.deepEqual(inlineRuns('a **b** _c_ ++d++ `e` [f](https://x.org)').filter((r) => r.t.trim()).map((r) => [r.t, !!r.b, !!r.i, !!r.u, !!r.code, r.href || '']), [['a ', false, false, false, false, ''], ['b', true, false, false, false, ''], ['c', false, true, false, false, ''], ['d', false, false, true, false, ''], ['e', false, false, false, true, ''], ['f', false, false, true, false, 'https://x.org']]);
+  assert.equal(inlineRuns('[x](javascript:alert(1))'), null); // only web and mail addresses become links
+  assert.equal(fillPlaceholders('%owner% %missing% %id%', { id: 'q', data: { owner: 'ann' } }), 'ann %missing% q'); ok('inline Markdown (bold, italic, underline, code, links) and %key% placeholders; look-alikes and unsafe links stay plain');
+}
 console.log(`\n${n} format checks passed`);

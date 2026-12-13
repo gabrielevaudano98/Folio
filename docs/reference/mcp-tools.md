@@ -70,7 +70,7 @@ The tools Folio offers to AI assistants, over HTTP (in the app) and stdio (the b
 | `update_shape` | yes | Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it), or its id (new_id: connectors, shapes inside it and notes anchored to it follow). Give only what changes. A locked shape does not move unless force is true. |
 | `remove_shape` | yes | Remove a shape and every connector attached to it. Shapes inside it stay, outside any container. |
 | `connect` | yes | Add a connector between two shapes that exist on the board. op: ->  -->  --  ..  <->  -\|>  ..\|>  *--  o--  ..>  ->>  -->>. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file). |
-| `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id. |
+| `update_connector` | yes | Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), the label place along the line (labelAt 0 to 1), ports (a side, or a point of the shape as fractions 0.25,1), start and end labels (data startLabel, endLabel), looks (style: jumps and flow are on/off, underline for the label), reverse, reconnect an end (new_from, new_to), or give it an id. |
 | `disconnect` | yes | Remove the connector(s) from one shape to another, or one connector by id. |
 | `add_note` | yes | Add a note under the board (## Notes): a comment, question, task (with owner) or decision, anchored to the shapes or connectors it is about (on: ids). The canvas marks those shapes. kind: note (default), question, task, decision, open. |
 | `resolve_note` | yes | Mark a note under the board done (note: its number, 1 for the first, as get_board lists them); resolved: false opens it again. |
@@ -758,14 +758,14 @@ Add a connector between two shapes that exist on the board. op: ->  -->  --  .. 
 | `op` | `->`, `-->`, `--`, `..`, `<->`, `-\|>`, `..\|>`, `*--`, `o--`, `..>`, `->>`, `-->>` | no | Defaults to -> |
 | `label` | string | no |  |
 | `id` | string | no | Connector id, written as =id after the connector (letters, digits, _ and -; starts with a letter or _); not a shape id |
-| `fromPort` | `top`, `right`, `bottom`, `left` | no |  |
-| `toPort` | `top`, `right`, `bottom`, `left` | no |  |
+| `fromPort` | any of several | no | A side (top, right, bottom, left), or a point of the shape's box as fractions "x,y" from 0 to 1, e.g. "0.25,1" (a quarter along the bottom edge) |
+| `toPort` | any of several | no | A side (top, right, bottom, left), or a point of the shape's box as fractions "x,y" from 0 to 1, e.g. "0.25,1" (a quarter along the bottom edge) |
 | `style` | object | no |  |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
 ## `update_connector`
 
-Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id.
+Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), the label place along the line (labelAt 0 to 1), ports (a side, or a point of the shape as fractions 0.25,1), start and end labels (data startLabel, endLabel), looks (style: jumps and flow are on/off, underline for the label), reverse, reconnect an end (new_from, new_to), or give it an id.
 
 | Argument | Type | Required | Description |
 |---|---|---|---|
@@ -785,6 +785,7 @@ Change a connector, named by id or by from and to (index picks one of several): 
 | `new_from` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `new_to` | string | no | Shape id (letters, digits, _ and -; starts with a letter or _) |
 | `via` | any of several | no |  |
+| `labelAt` | any of several | no | How far along the connector its label sits, 0 (start) to 1 (end); null puts it back in the middle |
 | `base_revision` | string | no | The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed |
 
 ## `disconnect`

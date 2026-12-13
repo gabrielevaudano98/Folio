@@ -3,12 +3,12 @@
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, nearestAlong, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
-import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge } from './board-render.js';
+import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, countBadge, statusBadge, votesBadge, labelText, edgeParts, tooltipOf, fillPlaceholders, labelPlain } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
 import { parseBpmn, boardToBpmn } from './board-bpmn.js';
@@ -38,6 +38,10 @@ const MARKERS = [['', NO_END], ...MARKER_LIST.map((k) => [k, MARKER_NAMES[k]])];
 const HISTORY = 200;
 
 let measureCtx, boards = 0;
+/** the width of text in the canvas font, as the exports measure it */
+function measureText(t, size, bold) { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(t).width; }
+/** a point of a shape's box as the fractions a connector port is written with (`0.25,1`): where the pointer is, held to the box */
+function fractionPort(n, x, y) { const f = (v, o, l) => Math.round(Math.max(0, Math.min(1, (v - o) / (l || 1))) * 100) / 100; return `${f(x, n.x, n.w)},${f(y, n.y, n.h)}`; }
 function wrap(text, width, font) {
   measureCtx ||= document.createElement('canvas').getContext('2d');
   measureCtx.font = font;
@@ -351,14 +355,7 @@ export function mountBoard(host, ctx) {
       if (lb.vertical) {
         inner += `<text class="b-text" font-weight="600" font-size="${fs}" text-anchor="middle" transform="translate(${lb.w / 2 + 5},${lb.h / 2}) rotate(-90)">${esc(n.label)}</text>`;
       } else {
-        const lines = wrap(n.label, Math.max(20, lb.w), font);
-        const lh = fs * 1.3, total = lines.length * lh;
-        const va = lb.valign || s.valign || 'middle';
-        const y0 = va === 'top' ? lb.y + fs : lb.y + (lb.h - total) / 2 + fs * 0.98;
-        const al = s.align || lb.align || 'center';
-        const x = al === 'left' ? lb.x : al === 'right' ? lb.x + lb.w : lb.x + lb.w / 2;
-        const anchor = al === 'left' ? 'start' : al === 'right' ? 'end' : 'middle';
-        inner += `<text class="b-text" font-size="${lb.size || fs}" text-anchor="${anchor}"${s.bold || lb.bold ? ' font-weight="600"' : ''}>${lines.map((l, i) => `<tspan x="${x}" y="${y0 + i * lh}">${esc(l)}</tspan>`).join('')}</text>`;
+        inner += labelText({ label: n.label, el: n, lb, fs, size: lb.size || fs, bold: !!(s.bold || lb.bold), s, measure: measureText, link: 'data' });
       }
     }
     const notes = model.notes.filter((x) => x.on.includes(n.id)).length;
@@ -366,7 +363,8 @@ export function mountBoard(host, ctx) {
     if (n.hiddenCount) inner += countBadge(n);
     inner += statusBadge(n) + votesBadge(n);
     const a11y = n.ghost ? '' : ` id="${uid}-n${model.nodes.indexOf(n)}" role="img" aria-label="${esc(nameOf(n) + (votesOf(n) ? `, ${tr('board.votes')} ${votesOf(n)}` : ''))}"`;
-    return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${inner}</g>`;
+    const tip = tooltipOf(n);
+    return `<g class="${cls}" data-id="${esc(n.id)}"${a11y} transform="translate(${n.x},${n.y})" style="${nodeVars(s)}">${tip ? `<title>${esc(tip)}</title>` : ''}${inner}</g>`;
   }
   // pictures are loaded through the app (relative to this note); until then a dashed frame stands in
   const imgUrls = new Map();
@@ -383,7 +381,7 @@ export function mountBoard(host, ctx) {
     const name = d.kind === 'image' ? tr('board.image-name', { src: d.src }) : tr('board.pen-name', { id: d.id });
     return `<g class="b-drawing${sel.has('d:' + d.id) ? ' selected' : ''}" data-d="${esc(d.id)}" id="${uid}-d-${esc(d.id)}" role="img" aria-label="${esc(name)}">${inner}<rect class="b-draw-hit" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/></g>`;
   }
-  let seqOf = new Map();
+  let seqOf = new Map(), priorLines = []; // priorLines: the connector lines drawn so far in this render (line jumps hop over them)
   let vis = new Map(), hiddenIds = new Set(), obstacles = [], drawnEdges = [];
   const shownModel = () => { const v = activeView != null && boardViews(doc.settings).find((x) => x.name === activeView); return withoutHiddenLayers(v ? viewModel(model, v.filter) : model); };
   let activeView = null, viewHidden = new Set(); // the view shown (front matter board → views; null: every shape) and the shapes it leaves out
@@ -392,16 +390,12 @@ export function mountBoard(host, ctx) {
     const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
     if (!a || !b) return '';
     const s = styleOf(e);
-    const { d, mid } = edgePath(a, b, { ...e, style: s, seq: seqOf.get(e.key) }, obstacles);
-    const label = e.label ? (() => {
-      measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = '12px -apple-system, "Segoe UI", sans-serif';
-      const w = measureCtx.measureText(e.label).width + 10;
-      return `<rect class="b-elabel-bg" x="${mid[0] - w / 2}" y="${mid[1] - 10}" width="${w}" height="20" rx="4"/><text class="b-text" x="${mid[0]}" y="${mid[1] + 4}" text-anchor="middle" font-size="12">${esc(e.label)}</text>`;
-    })() : '';
+    const p = edgeParts({ ...e, seq: seqOf.get(e.key) }, a, b, s, obstacles, priorLines, measureText, 'data'), d = p.d, label = p.labels;
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.findIndex((x) => x.key === e.key)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">
+    const tip = tooltipOf(e);
+    return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.findIndex((x) => x.key === e.key)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">${tip ? `<title>${esc(tip)}</title>` : ''}
       <path class="b-edge-hit" d="${d}"/>
-      <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
+      <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
       ${label}</g>`;
   }
   function render() {
@@ -426,6 +420,7 @@ export function mountBoard(host, ctx) {
     const all = drawn.nodes, sq = seqSvg(drawn);
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + sq.under;
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('') + sq.over;
+    priorLines = [];
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
     applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); drawRanking(drawn); if (presenting != null) showStep(presenting, false);
@@ -803,7 +798,30 @@ export function mountBoard(host, ctx) {
     if (run([{ op: 'add', kind: CUSTOM_SHAPE, label: file.name.replace(/\.svg$/i, ''), x: snap(x - p.w / 2), y: snap(y - p.h / 2), w: p.w, h: p.h, data: { svg: p.src } }])) { sel = new Set([model.nodes.at(-1).id]); render(); }
   }
   const lockedToast = (n) => ctx.toast(tr('board.locked-cannot-move', { id: n.id }));
+  /** hovering a shape for a moment shows its data and notes (nothing when it has none); built with text nodes, never markup */
+  const popEl = document.createElement('div'); popEl.className = 'bd-pop'; popEl.hidden = true; popEl.setAttribute('role', 'tooltip'); host.appendChild(popEl);
+  let popTimer = 0;
+  const hidePopover = () => { clearTimeout(popTimer); popEl.hidden = true; };
+  function showPopover(id, x, y) {
+    hidePopover();
+    const n = id && node(id); if (!n || n.ghost || presenting != null) return;
+    const data = Object.entries(n.data || {}).filter(([k]) => k !== 'svg'), notes = model.notes.filter((o) => o.on.includes(n.id));
+    if (!data.length && !notes.length) return;
+    popTimer = setTimeout(() => {
+      popEl.textContent = '';
+      const add = (cls, text) => { const d = document.createElement('div'); d.className = cls; d.textContent = text; popEl.appendChild(d); };
+      add('bd-pop-h', labelPlain(n.label || n.id, n));
+      for (const [k, v] of data) add('bd-pop-row', `${k}: ${fillPlaceholders(String(v), n)}`);
+      for (const o of notes) add('bd-pop-note', `${o.kind ? o.kind + ': ' : ''}${o.text}`);
+      popEl.hidden = false;
+      const r = popEl.getBoundingClientRect();
+      popEl.style.left = `${Math.max(4, Math.min(innerWidth - r.width - 4, x + 14))}px`; popEl.style.top = `${Math.max(4, Math.min(innerHeight - r.height - 4, y + 14))}px`;
+    }, 450);
+  }
+  svg.addEventListener('pointerleave', hidePopover);
+  svg.addEventListener('wheel', hidePopover, { passive: true });
   svg.addEventListener('pointerdown', (ev) => {
+    hidePopover();
     if (!ev.target.classList.contains('bd-guide-hit')) guidePress = null; // a press elsewhere disarms the guide double-click
     if (linking) stopLink();
     canvas.focus();
@@ -815,6 +833,10 @@ export function mountBoard(host, ctx) {
     if ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
+    if (t.classList.contains('b-elabel-mid') && !doc.readOnly && sel.size === 1) { // the label of the selected connector is dragged along its line
+      const le = edge(t.closest('.b-edge[data-e]')?.dataset.e);
+      if (le && sel.has('e:' + le.key) && bendable(le)) { drag = { type: 'label', e: le, before: le.labelAt ?? null, moved: false }; capture(ev); return; }
+    }
     const selE = bendEdge;
     if (t.classList.contains('bd-wp') || t.classList.contains('bd-wpadd')) {
       const e = selE(); if (!e) return;
@@ -859,9 +881,14 @@ export function mountBoard(host, ctx) {
   });
   svg.addEventListener('pointermove', (ev) => {
     const [mx, my] = toModel(ev);
-    if (!drag) { const g = ev.target.closest('.b-node'); const id = g?.dataset.id || (ev.target.classList.contains('bd-port') ? ev.target.dataset.node : null); if (id !== svg.__hover) { svg.__hover = id; drawOverlay(id); } return; }
+    if (!drag) { const g = ev.target.closest('.b-node'); const id = g?.dataset.id || (ev.target.classList.contains('bd-port') ? ev.target.dataset.node : null); if (id !== svg.__hover) { svg.__hover = id; drawOverlay(id); showPopover(id, ev.clientX, ev.clientY); } return; }
     if (drag.type === 'pan') { view.x = drag.vx + ev.clientX - drag.sx; view.y = drag.vy + ev.clientY - drag.sy; applyView(); drawOverlay(); }
     if (drag.type === 'guide') { drag.v = snap(drag.axis === 'x' ? mx : my); drawGuides(); return; }
+    if (drag.type === 'label') {
+      const g = edgePath(vnode(drag.e.from), vnode(drag.e.to), { ...drag.e, labelAt: null, style: styleOf(drag.e) }, obstacles);
+      if (g.line) { drag.moved = true; drag.e.labelAt = nearestAlong(g.line, [mx, my]); render(); }
+      return;
+    }
     if (drag.type === 'move') {
       const rx = mx - drag.mx, ry = my - drag.my;
       let dx = snap(rx), dy = snap(ry);
@@ -948,6 +975,7 @@ export function mountBoard(host, ctx) {
     }
     if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
     if (d.type === 'dmove' && d.moved) { const x = d.d.x, y = d.d.y; d.d.x = d.x; d.d.y = d.y; run([{ op: 'update_drawing', id: d.d.id, x, y }]); }
+    if (d.type === 'label') { const t = d.e.labelAt; d.e.labelAt = d.before; if (d.moved) run([{ op: 'update_connector', id: d.e.key, labelAt: t }]); else render(); }
     if (d.type === 'wp') {
       // through the op layer, so the change is validated and undone like any other
       const via = d.e.via; d.e.via = d.before;
@@ -957,7 +985,7 @@ export function mountBoard(host, ctx) {
       overG.querySelector('.bd-tmp')?.remove();
       if (d.target && d.target.id !== d.e[d.end]) {
         const [mx, my] = toModel(ev);
-        const p = Object.entries(ports(d.target)).sort((u, v) => Math.hypot(u[1][0] - mx, u[1][1] - my) - Math.hypot(v[1][0] - mx, v[1][1] - my))[0][0];
+        const p = ev.altKey ? fractionPort(d.target, mx, my) : Object.entries(ports(d.target)).sort((u, v) => Math.hypot(u[1][0] - mx, u[1][1] - my) - Math.hypot(v[1][0] - mx, v[1][1] - my))[0][0]; // Alt: the point under the pointer, not the nearest side
         run([{ op: 'update_connector', id: d.e.key, ['new_' + d.end]: d.target.id, [d.end + 'Port']: p }]);
       } else drawOverlay();
     }
@@ -965,7 +993,7 @@ export function mountBoard(host, ctx) {
       overG.querySelector('.bd-tmp')?.remove();
       if (d.target) {
         const [mx, my] = toModel(ev);
-        const tp = Object.entries(ports(d.target)).sort((p, q) => Math.hypot(p[1][0] - mx, p[1][1] - my) - Math.hypot(q[1][0] - mx, q[1][1] - my))[0][0];
+        const tp = ev.altKey ? fractionPort(d.target, mx, my) : Object.entries(ports(d.target)).sort((p, q) => Math.hypot(p[1][0] - mx, p[1][1] - my) - Math.hypot(q[1][0] - mx, q[1][1] - my))[0][0];
         const r = applyOps(model, [{ op: 'connect', from: d.from, fromPort: d.port, to: d.target.id, toPort: tp }]);
         model = r.model;
         const ne = model.edges.at(-1);
@@ -979,6 +1007,7 @@ export function mountBoard(host, ctx) {
     if (!drag) return;
     const d = drag; drag = null;
     if (d.type === 'wp') d.e.via = d.before;
+    if (d.type === 'label') d.e.labelAt = d.before;
     if (d.type === 'guide') { guideDrag = null; drawGuides(); }
     if (d.type === 'dmove') { d.d.x = d.x; d.d.y = d.y; }
     if (d.type === 'move') for (const [n, x, y] of d.start) { n.x = x; n.y = y; }
@@ -988,6 +1017,8 @@ export function mountBoard(host, ctx) {
   });
   // a shape that moves keeps its new place; a container sized by the layout keeps its size
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
+  // a link in a label opens outside the app (only web and mail addresses are drawn as links)
+  svg.addEventListener('click', (ev) => { const a = ev.target.closest?.('a.b-link[data-href]'); if (!a) return; ev.preventDefault(); const href = a.dataset.href; if (/^(https?|mailto):/i.test(href) && (ev.ctrlKey || ev.metaKey || doc.readOnly || presenting != null)) window.folio?.openExternal?.(href); });
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
     const gp = ev.target.classList.contains('bd-guide-hit') ? { axis: ev.target.dataset.axis, v: Number(ev.target.dataset.v) }
@@ -1517,7 +1548,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
         <div class="field"><label>${tr('board.end')}</label><select class="select" data-e="end">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.color')}</label>${swatches(STROKES, e.style.stroke, 'estroke')}</div>
         ${es.length === 1 ? ['from', 'to'].map((end) => `<div class="field"><label>${tr(end === 'from' ? 'board.conn-from' : 'board.conn-to')}</label><select class="select" data-reend="${end}">${model.nodes.filter(linkable).map((o) => `<option value="${esc(o.id)}"${o.id === e[end] ? ' selected' : ''}>${esc(nameOf(o))}</option>`).join('')}</select></div>`).join('') : ''}
-        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.length === 1 && !seqOf.has(e.key) ? `<button class="btn" type="button" data-ins="bend" data-tip="B">${tr('board.add-bend')}</button>` : ''}${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
+        <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.length === 1 && !seqOf.has(e.key) ? `<button class="btn" type="button" data-ins="bend" data-tip="B">${tr('board.add-bend')}</button>` : ''}${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>
+        <div class="bd-ins-row">${[['ejumps', 'jumps', 'board.line-jumps'], ['eflow', 'flow', 'board.flow'], ['eunderline', 'underline', 'board.underline']].map(([a, k, l]) => `<button class="btn" type="button" data-ins="${a}" aria-pressed="${!!e.style[k]}">${tr(l)}</button>`).join('')}${es.some((ed) => ed.labelAt != null) ? `<button class="btn" type="button" data-ins="labelreset">${tr('board.label-reset')}</button>` : ''}</div>`;
       inspector.querySelector('[data-e="line"]').value = e.line || 'solid';
       inspector.querySelector('[data-e="route"]').value = e.style.route || 'orthogonal';
       inspector.querySelector('[data-e="start"]').value = e.start || '';
@@ -1536,6 +1568,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
         <select class="select" data-n="width"><option value="">${tr('board.1-5-pt')}</option><option value="1">${tr('board.1-pt')}</option><option value="2">${tr('board.2-pt')}</option><option value="3">${tr('board.3-pt')}</option></select></div></div>
       <div class="field"><label>${tr('board.text')}</label><div class="bd-ins-row"><select class="select" data-n="size"><option value="">${tr('board.13-pt')}</option>${[11, 12, 15, 18, 22, 28, 36].map((v) => `<option value="${v}">${v} pt</option>`).join('')}</select>
         <button class="rb" type="button" data-ins="bold" aria-pressed="${!!n.style.bold}" aria-label="${tr('board.bold')}">${icons.bold}</button>
+        <button class="rb" type="button" data-ins="italic" aria-pressed="${!!n.style.italic}" aria-label="${tr('board.italic')}">${icons.italic}</button>
+        <button class="rb" type="button" data-ins="underline" aria-pressed="${!!n.style.underline}" aria-label="${tr('board.underline')}">${icons.underline}</button>
         <select class="select" data-n="align"><option value="">${tr('board.center')}</option><option value="left">${tr('board.left')}</option><option value="right">${tr('board.right')}</option></select></div></div>
       ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${lk(n) ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
       ${one && linkable(n) && !doc.readOnly ? `<div class="field"><label>${tr('board.connect-to')}</label><select class="select" data-connect><option value="">${tr('board.choose-a-shape')}</option>${model.nodes.filter((o) => o !== n && linkable(o)).map((o) => `<option value="${esc(o.id)}">${esc(nameOf(o))}</option>`).join('')}</select></div>` : ''}
@@ -1588,6 +1622,10 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     if (a === 'delete') remove(); if (a === 'front') zorder(1); if (a === 'back') zorder(-1);
     if (a === 'lock') toggleLock(); if (a === 'separate') separate();
     if (a === 'bold') { const on = !selNodes()[0]?.style.bold; setStyle('bold', on ? true : ''); }
+    if (a === 'italic') { const on = !selNodes()[0]?.style.italic; setStyle('italic', on ? true : ''); }
+    if (a === 'underline') { const on = !selNodes()[0]?.style.underline; setStyle('underline', on ? true : ''); }
+    if (a === 'ejumps' || a === 'eflow' || a === 'eunderline') { const k = a.slice(1), on = !selEdges()[0]?.style[k]; run(selEdges().map((ed) => ({ op: 'update_connector', id: ed.key, style: { [k]: on ? true : null } }))); }
+    if (a === 'labelreset') run(selEdges().filter((ed) => ed.labelAt != null).map((ed) => ({ op: 'update_connector', id: ed.key, labelAt: null })));
     if (a === 'collapse') { const c = selNodes()[0]; if (c) run([{ op: 'collapse', id: c.id, collapsed: !c.collapsed }]); }
     if (a === 'bend') { const ed = selEdges()[0]; if (ed) addBend(ed); }
     if (a === 'unbend') run(selEdges().filter((ed) => ed.via?.length).map((ed) => ({ op: 'update_connector', id: ed.key, via: null })));
@@ -1674,7 +1712,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     const mdl = extra.model || model;
     if (!mdl.nodes.length && !mdl.drawings.length) return null;
     const images = extra.images || await pictureUrls(mdl);
-    return renderBoardSvg(mdl, { sketch: sketchOn, ...extra, images, theme: theme || 'light', source: extra.region ? undefined : text, title: doc.title, measure: (s, size, bold) => { measureCtx ||= document.createElement('canvas').getContext('2d'); measureCtx.font = `${bold ? 600 : 400} ${size}px -apple-system, "Segoe UI", system-ui, sans-serif`; return measureCtx.measureText(s).width; } });
+    return renderBoardSvg(mdl, { sketch: sketchOn, ...extra, images, theme: theme || 'light', source: extra.region ? undefined : text, title: doc.title, measure: measureText });
   }
   // an SVG drawn to a PNG at 2x; `text` goes into the PNG's text chunk (the board source), none for a slide
   async function svgToPng(out, text) {

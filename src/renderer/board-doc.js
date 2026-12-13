@@ -21,7 +21,7 @@
 //
 // Inline boards (positions and styles on the code lines, `@x,y WxH {fill: …}`) are read and written as they are; the
 // split form above is written only when a board has a view section, or has no positions at all.
-import { SHAPES, IMAGE_SRC_RE, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from './board-core.js';
+import { SHAPES, IMAGE_SRC_RE, ARROWS, MESSAGE_OPS, defaultSize, fitAuto, isFractionPort } from './board-core.js';
 import { parseSeqLine, seqText, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 export const FORMAT_VERSION = 1;
@@ -35,11 +35,15 @@ export const MAX_VOTES = 9999;
 export const votesOf = (n) => { const v = String(n?.data?.votes ?? '').trim(); return /^\d{1,4}$/.test(v) ? Number(v) : 0; };
 /** the shapes with votes, most votes first (ties by id): [{ id, label, votes }] */
 export const rankByVotes = (model) => model.nodes.map((n) => ({ id: n.id, label: n.label || n.id, votes: votesOf(n) })).filter((x) => x.votes).sort((a, b) => b.votes - a.votes || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-export const NODE_STYLE_KEYS = new Set(['fill', 'stroke', 'color', 'line', 'dashed', 'dotted', 'width', 'size', 'bold', 'italic', 'align', 'valign', 'opacity', 'rounded']);
-export const EDGE_STYLE_KEYS = new Set(['route', 'stroke', 'width', 'color', 'opacity']);
+export const NODE_STYLE_KEYS = new Set(['fill', 'stroke', 'color', 'line', 'dashed', 'dotted', 'width', 'size', 'bold', 'italic', 'underline', 'align', 'valign', 'opacity', 'rounded']);
+export const EDGE_STYLE_KEYS = new Set(['route', 'stroke', 'width', 'color', 'opacity', 'underline', 'jumps', 'flow']);
 const EDGE_TYPE_KEYS = new Set(['line', 'start', 'end']);
 export const OPS = ['<->', '..|>', '-|>', '*--', 'o--', '-->>', '->>', '-->', '..>', '->', '--', '..']; // longest first
 export const PORTS = ['top', 'right', 'bottom', 'left'];
+/** a view port: a side, or a point of the shape's box as fractions (`0.25,1`) */
+export const portOk = (p) => PORTS.includes(p) || isFractionPort(p);
+/** where along its line a connector's label sits: 0 to 1, three decimals at most */
+export const labelAtOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 export const ID_RE = /^[A-Za-z_][\w-]*$/;
 const isIdChar = (c) => c != null && /[\w.-]/.test(c);
 const skipWs = (s, p) => { while (p < s.length && /\s/.test(s[p])) p++; return p; };
@@ -149,7 +153,8 @@ function lex(s, from = 0) {
     if ((m = /^#([\w-]+)/.exec(rest))) { toks.push({ k: 'tag', v: m[1], s: st, e: st + m[0].length }); i += m[0].length; continue; }
     if ((m = /^=([A-Za-z_][\w-]*)/.exec(rest))) { toks.push({ k: 'eqid', v: m[1], s: st, e: st + m[0].length }); i += m[0].length; continue; }
     if (c === '[' && /^\[\s*(\/\/.*)?$/.test(rest)) { toks.push({ k: 'open', s: st, e: st + 1 }); i++; continue; }
-    if ((m = /^(from|to)=(top|right|bottom|left)\b/.exec(rest))) { toks.push({ k: m[1] === 'from' ? 'fromPort' : 'toPort', v: m[2], s: st, e: st + m[0].length }); i += m[0].length; continue; }
+    if ((m = /^(from|to)=(top|right|bottom|left)\b/.exec(rest)) || (m = /^(from|to)=((?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?),(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?))(?![\w.,])/.exec(rest))) { toks.push({ k: m[1] === 'from' ? 'fromPort' : 'toPort', v: m[2], s: st, e: st + m[0].length }); i += m[0].length; continue; }
+    if ((m = /^labelat=(0(?:\.\d{1,3})?|1(?:\.0{1,3})?)(?![\w.])/.exec(rest))) { toks.push({ k: 'labelAt', v: Number(m[1]), s: st, e: st + m[0].length }); i += m[0].length; continue; }
     if ((m = /^via((?:\s+-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?)+)/.exec(rest))) {
       const pts = [...m[1].matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map((p) => [Number(p[1]), Number(p[2])]);
       toks.push({ k: 'via', v: pts, s: st, e: st + m[0].length }); i += m[0].length; continue;
@@ -270,7 +275,7 @@ function parseViewLine(raw, codeIds) {
   if (!(m = raw.match(/^(\s*)([A-Za-z_][\w-]*)(?=\s|$)/))) return { type: 'unknown', msg: 'Not a view line', fix: 'A view line starts with a shape or connector id' };
   const lx = lex(raw, m[0].length);
   if (lx.error) return { type: 'unknown', msg: lx.error.msg, fix: lx.error.fix };
-  const v = { type: 'view', id: m[2], toks: lx.toks, pos: null, size: null, style: {}, locked: false, collapsed: false, fromPort: null, toPort: null, via: null };
+  const v = { type: 'view', id: m[2], toks: lx.toks, pos: null, size: null, style: {}, locked: false, collapsed: false, fromPort: null, toPort: null, via: null, labelAt: null };
   for (const tk of lx.toks) {
     if (tk.k === 'pos') v.pos = tk.v;
     else if (tk.k === 'size') v.size = tk.v;
@@ -280,6 +285,7 @@ function parseViewLine(raw, codeIds) {
     else if (tk.k === 'fromPort') v.fromPort = tk.v;
     else if (tk.k === 'toPort') v.toPort = tk.v;
     else if (tk.k === 'via') v.via = tk.v;
+    else if (tk.k === 'labelAt') v.labelAt = tk.v;
     else if (tk.k !== 'comment') return { type: 'unknown', msg: `Unexpected “${raw.slice(tk.s, tk.e)}”`, fix: 'A view line is: id @x,y WxH {style} locked' };
   }
   return v;
@@ -391,7 +397,7 @@ export function parseBoardDoc(text) {
           if (id) edgeIds.add(id);
           const key = id || `#${++edgeSeq}`;
           const kind = ARROWS[st.ops[k - 1]];
-          const e = { key, id, from: a.id, fromPort: a.port, to: b.id, toPort: b.port, op: st.ops[k - 1], label: st.label, tags: [...st.tags], data: { ...data }, line: type.line || kind.line, start: type.start ? (type.start === 'none' ? null : type.start) : kind.start || null, end: type.end ? (type.end === 'none' ? null : type.end) : kind.end || null, style: { ...style }, codeStyle: { ...style }, codeFromPort: a.port, codeToPort: b.port, via: null, src: { code: [i + 1, i + 1], view: null } };
+          const e = { key, id, from: a.id, fromPort: a.port, to: b.id, toPort: b.port, op: st.ops[k - 1], label: st.label, tags: [...st.tags], data: { ...data }, line: type.line || kind.line, start: type.start ? (type.start === 'none' ? null : type.start) : kind.start || null, end: type.end ? (type.end === 'none' ? null : type.end) : kind.end || null, style: { ...style }, codeStyle: { ...style }, codeFromPort: a.port, codeToPort: b.port, via: null, labelAt: null, src: { code: [i + 1, i + 1], view: null } };
           edges.set(key, e); keys.push(key);
         }
         doc.codeItems.push({ type: 'edges', start: i, end: i, st, keys, many });
@@ -436,7 +442,7 @@ export function parseBoardDoc(text) {
           n.style = { ...n.codeStyle, ...st.style }; n.locked = st.locked; if (st.collapsed) n.collapsed = true; n.src.view = [i + 1, i + 1];
           item.ref = { node: st.id }; viewOrder.push(st.id);
         } else if (e && !e.src.view) {
-          e.style = { ...e.codeStyle, ...st.style }; if (st.fromPort) e.fromPort = st.fromPort; if (st.toPort) e.toPort = st.toPort; if (st.via) e.via = st.via; e.src.view = [i + 1, i + 1];
+          e.style = { ...e.codeStyle, ...st.style }; if (st.fromPort) e.fromPort = st.fromPort; if (st.toPort) e.toPort = st.toPort; if (st.via) e.via = st.via; if (st.labelAt != null) e.labelAt = st.labelAt; e.src.view = [i + 1, i + 1];
           item.ref = { edge: e.key };
         } else { item.type = 'orphan'; warnings.push({ line: i + 1, msg: n || e ? `A second view line for “${st.id}” is ignored` : `View line for “${st.id}”, which is not in the code; kept, not drawn`, kind: 'orphan', id: st.id }); }
       } else if (st.type === 'drawing') {
@@ -503,7 +509,7 @@ function nodeViewFields(n) {
   const pos = pinned(n) ? [num(n.x), num(n.y)] : null, size = n.sized ? [num(n.w), num(n.h)] : null;
   return { pos: pos && !(code.pos && sameArr(pos, code.pos)) ? pos : null, size: size && !(code.size && sameArr(size, code.size)) ? size : null, style, locked: !!n.locked, collapsed: !!n.collapsed };
 }
-const viewEmpty = (v) => !v.pos && !v.size && !Object.keys(v.style).length && !v.locked && !v.collapsed && !v.fromPort && !v.toPort && !v.via;
+const viewEmpty = (v) => !v.pos && !v.size && !Object.keys(v.style).length && !v.locked && !v.collapsed && !v.fromPort && !v.toPort && !v.via && v.labelAt == null;
 function edgeOp(e, o) {
   const fits = (op) => { const k = ARROWS[op]; return !!k && k.line === e.line && (k.start || null) === (e.start || null) && (k.end || null) === (e.end || null); };
   if (o && fits(o.op)) return { op: o.op, type: {} };
@@ -533,7 +539,7 @@ function edgeCodeFields(e, mode, o) {
 function edgeViewFields(e, o) {
   const code = edgeCodeFields(e, 'split', o), p = edgePorts(e, o, 'split');
   const style = {}; for (const [k, v] of Object.entries(e.style || {})) if (code.attrs[k] !== v) style[k] = v;
-  return { pos: null, size: null, style, locked: false, fromPort: p.vf, toPort: p.vt, via: e.via?.length ? e.via.map(([x, y]) => [num(x), num(y)]) : null };
+  return { pos: null, size: null, style, locked: false, fromPort: p.vf, toPort: p.vt, via: e.via?.length ? e.via.map(([x, y]) => [num(x), num(y)]) : null, labelAt: e.labelAt ?? null };
 }
 
 // Rewrite one line from its tokens: unchanged tokens keep their text and the spaces before them, removed tokens go,
@@ -591,7 +597,7 @@ function edgeLine(st, raw, f, of) {
   const head = raw.match(/^\s*/)[0] + edgeHead(f), d = head.length - st.headEnd;
   return rebuild(head + raw.slice(st.headEnd), head.length, st.toks.map((t) => ({ ...t, s: t.s + d, e: t.e + d })), want, (w) => EDGE_RANK[w.k]);
 }
-const VIEW_RANK = { pos: 0, size: 1, brace: 2, fromPort: 3, toPort: 4, via: 5, locked: 6, collapsed: 7 };
+const VIEW_RANK = { pos: 0, size: 1, brace: 2, fromPort: 3, toPort: 4, via: 5, labelAt: 6, locked: 7, collapsed: 8 };
 function viewLine(id, st, raw, v, ov) {
   const want = [];
   if (v.pos) want.push({ k: 'pos', text: `@${v.pos[0]},${v.pos[1]}`, same: ov && sameArr(v.pos, ov.pos) });
@@ -600,6 +606,7 @@ function viewLine(id, st, raw, v, ov) {
   if (v.fromPort) want.push({ k: 'fromPort', text: `from=${v.fromPort}`, same: ov && v.fromPort === ov.fromPort });
   if (v.toPort) want.push({ k: 'toPort', text: `to=${v.toPort}`, same: ov && v.toPort === ov.toPort });
   if (v.via) want.push({ k: 'via', text: `via ${v.via.map((p) => p.join(',')).join(' ')}`, same: ov && sameArr(v.via, ov.via) });
+  if (v.labelAt != null) want.push({ k: 'labelAt', text: `labelat=${v.labelAt}`, same: ov && v.labelAt === ov.labelAt });
   if (v.locked) want.push({ k: 'locked', text: 'locked', same: true });
   if (v.collapsed) want.push({ k: 'collapsed', text: 'collapsed', same: true });
   if (!st) return [id, ...want.map((w) => w.text)].join(' ');
@@ -705,7 +712,7 @@ function writeNotesAndStatus(out, doc, model) {
 function writeCore(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
-  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides) || J(model.layers || {}) !== J(doc.layers || {}))) {
+  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length || e.labelAt != null || isFractionPort(e.fromPort) || isFractionPort(e.toPort)) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides) || J(model.layers || {}) !== J(doc.layers || {}))) {
     // a code line has no place for waypoints, drawings, guides or a collapsed container: the layout moves to a view section, as "Separate layout" does
     return writeCore(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
   }
@@ -990,7 +997,7 @@ export function separateLayout(text) {
 
 /* ---------- three-way merge ---------- */
 const NODE_FIELDS = ['shape', 'label', 'parent', 'tags', 'data', 'body', 'x', 'y', 'w', 'h', 'sized', 'auto', 'style', 'locked', 'collapsed'];
-const EDGE_FIELDS = ['from', 'fromPort', 'to', 'toPort', 'op', 'label', 'tags', 'data', 'line', 'start', 'end', 'style', 'via', 'id'];
+const EDGE_FIELDS = ['from', 'fromPort', 'to', 'toPort', 'op', 'label', 'tags', 'data', 'line', 'start', 'end', 'style', 'via', 'labelAt', 'id'];
 const eq = (a, b) => J(a ?? null) === J(b ?? null);
 /** guides as the format keeps them: whole numbers, sorted, once each, at most 50 a side; null when there are none */
 export function normGuides(g) {

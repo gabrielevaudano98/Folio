@@ -37,7 +37,7 @@ const cid = z.string().regex(/^[A-Za-z_][\w-]*$/).describe('Connector id, writte
 const style = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional();
 const data = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional().describe('Key/value data (owner, status, link…); null removes a key');
 const cellValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-const port = z.enum(['top', 'right', 'bottom', 'left']);
+const port = z.union([z.enum(['top', 'right', 'bottom', 'left']), z.string().regex(/^(0(\.\d{1,3})?|1(\.0{1,3})?),(0(\.\d{1,3})?|1(\.0{1,3})?)$/)]).describe('A side (top, right, bottom, left), or a point of the shape\'s box as fractions "x,y" from 0 to 1, e.g. "0.25,1" (a quarter along the bottom edge)');
 const baseRev = z.string().optional().describe('The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed');
 const force = z.boolean().optional().describe('Also move, resize or remove locked shapes');
 const tags = z.array(z.string()).optional();
@@ -67,6 +67,7 @@ apply_board_ops {path, ops, dry_run?, base_revision?, force?}: one batch, all or
   {"op":"update","id":"api","label":"…","kind":"…","in":"…","data":{"status":null},"style":{"fill":"#eee"},"x":10,"y":20,"locked":true}
   {"op":"remove","id":"api"}   {"op":"connect","from":"a","to":"b","arrow":"->","label":"…","id":"e1"}
   {"op":"update_connector","id":"e1","label":"…","arrow":"-->","style":{"route":"curved"}}  (or "from"+"to" instead of id); also "via":[[x,y],…] (null clears), "new_from"/"new_to" to reconnect an end
+  looks that are only drawn (nothing else changes): connector style {"jumps":true} hops over the connectors it crosses, {"flow":true} animates the line (still when the viewer asks for less motion); "labelAt":0.3 moves a label along its line; "fromPort":"0.25,1" is a point of the shape's box; start and end labels are the connector data keys startLabel and endLabel; {"underline":true} in a style underlines a label. Labels may use **bold**, *italic*, \`code\`, ++underline++ and [text](https://link); %key% in a label shows that data key of the shape (or connector); the data key tooltip is the hover text, and hovering shows the shape's data and notes
   {"op":"disconnect","from":"a","to":"b"}   {"op":"move","id":"a","x":0,"y":0}   {"op":"move","ids":["a","b"],"dx":40,"dy":0}
   {"op":"resize","id":"a","w":160,"h":80}  {"op":"set_parent","id":"a","parent":"g"}  {"op":"lock","ids":["a"]}
   {"op":"front","ids":["a"]}  {"op":"back","ids":["a"]}  {"op":"unpin","ids":["a"]}  {"op":"collapse","id":"g","collapsed":true}
@@ -160,8 +161,8 @@ export const BOARD_TOOLS = [
     description: `Add a connector between two shapes that exist on the board. op: ${Object.keys(ARROWS).join('  ')}. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).`,
     input: { path: bpath, from: sid, to: sid, op: z.enum(Object.keys(ARROWS)).optional().describe('Defaults to ->'), label: z.string().optional(), id: cid.optional(), fromPort: port.optional(), toPort: port.optional(), style, base_revision: baseRev } },
   { name: 'update_connector', title: 'Update board connector', write: true, annotations: rw,
-    description: 'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), reverse, reconnect an end (new_from, new_to), or give it an id.',
-    input: { path: bpath, id: z.string().optional(), from: z.string().optional(), to: z.string().optional(), index: z.number().int().min(0).optional(), label: z.string().optional(), op: z.enum(Object.keys(ARROWS)).optional(), fromPort: port.nullable().optional(), toPort: port.nullable().optional(), style, data, reverse: z.boolean().optional(), new_id: z.string().optional(), new_from: sid.optional(), new_to: sid.optional(), via: z.array(z.tuple([z.number(), z.number()])).max(50).nullable().optional(), base_revision: baseRev } },
+    description: 'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), the label place along the line (labelAt 0 to 1), ports (a side, or a point of the shape as fractions 0.25,1), start and end labels (data startLabel, endLabel), looks (style: jumps and flow are on/off, underline for the label), reverse, reconnect an end (new_from, new_to), or give it an id.',
+    input: { path: bpath, id: z.string().optional(), from: z.string().optional(), to: z.string().optional(), index: z.number().int().min(0).optional(), label: z.string().optional(), op: z.enum(Object.keys(ARROWS)).optional(), fromPort: port.nullable().optional(), toPort: port.nullable().optional(), style, data, reverse: z.boolean().optional(), new_id: z.string().optional(), new_from: sid.optional(), new_to: sid.optional(), via: z.array(z.tuple([z.number(), z.number()])).max(50).nullable().optional(), labelAt: z.number().min(0).max(1).nullable().optional().describe('How far along the connector its label sits, 0 (start) to 1 (end); null puts it back in the middle'), base_revision: baseRev } },
   { name: 'disconnect', title: 'Remove board connector', write: true, annotations: { ...rw, destructiveHint: true },
     description: 'Remove the connector(s) from one shape to another, or one connector by id.',
     input: { path: bpath, from: sid.optional(), to: sid.optional(), id: z.string().optional(), base_revision: baseRev } },
@@ -436,7 +437,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         shapes: scoped.nodes.map((n) => concise ? { id: n.id, shape: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.tags?.length ? { tags: n.tags } : {}), ...(Object.keys(n.data || {}).length ? { data: n.data } : {}) }
           : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
         connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
-          : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}) }),
+          : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}), ...(e.labelAt != null ? { labelAt: e.labelAt } : {}) }),
         ...(concise ? {} : { rules: model.rules, notes: model.notes, legend: boardLegend(model), ...(rankByVotes(scoped).length ? { ranking: rankByVotes(scoped) } : {}), ...(model.drawings.length ? { drawings: model.drawings } : {}), ...(model.directives?.length ? { sequence: structureOf(model) } : {}) }),
         unreadable: doc.errors, warnings: doc.warnings,
       };
@@ -496,7 +497,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     });
     case 'remove_shape': return single(boardWrite)(notes, a, wrote, 'Removed a shape from', () => [{ op: 'remove', id: a.id }]);
     case 'connect': return single(boardWrite)(notes, a, wrote, 'Connected shapes in', () => [{ op: 'connect', from: a.from, to: a.to, arrow: a.op || '->', label: a.label, id: a.id, fromPort: a.fromPort, toPort: a.toPort, style: a.style }]);
-    case 'update_connector': return single(boardWrite)(notes, a, wrote, 'Updated a connector in', () => [{ op: 'update_connector', id: a.id, from: a.from, to: a.to, index: a.index, label: a.label, arrow: a.op, fromPort: a.fromPort, toPort: a.toPort, style: a.style, data: a.data, reverse: a.reverse, new_id: a.new_id, new_from: a.new_from, new_to: a.new_to, via: a.via }]);
+    case 'update_connector': return single(boardWrite)(notes, a, wrote, 'Updated a connector in', () => [{ op: 'update_connector', id: a.id, from: a.from, to: a.to, index: a.index, label: a.label, arrow: a.op, fromPort: a.fromPort, toPort: a.toPort, style: a.style, data: a.data, reverse: a.reverse, new_id: a.new_id, new_from: a.new_from, new_to: a.new_to, via: a.via, labelAt: a.labelAt }]);
     case 'disconnect': return single(boardWrite)(notes, a, wrote, 'Removed a connector from', () => [{ op: 'disconnect', id: a.id, from: a.from, to: a.to }]);
     case 'auto_layout_board': return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', scope: a.all ? 'all' : 'auto' }]);
     case 'align_shapes': return single(boardWrite)(notes, a, wrote, 'Aligned', () => [{ op: 'align', ids: a.ids, to: a.to }]);

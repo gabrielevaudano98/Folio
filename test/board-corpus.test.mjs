@@ -11,6 +11,7 @@ const dir = new URL("../test/board-corpus/", new URL("../", import.meta.url)); /
 const WANT = {
   'minimal.board.md': { nodes: 3, edges: 2, pages: 1, errors: 0, readOnly: false },
   'checkout.board.md': { nodes: 5, edges: 5, pages: 1, errors: 0, readOnly: false },
+  'looks.board.md': { nodes: 4, edges: 2, pages: 1, errors: 0, readOnly: false },
   'sequence.board.md': { nodes: 2, edges: 3, pages: 1, errors: 0, readOnly: false },
   'pages.board.md': { nodes: 1, edges: 0, pages: 2, errors: 0, readOnly: false },
   'newer-version.board.md': { nodes: 1, edges: 0, pages: 1, errors: 0, readOnly: true },

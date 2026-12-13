@@ -3,7 +3,7 @@
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
 import { reanchor } from './board-sequence.js';
-import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox, connectionCounts } from './board-core.js';
+import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox, connectionCounts, pointAlong } from './board-core.js';
 import { statusOf, votesOf } from './board-doc.js';
 import { withoutHiddenLayers } from './board-layers.js';
 
@@ -37,7 +37,7 @@ export function wrapText(text, width, size = 13, bold = false, measure = charWid
 // is not drawn, so a value from a file or an assistant can never close an attribute or carry markup
 const COLOR = /^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{3,20}|(rgb|rgba|hsl|hsla)\(\s*[\d.%\s,/]+\))$/;
 const NUMBER = /^\d{1,4}(\.\d{1,3})?$/;
-const FLAGS = ['bold', 'italic', 'dashed', 'dotted', 'rounded'];
+const FLAGS = ['bold', 'italic', 'underline', 'dashed', 'dotted', 'rounded', 'jumps', 'flow'];
 const CHOICES = { line: ['solid', 'dashed', 'dotted'], align: ['left', 'center', 'right'], valign: ['top', 'middle', 'bottom'], route: ['orthogonal', 'straight', 'curved'] };
 /** a style with only drawable values: colours, numbers, known words; `bold: false` (or no, 0) is off */
 export function cleanStyle(style) {
@@ -52,6 +52,127 @@ export function cleanStyle(style) {
   }
   return out;
 }
+/* ---------- label text: placeholders and inline Markdown (drawn only; the file keeps the label as written) ---------- */
+/** `%key%` in a label shows that data key of the shape or connector (and `%id%` its id); a key it has no value for stays as written */
+export function fillPlaceholders(text, el) {
+  const t = String(text ?? '');
+  if (!t.includes('%')) return t;
+  return t.replace(/%([A-Za-z_][\w-]*)%/g, (all, k) => {
+    const has = Object.hasOwn(el?.data || {}, k) && el.data[k] != null && String(el.data[k]) !== '';
+    return has ? String(el.data[k]) : k === 'id' && el?.id ? String(el.id) : all;
+  });
+}
+const LINK_OK = /^(https?:\/\/|mailto:)[^\s"'<>]+$/i;
+/** inline Markdown of a label as runs `{t, b, i, u, code, href}`; null when the label has none (it is then drawn as plain text, as it always was) */
+export function inlineRuns(text) {
+  const s = String(text ?? '');
+  if (!/[*_`+[]/.test(s)) return null;
+  const out = [];
+  const scan = (src, st) => {
+    let i = 0, buf = '';
+    const flush = () => { if (buf) { out.push({ t: buf, ...st }); buf = ''; } };
+    while (i < src.length) {
+      const c = src[i];
+      if (c === '\\' && /[\\`*_+[\]()]/.test(src[i + 1] || '')) { buf += src[i + 1]; i += 2; continue; }
+      if (c === '`') { const j = src.indexOf('`', i + 1); if (j > i + 1) { flush(); out.push({ t: src.slice(i + 1, j), ...st, code: true }); i = j + 1; continue; } }
+      if (c === '[') { const m = /^\[([^\]]+)\]\(([^)\s]+)\)/.exec(src.slice(i)); if (m && LINK_OK.test(m[2])) { flush(); scan(m[1], { ...st, href: m[2], u: true }); i += m[0].length; continue; } }
+      let hit = false;
+      for (const [d, key] of [['**', 'b'], ['++', 'u'], ['*', 'i'], ['_', 'i']]) {
+        if (!src.startsWith(d, i)) continue;
+        const prev = src[i - 1] || '', after = src[i + d.length] || '';
+        if (!after || /\s/.test(after) || after === d[0] || (d === '_' && /\w/.test(prev))) continue; // opens only before text, and `_` not inside a word
+        let j = i + d.length, close = -1;
+        while ((j = src.indexOf(d, j)) >= 0) {
+          const bef = src[j - 1], aft = src[j + d.length] || '';
+          if (j > i + d.length && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d)) { close = j; break; }
+          j += d.length;
+        }
+        if (close < 0) continue;
+        flush(); scan(src.slice(i + d.length, close), { ...st, [key]: true }); i = close + d.length; hit = true; break;
+      }
+      if (hit) continue;
+      buf += c; i++;
+    }
+    flush();
+  };
+  scan(s, {});
+  return out.some((r) => r.b || r.i || r.u || r.code || r.href) ? out : null;
+}
+/** a label as plain words: placeholders filled and Markdown marks taken out */
+export function labelPlain(text, el) {
+  const t = fillPlaceholders(text, el), runs = inlineRuns(t);
+  return runs ? runs.map((r) => r.t).join('') : t;
+}
+/** runs wrapped into lines (each a list of runs) no wider than `width` */
+function wrapRuns(runs, width, size, bold, measure) {
+  const lines = [[]]; let w = 0;
+  for (const r of runs) {
+    for (const tk of r.t.split(/(\n|[ \t]+)/)) {
+      if (tk === '') continue;
+      if (tk === '\n') { lines.push([]); w = 0; continue; }
+      const sp = /^[ \t]+$/.test(tk), tw = measure(tk, r.code ? size * 0.92 : size, bold || !!r.b);
+      if (sp && w === 0) continue;
+      if (!sp && w > 0 && w + tw > width) { while (lines.at(-1).length && /^[ \t]+$/.test(lines.at(-1).at(-1).t)) lines.at(-1).pop(); lines.push([]); w = 0; }
+      lines.at(-1).push({ ...r, t: tk }); w += tw;
+    }
+  }
+  for (const l of lines) while (l.length && /^[ \t]+$/.test(l.at(-1).t)) l.pop();
+  return lines;
+}
+/** the runs of one line as tspans; a link is an `<a>` (`link` 'href' in exports, 'data' on the canvas, where the app opens it) */
+export function runsSvg(runs, link = 'href') {
+  return runs.map((r) => {
+    const at = `${r.b ? ' font-weight="600"' : ''}${r.i ? ' font-style="italic"' : ''}${r.u ? ' text-decoration="underline"' : ''}${r.code ? ' class="b-mono"' : ''}`;
+    const t = `<tspan${at}>${esc(r.t)}</tspan>`;
+    return r.href ? `<a class="b-link" ${link === 'data' ? 'data-href' : 'href'}="${esc(r.href)}">${t}</a>` : t;
+  }).join('');
+}
+/** the lines of a label: `[{ text }]` when plain, `[{ runs }]` with Markdown; wrapped to `width` */
+export function labelLines(label, el, width, size, bold, measure = charWidth) {
+  const t = fillPlaceholders(label, el), runs = inlineRuns(t);
+  return runs ? wrapRuns(runs, width, size, bold, measure).map((runs2) => ({ runs: runs2 })) : wrapText(t, width, size, bold, measure).map((text) => ({ text }));
+}
+/** the <text> element of a shape label, shared by the canvas and the exports */
+export function labelText({ label, el, lb, fs, size, bold, s, measure = charWidth, link = 'href' }) {
+  const lines = labelLines(label, el, Math.max(20, lb.w), size, bold, measure);
+  const lh = fs * 1.3, total = lines.length * lh;
+  const va = lb.valign || s.valign || 'middle';
+  const y0 = va === 'top' ? lb.y + fs : lb.y + (lb.h - total) / 2 + fs * 0.98;
+  const al = s.align || lb.align || 'center';
+  const x = al === 'left' ? lb.x : al === 'right' ? lb.x + lb.w : lb.x + lb.w / 2;
+  const anchor = al === 'left' ? 'start' : al === 'right' ? 'end' : 'middle';
+  const deco = `${s.italic ? ' font-style="italic"' : ''}${s.underline ? ' text-decoration="underline"' : ''}`;
+  return `<text class="b-text" font-size="${size}" text-anchor="${anchor}"${bold ? ' font-weight="600"' : ''}${deco}>${lines.map((l, i) => `<tspan x="${r2(x)}" y="${r2(y0 + i * lh)}">${l.runs ? runsSvg(l.runs, link) : esc(l.text)}</tspan>`).join('')}</text>`;
+}
+/** the text a shape or connector shows when hovered: its data key `tooltip`, with placeholders filled */
+export const tooltipOf = (el) => { const t = el?.data?.tooltip; return t == null || String(t).trim() === '' ? '' : fillPlaceholders(String(t), el); };
+const titleTag = (el) => { const t = tooltipOf(el); return t ? `<title>${esc(t)}</title>` : ''; };
+
+/**
+ * A connector as markup: its line (with arrowheads), and its labels: the middle one (`label`, at `labelAt` along the line),
+ * and the start and end ones (data `startLabel`, `endLabel`). `prior` collects the lines drawn before, for `jumps`.
+ * Returns { d, lineAttrs (class names), labels }.
+ */
+export function edgeParts(e, a, c, s, obstacles, prior, measure = charWidth, link = 'href') {
+  const g = edgePath(a, c, { ...e, style: s }, obstacles, prior);
+  if (prior && g.exact && g.line) prior.push(g.line);
+  const pill = (x, y, text, el, cls = 'b-elabel-bg') => {
+    const runs = inlineRuns(fillPlaceholders(text, el)), plain = labelPlain(text, el), lw = measure(plain, 12) + 10;
+    const deco = `${s.underline ? ' text-decoration="underline"' : ''}`;
+    return `<rect class="${cls}" x="${r2(x - lw / 2)}" y="${r2(y - 10)}" width="${r2(lw)}" height="20" rx="4"/><text class="b-text" x="${r2(x)}" y="${r2(y + 4)}" text-anchor="middle" font-size="12"${deco}>${runs ? runsSvg(runs, link) : esc(plain)}</text>`;
+  };
+  let labels = e.label ? pill(g.mid[0], g.mid[1], e.label, e, link === 'data' ? 'b-elabel-bg b-elabel-mid' : 'b-elabel-bg') : '';
+  if (g.line && g.line.length > 1) {
+    const len = g.line.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - g.line[i][0], p[1] - g.line[i][1]), 0) || 1;
+    for (const [key, at] of [['startLabel', Math.min(0.4, 26 / len)], ['endLabel', 1 - Math.min(0.4, 26 / len)]]) {
+      const text = e.data?.[key]; if (text == null || String(text) === '') continue;
+      const q = pointAlong(g.line, at); // off the line, on its left side as it is travelled
+      labels += pill(q.x + q.dy * 14, q.y - q.dx * 14, String(text), e);
+    }
+  }
+  return { d: g.d, labels, flow: !!s.flow };
+}
+
 /** the "+N" a collapsed container shows (inside its group, which is translated to the container's corner) */
 export function countBadge(n) {
   const t = `+${n.hiddenCount}`, w = 12 + t.length * 7;
@@ -111,6 +232,8 @@ export const THEMES = {
 function css(t) {
   return `.b-status text{font-family:sans-serif;font-weight:600}.b-status-draft rect{fill:${t.bg};stroke:${t.muted};stroke-dasharray:3 2}.b-status-draft text{fill:${t.muted}}.b-status-in-review rect{fill:${t.muted}}.b-status-in-review text{fill:${t.bg}}.b-status-approved rect{fill:${t.ink}}.b-status-approved text{fill:${t.bg}}.b-status-blocked rect{fill:${t.bg};stroke:${t.ink};stroke-width:2}.b-status-blocked text{fill:${t.ink}}.b-votes rect{fill:${t.bg};stroke:${t.ink}}.b-votes text{fill:${t.ink};font-family:sans-serif;font-weight:600}.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-image-wait{fill:none;stroke:${t.muted};stroke-dasharray:4 3}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
+/** flowing connectors (style `flow`): a dash that travels along the line; none for a viewer who asked for less motion. Only in an export that has one */
+export const FLOW_CSS = '@keyframes b-flow{to{stroke-dashoffset:-28}}.b-edge-line.b-flow{stroke-dasharray:8 6;animation:b-flow 1.4s linear infinite}@media (prefers-reduced-motion:reduce){.b-edge-line.b-flow{animation:none}}';
 /** hand-drawn look (render only, nothing is stored): a fixed-seed turbulence wobbles outlines and connectors, so the same board always draws the same lines */
 export const SKETCH_FILTER = '<filter id="b-sketch" filterUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>';
 export const SKETCH_CSS = '.b-sketch .b-shape,.b-sketch .b-container,.b-sketch .b-line,.b-sketch .b-edge-line,.b-sketch .b-pen{filter:url(#b-sketch);stroke-linecap:round;stroke-linejoin:round}';
@@ -165,14 +288,7 @@ export function nodeInner(n, style, measure = charWidth) {
   const lb = labelBox(n);
   if (lb.vertical) return inner + `<text class="b-text" font-weight="600" font-size="${fs}" text-anchor="middle" transform="translate(${r2(lb.w / 2 + 5)},${r2(lb.h / 2)}) rotate(-90)">${esc(n.label)}</text>`;
   const size = lb.size || fs;
-  const lines = wrapText(n.label, Math.max(20, lb.w), size, bold || lb.bold, measure);
-  const lh = fs * 1.3, total = lines.length * lh;
-  const va = lb.valign || s.valign || 'middle';
-  const y0 = va === 'top' ? lb.y + fs : lb.y + (lb.h - total) / 2 + fs * 0.98;
-  const al = s.align || lb.align || 'center';
-  const x = al === 'left' ? lb.x : al === 'right' ? lb.x + lb.w : lb.x + lb.w / 2;
-  const anchor = al === 'left' ? 'start' : al === 'right' ? 'end' : 'middle';
-  return inner + `<text class="b-text" font-size="${size}" text-anchor="${anchor}"${bold || lb.bold ? ' font-weight="600"' : ''}>${lines.map((l, i) => `<tspan x="${r2(x)}" y="${r2(y0 + i * lh)}">${esc(l)}</tspan>`).join('')}</text>`;
+  return inner + labelText({ label: n.label, el: n, lb, fs, size, bold: bold || !!lb.bold, s, measure });
 }
 export function nodeVars(s) { return esc([s.stroke && `--b-stroke:${s.stroke}`, s.color && `--b-text:${s.color}`, s.width && `--b-sw:${s.width}`, s.opacity && `opacity:${s.opacity}`].filter(Boolean).join(";")); } // values are already clean (cleanStyle); escaped as well
 export function nodeClass(n, s) { return ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : ''].filter(Boolean).join(' '); }
@@ -199,20 +315,20 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
     // a label below the shape (LABEL_BELOW): its lines at its size, under the shape, as labelBox places them
     if (LABEL_BELOW.has(n.shape)) {
       if (['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id) continue;
-      const lb = labelBox(n), lines = wrapText(n.label, Math.max(20, lb.w), fs, !!s.bold, measure);
+      const lb = labelBox(n), lines = wrapText(labelPlain(n.label, n), Math.max(20, lb.w), fs, !!s.bold, measure);
       const w2 = Math.max(...lines.map((l) => measure(l, fs, !!s.bold))) / 2, cx = n.x + n.w / 2;
       grow(cx - w2, n.y, cx + w2, n.y + lb.y + lines.length * fs * 1.3);
       continue;
     }
-    const wide = Math.max(...wrapText(n.label, Math.max(20, n.w - 12), fs, !!s.bold, measure).map((l) => measure(l, fs, !!s.bold)));
+    const wide = Math.max(...wrapText(labelPlain(n.label, n), Math.max(20, n.w - 12), fs, !!s.bold, measure).map((l) => measure(l, fs, !!s.bold)));
     if (wide > n.w) grow(n.x + n.w / 2 - wide / 2, n.y, n.x + n.w / 2 + wide / 2, n.y + n.h);
   }
   for (const e of edges) {
     const a = by.get(e.from), c = by.get(e.to);
-    if (!e.label || !a || !c || a.x == null || c.x == null) continue;
-    const { mid } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) }, nodes.filter((n) => !CONTAINERS.includes(n.shape)));
-    const lw = measure(e.label, 12) + 10;
-    grow(mid[0] - lw / 2, mid[1] - 10, mid[0] + lw / 2, mid[1] + 10);
+    if (!(e.label || e.data?.startLabel || e.data?.endLabel) || !a || !c || a.x == null || c.x == null) continue;
+    const { mid, line } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) }, nodes.filter((n) => !CONTAINERS.includes(n.shape)));
+    if (e.label) { const lw = measure(labelPlain(e.label, e), 12) + 10; grow(mid[0] - lw / 2, mid[1] - 10, mid[0] + lw / 2, mid[1] + 10); }
+    for (const [k, at] of [['startLabel', 0.1], ['endLabel', 0.9]]) if (e.data?.[k] && line?.length > 1) { const q = pointAlong(line, at), lw = measure(labelPlain(String(e.data[k]), e), 12) + 10; grow(q.x - lw / 2, q.y - 24, q.x + lw / 2, q.y + 24); }
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
@@ -244,21 +360,20 @@ export function renderBoardSvg(model, opts = {}) {
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }
   const title = opts.title ?? model.title ?? '';
   const desc = opts.description || describeForReaders({ nodes, edges });
-  const drawNode = (n) => { const s = effectiveStyle(m, n); const cs = customSvgSrc(n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${nodeInner(cs ? { ...n, href: opts.images ? (opts.images.get(cs) ?? '') : cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}${votesBadge(n)}</g>`; };
+  const drawNode = (n) => { const s = effectiveStyle(m, n); const cs = customSvgSrc(n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${titleTag(n)}${nodeInner(cs ? { ...n, href: opts.images ? (opts.images.get(cs) ?? '') : cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}${votesBadge(n)}</g>`; };
   const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape)); // connectors are routed around the shapes
+  const prior = []; // the lines of the connectors drawn so far, for line jumps
   const drawEdge = (e) => {
     const a = by.get(e.from), c = by.get(e.to); if (!a || !c) return '';
     const s = effectiveStyle(m, e);
-    const { d, mid } = edgePath(a, c, { ...e, style: s }, obstacles);
-    const lw = e.label ? measure(e.label, 12) + 10 : 0;
-    const label = e.label ? `<rect class="b-elabel-bg" x="${r2(mid[0] - lw / 2)}" y="${r2(mid[1] - 10)}" width="${r2(lw)}" height="20" rx="4"/><text class="b-text" x="${r2(mid[0])}" y="${r2(mid[1] + 4)}" text-anchor="middle" font-size="12">${esc(e.label)}</text>` : '';
+    const p = edgeParts(e, a, c, s, obstacles, prior, measure);
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}><path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${label}</g>`;
+    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}>${titleTag(e)}<path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${p.d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>${p.labels}</g>`;
   };
   const meta = opts.source != null ? `<metadata><folio:board xmlns:folio="${SOURCE_NS}" version="1"><![CDATA[${String(opts.source).replace(/]]>/g, ']]]]><![CDATA[>')}]]></folio:board></metadata>` : '';
   return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" ${opts.sketch ? ' class="b-sketch"' : ''} role="img" aria-labelledby="board-title board-desc">`
     + `<title id="board-title">${esc(title || 'Board')}</title><desc id="board-desc">${esc(desc)}</desc>${meta}`
-    + `<style>${css(theme)}${opts.sketch ? SKETCH_CSS : ''}</style><defs>${markerDefs()}${opts.sketch ? SKETCH_FILTER : ''}</defs>`
+    + `<style>${css(theme)}${edges.some((e) => effectiveStyle(m, e).flow) ? FLOW_CSS : ''}${opts.sketch ? SKETCH_CSS : ''}</style><defs>${markerDefs()}${opts.sketch ? SKETCH_FILTER : ''}</defs>`
     + `<rect x="${r2(b.x)}" y="${r2(b.y)}" width="${r2(b.w)}" height="${r2(b.h)}" fill="${theme.bg}"/>`
     + `<g>${nodes.filter((n) => CONTAINERS.includes(n.shape)).map(drawNode).join('')}${sq.under}</g>`
     + `<g>${edges.map(drawEdge).join('')}</g>`

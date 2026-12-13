@@ -282,8 +282,8 @@ export function boardToDrawio(model) {
     s.push(headOutDrawio(e.end, 'end'));
     if (e.start) s.push(headOutDrawio(e.start, 'start'));
     if (e.line === 'dashed' || e.line === 'dotted') s.push('dashed=1');
-    if (e.fromPort) s.push(`exitX=${PORT_XY[e.fromPort][0]};exitY=${PORT_XY[e.fromPort][1]}`);
-    if (e.toPort) s.push(`entryX=${PORT_XY[e.toPort][0]};entryY=${PORT_XY[e.toPort][1]}`);
+    if (e.fromPort) { const q = PORT_XY[e.fromPort] || e.fromPort.split(',').map(Number); s.push(`exitX=${q[0]};exitY=${q[1]}`); }
+    if (e.toPort) { const q = PORT_XY[e.toPort] || e.toPort.split(',').map(Number); s.push(`entryX=${q[0]};entryY=${q[1]}`); }
     if (HEX.test(String(e.style?.stroke || ''))) s.push(`strokeColor=${e.style.stroke}`);
     cells.push(`<mxCell id="${xmlEsc(ids[i])}" value="${xmlEsc(e.label || '')}" style="${xmlEsc(s.join(';') + ';')}" edge="1" parent="1" source="${xmlEsc(e.from)}" target="${xmlEsc(e.to)}"><mxGeometry relative="1" as="geometry"/></mxCell>`);
   });
