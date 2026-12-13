@@ -530,7 +530,7 @@ export function mountSlides(host, ctx) {
   }
   frame.addEventListener('dblclick', (e) => {
     const el = e.target.closest('.sl-obj'); if (el) return startEdit(Number(el.dataset.obj));
-    if (flowEl(e.target)) chunkEditor.focus(); // text the layout flows is edited in the slide content panel below, without moving it
+    if (flowEl(e.target)) chunkEditor.focus(); // text the layout flows is edited in the slide content panel below (the panel gets the focus), without moving it
   });
 
   /* place a block of the slide text (laid out by the layout) as a free box at the same spot (P2) */

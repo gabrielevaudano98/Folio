@@ -33,7 +33,7 @@ child.on('close', () => {
   assert.equal(logs[1], 'visual', 'the code and split shortcuts do nothing');
   console.log('  ✓ the view switcher offers only the visual view, and the code and split commands do nothing');
   const file = fs.readFileSync(path.join(ws, 'Visual.slides.md'), 'utf8');
-  assert.ok(!/::: box/.test(file), 'the flowed text was not turned into a box');
+  assert.equal(file, '---\nmarp: true\ntheme: folio\n---\n\n## Flowed title\n\nFlowed text\n', 'the double-click did not rewrite the deck');
   assert.equal(logs[2], true, 'the cursor is in the slide content panel');
   console.log('  ✓ double-clicking flowed text edits it in the content panel; the text stays where the layout puts it');
 });
