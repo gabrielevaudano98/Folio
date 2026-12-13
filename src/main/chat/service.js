@@ -111,7 +111,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   /** the providers the chat can use right now: a key (or a custom address) was added, a plan is signed in, or a model on this computer is chosen */
   async function usableNow() {
     const k = await keys.status(), out = {};
-    for (const [id, info] of Object.entries(PROVIDERS)) out[id] = info.local ? !!(local && settings.chat.models.local) : info.plan ? !!(await plan.signedIn()) && !!settings.chat.models[id] : !!k[id]?.has || (id === 'openai' && !!settings.chat.openaiBase);
+    for (const [id, info] of Object.entries(PROVIDERS)) out[id] = info.local ? !!(local && settings.chat.models.local) : info.plan ? !!(await plan.signedIn()) && !!settings.chat.models[id] : !!settings.chat.models[id] && (!!k[id]?.has || (id === 'openai' && !!settings.chat.openaiBase)); // a model is needed too
     return out;
   }
   /** what the composer may choose for a conversation: provider, model, effort, mode (#431, #435); anything else is refused */
@@ -312,7 +312,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   });
   /** Retry (no text) or edit and resend (new text) from the person's message at `index`: the conversation is cut back to before it.
    *  Refused while a cut turn's changes are still in the notes: the person undoes them first, so nothing is applied twice. */
-  h('chat:resend', async (index, text) => {
+  h('chat:resend', async (index, text, o = {}) => {
     if (!cur) throw new Error('There is no conversation open.');
     const m = Number.isInteger(index) ? cur.messages[index] : null;
     if (!m || m.role !== 'user') throw new Error('That message cannot be sent again.');
@@ -322,7 +322,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
-    } });
+    }, select: o && typeof o === 'object' ? o.select : undefined });
   });
   h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */

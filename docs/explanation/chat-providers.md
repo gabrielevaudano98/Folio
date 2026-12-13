@@ -17,11 +17,11 @@ Every provider must support **tool calling**: the chat works on notes through to
 | xAI (`xai`) | The id set in Settings → AI | API key | No |
 | On this computer (`local`) | The 15 pinned models of the catalog (`qwen3-0.6b` … `phi4-14b`, `qwen3-14b`), downloaded with consent | None; runs on `127.0.0.1` | No |
 
-Context size depends on the model and is not stored by Folio, except for models on this computer, where Folio picks the window from the memory of the machine (see chat-mode.md). The meter in the chat header shows what was actually used.
+Context size depends on the model and is not stored by Folio. Models on this computer use a fixed window (8,192 tokens); the memory of the machine only decides which models are offered (see chat-mode.md). The meter in the chat header shows what was actually used.
 
 ## What "usable" means
 
-The chat offers a provider only when it can answer now: a key was added (or, for OpenAI, a custom address), the ChatGPT plan is signed in with a model chosen, or a model on this computer is chosen. A provider that is not usable is not in the list, and a conversation that was started with one that was removed since says so instead of sending anything.
+The chat offers a provider only when it can answer now: a model is chosen and a key was added (or, for OpenAI, a custom address), the ChatGPT plan is signed in with a model chosen, or a model on this computer is chosen. A provider that is not usable is not in the list (the one the conversation already uses stays, marked ✕, so the stale choice can be seen and changed), and a conversation that was started with one that was removed since says so instead of sending anything.
 
 ## The selectors
 

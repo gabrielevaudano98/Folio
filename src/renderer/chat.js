@@ -253,7 +253,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <ul class="chat-ideas">${['chat.idea-1', 'chat.idea-2', 'chat.idea-3'].map((k) => `<li><button type="button" class="chat-idea" data-idea="${esc(tr(k))}">${esc(tr(k))}</button></li>`).join('')}</ul></div>`
       : `<div class="chat-empty"><h2>${esc(planSetup ? tr('chat.setup-title-plan') : tr('chat.setup-title'))}</h2><p>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.setup-plan-model') : tr('chat.setup-plan')) : tr('chat.setup-body', { provider: st?.providers?.[st.config.provider]?.label || '' }))}</p><button class="btn btn-primary" type="button" data-settings>${esc(planSetup ? (st.plan?.signedIn ? tr('chat.plan-model') : tr('chat.plan-open')) : tr('chat.add-key'))}</button><p class="chat-privacy">${esc(tr('chat.privacy'))}</p></div>`;
   }
-  const ready = () => chatReady(st);
+  const ready = () => { if (!st) return false; if (!sel.provider) return chatReady(st); const c = chosen(); return !!c.model && !!st.usable?.[c.provider]; }; // the conversation's own choice counts, not only the default of Settings
 
   /* ---------- state ---------- */
   function paintLayoutBtn() {
@@ -282,7 +282,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
     log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
     try { const sent = again ? null : { attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
-      const r = again ? await folio.chat.resend(again.index, again.text) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
+      const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       line(e.message, 'chat-sys chat-error');
       if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
@@ -322,7 +322,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   selEl.addEventListener('change', (e) => {
     const k = e.target.dataset.sel; if (!k) return;
     if (k === 'provider') sel = { ...sel, provider: e.target.value, model: '', effort: '' }; else sel = { ...sel, [k]: e.target.value };
-    paintSel();
+    paintSel(); input.disabled = !ready();
   });
 
   /* ---------- context chips and the + menu ---------- */
