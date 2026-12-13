@@ -39,7 +39,7 @@ Better than PowerPoint, and worth protecting: the deck is readable text with cle
 
 Do not copy: real-time co-authoring (files and git instead), Copilot/Designer cloud services, real SmartArt `.dgm` (exports as grouped shapes), macros and OLE objects (never executed, see #430), stock-image cloud search, password-protected files.
 
-Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already used), **pptxtojson** (import, MIT, already used), **PPTist** (AGPL-3.0 like Folio; code may be ported with credit: table editor, format painter, ink, slide compare UI), **Univer Slides** (Apache-2.0, same family as Sheets, but young and not a PowerPoint superset: not adopted, revisit), **pptx-renderer** (aiden0z/pptx-renderer, Apache-2.0): candidate to render reference `.pptx` for visual fidelity checks in CI, evaluate before adopting. No new runtime dependency is needed for the first six work items.
+Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already used), **pptxtojson** (import, MIT, already used), **PPTist** (AGPL-3.0 like Folio; ported code keeps its licence and copyright notices, stays under AGPL and is covered by Folio's corresponding-source offer, and is credited in NOTICE: table editor, format painter, ink, slide compare UI), **Univer Slides** (Apache-2.0, same family as Sheets, but young and not a PowerPoint superset: not adopted, revisit), **pptx-renderer** (aiden0z/pptx-renderer, Apache-2.0): candidate to render reference `.pptx` for visual fidelity checks in CI, evaluate before adopting. No new runtime dependency is needed for the first six work items.
 
 ## 3. .pptx fidelity on a test set
 
