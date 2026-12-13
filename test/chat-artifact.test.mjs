@@ -38,5 +38,8 @@ assert.deepEqual(preview('I.md', 'Visible <!--\nsecret\n--> more\n%%hidden%% tai
 assert.equal(preview('T.slides.md', '# A\n```\n~~~\n---\n~~~\n```\n---\n# B').count, 2);
 assert.deepEqual(preview('J.md', '# H\n<!-- hidden --!>\nshown\nProgress: 20%%\nNext steps').lines, ['shown', 'Progress: 20%%', 'Next steps']);
 ok('numbers stay, rules are not lines, fences hold their dashes, escaped pipes stay in the cell');
+assert.deepEqual(preview('K.md', 'Seen\n<!-- cut by the read limit\nsecret').lines, ['Seen']);
+const t0 = Date.now(); preview('L.md', '<!---->'.repeat(8571) + 'end'); assert.ok(Date.now() - t0 < 200, 'many comments stay linear');
+ok('a comment cut by the read limit is dropped, many comments stay fast');
 
 console.log(`\n${n} chat artifact checks passed`);

@@ -9,16 +9,17 @@ export const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$
 const clip = (s, n = 110) => { const t = String(s).replace(/\s+/g, ' ').trim(); return t.length > n ? t.slice(0, n - 1) + '…' : t; };
 const plain = (s) => clip(String(s).slice(0, 600).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/^\s*(#{1,6}\s+|>\s*|[*+-]\s+|\d+[.)]\s+)+/, '').replace(/[*_`~]/g, ''));
 /** front matter and hidden text (HTML comments, also over several lines, and %%…%%) left out, wherever they start */
-const hide = (text, open, closes) => { // paired spans only: an opener with no end stays as text
-  let out = '', at = 0;
+const hide = (text, open, closes, dropOpen = false) => { // paired spans only; an unclosed opener stays as text, or (HTML comments cut by the read limit) drops the rest
+  let out = '', at = 0; const next = closes.map(() => -2); // each closer's next position, searched forward only
   for (;;) {
     const i = text.indexOf(open, at); if (i < 0) return out + text.slice(at);
-    const ends = closes.map((c) => [text.indexOf(c, i + open.length), c.length]).filter(([k]) => k >= 0).sort((a, b) => a[0] - b[0]);
-    if (!ends.length) return out + text.slice(at);
-    out += text.slice(at, i); at = ends[0][0] + ends[0][1];
+    let best = -1, len = 0;
+    closes.forEach((c, n) => { if (next[n] !== -1 && next[n] < i + open.length) next[n] = text.indexOf(c, i + open.length); if (next[n] >= 0 && (best < 0 || next[n] < best)) { best = next[n]; len = c.length; } });
+    if (best < 0) return out + (dropOpen ? text.slice(at, i) : text.slice(at));
+    out += text.slice(at, i); at = best + len;
   }
 };
-const body = (text) => hide(String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, ''), '<!--', ['-->', '--!>']).split(/\r?\n/).map((l) => hide(l, '%%', ['%%']));
+const body = (text) => hide(String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, ''), '<!--', ['-->', '--!>'], true).split(/\r?\n/).map((l) => hide(l, '%%', ['%%']));
 const MAX = 4;
 
 /** { kind, title, lines, count } for a document's text; `count` is the slides, rows or lines when that is useful */
