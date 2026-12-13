@@ -1391,7 +1391,7 @@ export function mountBoard(host, ctx) {
     const key = ctx.docKey?.(), page = pageIdx, docText = () => ctx.docText?.() ?? text, before = docText();
     const mine = ++layoutReq;
     const go = () => {
-      if (mine !== layoutReq || previewing) return; // a newer layout was asked for while ELK loaded
+      if (mine !== layoutReq || previewing || presenting != null) return; // a newer layout, or a walkthrough, came while ELK loaded; a newer layout was asked for while ELK loaded
       if (drag) { setTimeout(go, 100); return; }
       if (ctx.docKey?.() === key) flushPending();
       if (ctx.docKey?.() !== key || pageIdx !== page || docText() !== before) { ctx.toast(tr('board.layout-stale')); return; }
