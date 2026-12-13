@@ -429,7 +429,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
   }
 
   const fm = ['marp: true'];
-  if (isTemplate) fm.push(`template-name: ${q(name)}`, `template-description: ${q(`Imported from ${name}.potx`)}`);
+  if (isTemplate) fm.push(`template-name: ${q(name)}`, `template-description: ${q(`Imported from the PowerPoint template ${name}`)}`);
   fm.push('theme: folio');
   if (sizeName !== '16:9') fm.push(`size: ${sizeName}`);
   for (const [kk, v] of Object.entries(tokens)) fm.push(`${kk}: ${v.startsWith('#') ? `"${v}"` : v}`);
