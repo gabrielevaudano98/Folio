@@ -14,6 +14,7 @@ fs.writeFileSync(path.join(w.ws, 'Views.board.md'), '---\nboard:\n  version: 1\n
 fs.writeFileSync(path.join(w.ws, 'Big.board.md'), '# Big\n\n```board\na: rect "A"\nz: rect "Z"\n```\n\n<!-- board-view\na @0,0\nz @3000,2000\n-->\n');
 fs.writeFileSync(path.join(w.ws, 'Seq.board.md'), '# Seq\n\n```board\nu: lifeline "User"\napi: lifeline "API"\nu ->> api "login"\napi -->> u "token"\n```\n');
 fs.writeFileSync(path.join(w.ws, 'Ink.board.md'), '# Ink\n\n```board\na: rect "A"\n```\n\n<!-- board-view\na @40,40\npen keep @400,300 "M0,0 l30,0"\npen old @100,500 "M0,0 l60,0"\npen lock @100,504 "M0 0 L60 0" locked\n-->\n');
+fs.writeFileSync(path.join(w.ws, 'Eraser.board.md'), '# Eraser\n\n```board\na: rect "A"\n```\n\n<!-- board-view\na @400,400\npen s1 @100,100 "M0,0 l60,0"\npen wide @100,300 "M0,0 l60,0" {width: 10000}\npen dot @100,500 "M0,0 L100.,0"\n-->\n');
 const VOTES = '# Votes\n\n```board\na: rect "A" {votes: 2}\nb: rect "B" {votes: 7}\nc: rect "C"\n```\n\n<!-- board-view\na @40,40\nb @300,40\nc @500,40\n-->\n';
 fs.writeFileSync(path.join(w.ws, 'Votes.board.md'), VOTES);
 fs.writeFileSync(path.join(w.ws, 'VotesCol.board.md'), '# VotesCol\n\n```board\ng: group "G" {votes: 1}\nh: rect "Hidden" in g {votes: 9}\nc: rect "C" {votes: 3}\n```\n\n<!-- board-view\ng @0,0 400x200 collapsed\nh @20,40\nc @500,40\n-->\n');
@@ -133,11 +134,21 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   step(`document.querySelector('${B} [data-b="ranking"]').click()`, 300),
   log(`[...document.querySelectorAll('${B} .bd-rk-label')].map((x) => x.textContent).join()`), // 19
   step(`document.querySelector('${B} [data-b="ranking"]').click()`, 200),
+  // the eraser: the point where the pointer is released counts (no move after the press), its reach uses the width the renderer draws
+  // (10000 is not drawn, so a stroke with it reaches as far as a plain one), and a stroke written with a trailing dot is found
+  open('Eraser.board.md'), { js: '1', wait: 1000 },
+  step(`const eb = document.querySelector('${B} [data-b=eraser]'); if (eb.getAttribute('aria-pressed') !== 'true') eb.click()`, 100), // the tool is still on from the board before
+  step(`__bd.fire('pointerdown',100,150);__bd.fire('pointerup',130,100)`, 500),
+  log(`[...document.querySelectorAll('${B} .b-drawing')].map((g) => g.dataset.d).join()`), // 20
+  step(`__bd.fire('pointerdown',100,330);__bd.fire('pointermove',100,331);__bd.fire('pointerup',100,331)`, 500),
+  log(`[...document.querySelectorAll('${B} .b-drawing')].map((g) => g.dataset.d).join()`), // 21
+  step(`__bd.fire('pointerdown',150,500);__bd.fire('pointermove',151,501);__bd.fire('pointerup',151,501)`, 500),
+  log(`[...document.querySelectorAll('${B} .b-drawing')].map((g) => g.dataset.d).join()`), // 22
   errors]);
 
 console.log('\nboard: waypoints, reconnecting, pen, sequence (pointer)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 21, fail);
+assert.equal(j.length, 24, fail);
 assert.deepEqual(j[0], [2, 1, 0], fail);
 assert.deepEqual(j[1], [1, 2]); assert.equal(j[2], 0);
 console.log('  ✓ dragging the + on a connector adds a bend point; double-clicking it removes it');
@@ -191,6 +202,11 @@ assert.deepEqual(j[17].slice(3), [1, 'a'], 'the second row selects its own shape
 assert.equal(j[19], 'C,G', 'a shape hidden in a collapsed container is not ranked: ' + JSON.stringify(j[19]));
 assert.equal(j[18], true, 'its button hides it again'); assert.equal(w.read('Votes.board.md'), VOTES, 'the ranking is never written');
 console.log('  ✓ the Ranking button lists the shapes by votes, a row selects its shape, and nothing is written');
-assert.deepEqual(j[20], [], 'no errors in the page');
+assert.equal(j[20], 'wide,dot', 'a release over a stroke erases it, though the pointer never moved after the press');
+assert.equal(j[21], 'wide,dot', 'a 10000 width is not drawn, so the stroke reaches no further than a plain one');
+assert.equal(j[22], 'wide', 'a stroke with a trailing-dot coordinate is found by the eraser');
+const er = w.read('Eraser.board.md'); assert.ok(er.includes('pen wide @100,300') && !er.includes('pen s1') && !er.includes('pen dot'), er);
+console.log('  ✓ the eraser counts where the pointer is released, uses the drawn width and finds trailing-dot coordinates');
+assert.deepEqual(j[23], [], 'no errors in the page');
 console.log('\n12 board drawing checks passed');
 fs.rmSync(w.tmp, { recursive: true, force: true });

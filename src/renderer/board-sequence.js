@@ -101,7 +101,9 @@ export function directivesFor(st, model) {
   const list = st.fragments.map((f, i) => ({ f, i })).sort((a, b) => a.f.from - b.f.from || b.f.to - a.f.to || a.i - b.i);
   const kids = new Map([[null, []]]); const stack = [];
   for (const x of list) {
-    while (stack.length && !(x.f.from >= stack.at(-1).f.from && x.f.to <= stack.at(-1).f.to && (x.f.to >= x.f.from || x.f.from - 1 < stack.at(-1).f.to))) stack.pop(); // an empty fragment at a parent's last slot follows it
+    // an empty fragment at a parent's last slot follows it, unless its depth says it was written inside it
+    const inside = (t) => x.f.from >= t.f.from && x.f.to <= t.f.to && (x.f.to >= x.f.from || x.f.from - 1 < t.f.to || (x.f.from - 1 === t.f.to && (x.f.depth || 0) > (t.f.depth || 0)));
+    while (stack.length && !inside(stack.at(-1))) stack.pop();
     (kids.get(stack.at(-1) || null) || kids.set(stack.at(-1), []).get(stack.at(-1))).push(x); kids.set(x, []); stack.push(x);
   }
   const walk = (x) => {
