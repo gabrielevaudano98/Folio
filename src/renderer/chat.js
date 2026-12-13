@@ -395,7 +395,7 @@ async function renderPlan(el, { folio, st, reload }) {
       <select class="select" id="cs-provider">${Object.entries(st.providers).map(([id, v]) => `<option value="${id}" ${id === p ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
     <div class="row"><div class="row-main"><span class="row-title">${esc(tr('chatplan.account'))}</span><span class="row-sub" id="cs-plan-sub">${esc(signed ? tr('chatplan.signed-in') : st.plan?.secure ? tr('chatplan.signed-out') : tr('chat.no-keychain'))}</span></div>
       ${signed ? `<button class="btn" type="button" id="cs-plan-out">${esc(tr('chatplan.sign-out'))}</button>` : `<button class="btn btn-primary" type="button" id="cs-plan-in" ${st.plan?.secure ? '' : 'disabled'}>${esc(tr('chatplan.sign-in'))}</button>`}</div>
-    ${signed ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-model-pick">${esc(tr('chat.model'))}</label><span class="row-sub">${esc(tr('chatplan.model-help'))}</span><span class="row-sub" id="cs-model-err" role="status" aria-live="polite" data-bad="true" hidden></span></div>
+    ${signed ? `<div class="row"><div class="row-main"><label class="row-title" for="cs-model-pick">${esc(tr('chat.model'))}</label><span class="row-sub">${esc(tr('chatplan.model-help'))}</span><span class="row-sub" id="cs-model-err" role="status" aria-live="polite" data-bad="true"></span></div>
       <select class="select" id="cs-model-pick" style="width:14rem"></select>
       <input class="input" id="cs-model" value="${esc(c.models[p])}" placeholder="${esc(tr('chatplan.model-other'))}" aria-label="${esc(tr('chatplan.model-other'))}" autocomplete="off" spellcheck="false" style="width:14rem" hidden></div>` : ''}
     <div class="row"><div class="row-main"><span class="row-sub" id="cs-status" role="status" aria-live="polite"></span></div>${signed ? `<button class="btn" type="button" id="cs-test">${esc(tr('chat.test'))}</button>` : ''}</div></div>
@@ -419,10 +419,10 @@ async function renderPlan(el, { folio, st, reload }) {
   };
   fill(st.providers[p]?.models || []);
   pick?.addEventListener('change', () => { if (pick.value === OTHER) { free.hidden = false; free.focus(); return; } free.hidden = true; free.value = pick.value; save(pick.value); });
-  free?.addEventListener('change', () => { if (free.value.trim()) { fill([...pick.options].map((o) => o.value).filter((v) => v && v !== OTHER)); save(free.value); } });
+  free?.addEventListener('change', () => { if (!free.value.trim()) { free.value = pick.value && pick.value !== OTHER ? pick.value : ''; return; } { fill([...pick.options].map((o) => o.value).filter((v) => v && v !== OTHER)); save(free.value); } });
   el.querySelector('#cs-test')?.addEventListener('click', () => guard(async () => { say(tr('chat.testing')); await folio.chat.test(); say(tr('chat.test-ok')); }));
   const err = el.querySelector('#cs-model-err'); // the list belongs to this panel: a slow answer after a provider switch is dropped
-  const showErr = (m) => { if (err?.isConnected) { err.textContent = m || ''; err.hidden = !m; } };
+  const showErr = (m) => { if (err?.isConnected) { err.textContent = m || ''; } };
   if (signed) folio.chat.planModels().then((r) => { if (!pick?.isConnected) return; fill(r.models || []); showErr(r.error ? `${r.error} ${tr('chatplan.model-fallback')}` : ''); }, (e) => showErr(`${e.message} ${tr('chatplan.model-fallback')}`));
 }
 

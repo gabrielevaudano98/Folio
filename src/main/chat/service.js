@@ -135,8 +135,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     const fallback = (error) => ({ models: PLAN_MODELS, fallback: true, error });
     let token; try { token = await plan.token(); } catch (e) { return fallback(e.message); }
     let res; try { res = await (fetchImpl || globalThis.fetch)('https://api.openai.com/v1/models', { headers: { authorization: `Bearer ${token}` }, redirect: 'error' }); } catch (e) { return fallback(`Could not reach OpenAI: ${e.cause?.code || e.message}`); }
-    if (!res.ok) { const j = await res.json().catch(() => null); const why = typeof j?.error?.message === 'string' ? `: ${j.error.message.slice(0, 160)}` : ''; return fallback(`OpenAI did not give the list of models (HTTP ${res.status})${why}`); }
-    const j = await res.json().catch(() => ({})); const models = chatModelIds((Array.isArray(j.data) ? j.data : []).map((m) => m?.id).filter(Boolean)).slice(0, 200);
+    if (!res.ok) { const j = await res.json().catch(() => null); const why = typeof j?.error?.message === 'string' ? `: ${j.error.message.split(token).join('[token]').slice(0, 160)}` : ''; return fallback(`OpenAI did not give the list of models (HTTP ${res.status})${why}`); }
+    const j = await res.json().catch(() => null); const models = chatModelIds((Array.isArray(j?.data) ? j.data : []).map((m) => m?.id).filter(Boolean)).slice(0, 200);
     return models.length ? { models, fallback: false, error: '' } : fallback('OpenAI’s list had no chat models for this account.');
   });
   h('chat:key-test', async () => {
