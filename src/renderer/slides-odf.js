@@ -35,7 +35,9 @@ const hex = (v) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v.toLowerCase() : null);
 const q = (v) => (/[\s"]/.test(String(v)) ? `"${String(v).replace(/"/g, "'")}"` : String(v));
 const attrs = (o) => Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '' && !Number.isNaN(v)).map(([k, v]) => `${k}=${q(v)}`).join(' ');
 const slug = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
-const safeText = (s) => String(s).replace(/<!--|-->/g, '').replace(/[\r\n]+/g, ' ').trim();
+// no comment marks survive, even ones made by removing others (repeat until stable); ends `-->` and `--!>` too
+const until = (s, re) => { for (let p = null; p !== s;) { p = s; s = s.replace(re, ''); } return s; };
+const safeText = (s) => until(String(s).replace(/[\r\n]+/g, ' '), /<!--|--!?>/g).trim();
 
 export async function importOdf(buf, { name = 'Presentation', saveAsset, onReport } = {}) {
   const zip = await loadPackage(buf);
