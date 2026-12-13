@@ -154,7 +154,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   /** the card under a step that made or changed a document: icon, name, type, state and a few lines; a click opens it beside the chat */
   async function artifactCard(ev, el) {
-    const p = ev.name === 'move_note' ? ev.args?.to : ev.args?.path; // only a move has a destination: `to` of other tools is a link target const old = log.querySelector(`.chat-artifact[data-for="${CSS.escape(ev.id)}"]`);
+    const p = ev.name === 'move_note' ? ev.args?.to : ev.args?.path; // only a move has a destination: `to` of other tools is a link target
+    const old = log.querySelector(`.chat-artifact[data-for="${CSS.escape(ev.id)}"]`);
     if (!p || typeof p !== 'string' || ev.name === 'create_folder' || !/\.[A-Za-z0-9]+$/.test(p) || !MADE.test(ev.name || '') || !['done', 'waiting'].includes(ev.status)) { old?.remove(); return; }
     const kind = kindOf(p), name = p.split('/').pop(), state = ev.status === 'waiting' ? 'waiting' : /^create_|^clone_|^duplicate_|^import_|^generate_/.test(ev.name) ? 'created' : /^(move_note|rename_note)$/.test(ev.name) ? 'moved' : 'modified';
     const card = old || document.createElement('div'); card.className = 'chat-artifact'; card.dataset.for = ev.id; card.dataset.kind = kind; card.dataset.state = state;
