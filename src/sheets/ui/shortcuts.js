@@ -15,7 +15,7 @@ export const nowText = (d = new Date()) => `${pad(d.getHours())}:${pad(d.getMinu
 /** run the shortcuts on `gridEl` while no cell is being edited (a cell editor keeps its own keys) */
 export function bindShortcuts(gridEl, { run, isEditing, activeCell, autoSum, onUse, mac = false }) {
   const on = (e) => {
-    if (e.isComposing || !gridEl.contains(e.target) || isEditing()) return;
+    if (e.isComposing || !gridEl.contains(e.target) || e.target.closest?.('input, textarea, select') || isEditing()) return; // the address box and other inputs keep their keys
     const a = shortcutFor(e, mac); if (!a) return;
     e.preventDefault(); e.stopImmediatePropagation(); onUse?.();
     if (a === 'table') run('x:asTable');
