@@ -224,6 +224,15 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
   const sectionOf = {};
   for (const m of presXml.matchAll(/<p14:section\b[^>]*name="([^"]*)"[^>]*>([\s\S]*?)<\/p14:section>/g)) { const first = m[2].match(/<p14:sldId id="(\d+)"/); if (first) sectionOf[first[1]] = unxml(m[1]); }
 
+  // pptxgenjs and PowerPoint write bar-chart categories as a one-level multiLvlStrRef; the reader only understands strRef
+  for (const f of Object.keys(zip.files).filter((n) => /^ppt\/charts\/chart[^/]*\.xml$/.test(n))) {
+    const x = await zip.file(f).async('string');
+    const y = x.replace(/<c:multiLvlStrRef>([\s\S]*?)<\/c:multiLvlStrRef>/g, (all, body) => {
+      const cache = body.match(/<c:ptCount val="\d+"\/>/)?.[0], pts = body.match(/<c:lvl>([\s\S]*?)<\/c:lvl>/)?.[1];
+      return cache && pts !== undefined ? `<c:strRef>${body.match(/<c:f>[\s\S]*?<\/c:f>/)?.[0] || ''}<c:strCache>${cache}${pts}</c:strCache></c:strRef>` : all;
+    });
+    if (y !== x) zip.file(f, y);
+  }
   const out = await zip.generateAsync({ type: 'arraybuffer' });
   const lib = parse ? null : await import('pptxtojson');
   const parsed = await (parse || lib.parse || lib.default?.parse)(out, { imageMode: 'base64', videoMode: 'blob', audioMode: 'blob' });
