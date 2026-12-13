@@ -215,8 +215,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-pptx.js` | surface helper | PowerPoint export at 1:1 (measures the rendered slide, pptxgenjs). |
 | `slides-pptx-motion.js` | core | Transitions and animations as PowerPoint XML, both ways. |
 | `slides-import.js` | surface helper | `.pptx`, `.potx` and `.potm` import (pptxtojson plus the package's own XML). |
-| `slides-odf.js` | surface helper | OpenDocument `.otp` and `.odp` import as a slide template (own small XML reader). |
-| `slides-package.js` | surface helper | Safe opening of untrusted template packages: size, entry and path limits, report of macros and objects left out. |
+| `slides-odf.js` | core | OpenDocument `.otp` and `.odp` import as a slide template (own small XML reader). |
+| `slides-package.js` | core | Safe opening of untrusted template packages: size, entry and path limits, report of macros and objects left out. |
 | `slides-matting.js` | surface helper | Remove a picture's background: asks before the first download, runs the engine, saves a new PNG in `.asset/`. |
 | `slides-capture.js` | surface helper | The screen recorder (MediaRecorder, WebM) with its Stop bar, loaded on first use; the picker is main's (`capture-picker.js`). |
 | `slides-model-core.js` | core | The camera of a 3D model object (`orbit=az,el,dist`): read, write and convert to a camera position; names. No three.js. |

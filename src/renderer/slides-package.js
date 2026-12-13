@@ -33,7 +33,7 @@ export function scanPackage(zip, kind) {
   const has = (re) => names.filter((n) => re.test(n));
   if (kind === 'pptx') {
     if (has(/vbaProject\.bin$/i).length || has(/\.bin$/i).some((n) => /vba/i.test(n))) report.push('Macros were found and ignored. Folio never runs them.');
-    if (has(/^ppt\/embeddings\//i).length) report.push('Embedded objects (OLE) were left out.');
+    if (has(/^ppt\/embeddings\/oleObject/i).length) report.push('Embedded objects (OLE) were left out.');
     if (has(/^ppt\/(activeX|ctrlProps)\//i).length) report.push('ActiveX controls were left out.');
   } else {
     if (has(/^(Basic|Scripts)\//i).length) report.push('Macros were found and ignored. Folio never runs them.');

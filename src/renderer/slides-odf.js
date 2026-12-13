@@ -83,7 +83,7 @@ export async function importOdf(buf, { name = 'Presentation', saveAsset, onRepor
     return saveAsset ? saveAsset(`template-${++assetN}.${ext}`, new Uint8Array(await f.async('uint8array'))) : null;
   };
   const geo = (n) => ({ x: round((len(n.a['svg:x']) || 0) * k), y: round((len(n.a['svg:y']) || 0) * k), w: round((len(n.a['svg:width']) || 0) * k), h: round((len(n.a['svg:height']) || 0) * k) });
-  const paras = (n) => all(n, 'text:p').concat(all(n, 'text:h')).map((p) => safeText(textOf(p))).filter(Boolean);
+  const paras = (n) => { const out = []; walk(n, (k) => { if (k.tag === 'text:p' || k.tag === 'text:h') out.push(k); }); return out.map((p) => safeText(textOf(p))).filter(Boolean); };
   const ROLE = { title: 'title', subtitle: 'subtitle', outline: 'body', text: 'body' };
   const SKIP = new Set(['date-time', 'footer', 'page-number', 'header']);
   let unsupported = 0;
