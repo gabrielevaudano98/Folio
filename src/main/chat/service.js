@@ -199,9 +199,9 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
-    let provider, want = {}; try {
+    let provider, want = {}, p, model; try {
       want = { ...(fresh ? {} : cur?.select || {}), ...cleanSelect(select) }; // this conversation's own choice, else the default of Settings
-      const p = want.provider || settings.chat.provider, model = want.model || settings.chat.models[p], effort = supportsEffort(p, model) ? want.effort || undefined : undefined;
+      p = want.provider || settings.chat.provider; model = want.model || settings.chat.models[p]; const effort = supportsEffort(p, model) ? want.effort || undefined : undefined;
       if (!(await usableNow())[p]) throw new Error(`${PROVIDERS[p].label} is not set up. Add its key or model in Settings → AI, or choose another provider.`);
       provider = await providerNow(await needKey(p), p, { model, effort }); run.key = `${p}/${model}`;
     } catch (e) { run = null; throw e; }
@@ -209,7 +209,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     try {
       await before?.();
       conv = cur = cur || store.create(); index = conv.messages.length;
-      if (select) conv.select = want;
+      if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(mentions, list)]);
