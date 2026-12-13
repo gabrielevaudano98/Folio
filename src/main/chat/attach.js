@@ -88,7 +88,8 @@ export function createAttachments(chatDir) {
     /** `media` for the newest few messages that have files and a note for older ones, so a long chat does not resend every image on every step */
     async load(conv, messages, accepts) {
       const withFiles = messages.map((m, i) => (m.role === 'user' && m.files?.length ? i : -1)).filter((i) => i >= 0);
-      const recent = new Set(withFiles.slice(-ATTACH.recent));
+      const recent = new Set(); let budget = ATTACH.total; // the newest messages with files, as long as one request stays within the total limit
+      for (const i of withFiles.slice(-ATTACH.recent).reverse()) { const size = messages[i].files.reduce((n, f) => n + (Number(f.size) || 0), 0); if (size <= budget) { recent.add(i); budget -= size; } }
       const out = messages.slice(); const dir = withFiles.length ? await where(conv).catch(() => null) : null;
       for (const i of withFiles) {
         const m = messages[i]; const notes = []; const media = [];

@@ -24,6 +24,8 @@ const r = await runApp(w, [
   { size: [1300, 860], wait: 1200 },
   { js: `folio.chat.config({provider:'openai',model:'fake',openaiBase:'http://127.0.0.1:${port}/v1'}).then(()=>1)`, wait: 300 },
   { js: "document.querySelector('[data-set-mode=chat]').click();1", wait: 1200 },
+  { js: "document.querySelector('#chat-plus').click();1", wait: 200 },
+  log("({item:!document.querySelector('#chat-plus-file').hidden})"),
   { js: pick, wait: 400 },
   log("({chips:[...document.querySelectorAll('.chat-chip[data-kind=file] .chat-chip-name')].map(x=>x.textContent),thumb:document.querySelectorAll('.chat-chip-thumb').length,menu:!document.querySelector('#chat-plus-file').hidden||'hidden-until-open'})"),
   { js: "(()=>{const i=document.querySelector('#chat-input');i.value='what is in this picture?';document.querySelector('#chat-form').requestSubmit();return 1})()", wait: 2500 },
@@ -32,10 +34,11 @@ const r = await runApp(w, [
 ], {}, 120000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
 const at = (i) => r.js[i];
-assert.deepEqual(at(0).chips, ['dot.png'], 'the picture is attached; the audio file is refused for this model'); assert.equal(at(0).thumb, 1, 'an image shows a small preview');
-assert.equal(at(1).user, 'dot.png'); assert.equal(at(1).chipsLeft, 0, 'the chips are cleared once sent'); assert.match(at(1).reply, /I see it/);
+assert.deepEqual(at(0), { item: true }, 'the + menu offers Attach files for a model that reads images');
+assert.deepEqual(at(1).chips, ['dot.png'], 'the picture is attached; the audio file is refused for this model'); assert.equal(at(1).thumb, 1, 'an image shows a small preview');
+assert.equal(at(2).user, 'dot.png'); assert.equal(at(2).chipsLeft, 0, 'the chips are cleared once sent'); assert.match(at(2).reply, /I see it/);
 assert.ok(Array.isArray(got.content), 'the server got parts, not a string'); assert.equal(got.content[0].type, 'text'); assert.match(got.content[0].text, /what is in this picture/);
 assert.match(got.content[1].image_url.url, /^data:image\/png;base64,iVBOR/, 'the image went with the words');
-assert.deepEqual(at(2), [], 'no errors in the window');
+assert.deepEqual(at(3), [], 'no errors in the window');
 console.log('  ✓ attach a picture, refuse an audio file, send both words and image, see the file name in the chat');
 console.log('attached files in the chat: all passed');

@@ -54,6 +54,8 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
     assert.match(out[0].text, /earlier attachment "a\.png": not sent again/); assert.equal(out[0].media, undefined, 'older attachments are not resent on every step');
     for (const i of [2, 3, 4]) assert.equal(out[i].media.length, 1, 'the three newest messages with files are sent again');
     assert.equal(out[4].media[0].data, png.toString('base64')); assert.equal(out[4].media[0].kind, 'image'); assert.equal(out[5], msgs[5]);
+    const big = { ...refs[0], size: 10 * 1024 * 1024 }; const over = await at.load('conv-0001-abc', [{ role: 'user', text: 'a', files: [big] }, { role: 'user', text: 'b', files: [big] }], ['image']);
+    assert.match(over[0].text, /not sent again/, 'one request never carries more than the total limit'); assert.equal(over[1].media.length, 1);
     const none = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [refs[1]] }], ['image']); assert.match(none[0].text, /this model cannot read pdf files/, 'after a switch to another model the file is named, not sent');
     const gone = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [{ ...refs[0], id: '00000000-0000-0000-0000-000000000000' }] }], ['image']); assert.match(gone[0].text, /no longer there/);
     await fs.writeFile(path.join(tmp, 'secret'), 'top secret'); await fs.mkdir(path.join(tmp, 'files', 'conv-0001-abc'), { recursive: true });
