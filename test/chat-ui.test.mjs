@@ -41,7 +41,7 @@ const r = await runApp(w, [
   { js: "document.querySelector('[data-set-mode=chat]').click();1", wait: 1200 },
   log("({mode:document.querySelector('#app').dataset.appMode,layout:document.querySelector('#app').dataset.chatLayout,visible:!document.querySelector('#chat').hidden,w:Math.round(document.querySelector('#chat').getBoundingClientRect().width),checked:document.querySelector('[data-set-mode=chat]').getAttribute('aria-checked'),empty:!!document.querySelector('.chat-empty'),input:!document.querySelector('#chat-input').disabled})"),
   ask('please create a plan note'),
-  log("({steps:[...document.querySelectorAll('.chat-step')].map(s=>[s.dataset.status,s.querySelector('.chat-step-line').textContent.replace(/^[^:]*: /,'')]),ai:document.querySelector('.chat-ai')?.textContent.trim(),busy:document.querySelector('#chat').dataset.busy})"),
+  log("({art:[...document.querySelectorAll('.chat-artifact')].map(a=>[a.dataset.kind,a.dataset.state,a.querySelector('.chat-artifact-name').textContent,a.querySelector('.chat-artifact-sub').textContent,a.querySelector('.chat-artifact-prev').textContent,a.querySelector('[data-open]').dataset.open,!!a.querySelector('button')]),steps:[...document.querySelectorAll('.chat-step')].map(s=>[s.dataset.status,s.querySelector('.chat-step-line').textContent.replace(/^[^:]*: /,'')]),ai:document.querySelector('.chat-ai')?.textContent.trim(),busy:document.querySelector('#chat').dataset.busy})"),
   log("folio.read('Plan.md')"),
   ask('now delete it'),
   log("({card:!!document.querySelector('.chat-approve'),title:document.querySelector('.chat-approve-title')?.textContent,target:document.querySelector('.chat-approve-target')?.textContent,btns:[...document.querySelectorAll('.chat-approve [data-answer]')].map(b=>b.dataset.answer),focus:document.activeElement?.dataset?.answer,status:document.querySelector('.chat-step[data-status=waiting]')?.dataset.status})"),
@@ -91,7 +91,8 @@ const r = await runApp(w, [
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
 const j = r.js; const at = (i) => j[i];
 assert.deepEqual(at(0), { mode: 'chat', layout: 'full', visible: true, w: at(0).w, checked: 'true', empty: true, input: true }); assert.ok(at(0).w > 900, 'full layout fills the window');
-assert.deepEqual(at(1).steps, [['done', 'create note Plan.md']]); assert.equal(at(1).ai, 'All done.'); assert.equal(at(1).busy, 'false');
+assert.deepEqual(at(1).steps, [['done', 'create note Plan.md']]);
+assert.deepEqual(at(1).art, [['note', 'created', 'Plan.md', 'Page · Created', 'Start here.', 'Plan.md', true]], 'a card with the name, type, state and first lines, that opens the note'); assert.equal(at(1).ai, 'All done.'); assert.equal(at(1).busy, 'false');
 assert.match(at(2), /Start here/);
 assert.equal(at(3).card, true); assert.equal(at(3).title, 'Move to the Trash'); assert.equal(at(3).target, 'Plan.md'); assert.deepEqual(at(3).btns, ['once', 'deny']); assert.equal(at(3).focus, 'deny');
 assert.equal(at(4).card, false); assert.ok(at(4).steps.includes('denied')); assert.equal(at(4).busy, 'false'); assert.equal(at(5), 'still there');

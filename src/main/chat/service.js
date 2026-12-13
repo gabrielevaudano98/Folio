@@ -7,6 +7,7 @@ import { PROVIDERS, PLAN_MODELS, chatModelIds, DEFAULT_MODEL, createProvider, ch
 import { createKeyStore } from './keystore.js';
 import { createChatStore, pageOf } from './store.js';
 import { createAgent } from './agent.js';
+import { kindOf, preview as artifactLines } from './artifact.js';
 import { classify } from './policy.js';
 import { CHAT_TOOLS, runChatTool } from './chat-tools.js';
 import { buildSystem } from './prompt.js';
@@ -238,6 +239,16 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
     run = { ctrl: new AbortController(), root: settings.workspace, provider: null, turn: null }; // no answer starts while notes are being put back
     try { const r = await undoTurns([index]); return { ...r, changes: await turns.counts(cur.id) }; } finally { run = null; }
+  });
+  /** a few plain lines of a document a step made or changed, for its card in the chat (see artifact.js); pictures and PDFs have none */
+  h('chat:preview', async (p) => {
+    if (typeof p !== 'string' || !p) throw new Error('Bad path.');
+    const kind = kindOf(p); if (!['note', 'slides', 'board', 'sheet'].includes(kind)) return { kind, title: '', lines: [], count: 0 };
+    try {
+      const fh = await fs.open(notes.resolve(p), 'r'); let text; // the first 60 KB only, never the whole file
+      try { const buf = Buffer.alloc(60000), { bytesRead } = await fh.read(buf, 0, buf.length, 0); text = buf.subarray(0, bytesRead).toString('utf8'); } finally { await fh.close(); }
+      return artifactLines(p, text);
+    } catch { return { kind, title: '', lines: [], count: 0, missing: true }; }
   });
   /** the notes a step edited, to review change by change (see turns.review) */
   h('chat:review', async (index) => {

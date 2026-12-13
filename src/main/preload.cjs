@@ -154,6 +154,7 @@ contextBridge.exposeInMainWorld('folio', {
     resend: (index, text, opts) => call('chat:resend', index, text, opts),
     undoTurn: (index) => call('chat:undo-turn', index),
     review: (index) => call('chat:review', index),
+    preview: (p) => call('chat:preview', p),
     reviewSettle: (index, path, id, action, expect) => call('chat:review-settle', index, path, id, action, expect),
     skip: (id) => call('chat:skip', id),
     mentions: (prefix) => call('chat:mentions', prefix),
