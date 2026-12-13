@@ -398,7 +398,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'list_shape_kinds': {
       const q = a.query?.toLowerCase();
       const libs = LIBRARY.map(([lib, list]) => ({ library: lib, kinds: list.filter(([k, n]) => !q || k.includes(q) || n.toLowerCase().includes(q) || lib.toLowerCase().includes(q)).map(([kind, label]) => ({ kind, label, ...(CONTAINERS.includes(kind) ? { container: true } : {}) })) })).filter((l) => l.kinds.length);
-      return { libraries: libs, icons: iconNames(), connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
+      return { libraries: libs, icons: iconNames().filter((i) => !q || i.includes(q) || 'icon'.includes(q)), connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
     }
     case 'get_board': case 'describe_board': case 'find_shapes': case 'get_board_issues': case 'render_board': case 'export_board': {
       const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), text = slice.text;
