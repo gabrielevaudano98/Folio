@@ -86,12 +86,13 @@ function geminiSchema(s) {
 const keepable = (m) => m.role !== 'assistant' || !!m.text || !!m.toolCalls?.length;
 /** what the model reads for a person's message: the notes attached to it (if any), then the words */
 const userText = (m) => (m.context ? `${m.context}\n\n${m.text}` : m.text);
+const dataUrl = (x) => `data:${x.mime};base64,${x.data}`;
 const parseArgs = (s) => { if (!s) return {}; try { return JSON.parse(s); } catch { return { _unparsed: s }; } };
 
 function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192, seen }) {
   const host = baseUrl || PROVIDERS.anthropic.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
-    if (m.role === 'user') return { role: 'user', content: userText(m) };
+    if (m.role === 'user') return { role: 'user', content: m.media?.length ? [...m.media.map((x) => (x.kind === 'pdf' ? { type: 'document', source: { type: 'base64', media_type: x.mime, data: x.data } } : { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } })), { type: 'text', text: userText(m) }] : userText(m) };
     if (m.role === 'assistant') return { role: 'assistant', content: [...(m.text ? [{ type: 'text', text: m.text }] : []), ...(m.toolCalls || []).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args || {} }))] };
     return { role: 'user', content: m.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.text, ...(r.isError ? { is_error: true } : {}) })) };
   });
@@ -127,7 +128,7 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort, seen }) {
   const toWire = (system, messages) => {
     const out = [{ role: 'system', content: system }];
     for (const m of messages.filter(keepable)) {
-      if (m.role === 'user') out.push({ role: 'user', content: userText(m) });
+      if (m.role === 'user') out.push({ role: 'user', content: m.media?.length ? [{ type: 'text', text: userText(m) }, ...m.media.map((x) => (x.kind === 'pdf' ? { type: 'file', file: { filename: x.name, file_data: dataUrl(x) } } : { type: 'image_url', image_url: { url: dataUrl(x) } }))] : userText(m) });
       else if (m.role === 'assistant') out.push({ role: 'assistant', content: m.text || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args || {}) } })) } : {}) });
       else for (const r of m.results) out.push({ role: 'tool', tool_call_id: r.id, content: r.isError ? `Error: ${r.text}` : r.text });
     }
@@ -169,7 +170,7 @@ function responses({ key, fetchImpl, baseUrl, model, effort }) {
   const toWire = (messages) => {
     const out = [];
     for (const m of messages.filter(keepable)) {
-      if (m.role === 'user') out.push({ type: 'message', role: 'user', content: userText(m) });
+      if (m.role === 'user') out.push({ type: 'message', role: 'user', content: m.media?.length ? [{ type: 'input_text', text: userText(m) }, ...m.media.map((x) => ({ type: 'input_image', image_url: dataUrl(x) }))] : userText(m) });
       else if (m.role === 'assistant') {
         if (m.text) out.push({ type: 'message', role: 'assistant', content: m.text });
         for (const c of m.toolCalls || []) out.push({ type: 'function_call', call_id: c.id, name: c.name, namespace: PLAN_NAMESPACE, arguments: JSON.stringify(c.args || {}) });
@@ -211,7 +212,7 @@ function responses({ key, fetchImpl, baseUrl, model, effort }) {
 function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
   const host = baseUrl || PROVIDERS.google.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
-    if (m.role === 'user') return { role: 'user', parts: [{ text: userText(m) }] };
+    if (m.role === 'user') return { role: 'user', parts: [{ text: userText(m) }, ...(m.media || []).map((x) => ({ inlineData: { mimeType: x.mime, data: x.data } }))] };
     if (m.role === 'assistant') return { role: 'model', parts: [...(m.text ? [{ text: m.text }] : []), ...(m.toolCalls || []).map((c) => ({ functionCall: { name: c.name, args: c.args || {} } }))] };
     return { role: 'user', parts: m.results.map((r) => ({ functionResponse: { name: r.name, response: r.isError ? { error: r.text } : { result: r.text } } })) };
   });

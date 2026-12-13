@@ -40,9 +40,11 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <div class="chat-plus-menu" id="chat-plus-menu" role="menu" hidden>
         <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
         <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
+        <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
         <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
         <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
       </div>
+ <input type="file" id="chat-file" multiple hidden>
       <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
       <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
       <button class="btn" type="button" id="chat-stop" hidden>${esc(tr('chat.stop'))}</button>
@@ -52,7 +54,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
   const drafts = new Map(); // conversation id ('' for a new chat) → { text, top }: what was typed and where it was scrolled to
-  const chips = []; let sel = {}; let convInstr = '', chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
+  const chips = [], media = []; let sel = {}; let convInstr = '', chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
   let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
@@ -60,7 +62,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const add = (html, cls) => { const keep = stick(); const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.appendChild(d); keep(); return d; };
 
   /* ---------- messages ---------- */
-  const userBubble = (text, index) => { const el = add(esc(text).replace(/\n/g, '<br>'), 'chat-msg chat-user'); if (index != null) el.dataset.index = String(index); el.dataset.text = text; return el; };
+  const userBubble = (text, index, files) => { const el = add(esc(text).replace(/\n/g, '<br>') + (files?.length ? `<div class="chat-user-files">${files.map((f) => `<span class="chat-user-file" data-kind="${esc(f.kind)}">${esc(f.name)}</span>`).join('')}</div>` : ''), 'chat-msg chat-user'); if (index != null) el.dataset.index = String(index); el.dataset.text = text; return el; };
   /** Edit (every message of the person) and Retry (the last one), shown only while no answer is running */
   function turnActions() {
     log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove());
@@ -248,13 +250,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) chips.length = 0; paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) { chips.length = 0; clearMedia(); } paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
     let turn = -1;
     for (const [i, m] of c.messages.entries()) {
-      if (m.role === 'user') { if (turn >= 0) changedRow(turn, changes[turn]); turn = i; userBubble(m.text, i); }
+      if (m.role === 'user') { if (turn >= 0) changedRow(turn, changes[turn]); turn = i; userBubble(m.text, i, m.files); }
       else if (m.role === 'assistant') {
         if (m.text) { await paintBubble(assistantBubble(), m.text); bubble = null; }
         for (const call of m.toolCalls || []) { const r = results.get(call.id); step({ id: call.id, name: call.name, args: call.args, status: !r ? 'error' : r.isError ? (/^(Not allowed|The person declined|The person skipped)/.test(r.text) ? 'denied' : 'error') : 'done', detail: r?.isError ? r.text.slice(0, 160) : '' }); }
@@ -297,10 +299,12 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     text = text.trim(); if (!text || busy) return;
     if (!ready()) { openSettings(); return; }
     log.querySelector('.chat-empty')?.remove();
-    if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
-    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
-    try { const sent = again ? null : { attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
-      const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
+    let oldFiles = '';
+    if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { oldFiles = old.querySelector('.chat-user-files')?.outerHTML || ''; while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (oldFiles) el.insertAdjacentHTML('beforeend', oldFiles); // Retry and Edit send the files of the message again
+    if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
+    const submitted = again ? [] : media.slice(); try { const sent = again ? null : { files: await Promise.all(submitted.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
+      const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; for (const x of submitted) { const k = media.indexOf(x); if (k >= 0) media.splice(k, 1); if (x.url) URL.revokeObjectURL(x.url); } paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       line(e.message, 'chat-sys chat-error');
       if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
@@ -348,18 +352,46 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const chipsEl = $('#chat-chips'), plus = $('#chat-plus'), plusMenu = $('#chat-plus-menu');
   function paintChips() {
     const all = [...chips.map((c, i) => ({ i, label: c.open ? tr('chat.chip-open') : c.path, kind: c.open ? 'open' : 'note' })), ...(convInstr ? [{ i: -1, label: tr('chat.chip-instr'), kind: 'instr' }] : [])];
-    chipsEl.hidden = !all.length;
-    chipsEl.innerHTML = all.map((c) => `<span class="chat-chip" data-kind="${c.kind}"><span class="chat-chip-name" title="${esc(c.label)}">${esc(c.label)}</span><button type="button" class="chat-chip-x" data-chip="${c.i}" aria-label="${esc(tr('chat.chip-remove', { name: c.label }))}">×</button></span>`).join('');
+    chipsEl.hidden = !all.length && !media.length;
+    chipsEl.innerHTML = media.map((m, i) => `<span class="chat-chip" data-kind="file">${m.url ? `<img class="chat-chip-thumb" src="${m.url}" alt="">` : ''}<span class="chat-chip-name" title="${esc(m.file.name)}">${esc(m.file.name)}</span><button type="button" class="chat-chip-x" data-media="${i}" aria-label="${esc(tr('chat.chip-remove', { name: m.file.name }))}">×</button></span>`).join('') + all.map((c) => `<span class="chat-chip" data-kind="${c.kind}"><span class="chat-chip-name" title="${esc(c.label)}">${esc(c.label)}</span><button type="button" class="chat-chip-x" data-chip="${c.i}" aria-label="${esc(tr('chat.chip-remove', { name: c.label }))}">×</button></span>`).join('');
   }
-  chipsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-chip]'); if (!b) return; const i = Number(b.dataset.chip); if (i < 0) convInstr = ''; else chips.splice(i, 1); paintChips(); input.focus(); });
+  chipsEl.addEventListener('click', (e) => { const m = e.target.closest('[data-media]'); if (m) { const x = media.splice(Number(m.dataset.media), 1)[0]; if (x?.url) URL.revokeObjectURL(x.url); paintChips(); input.focus(); return; } const b = e.target.closest('[data-chip]'); if (!b) return; const i = Number(b.dataset.chip); if (i < 0) convInstr = ''; else chips.splice(i, 1); paintChips(); input.focus(); });
+
+  /* ---------- attached files (#457): only the kinds the chosen model takes ---------- */
+  const EXT = { image: 'png jpg jpeg gif webp', pdf: 'pdf', audio: 'mp3 wav aac flac ogg m4a', video: 'mp4 mov webm mpeg mpg avi', text: 'txt md csv json log' };
+  const mediaKind = (name) => { const x = String(name).split('.').pop().toLowerCase(); return Object.keys(EXT).find((k) => EXT[k].split(' ').includes(x)) || null; };
+  const accepted = () => st?.providers?.[chosen().provider]?.attach || [];
+  const b64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error(tr('chat.file-unreadable', { name: f.name }))); r.readAsDataURL(f); });
+  function clearMedia() { for (const x of media.splice(0)) if (x.url) URL.revokeObjectURL(x.url); }
+  const MB = 1024 * 1024, MAX = { image: 5, pdf: 10, audio: 15, video: 15, text: 0.5 }; // the same limits as the main process, checked before a big file is read
+  function addFiles(list) {
+    const ok = accepted();
+    for (const file of list) {
+      const kind = mediaKind(file.name);
+      if (media.length >= 5) { toast(tr('chat.files-max')); break; }
+      if (!kind) { toast(tr('chat.file-kind', { name: file.name }), { kind: 'error' }); continue; }
+      if (!ok.includes(kind)) { toast(ok.length ? tr('chat.file-model', { name: file.name, kinds: ok.map((k) => tr(`chat.kind-${k}`)).join(', ') }) : tr('chat.file-none'), { kind: 'error' }); continue; }
+      if (file.size > MAX[kind] * MB) { toast(tr('chat.file-big', { name: file.name, mb: MAX[kind] }), { kind: 'error' }); continue; }
+      if (media.reduce((n, x) => n + x.file.size, file.size) > 18 * MB) { toast(tr('chat.file-total'), { kind: 'error' }); continue; }
+      media.push({ file, kind, url: kind === 'image' ? URL.createObjectURL(file) : '' });
+    }
+    paintChips();
+  }
+  const fileEl = $('#chat-file');
+  fileEl.addEventListener('change', () => { addFiles([...fileEl.files]); fileEl.value = ''; input.focus(); });
+  const form = $('#chat-form');
+  form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
+  form.addEventListener('drop', (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); addFiles([...e.dataTransfer.files]); });
+  input.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   const closePlus = () => { plusMenu.hidden = true; plus.setAttribute('aria-expanded', 'false'); };
   let webBusy = false;
   const paintWeb = () => { const on = !!st?.config?.web, b = $('#chat-plus-web'); b.setAttribute('aria-checked', String(on)); b.textContent = tr(on ? 'chat.web-menu-on' : 'chat.web-menu-off'); };
-  plus.addEventListener('click', () => { paintWeb(); const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
+  plus.addEventListener('click', () => { paintWeb(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
   document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
   plusMenu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
     if (a === 'web') { if (webBusy) return; webBusy = true; try { await folio.chat.config({ web: !st.config.web }); await refresh(); plus.focus(); toast(tr(st.config.web ? 'chat.web-on' : 'chat.web-off')); } catch (er) { toast(er.message, { kind: 'error' }); } finally { webBusy = false; } return; }
+    if (a === 'file') { fileEl.click(); return; }
     if (a === 'open') { if (!chips.some((x) => x.open) && chips.length < 5) chips.push({ open: true }); else if (!chips.some((x) => x.open)) toast(tr('chat.chips-max')); paintChips(); input.focus(); }
     else if (a === 'note') { const at = input.selectionStart ?? input.value.length, ins = at && !/\s/.test(input.value[at - 1]) ? ' @' : '@'; input.value = input.value.slice(0, at) + ins + input.value.slice(at); const pos = at + ins.length; input.focus(); input.setSelectionRange(pos, pos); await suggest(); chipPick = !pop.hidden; }
     else if (a === 'instr') { const t = await prompt({ title: tr('chat.add-instr'), label: tr('chat.instr-label'), value: convInstr, hint: tr('chat.instr-hint'), action: tr('chat.save'), allowEmpty: true, validate: false }); if (t == null) return; convInstr = t.trim().slice(0, 2000); paintChips(); input.focus(); }
@@ -489,7 +521,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
