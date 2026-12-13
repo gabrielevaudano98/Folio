@@ -84,7 +84,7 @@ await loadEngine('elk');
 // --- org chart and routing-only
 {
   const src = '```board\nceo: rect\ncto: rect\ncfo: rect\ne1: rect\ne2: rect\ne3: rect\nceo -> cto\nceo -> cfo\ncto -> e1\ncto -> e2\ncto -> e3\n```\n';
-  const out = edit(src, [{ op: 'layout', engine: 'org' }]); assert.match(out, /\nlayout org 1 LR\n/);
+  const out = edit(src, [{ op: 'layout', engine: 'org' }]); assert.match(out, /\nlayout org 1 TB\n/);
   const O = nodes(out);
   assert.ok(O.ceo.y < O.cto.y && O.cto.y === O.cfo.y, 'reports one level under the boss');
   assert.ok(Math.abs((O.ceo.x + O.ceo.w / 2) - ((O.cto.x + O.cfo.x + O.cfo.w) / 2)) <= 70, 'the boss is over its reports');

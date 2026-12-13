@@ -261,8 +261,8 @@ function movesOf(before, after) {
   for (const n of after.nodes) {
     const b = was.get(n.id); if (!b) continue;
     if (n.x == null || n.auto) { // handed back to auto layout, or only resized while auto
-      if (b.x != null && !b.auto) out.push({ id: n.id, from: [b.x, b.y], to: null });
-      else if (b.w !== n.w || b.h !== n.h) out.push({ id: n.id, from: null, to: null, size: [n.w, n.h] });
+      const sz = b.w !== n.w || b.h !== n.h ? { size: [n.w, n.h] } : {};
+      if (b.x != null && !b.auto) out.push({ id: n.id, from: [b.x, b.y], to: null, ...sz }); else if (sz.size) out.push({ id: n.id, from: null, to: null, ...sz });
       continue;
     }
     const from = b.x == null || b.auto ? null : [b.x, b.y];

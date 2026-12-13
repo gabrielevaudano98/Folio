@@ -410,7 +410,7 @@ export function applyOps(model, ops, opts = {}) {
         autoLayout(m, { dir, all, engine, keep: new Set(keep.keys()), dirOf }); // a locked shape neither moves nor resizes, and what is in a locked container is laid out inside it
         for (const [id, [x, y, auto, w, h]] of keep) { const n = m.nodes.find((q) => q.id === id); n.x = x; n.y = y; n.auto = auto; n.w = w; n.h = h; }
         if (!all) for (const n of m.nodes) if (wasAuto.has(n.id) && !keep.has(n.id)) pin(n);
-        if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine, version: ENGINES[engine].version, dir }; }
+        if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine, version: ENGINES[engine].version, dir: ENGINES[engine].fixedDir || dir }; // an org chart always runs top down }
         break;
       }
       case 'draw': case 'update_drawing': case 'erase': {

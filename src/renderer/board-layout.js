@@ -227,7 +227,7 @@ export const ENGINES = {
   dagre: { version: dagre.version || null, nests: true, layout: dagreLayout },
   elk: { version: ELK_VERSION, nests: true, anchored: true, layout: elkLayout, ready: () => !!elkRun },
   tree: { version: '1', nests: false, layout: treeLayout },
-  org: { version: '1', nests: false, layout: orgLayout },
+  org: { version: '1', nests: false, fixedDir: 'TB', layout: orgLayout },
   radial: { version: '1', nests: false, layout: radialLayout },
   mindmap: { version: '1', nests: false, layout: mindmapLayout },
   circle: { version: '1', nests: false, layout: circleLayout },

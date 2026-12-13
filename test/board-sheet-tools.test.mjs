@@ -258,7 +258,7 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   files.set('lr.board.md', '# L\n\n```board\na: rect\nb: rect\na -> b =l\n```\n\n<!-- board-view\na @40,40\nb @300,40\nl via 100,300 200,300\n-->\n');
   await run('layout_board', { path: 'lr.board.md', engine: 'route' });
   assert.doesNotMatch(files.get('lr.board.md'), /via/); assert.match(files.get('lr.board.md'), /a @40,40/); assert.match(files.get('lr.board.md'), /b @300,40/);
-  await run('layout_board', { path: 'lq.board.md', engine: 'org' }); assert.match(files.get('lq.board.md'), /\nlayout org 1 LR\n/);
+  await run('layout_board', { path: 'lq.board.md', engine: 'org' }); assert.match(files.get('lq.board.md'), /\nlayout org 1 TB\n/);
   ok('layout_board previews, lays out one container, pins and unpins, and runs the org chart');
 }
 // Mermaid in and out through MCP

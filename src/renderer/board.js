@@ -1384,6 +1384,7 @@ export function mountBoard(host, ctx) {
   // notice. A gesture under way finishes first, and a label or field being edited is committed before the check.
   let layoutReq = 0;
   function layoutPreview(dir, engine, extra = {}) {
+    if (presenting != null) return; // the preview bar and the walkthrough bar share the bottom edge
     layoutReq++; if (previewing) cancelPreview();
     const op = { op: 'layout', dir, ...(engine ? { engine } : {}), ...extra };
     if (engine !== 'elk') { previewOps([op]); return; }
