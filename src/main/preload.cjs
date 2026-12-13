@@ -92,6 +92,7 @@ contextBridge.exposeInMainWorld('folio', {
   mcpStatus: () => call('mcp:status'),
   mcpToken: () => call('mcp:token'),
   askAi: (r) => call('ai:ask', r),
+  writer: { start: (p) => call('ai:assist', p), stop: (id) => call('ai:assist-stop', id), accept: (p, before, after) => call('ai:assist-accept', p, before, after), onEvent: on('ai:assist-event') },
   rotateToken: () => call('mcp:rotate-token'),
   connections: () => call('connections:list'),
   install: (id) => call('connections:install', id),

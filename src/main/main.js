@@ -19,7 +19,7 @@ import { createGitLog } from './git-log.js';
 import { createAssets, isAssetPath } from './assets.js';
 import { createMatting } from './matting.js';
 import { duplicate } from './duplicate.js';
-import { assertUnlocked, isLockedPage } from './locks.js';
+import { assertUnlocked, isLockedPage, lockedTarget } from './locks.js';
 import { createReminders } from './reminders.js';
 import { buildServer, runTool, TOOLS, profileFilter } from './mcp-tools.js';
 import { startQa, pollQa, stopQa } from './qa.js';
@@ -404,18 +404,33 @@ h('fs:info', async (rel) => { const st = await fs.stat(notes.resolve(rel)).catch
 // rename (the new text is already written and synced), so a change made outside Folio since the caller looked is not
 // overwritten; throws CHANGED_ON_DISK. The window left is that read and the rename, one file-system round trip. opts.reason: keep the written
 // text as its own version with that reason ('review'), after the write succeeded.
-h('fs:write', async (rel, content, opts = {}) => {
+async function writeNoteFile(rel, content, opts = {}) {
   if (shotFailWrites) throw new Error('disk full (test)'); // only set by the dev test runner (FOLIO_SHOT, unpackaged)
   const abs = notes.resolve(rel, { mustBeNote: true });
   ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
   try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch {}
-  try { await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
+  if (opts.ai && typeof opts.expect === 'string') await keep(rel, opts.expect, { reason: 'before-ai', force: true }); // an AI edit is kept with the text it replaced, as for an assistant's edit
+  try { opts.recheck?.(); /* an AI edit: editing may have been turned off, or the page locked, while the history was written */ await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
   catch (e) { if (ownWrites.get(abs) === content) ownWrites.delete(abs); throw e; }
-  const reason = opts?.reason === 'review' ? 'review' : 'edit';
-  keep(rel, content, { reason, force: reason !== 'edit' });
+  const reason = opts.ai ? 'ai' : opts?.reason === 'review' ? 'review' : 'edit';
+  keep(rel, content, { reason, force: reason !== 'edit', ...(opts.ai ? { by: opts.ai } : {}) });
   reminders.update(notes.relOf(abs), content); // our own writes are not echoed by the watcher
   return true;
+}
+h('fs:write', (rel, content, opts = {}) => writeNoteFile(rel, content, opts));
+// AI Writer's Accept: the window has changed the text in its editor (one undo step) and asks for it to be saved as an AI edit.
+// Refused when "Let AI edit notes" is off or the page is locked, and written only if the file still holds `before`.
+h('ai:assist-accept', async (rel, before, after) => {
+  if (typeof rel !== 'string' || typeof before !== 'string' || typeof after !== 'string' || after.length > 50e6) throw new Error('Bad request.');
+  const abs = notes.resolve(rel, { mustBeNote: true, notRoot: true }); const r = notes.relOf(abs);
+  const check = () => {
+    if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let AI Writer change text.');
+    const hit = lockedTarget(settings.lockedPages, settings.workspace, r); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it to let AI Writer change it.`);
+  };
+  check();
+  logActivity({ client: 'AI Writer', tool: 'write_note', path: r });
+  return writeNoteFile(r, after, { expect: before, ai: 'AI Writer', recheck: check });
 });
 const creating = new Set(); // names being created right now: two creations of one name from the app cannot both succeed
 h('fs:create', async (rel, content = '') => {
@@ -941,7 +956,7 @@ const chatLocal = createLocal({ installer: features.installer, h, settings, save
 createMatting({ installer: features.installer, h, utilityProcess, workerPath: path.join(__dirname, 'matting-worker.cjs') });
 // chat mode: an AI chat bound to the open folder; runs the same tools as an outside MCP client, behind approvals
 chat = createChat({
-  onConfig: () => notifyAssistant(),
+  onConfig: () => notifyAssistant(), recording: () => features.active(),
   local: chatLocal, h, getWin: () => win, settings, saveSettings, notes, backend: appBackend, TOOLS, safeStorage, guardAsset,
   keyFile: () => path.join(app.getPath('userData'), 'ai-keys.json'), planFile: () => path.join(app.getPath('userData'), 'ai-plan.json'),
   openExternal: (url) => { if (/^https:\/\/auth\.openai\.com\//.test(url)) shell.openExternal(url); }, // the sign-in page of OpenAI, nothing else
