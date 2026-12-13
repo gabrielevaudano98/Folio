@@ -22,7 +22,7 @@ import { boardSteps, viewShowing } from './board-present.js';
 import { framesToPptx } from './board-pptx.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
-import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide, MAX_GUIDES } from './board-guides.js';
+import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide, guideFits } from './board-guides.js';
 const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'], vsdx: [parseVsdx, 'Visio'] };
 import { perDoc } from './history.js';
 
@@ -560,7 +560,7 @@ export function mountBoard(host, ctx) {
   function addGuideAt(axis) {
     if (locked()) return;
     const r = canvas.getBoundingClientRect(), v = snap(axis === 'x' ? (r.width / 2 - view.x) / view.k : (r.height / 2 - view.y) / view.k);
-    if (!(model.guides?.[axis] || []).includes(v) && (model.guides?.[axis] || []).length >= MAX_GUIDES) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); return; }
+    if (!guideFits(model.guides?.[axis], v)) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); return; }
     if (run([{ op: 'guides', [axis]: moveGuide(model.guides?.[axis], v, 0) }])) { say(tr('board.say-guide', { name: guideName(axis, v) })); focusGuide(axis, v); }
   }
   for (const [el, axis] of [[rulerX, 'y'], [rulerY, 'x']]) el.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); ev.stopPropagation(); addGuideAt(axis); } });
@@ -605,6 +605,7 @@ export function mountBoard(host, ctx) {
     const now = (model.guides?.[d.axis] || []).filter((v) => v !== d.from);
     if (away || d.v == null) { if (d.from != null) run([{ op: 'guides', [d.axis]: now }]); else drawGuides(); return; }
     if (d.v === d.from) { drawGuides(); return; }
+    if (!guideFits(now, d.v)) { ctx.toast(tr('board.guides-hint'), { kind: 'error' }); drawGuides(); return; } // a full side keeps what it has
     run([{ op: 'guides', [d.axis]: [...now, d.v] }]);
   }
   // the minimap: the whole board small in a corner, the part on screen framed; a click or drag there moves the view.

@@ -40,6 +40,9 @@ export const guidesText = (g) => [g?.x?.length ? 'x ' + g.x.join(' ') : '', g?.y
 
 export const MAX_GUIDES = 50; // a side holds at most this many (the file format's limit)
 
+/** whether `v` can join a side's guides: already there, or room left under the limit */
+export const guideFits = (list, v) => (list || []).includes(v) || (list || []).length < MAX_GUIDES;
+
 /** the guides typed in the Guides dialog (`x 240 480 y 120`; '' clears): { x, y }, or null when the words are not that */
 export function parseGuidesText(text) {
   const out = { x: [], y: [] }; let axis = null;
