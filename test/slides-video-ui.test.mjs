@@ -28,7 +28,7 @@ fs.writeFileSync(path.join(ws, 'Three.slides.md'), '---\nmarp: true\n---\n\n' + 
 fs.writeFileSync(path.join(ws, 'Voice.slides.md'), '---\nmarp: true\n---\n\n<!-- _backgroundColor: #ff0000 -->\n<!-- advance: 1s -->\n\n# Spoken\n\n::: media #narration x=1100 y=600 w=56 h=56 src=tone.wav autoplay=true :::\n\n---\n\n<!-- _backgroundColor: #00ff00 -->\n<!-- advance: 1s -->\n<!-- transition: push-left 0.5s -->\n<!-- animate: body fade-in click -->\n\n# Built\n\nSome text that builds in.\n');
 const go = "document.querySelector('.sl-video [data-go]').click();1";
 // resolves when the sheet is gone (the export ended), and says whether the done toast is up (the third item is the toasts' text, so a failure shows its real error)
-const finished = "new Promise((res) => { const t = setInterval(() => { if (document.querySelector('.sl-video')) return; clearInterval(t); setTimeout(() => res([false, document.body.textContent.includes('exported as a video'), [...document.querySelectorAll('.toast')].map((t) => t.textContent.trim()).join(' | ')]), 150); }, 100); })";
+const finished = "new Promise((res) => { const t = setInterval(() => { if (document.querySelector('.sl-video')) return; clearInterval(t); setTimeout(() => res((() => { const last = [...document.querySelectorAll('.toast')].at(-1)?.textContent.trim() || ''; return [false, last.includes('exported as a video'), last]; })()), 150); }, 100); })";
 const steps = [
   { size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-file=\"Deck.slides.md\"]').click();1", wait: 2200 },

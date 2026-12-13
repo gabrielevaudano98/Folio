@@ -19,7 +19,7 @@ export async function captureStage(wc, width, height, { tries = 8, wait = 50, sl
   for (let n = 0; n < tries; n++) {
     let img = await wc.capturePage({ x: 0, y: 0, width, height });
     const s = img.getSize();
-    if (!img.isEmpty() && s.width > 0 && s.height > 0) {
+    if (!img.isEmpty() && s.width >= width && s.height >= height) { // never smaller: a short snapshot is retried, not stretched
       if (s.width !== width || s.height !== height) img = img.resize({ width, height, quality: 'good' }); // a high-density screen captures more pixels than asked
       const bytes = img.toBitmap();
       if (bytes.length === width * height * 4) return { width, height, data: new Uint8Array(bytes) };
