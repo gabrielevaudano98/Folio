@@ -105,6 +105,7 @@ const r2 = await runApp(w, [{ size: [1400, 900], wait: 1200 },
 assert.equal(r2.js.length, 3, r2.log.slice(-2500));
 assert.equal(r2.js[0][0], 'bd-wpadd', `the + between two close bends is on top: ${r2.js[0]}`);
 assert.equal(r2.js[1], 3, 'dragging it adds a bend point');
+assert.match(w.read('Wp2.board.md'), /\ne1 via -?\d+,-?\d+ -?\d+,-?\d+ -?\d+,-?\d+\n/, 'the file has three via points on e1');
 assert.deepEqual(r2.js[2], [], r2.log.slice(-2500));
 console.log('  ✓ with two bends 20 px apart the + between them is not covered by their hit squares');
 assert.deepEqual(j[13], [], fail);
