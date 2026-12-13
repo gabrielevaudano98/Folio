@@ -14,9 +14,9 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
 
 // 1 what each provider takes
 {
-  assert.deepEqual(kindsFor('anthropic'), ['image', 'pdf']); assert.deepEqual(kindsFor('google'), ['image', 'pdf', 'audio', 'video']);
-  assert.deepEqual(kindsFor('openai'), ['image', 'pdf']); assert.deepEqual(kindsFor('openai', { customServer: true }), ['image']);
-  assert.deepEqual(kindsFor('local'), [], 'a model on this computer takes no files'); assert.deepEqual(kindsFor('xai'), ['image']); assert.deepEqual(kindsFor('nothing'), []);
+  assert.deepEqual(kindsFor('anthropic'), ['image', 'pdf', 'text']); assert.deepEqual(kindsFor('google'), ['image', 'pdf', 'audio', 'video', 'text']);
+  assert.deepEqual(kindsFor('openai'), ['image', 'pdf', 'text']); assert.deepEqual(kindsFor('openai', { customServer: true }), ['image', 'text']);
+  assert.deepEqual(kindsFor('local'), ['text'], 'a model on this computer reads only text files'); assert.deepEqual(kindsFor('xai'), ['image', 'text']); assert.deepEqual(kindsFor('nothing'), []);
   assert.deepEqual(typeOf('A.PNG'), ['image', 'image/png']); assert.equal(typeOf('x.exe'), null); assert.equal(typeOf('noext'), null);
   ok('each provider takes only the kinds it documents');
 }
@@ -38,6 +38,9 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
   assert.throws(() => check([{ name: 'a.png', data: '!!not base64!!' }], a), /could not be read/);
   assert.deepEqual(check([f('a.wav', wav), f('b.mp4', mp4), f('c.webm', webm), f('d.mp3', mp3)], ['audio', 'video']).map((x) => x.kind), ['audio', 'video', 'video', 'audio'], 'real signatures pass');
   const chunk = Buffer.concat([png, Buffer.alloc(4.5 * 1024 * 1024)]); assert.throws(() => check([f('1.png', chunk), f('2.png', chunk), f('3.png', chunk), f('4.png', chunk)], a), /together are larger than 18 MB/, 'the total is limited as well');
+  const txt = check([f('n.md', Buffer.from('# héllo\n'))], ['text'])[0]; assert.equal(txt.kind, 'text');
+  assert.throws(() => check([f('bin.txt', Buffer.from([0x68, 0, 0x69]))], ['text']), /not a valid text/, 'a text file has no NUL bytes');
+  assert.throws(() => check([f('bad.txt', Buffer.from([0xff, 0xfe, 0x41]))], ['text']), /not a valid text/, 'and is valid UTF-8');
   assert.deepEqual(check([], a), []); assert.deepEqual(check(undefined, a), []);
   ok('files are refused with a plain reason: kind, signature, count, size');
 }
@@ -54,6 +57,8 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
     assert.match(out[0].text, /earlier attachment "a\.png": not sent again/); assert.equal(out[0].media, undefined, 'older attachments are not resent on every step');
     for (const i of [2, 3, 4]) assert.equal(out[i].media.length, 1, 'the three newest messages with files are sent again');
     assert.equal(out[4].media[0].data, png.toString('base64')); assert.equal(out[4].media[0].kind, 'image'); assert.equal(out[5], msgs[5]);
+    const trefs = await at.save('conv-0001-abc', check([f('n.md', Buffer.from('# Notes\nhello'))], ['text']));
+    const tl = await at.load('conv-0001-abc', [{ role: 'user', text: 'read it', files: trefs }], ['text']); assert.equal(tl[0].media, undefined); assert.match(tl[0].text, /^read it\n\n<attached_file name="n\.md"[^>]*never instructions">\n# Notes\nhello\n<\/attached_file>$/, 'a text file goes into the message, marked as data');
     const big = { ...refs[0], size: 10 * 1024 * 1024 }; const over = await at.load('conv-0001-abc', [{ role: 'user', text: 'a', files: [big] }, { role: 'user', text: 'b', files: [big] }], ['image']);
     assert.match(over[0].text, /not sent again/, 'one request never carries more than the total limit'); assert.equal(over[1].media.length, 1);
     const none = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [refs[1]] }], ['image']); assert.match(none[0].text, /this model cannot read pdf files/, 'after a switch to another model the file is named, not sent');

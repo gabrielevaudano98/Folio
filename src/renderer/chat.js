@@ -358,12 +358,12 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   chipsEl.addEventListener('click', (e) => { const m = e.target.closest('[data-media]'); if (m) { const x = media.splice(Number(m.dataset.media), 1)[0]; if (x?.url) URL.revokeObjectURL(x.url); paintChips(); input.focus(); return; } const b = e.target.closest('[data-chip]'); if (!b) return; const i = Number(b.dataset.chip); if (i < 0) convInstr = ''; else chips.splice(i, 1); paintChips(); input.focus(); });
 
   /* ---------- attached files (#457): only the kinds the chosen model takes ---------- */
-  const EXT = { image: 'png jpg jpeg gif webp', pdf: 'pdf', audio: 'mp3 wav aac flac ogg m4a', video: 'mp4 mov webm mpeg mpg avi' };
+  const EXT = { image: 'png jpg jpeg gif webp', pdf: 'pdf', audio: 'mp3 wav aac flac ogg m4a', video: 'mp4 mov webm mpeg mpg avi', text: 'txt md csv json log' };
   const mediaKind = (name) => { const x = String(name).split('.').pop().toLowerCase(); return Object.keys(EXT).find((k) => EXT[k].split(' ').includes(x)) || null; };
   const accepted = () => st?.providers?.[chosen().provider]?.attach || [];
   const b64 = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = () => no(new Error(tr('chat.file-unreadable', { name: f.name }))); r.readAsDataURL(f); });
   function clearMedia() { for (const x of media.splice(0)) if (x.url) URL.revokeObjectURL(x.url); }
-  const MB = 1024 * 1024, MAX = { image: 5, pdf: 10, audio: 15, video: 15 }; // the same limits as the main process, checked before a big file is read
+  const MB = 1024 * 1024, MAX = { image: 5, pdf: 10, audio: 15, video: 15, text: 0.5 }; // the same limits as the main process, checked before a big file is read
   function addFiles(list) {
     const ok = accepted();
     for (const file of list) {
