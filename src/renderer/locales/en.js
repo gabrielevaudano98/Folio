@@ -2252,6 +2252,7 @@ export default {
   'chat.limit-rate': '{what}: {left} of {limit} left',
   'chat.limit-requests': 'Requests',
   'chat.limit-tokens': 'Tokens',
+  'chat.limit-used': 'Used: {used}',
   'chat.limit-credit': 'Credit: {left} of {limit} left',
   'chat.limit-reset': 'Refills in {when}',
   'chat.limit-resets-daily': 'The limit resets every day',

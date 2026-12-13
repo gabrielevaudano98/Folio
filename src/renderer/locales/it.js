@@ -2248,6 +2248,7 @@ export default {
   'chat.limit-rate': '{what}: restano {left} su {limit}',
   'chat.limit-requests': 'Richieste',
   'chat.limit-tokens': 'Token',
+  'chat.limit-used': 'Usati: {used}',
   'chat.limit-credit': 'Credito: restano {left} su {limit}',
   'chat.limit-reset': 'Si ricarica tra {when}',
   'chat.limit-resets-daily': 'Il limite si azzera ogni giorno',

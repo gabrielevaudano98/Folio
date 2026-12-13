@@ -144,7 +144,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const num = (n) => (l.id === 'credit' ? (n < 100 ? n.toFixed(2) : String(Math.round(n))) : tokens(n));
     el.textContent = l.id === 'credit' ? tr('chat.limit-credit', { left: num(l.remaining), limit: num(l.limit) }) : tr('chat.limit-rate', { what: tr(`chat.limit-${l.id}`), left: num(l.remaining), limit: num(l.limit) });
     const secs = l.resetAt ? Math.max(0, Math.round((l.resetAt - Date.now()) / 1000)) : null;
-    el.title = [secs != null ? tr('chat.limit-reset', { when: secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min` }) : RESETS.has(l.resets) ? tr(`chat.limit-resets-${l.resets}`) : '', l.low ? tr('chat.limit-low') : ''].filter(Boolean).join(' · ');
+    el.title = [tr('chat.limit-used', { used: num(Math.max(0, l.limit - l.remaining)) }), secs != null ? tr('chat.limit-reset', { when: secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min` }) : RESETS.has(l.resets) ? tr(`chat.limit-resets-${l.resets}`) : '', l.low ? tr('chat.limit-low') : ''].filter(Boolean).join(' · ');
     el.classList.toggle('is-low', !!l.low); el.hidden = false;
     if (l.kind === 'rate' && l.resetAt) limitTimer = setTimeout(() => paintLimit(l), Math.min(l.resetAt - Date.now() + 50, 2 ** 31 - 1)); // gone when the window refills
   }

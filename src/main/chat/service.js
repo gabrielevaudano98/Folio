@@ -53,14 +53,15 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   /** what each provider last said about the limits of the person's key (#434): in memory only, numbers and a time, never a key */
   const limits = new Map(); let creditAt = 0, creditGen = 0, creditFlight = null;
   const limitOf = (p) => { const l = limits.get(p); const t = l && tightest(l); return t ? { ...t, provider: p, kind: l.kind, resets: l.resets || null, at: l.at } : null; };
-  const forget = (p) => { limits.delete(p); if (p === 'openrouter') { creditGen++; creditAt = 0; } }; // another key or server: what was said before is not about it
-  const noteHeaders = (p) => (p === 'anthropic' || (p === 'openai' && !settings.chat.openaiBase) ? (get) => { const l = fromHeaders(p, get); if (l) limits.set(p, { ...l, at: Date.now() }); } : undefined);
+  const seenGen = new Map(); // per provider: a late answer made with the old key or server is not noted
+  const forget = (p) => { limits.delete(p); seenGen.set(p, (seenGen.get(p) || 0) + 1); if (p === 'openrouter') { creditGen++; creditAt = 0; creditFlight = null; } }; // another key or server: what was said before is not about it
+  const noteHeaders = (p) => (p === 'anthropic' || (p === 'openai' && (!settings.chat.openaiBase || settings.chat.openaiBase === PROVIDERS.openai.host)) ? ((g) => (get) => { const l = fromHeaders(p, get); if (l && g === (seenGen.get(p) || 0)) limits.set(p, { ...l, at: Date.now() }); })(seenGen.get(p) || 0) : undefined);
   /** OpenRouter's one call for a key (at most one a minute, callers share it); the answer is dropped when the key has no limit or was replaced meanwhile */
   function refreshCredit() {
     if (creditFlight) return creditFlight;
     if (Date.now() - creditAt < 60000) return Promise.resolve();
     const gen = creditGen; creditAt = Date.now();
-    creditFlight = (async () => {
+    const flight = creditFlight = (async () => {
       try {
         const key = await keys.get('openrouter'); if (!key) { if (gen === creditGen) limits.delete('openrouter'); return; }
         const res = await (fetchImpl || globalThis.fetch)(`${PROVIDERS.openrouter.host}/key`, { headers: { authorization: `Bearer ${key}`, accept: 'application/json' }, signal: AbortSignal.timeout(8000), redirect: 'error' });
@@ -68,7 +69,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
         if (gen !== creditGen) return;
         if (l) limits.set('openrouter', { ...l, at: Date.now() }); else limits.delete('openrouter');
       } catch { if (gen === creditGen) limits.delete('openrouter'); /* not reachable now: nothing is shown */ }
-    })().finally(() => { creditFlight = null; });
+    })().finally(() => { if (creditFlight === flight) creditFlight = null; });
     return creditFlight;
   }
   const meter = (c) => ({ limit: limitOf(c?.select?.provider || settings.chat.provider), total: c?.usage || null, cost: costBy(c?.usageBy, settings.chat.prices) }); // priced per model; null when any model used has no price // total: tokens used by the whole chat; cost: only with a price the person entered
