@@ -1061,7 +1061,7 @@ export function mountBoard(host, ctx) {
   // a shape that moves keeps its new place; a container sized by the layout keeps its size
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   // a link in a label opens outside the app (only web and mail addresses are drawn as links)
-  svg.addEventListener('click', (ev) => { const a = ev.target.closest?.('a.b-link[data-href]'); if (!a) return; ev.preventDefault(); const href = a.dataset.href; if (/^(https?|mailto):/i.test(href) && (ev.ctrlKey || ev.metaKey || doc.readOnly || presenting != null)) window.folio?.openExternal?.(href); });
+  svg.addEventListener('click', (ev) => { const a = ev.target.closest?.('a.b-link[data-href]'); if (a) ev.preventDefault(); }); // the link opens on press (above), once
   svg.addEventListener('keydown', (ev) => { const a = ev.key === 'Enter' && ev.target.closest?.('a.b-link[data-href]'); if (a && /^(https?|mailto):/i.test(a.dataset.href)) { ev.preventDefault(); ev.stopPropagation(); window.folio?.openExternal?.(a.dataset.href); } }, true);
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
@@ -1835,7 +1835,8 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       if (moved) cancelInk(); // a stroke or an erase begun on another board never lands here (A→B→A included); a reload of the same board does not stop it
       if (moved && linking) stopLink(); // a connection begun on another board's shapes never lands on this one
       if (moved || t !== text) guidePress = null;
-      if (drag && (drag.type === 'wp' || drag.type === 'resize') && (moved || t !== text)) drag = null; // the shapes it holds were replaced: it never lands on the new text
+      if (drag && (drag.type === 'wp' || drag.type === 'resize' || drag.type === 'label') && (moved || t !== text)) drag = null; // the shapes it holds were replaced: it never lands on the new text
+      if (moved || t !== text) { hidePopover(); svg.__hover = null; } // a pending or visible popover belongs to the old document
       if (guideDrag && (moved || t !== text)) { if (drag === guideDrag) drag = null; guideDrag = null; drawGuides(); } // a guide drag begun on another document never lands (A→B→A included)
       if (t === text) { if (moved) { load(t, { keepGhosts: false }); render(); } return; }
       const before = text, beforeModel = doc ? boardModel(doc) : emptyModel();

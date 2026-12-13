@@ -628,7 +628,7 @@ export function edgePath(a, b, e, obstacles, prior) {
 function edgePathBase(a, b, e, obstacles, prior) {
   if (e.seq) { // a message: a horizontal line between the lifelines, or a small loop back to the same one
     const { y, dx1, dx2 } = e.seq, x1 = a.x + a.w / 2 + dx1, x2 = b.x + b.w / 2;
-    if (a === b || a.id === b.id) { const x = x1 + (dx1 ? 0 : SEQ.bar / 2), r = x + 36; return { d: `M${x},${y} H${r} V${y + SEQ.self} H${x2 + SEQ.bar / 2}`, mid: [(x + r) / 2, y - 12] }; }
+    if (a === b || a.id === b.id) { const x = x1 + (dx1 ? 0 : SEQ.bar / 2), r = x + 36; return { d: `M${x},${y} H${r} V${y + SEQ.self} H${x2 + SEQ.bar / 2}`, mid: [(x + r) / 2, y - 12], line: [[x, y], [r, y], [r, y + SEQ.self], [x2 + SEQ.bar / 2, y + SEQ.self]] }; }
     return { d: `M${x1},${y} H${x2 + dx2}`, mid: [(x1 + x2) / 2, y - 12], line: [[x1, y], [x2 + dx2, y]] };
   }
   const [fp0, tp0] = pickPorts(a, b, e);
@@ -644,7 +644,7 @@ function edgePathBase(a, b, e, obstacles, prior) {
     const hops = jumpy ? hopsOver(pts, prior) : null;
     return { d: hops?.size ? polyD(pts, hops, false) : 'M' + pts.map((p) => p.join(',')).join(' L'), mid: [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2], line: pts, exact: true };
   }
-  if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y], line: [[x, y - 12], [x + 45, y - 40], [x + 45, y], [x + 45, y + 40], [x, y + 12]] }; }
+  if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y], line: Array.from({ length: 17 }, (_, i) => { const t = i / 16, u = 1 - t, c = [[x, y - 12], [x + 60, y - 60], [x + 60, y + 60], [x, y + 12]]; return [0, 1].map((k) => Math.round((u * u * u * c[0][k] + 3 * u * u * t * c[1][k] + 3 * u * t * t * c[2][k] + t * t * t * c[3][k]) * 100) / 100); }) }; }
   if (route === 'straight') { const line = [[x1, y1], [x2, y2]], hops = jumpy ? hopsOver(line, prior) : null; return { d: hops?.size ? polyD(line, hops, false) : `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2], line, exact: true }; }
   if (route === 'curved') {
     const k = Math.max(40, Math.hypot(x2 - x1, y2 - y1) / 3);

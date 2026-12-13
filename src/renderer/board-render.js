@@ -84,7 +84,7 @@ export function inlineRuns(text) {
         let j = i + d.length, close = -1;
         while ((j = src.indexOf(d, j)) >= 0) {
           const bef = src[j - 1], aft = src[j + d.length] || '';
-          if (j > i + d.length && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d)) { close = j; break; }
+          if (j > i + d.length && bef !== '\\' && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d)) { close = j; break; }
           j += d.length;
         }
         if (close < 0) continue;
@@ -328,7 +328,8 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
     if (!(e.label || e.data?.startLabel || e.data?.endLabel) || !a || !c || a.x == null || c.x == null) continue;
     const { mid, line } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) }, nodes.filter((n) => !CONTAINERS.includes(n.shape)));
     if (e.label) { const lw = measure(labelPlain(e.label, e), 12) + 10; grow(mid[0] - lw / 2, mid[1] - 10, mid[0] + lw / 2, mid[1] + 10); }
-    for (const [k, at] of [['startLabel', 0.1], ['endLabel', 0.9]]) if (e.data?.[k] && line?.length > 1) { const q = pointAlong(line, at), lw = measure(labelPlain(String(e.data[k]), e), 12) + 10; grow(q.x - lw / 2, q.y - 24, q.x + lw / 2, q.y + 24); }
+    const llen = line?.length > 1 ? line.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0) || 1 : 1, endAt = Math.min(0.4, 26 / llen);
+    for (const [k, at] of [['startLabel', endAt], ['endLabel', 1 - endAt]]) if (e.data?.[k] && line?.length > 1) { const q = pointAlong(line, at), lw = measure(labelPlain(String(e.data[k]), e), 12) + 10; grow(q.x + q.dy * 14 - lw / 2, q.y - q.dx * 14 - 10, q.x + q.dy * 14 + lw / 2, q.y - q.dx * 14 + 10); }
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
