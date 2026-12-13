@@ -454,6 +454,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       need(a.path, /\.board\.md$/i, '.board.md notes');
       const at = async (ref) => (ref && seen.has(ref) ? seen.get(ref) : textAt ? textAt(a.path, ref) : ref && ref !== 'current' ? Promise.reject(new Error('Versions are not available.')) : notes.read(a.path));
       const [x, y] = [await at(a.from), await at(a.to || 'current')];
+      refuseDiagram(a.path, x); refuseDiagram(a.path, y);
       const { changes, summary } = diffBoards(boardModel(parseBoardDoc(x)), boardModel(parseBoardDoc(y)));
       return { path: a.path, from: a.from, to: a.to || 'current', identical: x === y, count: changes.length, summary, changes };
     }

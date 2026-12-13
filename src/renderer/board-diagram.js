@@ -60,6 +60,7 @@ export function mountDiagram(host, ctx) {
   }
   const later = (ms = 350) => { clearTimeout(timer); timer = setTimeout(render, ms); };
   code.addEventListener('input', () => {
+    seq++; svg = ''; // a drawing of the old source is not exportable, and a render still running is dropped
     text = withDiagramSource(text, code.value, kind); emitted = text;
     ctx.onChange(text, ctx.docKey?.()); later();
   });
@@ -76,6 +77,7 @@ export function mountDiagram(host, ctx) {
   return {
     setText(t) {
       if (t === emitted) { emitted = null; return; } // our own edit coming back
+      emitted = null; // a different document is loading: no echo to wait for
       text = t; kind = diagramKind(t) || kind; svg = ''; // the old drawing is not exportable while the new one is pending
       kindEl.textContent = kind === 'plantuml' ? 'PlantUML' : 'Mermaid';
       const src = diagramSource(t, kind); if (code.value !== src) code.value = src;
