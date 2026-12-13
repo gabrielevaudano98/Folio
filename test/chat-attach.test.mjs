@@ -62,8 +62,8 @@ const f = (name, b) => ({ name, data: b.toString('base64') });
     const evil = await at.load('conv-0001-abc', [{ role: 'user', text: 'x', files: [{ ...refs[0], id: '../../secret' }] }], ['image']); assert.match(evil[0].text, /no longer there/); assert.equal(evil[0].media, undefined, 'an id cannot reach a file outside the folder');
     await assert.rejects(at.save('../../evil', check([f('a.png', png)], ['image'])), /Bad conversation id/);
     await at.remove('conv-0001-abc'); await assert.rejects(fs.readdir(path.join(tmp, 'files', 'conv-0001-abc')));
-    const out2 = path.join(tmp, 'elsewhere'); await fs.mkdir(out2); await fs.writeFile(path.join(out2, 'keep'), 'x'); await fs.rm(path.join(tmp, 'files'), { recursive: true }); await fs.symlink(out2, path.join(tmp, 'files'));
-    await assert.rejects(at.save('conv-0002-abc', check([f('a.png', png)], ['image'])), /link/); await assert.rejects(at.remove('conv-0002-abc'), /link/); assert.deepEqual(await fs.readdir(out2), ['keep'], 'a link in place of the files folder is never followed');
+    const out2 = path.join(tmp, 'elsewhere'); await fs.mkdir(out2); await fs.writeFile(path.join(out2, 'keep'), 'x'); await fs.rm(path.join(tmp, 'files'), { recursive: true }); let linked = true; try { await fs.symlink(out2, path.join(tmp, 'files')); } catch (e) { if (e.code !== 'EPERM') throw e; linked = false; } // no link privilege (Windows): this part is skipped
+    if (linked) { await assert.rejects(at.save('conv-0002-abc', check([f('a.png', png)], ['image'])), /link/); await assert.rejects(at.remove('conv-0002-abc'), /link/); assert.deepEqual(await fs.readdir(out2), ['keep'], 'a link in place of the files folder is never followed'); }
   } finally { await fs.rm(tmp, { recursive: true, force: true }); }
   ok('files are saved by reference, read back for the newest messages, and removed with the conversation');
 }

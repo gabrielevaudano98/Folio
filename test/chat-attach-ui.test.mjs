@@ -29,14 +29,14 @@ const r = await runApp(w, [
   { js: pick, wait: 400 },
   log("({chips:[...document.querySelectorAll('.chat-chip[data-kind=file] .chat-chip-name')].map(x=>x.textContent),thumb:document.querySelectorAll('.chat-chip-thumb').length,menu:!document.querySelector('#chat-plus-file').hidden||'hidden-until-open'})"),
   { js: "(()=>{const i=document.querySelector('#chat-input');i.value='what is in this picture?';document.querySelector('#chat-form').requestSubmit();return 1})()", wait: 2500 },
-  log("({user:document.querySelector('.chat-user .chat-user-file')?.textContent,chipsLeft:document.querySelectorAll('.chat-chip[data-kind=file]').length,reply:document.querySelector('.chat-msg:not(.chat-user)')?.textContent.trim()})"),
+  log("({user:document.querySelector('.chat-user .chat-user-file')?.textContent,chipsLeft:document.querySelectorAll('.chat-chip[data-kind=file]').length,typed:document.querySelector('#chat-input').value,reply:document.querySelector('.chat-msg:not(.chat-user)')?.textContent.trim()})"),
   errors,
 ], {}, 120000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
 const at = (i) => r.js[i];
 assert.deepEqual(at(0), { item: true }, 'the + menu offers Attach files for a model that reads images');
 assert.deepEqual(at(1).chips, ['dot.png'], 'the picture is attached; the audio file is refused for this model'); assert.equal(at(1).thumb, 1, 'an image shows a small preview');
-assert.equal(at(2).user, 'dot.png'); assert.equal(at(2).chipsLeft, 0, 'the chips are cleared once sent'); assert.match(at(2).reply, /I see it/);
+assert.equal(at(2).user, 'dot.png'); assert.equal(at(2).chipsLeft, 0, 'the chips are cleared once sent'); assert.match(at(2).reply, /I see it/); assert.equal(at(2).typed, '', 'the message box is empty after sending');
 assert.ok(Array.isArray(got.content), 'the server got parts, not a string'); assert.equal(got.content[0].type, 'text'); assert.match(got.content[0].text, /what is in this picture/);
 assert.match(got.content[1].image_url.url, /^data:image\/png;base64,iVBOR/, 'the image went with the words');
 assert.deepEqual(at(3), [], 'no errors in the window');

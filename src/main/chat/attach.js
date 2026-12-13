@@ -97,7 +97,7 @@ export function createAttachments(chatDir) {
           if (!recent.has(i)) { notes.push(`[earlier attachment "${f.name}": not sent again]`); continue; }
           if (!accepts.includes(f.kind)) { notes.push(`[attachment "${f.name}": this model cannot read ${f.kind} files]`); continue; }
           try { if (!dir) throw new Error('no folder'); const b = await fs.readFile(path.join(dir, String(f.id).replace(/[^a-f0-9-]/g, ''))); media.push({ kind: f.kind, mime: f.mime, name: f.name, data: b.toString('base64') }); }
-          catch { notes.push(`[attachment "${f.name}": the file is no longer there]`); }
+          catch (e) { notes.push(`[attachment "${f.name}": ${e?.code === 'ENOENT' || e?.message === 'no folder' ? 'the file is no longer there' : 'the file could not be read'}]`); }
         }
         out[i] = { ...m, ...(notes.length ? { text: `${m.text}\n\n${notes.join('\n')}` } : {}), ...(media.length ? { media } : {}) };
       }

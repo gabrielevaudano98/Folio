@@ -301,7 +301,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     log.querySelector('.chat-empty')?.remove();
     let oldFiles = '';
     if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { oldFiles = old.querySelector('.chat-user-files')?.outerHTML || ''; while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
-    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (oldFiles) el.insertAdjacentHTML('beforeend', oldFiles); // Retry and Edit send the files of the message again if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (oldFiles) el.insertAdjacentHTML('beforeend', oldFiles); // Retry and Edit send the files of the message again
+    if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
     try { const sent = again ? null : { files: await Promise.all(media.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
       const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; clearMedia(); paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
