@@ -60,7 +60,7 @@ Sizes: S under a day, M a few days, L a week or more.
 
 | # | Item | Size | Risk |
 |---|---|---|---|
-| 1 | **#429** Visual-only editor: remove the Markdown source mode, keep `.slides.md` as the stored format (decision below) | L | Data loss on migration: mitigated by keeping a `.bak` copy and the corpus round-trip test |
+| 1 | **#429** Visual-only editor: remove the Markdown source mode, keep `.slides.md` as the stored format (decision below) | L | Data loss: none by design (no conversion); round-trip tests stay |
 | 2 | **#422** Ribbon for Slides (and Board) | L | Many existing commands to move: no command may disappear |
 | 3 | **#430** Import `.potx`, `.potm`, `.otp`, `.odp` templates | M | Untrusted files: size limits, zip-bomb and path checks, macros ignored |
 | 4 | Import fidelity (chart title, layouts, list numbering, heading levels) | S | Low |
@@ -75,4 +75,4 @@ Sizes: S under a day, M a few days, L a week or more.
 
 ## 5. Decision for #429
 
-Folio keeps `.slides.md` on disk. "Visual only" is a change of the editor, not of the storage: the Markdown source pane and the Code/Split modes go away, creating and editing is always on the canvas, the thumbnail panel and the notes. Reasons: boards (frames), MCP slide tools, `![[Deck#5]]` embeds, git diffs, PPTX/PDF/video export and Marp reading all depend on the text format, and rewriting them would break the lossless round-trip invariant. Existing flow decks keep opening as they are; no conversion is forced, so there is nothing to lose. The file is still plain text for AI and git, but a person never has to see it. A one-time `.bak` copy is made the first time a legacy deck is saved from the visual editor.
+Folio keeps `.slides.md` on disk. "Visual only" is a change of the editor, not of the storage: the Markdown source pane and the Code/Split modes go away, creating and editing is always on the canvas, the thumbnail panel and the notes. Reasons: boards (frames), MCP slide tools, `![[Deck#5]]` embeds, git diffs, PPTX/PDF/video export and Marp reading all depend on the text format, and rewriting them would break the lossless round-trip invariant. Existing flow decks keep opening as they are; no conversion is forced, so there is nothing to lose. The file is still plain text for AI and git, but a person never has to see it. The original is also kept by version history (`.folio/history/`), so no extra backup file is written (AGENTS.md invariant 2 allows only `.md` writes).

@@ -927,8 +927,11 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .sl-frame { position: relative; overflow: hidden; border-radius: var(--radius-sm); box-shadow: var(--shadow-page); }
 .sl-frame .sl-scale { transform: scale(var(--k, 0.5)); }
 .sl-edit { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0; border-top: 0.5px solid var(--color-rule); background: var(--color-paper); min-height: 0; }
+.sl-edit { grid-template-columns: minmax(0, 1fr); }
+.sl-edit { position: relative; }
+.sl-edit > .sl-edit-col:not(.sl-notes-col) { position: absolute; left: -10000px; top: 0; width: 640px; height: 320px; visibility: hidden; pointer-events: none; } /* the Markdown pane is gone: slides are edited visually only (#429) */
 .sl-edit-col { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.sl-notes-col { border-left: 0.5px solid var(--color-rule); }
+.sl-notes-col { border-left: 0; }
 .sl-edit-head { display: flex; justify-content: space-between; gap: var(--space-sm); padding: var(--space-xs) var(--space-md); font-size: var(--text-xs); color: var(--color-muted); border-bottom: 0.5px solid var(--color-rule); }
 .sl-edit-head b { color: var(--color-ink); }
 .sl-hint code { font-family: var(--font-mono); font-size: var(--text-2xs); }
