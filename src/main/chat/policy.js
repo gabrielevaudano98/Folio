@@ -5,10 +5,16 @@
 // every tool, whatever the person approves.
 
 /** @param {{name:string,write?:boolean,annotations?:{destructiveHint?:boolean}}} tool
- *  @param {{allowWrite:boolean, exists:(p:string)=>Promise<boolean>, moves:number, allowOverwrites:boolean}} ctx */
+ *  @param {{mode?:'auto'|'manual', allowWrite:boolean, exists:(p:string)=>Promise<boolean>, moves:number, allowOverwrites:boolean}} ctx */
 export async function classify(tool, args, ctx) {
   if (!tool.write) return { decision: 'auto' };
   if (!ctx.allowWrite) return { decision: 'deny', reason: 'Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.' };
+  const v = await automatic(tool, args, ctx);
+  // manual mode (#435): every change is approved one by one; what already asks keeps its own reason and limits
+  return ctx.mode === 'manual' && v.decision === 'auto' ? { decision: 'ask', reason: 'Change your notes', remember: false } : v;
+}
+
+async function automatic(tool, args, ctx) {
   switch (tool.name) {
     case 'delete_path': return { decision: 'ask', reason: 'Move to the Trash', remember: false };
     case 'restore_version': case 'restore_checkpoint': return ctx.allowOverwrites ? { decision: 'auto' } : { decision: 'ask', reason: 'Replace the note with an older version', remember: true };

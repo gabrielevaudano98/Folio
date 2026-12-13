@@ -45,12 +45,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
       <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
       <button class="btn" type="button" id="chat-stop" hidden>${esc(tr('chat.stop'))}</button>
+      <div class="chat-sel" id="chat-sel"></div>
       <div class="chat-mention" id="chat-mention" role="listbox" aria-label="${esc(tr('chat.mention-label'))}" hidden></div>
     </form>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
   const drafts = new Map(); // conversation id ('' for a new chat) → { text, top }: what was typed and where it was scrolled to
-  const chips = []; let convInstr = '', chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
+  const chips = []; let sel = {}; let convInstr = '', chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
   let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
@@ -230,7 +231,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; if (was !== next) chips.length = 0; paintChips(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
+    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) chips.length = 0; paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -264,7 +265,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
     st = next; const fresh = seq === turnSeq; // a turn that started or ended while the state was read owns the buttons
     $('#chat-folder').textContent = host.dataset.folder || '';
-    const p = st.config.provider; $('#chat-model').textContent = `${st.providers[p].label} · ${st.config.models[p] || tr('chat.no-model')}`;
+    paintSel();
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
     if (fresh) setBusy(st.busy); paintLayoutBtn();
@@ -280,7 +281,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     log.querySelector('.chat-empty')?.remove();
     if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
     log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text); if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
-    try { const sent = again ? null : { attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr };
+    try { const sent = again ? null : { attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
       const r = again ? await folio.chat.resend(again.index, again.text) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       line(e.message, 'chat-sys chat-error');
@@ -298,6 +299,31 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     u.querySelector('[data-edit-send]').onclick = () => send(ta.value, { index: Number(index), text: ta.value.trim() });
     ta.addEventListener('keydown', (e) => { if (e.key === 'Escape') u.querySelector('[data-edit-cancel]').click(); else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); u.querySelector('[data-edit-send]').click(); } });
   }
+
+  /* ---------- model, provider, effort and mode of this conversation (#431, #435) ---------- */
+  const selEl = $('#chat-sel');
+  /** what the next message uses: this conversation's choice, else the default of Settings */
+  function chosen() {
+    const provider = sel.provider || st.config.provider, model = sel.model || st.config.models[provider] || '';
+    const effortOk = st.effort.providers.includes(provider) && new RegExp(st.effort.pattern, 'i').test(model);
+    return { provider, model, effortOk, effort: effortOk ? sel.effort || '' : '', mode: sel.mode || 'auto' };
+  }
+  function paintSel() {
+    if (!st) { selEl.innerHTML = ''; return; }
+    const c = chosen(), opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+    const provs = Object.keys(st.providers).filter((id) => st.usable[id] || id === c.provider);
+    const models = [...new Set([...(st.providers[c.provider].models || []), st.config.models[c.provider], c.model].filter(Boolean))];
+    selEl.innerHTML = `<select data-sel="provider" aria-label="${esc(tr('chat.sel-provider'))}">${provs.map((id) => opt(id, st.providers[id].label + (st.usable[id] ? '' : ' ✕'), id === c.provider)).join('')}</select>`
+      + `<select data-sel="model" aria-label="${esc(tr('chat.sel-model'))}"${models.length ? '' : ' disabled'}>${models.length ? models.map((m) => opt(m, m, m === c.model)).join('') : opt('', tr('chat.no-model'), true)}</select>`
+      + (c.effortOk ? `<select data-sel="effort" aria-label="${esc(tr('chat.sel-effort'))}">${opt('', tr('chat.effort-auto'), !c.effort)}${['low', 'medium', 'high'].map((e) => opt(e, tr('chat.effort-' + e), c.effort === e)).join('')}</select>` : '')
+      + `<select data-sel="mode" aria-label="${esc(tr('chat.sel-mode'))}" title="${esc(tr(c.mode === 'manual' ? 'chat.mode-manual-tip' : 'chat.mode-auto-tip'))}">${opt('auto', tr('chat.mode-auto'), c.mode === 'auto')}${opt('manual', tr('chat.mode-manual'), c.mode === 'manual')}</select>`;
+    $('#chat-model').textContent = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
+  }
+  selEl.addEventListener('change', (e) => {
+    const k = e.target.dataset.sel; if (!k) return;
+    if (k === 'provider') sel = { ...sel, provider: e.target.value, model: '', effort: '' }; else sel = { ...sel, [k]: e.target.value };
+    paintSel();
+  });
 
   /* ---------- context chips and the + menu ---------- */
   const chipsEl = $('#chat-chips'), plus = $('#chat-plus'), plusMenu = $('#chat-plus-menu');
@@ -440,7 +466,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; convInstr = ''; paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
