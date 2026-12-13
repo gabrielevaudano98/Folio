@@ -27,6 +27,7 @@ const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a
   for (const bad of ['<'.repeat(1_500_000), '<script '.repeat(200_000), '<title '.repeat(200_000) + 'x', '<p'.repeat(700_000)]) htmlToText(bad);
   assert.ok(Date.now() - t0 < 3000, `unclosed tags took ${Date.now() - t0} ms`);
   assert.equal(htmlToText('a<b and c<d>e').text, 'a e');
+  assert.ok(!/secret/.test(htmlToText('<script>a</scripture>secret</script>ok').text) && /ok/.test(htmlToText('<script>a</scripture>secret</script>ok').text), '</scripture> does not close a script');
   ok('unclosed tags cannot stall the reading of a page');
 }
 

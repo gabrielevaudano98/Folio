@@ -40,7 +40,8 @@ function stripTags(src) {
     if (gt < 0) { out += src.slice(lt); break; } // a "<" that never closes is plain text
     const m = /^(\/?)([a-z][a-z0-9]*)/i.exec(src.slice(lt + 1, Math.min(gt, lt + 40))); const name = m?.[2].toLowerCase();
     if (m && !m[1] && SKIP_TAGS.has(name)) {
-      const c = low.indexOf(`</${name}`, gt); out += ' ';
+      let c = low.indexOf(`</${name}`, gt); out += ' ';
+      while (c >= 0 && !/[\s/>]/.test(low[c + name.length + 2] ?? '>')) c = low.indexOf(`</${name}`, c + 2); // a real closing tag: "</scripture>" does not close a script
       if (c < 0) break; // never closed: the rest is not read
       const e = src.indexOf('>', c); if (e < 0) break; i = e + 1; continue;
     }
@@ -86,7 +87,12 @@ export function createWeb({ fetcher, check = (host) => assertPublicHost(host), a
       if (hop > WEB.hops) throw new Error('Too many redirects.');
       if (target.protocol !== 'https:' && !(allowHttp && target.protocol === 'http:')) throw new Error('Only https:// addresses are used.');
       if (target.username || target.password) throw new Error('Addresses with a name or password are not used.');
-      await check(target.hostname);
+      await new Promise((resolve, reject) => { // the address check is under the same limit and Stop as the request
+        if (signal.aborted) return reject(signal.reason || new Error('stopped'));
+        const off = () => reject(new Error('The request was stopped or took too long.'));
+        signal.addEventListener('abort', off, { once: true });
+        Promise.resolve(check(target.hostname)).then(resolve, reject).finally(() => signal.removeEventListener('abort', off));
+      });
       const res = await fetcher(target.href, { redirect: 'manual', credentials: 'omit', signal, headers: { accept, 'user-agent': 'Folio' } });
       const next = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
       if (next) { await res.body?.cancel?.().catch(() => {}); target = new URL(next, target); continue; }
