@@ -2306,7 +2306,7 @@ export default {
   'chat.open-folder-first': 'Apri prima una cartella: la chat lavora su una cartella.',
   'chat.ask-busy': 'La chat sta ancora rispondendo. Aspetta che finisca, o fermala, poi richiedi.',
   'chat.settings-title': 'Chat AI',
-  'chat.settings-note': 'La tua chiave per la modalità Chat o, per il tuo piano ChatGPT Plus o Pro, tramite l’accesso di OpenAI per le app open source. Gli abbonamenti Claude e Gemini non si possono usare qui: i loro provider non permettono ad altre app di accedere con essi.',
+  'chat.settings-note': 'La tua chiave per la modalità Chat o, per il tuo piano ChatGPT Plus o Pro, tramite l’accesso di OpenAI per le app open source. Gli abbonamenti Claude e Gemini non si possono usare qui: i loro provider non permettono ad altre app di accedere con essi. Per Claude collega il tuo piano Max, Ultra o Team a un’organizzazione della Console Claude e usa la chiave API di quell’organizzazione per ricevere i crediti API mensili del piano (una chiave non collegata viene fatturata come normale uso API).',
   'chat.provider': 'Provider',
   'chat.model': 'Modello',
   'chat.model-help': 'Il nome del modello come lo scrive il provider',
