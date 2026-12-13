@@ -98,7 +98,7 @@ export function createAttachments(chatDir) {
       // inline media in a stored conversation was never admitted by this turn, so it is dropped
       const out = messages.map((m) => (m.media ? (({ media: _drop, ...rest }) => rest)(m) : m)); const dir = withFiles.length ? await where(conv).catch(() => null) : null;
       for (const i of withFiles) {
-        const m = messages[i]; const notes = []; const media = []; let t;
+        const m = out[i]; const notes = []; const media = []; let t;
         for (const f of m.files) {
           if (!recent.has(i)) { notes.push(`[earlier attachment "${f.name}": not sent again]`); continue; }
           if (!accepts.includes(f.kind)) { notes.push(`[attachment "${f.name}": this model cannot read ${f.kind} files]`); continue; }
