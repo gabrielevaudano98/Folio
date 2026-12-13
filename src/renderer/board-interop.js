@@ -111,7 +111,9 @@ export function htmlText(s) {
   }
   return xmlText(out).replace(/\n{2,}/g, '\n').trim();
 }
-const SIDE_OF = (x, y) => (x === '0' ? 'left' : x === '1' ? 'right' : y === '0' ? 'top' : y === '1' ? 'bottom' : null);
+const frac = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1 ? String(Math.round(Number(v) * 1000) / 1000) : null);
+// a side's middle is that side; any other point of the box stays a point (`0.25,1`)
+const SIDE_OF = (x, y) => (frac(x) != null && frac(y) != null && !(Number(x) === 0 && Number(y) === 0.5) && !(Number(x) === 1 && Number(y) === 0.5) && !(Number(x) === 0.5 && Number(y) === 0) && !(Number(x) === 0.5 && Number(y) === 1) ? `${frac(x)},${frac(y)}` : x === '0' ? 'left' : x === '1' ? 'right' : y === '0' ? 'top' : y === '1' ? 'bottom' : null);
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
 /** board end name → draw.io [arrow, fill] (no fill: either), one table both ways; a name not here is written as classic */
 const HEADS = Object.assign(Object.create(null), { arrow: ['classic'], open: ['open'], triangle: ['block', '0'], diamond: ['diamondThin', '1'], diamondOpen: ['diamondThin', '0'], one: ['ERone'], onlyOne: ['ERmandOne'], zeroOne: ['ERzeroToOne'], many: ['ERmany'], oneMany: ['ERoneToMany'], zeroMany: ['ERzeroToMany'] });

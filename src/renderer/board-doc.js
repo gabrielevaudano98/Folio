@@ -40,8 +40,7 @@ export const EDGE_STYLE_KEYS = new Set(['route', 'stroke', 'width', 'color', 'op
 const EDGE_TYPE_KEYS = new Set(['line', 'start', 'end']);
 export const OPS = ['<->', '..|>', '-|>', '*--', 'o--', '-->>', '->>', '-->', '..>', '->', '--', '..']; // longest first
 export const PORTS = ['top', 'right', 'bottom', 'left'];
-/** a view port: a side, or a point of the shape's box as fractions (`0.25,1`) */
-export const portOk = (p) => PORTS.includes(p) || isFractionPort(p);
+export { portOk } from './board-core.js';
 /** where along its line a connector's label sits: 0 to 1, three decimals at most */
 export const labelAtOk = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
 export const ID_RE = /^[A-Za-z_][\w-]*$/;

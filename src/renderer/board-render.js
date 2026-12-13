@@ -124,7 +124,7 @@ export function runsSvg(runs, link = 'href') {
   return runs.map((r) => {
     const at = `${r.b ? ' font-weight="600"' : ''}${r.i ? ' font-style="italic"' : ''}${r.u ? ' text-decoration="underline"' : ''}${r.code ? ' class="b-mono"' : ''}`;
     const t = `<tspan${at}>${esc(r.t)}</tspan>`;
-    return r.href ? `<a class="b-link" ${link === 'data' ? 'data-href' : 'href'}="${esc(r.href)}">${t}</a>` : t;
+    return r.href ? `<a class="b-link" ${link === 'data' ? 'data-href' : 'href'}="${esc(r.href)}"${link === 'data' ? ' tabindex="0" role="link"' : ''}>${t}</a>` : t;
   }).join('');
 }
 /** the lines of a label: `[{ text }]` when plain, `[{ runs }]` with Markdown; wrapped to `width` */
@@ -151,7 +151,7 @@ const titleTag = (el) => { const t = tooltipOf(el); return t ? `<title>${esc(t)}
 /**
  * A connector as markup: its line (with arrowheads), and its labels: the middle one (`label`, at `labelAt` along the line),
  * and the start and end ones (data `startLabel`, `endLabel`). `prior` collects the lines drawn before, for `jumps`.
- * Returns { d, lineAttrs (class names), labels }.
+ * Returns { d, labels, flow } (the path, the label markup, whether the line flows).
  */
 export function edgeParts(e, a, c, s, obstacles, prior, measure = charWidth, link = 'href') {
   const g = edgePath(a, c, { ...e, style: s }, obstacles, prior);
@@ -233,7 +233,7 @@ function css(t) {
   return `.b-status text{font-family:sans-serif;font-weight:600}.b-status-draft rect{fill:${t.bg};stroke:${t.muted};stroke-dasharray:3 2}.b-status-draft text{fill:${t.muted}}.b-status-in-review rect{fill:${t.muted}}.b-status-in-review text{fill:${t.bg}}.b-status-approved rect{fill:${t.ink}}.b-status-approved text{fill:${t.bg}}.b-status-blocked rect{fill:${t.bg};stroke:${t.ink};stroke-width:2}.b-status-blocked text{fill:${t.ink}}.b-votes rect{fill:${t.bg};stroke:${t.ink}}.b-votes text{fill:${t.ink};font-family:sans-serif;font-weight:600}.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-image-wait{fill:none;stroke:${t.muted};stroke-dasharray:4 3}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
 /** flowing connectors (style `flow`): a dash that travels along the line; none for a viewer who asked for less motion. Only in an export that has one */
-export const FLOW_CSS = '@keyframes b-flow{to{stroke-dashoffset:-28}}.b-edge-line.b-flow{stroke-dasharray:8 6;animation:b-flow 1.4s linear infinite}@media (prefers-reduced-motion:reduce){.b-edge-line.b-flow{animation:none}}';
+export const FLOW_CSS = '@keyframes b-flow{to{stroke-dashoffset:-28}}@keyframes b-flow-dash{to{stroke-dashoffset:-20}}@keyframes b-flow-dot{to{stroke-dashoffset:-22}}.b-edge-line.b-flow:not(.b-dash):not(.b-dot){stroke-dasharray:8 6}.b-edge-line.b-flow{animation:b-flow 1.4s linear infinite}.b-edge-line.b-flow.b-dash{animation-name:b-flow-dash}.b-edge-line.b-flow.b-dot{animation-name:b-flow-dot}@media (prefers-reduced-motion:reduce){.b-edge-line.b-flow{animation:none}}';
 /** hand-drawn look (render only, nothing is stored): a fixed-seed turbulence wobbles outlines and connectors, so the same board always draws the same lines */
 export const SKETCH_FILTER = '<filter id="b-sketch" filterUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>';
 export const SKETCH_CSS = '.b-sketch .b-shape,.b-sketch .b-container,.b-sketch .b-line,.b-sketch .b-edge-line,.b-sketch .b-pen{filter:url(#b-sketch);stroke-linecap:round;stroke-linejoin:round}';

@@ -404,6 +404,7 @@ export function boardToCanvas(model) {
     const out = { id: e.id || `e${i + 1}`, fromNode: e.from, toNode: e.to };
     if (SIDES.includes(e.fromPort)) out.fromSide = e.fromPort; // a fraction port has no side in JSON Canvas
     if (SIDES.includes(e.toPort)) out.toSide = e.toPort;
+    if ((e.fromPort && !SIDES.includes(e.fromPort)) || (e.toPort && !SIDES.includes(e.toPort))) warnings.push(`${e.from} ${e.op} ${e.to}: a port at a point of the shape is drawn from the side the line picks`);
     if (e.start) out.fromEnd = 'arrow';
     if (!e.end) out.toEnd = 'none';
     if (e.label) out.label = e.label;

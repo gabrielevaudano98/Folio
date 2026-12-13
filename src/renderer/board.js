@@ -818,7 +818,7 @@ export function mountBoard(host, ctx) {
       popEl.style.left = `${Math.max(4, Math.min(innerWidth - r.width - 4, x + 14))}px`; popEl.style.top = `${Math.max(4, Math.min(innerHeight - r.height - 4, y + 14))}px`;
     }, 450);
   }
-  svg.addEventListener('pointerleave', hidePopover);
+  svg.addEventListener('pointerleave', () => { hidePopover(); svg.__hover = null; });
   svg.addEventListener('wheel', hidePopover, { passive: true });
   svg.addEventListener('pointerdown', (ev) => {
     hidePopover();
@@ -835,7 +835,7 @@ export function mountBoard(host, ctx) {
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
     if (t.classList.contains('b-elabel-mid') && !doc.readOnly && sel.size === 1) { // the label of the selected connector is dragged along its line
       const le = edge(t.closest('.b-edge[data-e]')?.dataset.e);
-      if (le && sel.has('e:' + le.key) && bendable(le)) { drag = { type: 'label', e: le, before: le.labelAt ?? null, moved: false }; capture(ev); return; }
+      if (le && sel.has('e:' + le.key) && bendable(le)) { drag = { type: 'label', e: le, before: le.labelAt ?? null, moved: false, cx: ev.clientX, cy: ev.clientY }; capture(ev); return; }
     }
     const selE = bendEdge;
     if (t.classList.contains('bd-wp') || t.classList.contains('bd-wpadd')) {
@@ -886,7 +886,7 @@ export function mountBoard(host, ctx) {
     if (drag.type === 'guide') { drag.v = snap(drag.axis === 'x' ? mx : my); drawGuides(); return; }
     if (drag.type === 'label') {
       const g = edgePath(vnode(drag.e.from), vnode(drag.e.to), { ...drag.e, labelAt: null, style: styleOf(drag.e) }, obstacles);
-      if (g.line) { drag.moved = true; drag.e.labelAt = nearestAlong(g.line, [mx, my]); render(); }
+      if (g.line && (drag.moved || Math.hypot(ev.clientX - drag.cx, ev.clientY - drag.cy) > 4)) { drag.moved = true; drag.e.labelAt = nearestAlong(g.line, [mx, my]); render(); }
       return;
     }
     if (drag.type === 'move') {
@@ -1019,6 +1019,7 @@ export function mountBoard(host, ctx) {
   function pin(n) { n.auto = false; if (CONTAINERS.includes(n.shape) && !n.sized) n.sized = true; }
   // a link in a label opens outside the app (only web and mail addresses are drawn as links)
   svg.addEventListener('click', (ev) => { const a = ev.target.closest?.('a.b-link[data-href]'); if (!a) return; ev.preventDefault(); const href = a.dataset.href; if (/^(https?|mailto):/i.test(href) && (ev.ctrlKey || ev.metaKey || doc.readOnly || presenting != null)) window.folio?.openExternal?.(href); });
+  svg.addEventListener('keydown', (ev) => { const a = ev.key === 'Enter' && ev.target.closest?.('a.b-link[data-href]'); if (a && /^(https?|mailto):/i.test(a.dataset.href)) { ev.preventDefault(); ev.stopPropagation(); window.folio?.openExternal?.(a.dataset.href); } }, true);
   svg.addEventListener('dblclick', (ev) => {
     if (doc.readOnly) return;
     const gp = ev.target.classList.contains('bd-guide-hit') ? { axis: ev.target.dataset.axis, v: Number(ev.target.dataset.v) }
