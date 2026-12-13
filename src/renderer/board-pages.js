@@ -126,6 +126,19 @@ export function boardTargets(text) {
 }
 
 /**
+ * Where a `[[Board#part]]` link leads on the canvas: { i, id } with `i` the page index and `id` the shape, connector or drawing
+ * to select (null for a page name), or null when nothing is named. `pages` is [{ name, text }] as splitPages gives it.
+ */
+export function partTarget(pages, part) {
+  const key = String(part ?? '').trim();
+  if (!key) return null;
+  for (let i = 0; i < pages.length; i++) if (modelIds(boardModel(parseBoardDoc(pages[i].text))).includes(key)) return { i, id: key };
+  if (pages.length < 2) return null;
+  const hits = pages.map((p, k) => (nameKey(pageLabel(p)) === nameKey(key) ? k : -1)).filter((k) => k >= 0);
+  return hits.length ? { i: hits[0], id: null } : null;
+}
+
+/**
  * The page a reference draws: `[[Board#part]]` where part is a shape on some page (that page, the shape marked), else a page
  * name (that page), else the first page as before. Returns { text, part } for boardSvg.
  */
