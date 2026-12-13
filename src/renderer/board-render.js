@@ -84,7 +84,7 @@ export function inlineRuns(text) {
         let j = i + d.length, close = -1;
         while ((j = src.indexOf(d, j)) >= 0) {
           const bef = src[j - 1], aft = src[j + d.length] || '';
-          if (j > i + d.length && bef !== '\\' && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d)) { close = j; break; }
+          if (j > i + d.length && !(/\\+$/.exec(src.slice(0, j))?.[0].length % 2) && !/\s/.test(bef) && !(d === '_' && /\w/.test(aft)) && !(d.length === 1 && aft === d)) { close = j; break; }
           j += d.length;
         }
         if (close < 0) continue;
