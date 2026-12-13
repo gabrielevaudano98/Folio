@@ -33,7 +33,7 @@ const ascii = (s) => s.replace(/[A-Z]/g, (c) => String.fromCharCode(c.charCodeAt
 
 /** the page without tags: one pass over the text with indexOf, so a page of unclosed "<" can never take quadratic time; blocks become lines, scripts and styles are dropped */
 function stripTags(src) {
-  const low = ascii(src); let out = '', i = 0;
+  const low = ascii(src), missed = new Set(); let out = '', i = 0; // missed: a closing tag searched for and not found is not searched for again
   while (i < src.length) {
     const lt = src.indexOf('<', i);
     if (lt < 0) { out += src.slice(i); break; }
@@ -43,8 +43,9 @@ function stripTags(src) {
     if (gt < 0) { out += src.slice(lt); break; } // a "<" that never closes is plain text
     const m = /^(\/?)([a-z][a-z0-9]*)/i.exec(src.slice(lt + 1, Math.min(gt, lt + 40))); const name = m?.[2].toLowerCase();
     if (m && !m[1] && SKIP_TAGS.has(name)) {
-      let c = low.indexOf(`</${name}`, gt); out += ' ';
+      let c = missed.has(name) ? -1 : low.indexOf(`</${name}`, gt); out += ' ';
       while (c >= 0 && !/[\s/>]/.test(low[c + name.length + 2] ?? '>')) c = low.indexOf(`</${name}`, c + 2); // a real closing tag: "</scripture>" does not close a script
+      if (c < 0) missed.add(name);
       if (c < 0 && name === 'head') { i = gt + 1; continue; } // an implicit end of head: the body follows
       if (c < 0) break; // never closed: the rest is not read
       const e = src.indexOf('>', c); if (e < 0) break; i = e + 1; continue;

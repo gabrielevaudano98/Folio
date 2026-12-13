@@ -37,7 +37,7 @@ async function automatic(tool, args, ctx) {
 function internet(tool, args, ctx) {
   if (!ctx.web) return { decision: 'deny', reason: 'The internet is off. The person can turn it on from the + menu of the chat.' };
   if (tool.write && !ctx.allowWrite) return { decision: 'deny', reason: 'Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.' };
-  const clip = (x, n) => String(x ?? '').replace(/\s+/g, ' ').slice(0, n);
+  const clip = (x, n) => ((s) => (s.length > n ? `${s.slice(0, n)}… (cut: ${s.length} characters in all)` : s))(String(x ?? '').replace(/\s+/g, ' '));
   switch (tool.name) {
     case 'web_search': case 'web_fetch': {
       if (ctx.webGranted && ctx.mode !== 'manual') return { decision: 'auto' };
