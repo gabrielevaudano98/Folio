@@ -47,10 +47,10 @@ export async function importOdf(buf, { name = 'Presentation', saveAsset, onRepor
   const stylesX = parseXml((await readText(zip, 'styles.xml')) || '<x/>');
   const contentX = parseXml((await readText(zip, 'content.xml')) || '<x/>');
   // style tables from both files
-  const styles = {};
+  const styles = Object.create(null);
   for (const root of [stylesX, contentX]) for (const s of all(root, 'style:style')) styles[s.a['style:name']] = s;
   const prop = (st, tag, key, depth = 0) => { if (!st || depth > 5) return undefined; const p = first(st, tag); const v = p?.a[key]; return v !== undefined ? v : prop(styles[st.a['style:parent-style-name']], tag, key, depth + 1); };
-  const faces = {}; for (const f of all(stylesX, 'style:font-face')) if (f.a['style:name'] && f.a['svg:font-family']) faces[f.a['style:name']] = f.a['svg:font-family'];
+  const faces = Object.create(null); for (const f of all(stylesX, 'style:font-face')) if (f.a['style:name'] && f.a['svg:font-family']) faces[f.a['style:name']] = f.a['svg:font-family'];
   const fontOf = (st) => { const f = prop(st, 'style:text-properties', 'fo:font-family') || faces[prop(st, 'style:text-properties', 'style:font-name')] || prop(st, 'style:text-properties', 'style:font-name'); return f ? f.replace(/['"]/g, '').trim() : null; };
   const fillOf = (st) => { const gp = prop(st, 'style:drawing-page-properties', 'draw:fill'); const c = prop(st, 'style:drawing-page-properties', 'draw:fill-color') || prop(st, 'style:drawing-page-properties', 'draw:background-color'); return gp === 'none' ? null : hex(c); };
 
@@ -75,9 +75,14 @@ export async function importOdf(buf, { name = 'Presentation', saveAsset, onRepor
   for (const kk of Object.keys(tokens)) if (!tokens[kk]) delete tokens[kk];
 
   let assetN = 0;
+  const saved = new Map(); // one saved copy per picture, however many frames use it
   const picture = async (frame) => {
     const img = first(frame, 'draw:image'); const href = img?.a['xlink:href'];
     if (!href) return null;
+    if (saved.has(href)) return saved.get(href);
+    const out = await savePicture(href); saved.set(href, out); return out;
+  };
+  const savePicture = async (href) => {
     if (/^[a-z][a-z0-9+.-]*:/i.test(href) && !/^data:/i.test(href)) { if (!report.includes('Pictures from outside links were not fetched.')) report.push('Pictures from outside links were not fetched.'); return null; }
     const f = zip.file(href.replace(/^\.\//, '')); if (!f || /\.\./.test(href)) return null;
     const ext = (href.match(/\.(png|jpe?g|gif|webp|bmp)$/i) || [])[1]?.toLowerCase(); if (!ext) { report.push(`A picture of an unsupported type (${href.split('/').pop()}) was left out.`); return null; }
