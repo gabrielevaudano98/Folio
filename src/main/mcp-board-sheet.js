@@ -4,6 +4,7 @@
 // addressed by sheet name and A1 address.
 import { z } from 'zod';
 import { createPatch } from 'diff';
+import { iconNames } from '../renderer/board-icons.js';
 import { SHAPES, ARROWS, LIBRARY, CONTAINERS, LAYOUT_ENGINE, defaultSize, autoLayout } from '../renderer/board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, revisionOf, nearest, rankByVotes } from '../renderer/board-doc.js';
 import { applyOps, summarize, makeId, BoardOpError, OP_NAMES, LIMITS } from '../renderer/board-ops.js';
@@ -51,7 +52,8 @@ A board is one \`\`\`board block (what the diagram says) and, after it, an optio
 CODE (one element per line)
   id: kind "Label" in parent #tag {key: value; other: value}
     id: letters, digits, - and _, starting with a letter or _; unique on the board.
-    kind: rect (default) rounded ellipse circle diamond terminator parallelogram cylinder document note class table actor component server queue browser group swimlane frame package … (list_shape_kinds)
+    kind: rect (default) rounded ellipse circle diamond terminator parallelogram cylinder document note class table actor component server queue browser group swimlane frame package icon … (list_shape_kinds)
+    icon: a glyph named by the data key icon ({icon: database}); any shape may carry the key and shows a small glyph in its corner; names: ${iconNames().join(' ')}
     in parent: containment; the parent is usually a group, swimlane, frame or package.
     #tags and {data} are free (owner, status, link…). class, interface, table and note take body lines between [ and ].
   a -> b "label" =id          connector; =id names it (needed to style it or address it later)
@@ -128,7 +130,7 @@ export const BOARD_TOOLS = [
     description: 'Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth).',
     input: { path: bpath, text: z.string().optional(), kind: z.string().optional(), tag: z.string().optional(), data: z.union([z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))]).optional(), in: z.string().optional() } },
   { name: 'list_shape_kinds', title: 'List shape kinds', write: false, annotations: ro,
-    description: 'The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), and the connector operators. query filters by name.',
+    description: 'The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), the icon names (kind icon or data key icon), and the connector operators. query filters by name.',
     input: { query: z.string().optional() } },
   { name: 'get_board_issues', title: 'Board issues', write: false, annotations: ro,
     description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors); accessibility (a label below 4.5:1 against what it is drawn on, 3:1 when large; a shape whose outline and fill are both below 3:1 against what is around it; a connector below 3:1 against the board), in the light and the dark theme, with the shape id; only plain colours are measured.',
@@ -396,7 +398,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'list_shape_kinds': {
       const q = a.query?.toLowerCase();
       const libs = LIBRARY.map(([lib, list]) => ({ library: lib, kinds: list.filter(([k, n]) => !q || k.includes(q) || n.toLowerCase().includes(q) || lib.toLowerCase().includes(q)).map(([kind, label]) => ({ kind, label, ...(CONTAINERS.includes(kind) ? { container: true } : {}) })) })).filter((l) => l.kinds.length);
-      return { libraries: libs, connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
+      return { libraries: libs, icons: iconNames().filter((i) => !q || i.includes(q) || 'icon'.includes(q)), connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
     }
     case 'get_board': case 'describe_board': case 'find_shapes': case 'get_board_issues': case 'render_board': case 'export_board': {
       const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), text = slice.text;
