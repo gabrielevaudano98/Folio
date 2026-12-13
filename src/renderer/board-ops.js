@@ -557,7 +557,7 @@ export function applyOps(model, ops, opts = {}) {
             const from = num(f.from, `fragment ${i + 1}: from`, 1, N + 1), to = num(f.to ?? from, `fragment ${i + 1}: to`, from - 1, N);
             if (f.branches != null && !Array.isArray(f.branches)) fail(`fragment ${i + 1}: branches is a list of { label, at }`);
             const bs = (f.branches || []).map((b) => { if (!b || typeof b !== 'object') fail(`fragment ${i + 1}: a branch is { label, at }`); if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`, 1, N + 1); if (at < from || at > to + 1) fail(`fragment ${i + 1}: a branch starts inside the fragment, or right after its last message`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
-            return { kind: f.kind, label: line(f.label, 'a fragment label'), from, to, depth: 0, branches: bs };
+            return { kind: f.kind, label: line(f.label, 'a fragment label'), from, to, depth: Number.isInteger(f.depth) && f.depth > 0 && f.depth <= 100 ? f.depth : 0, branches: bs };
           });
           for (const a of st.fragments) for (const b of st.fragments) if (a !== b && a.from < b.from && b.from <= a.to && b.to > a.to) fail('fragments may nest but not overlap');
           for (const f of st.fragments) if (f.to < f.from && f.branches.length) fail('an empty fragment has no branches');

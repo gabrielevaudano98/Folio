@@ -597,6 +597,7 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
     case 'distribute_shapes': return single(boardWrite)(notes, a, wrote, 'Distributed', () => [{ op: 'distribute', ids: a.ids, axis: a.axis || 'horizontal', ...(a.gap != null ? { gap: a.gap } : {}) }]);
     case 'tidy_board': return single(boardWrite)(notes, a, wrote, 'Tidied', () => [{ op: 'tidy', ...(a.ids ? { ids: a.ids } : {}) }]);
     case 'layout_board': {
+      if (a.pin?.length === 0 || a.unpin?.length === 0) throw new Error('pin and unpin need at least one id; leave them out for a plain layout');
       const pins = a.pin?.length || a.unpin?.length, wantsLayout = !pins || a.engine || a.scope || a.container || a.dir || a.dirs;
       return single(boardWrite)(notes, a, wrote, 'Laid out', () => [
         ...(a.unpin?.length ? [{ op: 'unpin', ids: a.unpin }] : []), ...(a.pin?.length ? [{ op: 'pin', ids: a.pin }] : []),

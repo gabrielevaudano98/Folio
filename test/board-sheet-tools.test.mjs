@@ -252,6 +252,7 @@ ok('get_board_issues reports exactly the three overlaps seeded');
   files.set('lq.board.md', '# L\n\n```board\na: rect\nb: rect\na -> b\n```\n');
   await run('layout_board', { path: 'lq.board.md', pin: ['b'] });
   assert.match(files.get('lq.board.md'), /\nb @\d+,\d+/); assert.doesNotMatch(files.get('lq.board.md'), /\na @/); assert.doesNotMatch(files.get('lq.board.md'), /\nlayout /, 'pin alone lays nothing out');
+  await assert.rejects(run('layout_board', { path: 'lq.board.md', pin: [] }), /at least one id/);
   await run('layout_board', { path: 'lq.board.md', unpin: ['b'] }); assert.doesNotMatch(files.get('lq.board.md'), /\nb @/);
   await run('apply_board_ops', { path: 'lq.board.md', ops: [{ op: 'pin', id: 'a' }, { op: 'add', id: 'c', kind: 'rect', below: 'a' }] });
   assert.match(files.get('lq.board.md'), /\nc @\d+,\d+/);

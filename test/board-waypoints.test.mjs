@@ -92,5 +92,21 @@ assert.equal(out, SRC, 'the file is back to its first bytes: only the view line 
 console.log('  ✓ undo restores it; the file round-trips to its original bytes');
 assert.deepEqual(j[12], ['bd-guide-hit bd-guide-x', true], 'a press at the hit square’s edge, under the guide the bend point snapped to, grabs the bend point and moves it');
 console.log('  ✓ a press at the edge of the 24 px hit square grabs the bend point');
+
+// two bends 20 px apart: the + between them stays above the bends' hit squares, and dragging it adds a third bend
+fs.writeFileSync(path.join(w.ws, 'Wp2.board.md'), '# Wp2\n\n```board\na: rect "A"\nb: rect "B"\na -> b "go" =e1\n```\n\n<!-- board-view\na @40,40\nb @400,40\ne1 via 200,-40 220,-40\n-->\n');
+const r2 = await runApp(w, [{ size: [1400, 900], wait: 1200 },
+  open('Wp2.board.md'), { js: '1', wait: 1000 }, { js: helpers, wait: 50 },
+  step(`const [x,y]=__bd.mid('${HIT}');__bd.fire('pointerdown',x,y,'${HIT}');__bd.fire('pointerup',x,y)`, 300),
+  log(`(() => { const a = document.querySelector('${B} .bd-wpadd[data-i="1"]').getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2, t = document.elementFromPoint(x, y); return [t.getAttribute('class'), Math.round(document.querySelectorAll('${B} .bd-wp')[1].getBoundingClientRect().left - document.querySelectorAll('${B} .bd-wp')[0].getBoundingClientRect().left)]; })()`),
+  step(`const a = document.querySelector('${B} .bd-wpadd[data-i="1"]').getBoundingClientRect(), x = a.left + a.width / 2, y = a.top + a.height / 2, t = document.elementFromPoint(x, y), pe = (type, dy) => (type === 'pointerdown' ? t : __bd.svg()).dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y + dy, button: 0, pointerId: 1, buttons: type === 'pointerup' ? 0 : 1 })); pe('pointerdown', 0); pe('pointermove', 20); pe('pointermove', 50); pe('pointerup', 50)`, 500),
+  log(count('.bd-wp')),
+  errors]);
+assert.equal(r2.js.length, 3, r2.log.slice(-2500));
+assert.equal(r2.js[0][0], 'bd-wpadd', `the + between two close bends is on top: ${r2.js[0]}`);
+assert.equal(r2.js[1], 3, 'dragging it adds a bend point');
+assert.match(w.read('Wp2.board.md'), /\ne1 via -?\d+,-?\d+ -?\d+,-?\d+ -?\d+,-?\d+\n/, 'the file has three via points on e1');
+assert.deepEqual(r2.js[2], [], r2.log.slice(-2500));
+console.log('  ✓ with two bends 20 px apart the + between them is not covered by their hit squares');
 assert.deepEqual(j[13], [], fail);
 fs.rmSync(w.tmp, { recursive: true, force: true });
