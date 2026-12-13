@@ -817,7 +817,7 @@ export function mountBoard(host, ctx) {
     let t = ev.target;
     if (t.classList.contains('bd-wp-hit')) t = overG.querySelector(`.bd-wp[data-i="${t.dataset.i}"]`) || t;
     if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
-    if ((doc.readOnly || presenting != null || previewing) && !t.closest('.b-node, .b-edge')) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (previewing || ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge'))) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
     const selE = bendEdge;

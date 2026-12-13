@@ -380,7 +380,7 @@ export function applyOps(model, ops, opts = {}) {
         if (scope === 'container') {
           // lay out what is in one container, inside it: the container keeps its place (and its size when it has one)
           const c = nodeOf(op.container ?? op.id); if (!CONTAINERS.includes(c.shape)) fail(`${c.id} is a ${c.shape}, not a container`);
-          lockedGuard(c, 'lay out'); touchN(c.id);
+          touchN(c.id); const cLocked = isLocked(m, c) && !opts.force; // a locked container keeps its box; what is in it is still laid out
           const hadSize = !!c.sized;
           const parentOf = containerMap(m.nodes), under = (n) => { for (let p = parentOf.get(n.id); p; p = parentOf.get(p)) if (p === c.id) return true; return false; };
           const kids = m.nodes.filter(under);
@@ -390,13 +390,13 @@ export function applyOps(model, ops, opts = {}) {
           const sub = { nodes: kids.map((n) => ({ ...clone(n), parent: n.parent === c.id ? null : n.parent })), edges: m.edges.filter((e) => ids.has(e.from) && ids.has(e.to)), settings: m.settings };
           const keepIds = new Set(kids.filter((n) => isLocked(m, n) && !opts.force).map((n) => n.id));
           for (const n of sub.nodes) if (n.x == null || n.y == null) n.auto = true;
-          autoLayout(sub, { dir, all: true, engine, keep: keepIds, dirOf });
+          autoLayout(sub, { dir: dirOf?.get(c.id) || dir, all: true, engine, keep: keepIds, dirOf });
           const placed = sub.nodes.filter((n) => !keepIds.has(n.id));
           if (placed.length) {
             const x0 = Math.min(...placed.map((n) => n.x)), y0 = Math.min(...placed.map((n) => n.y));
             const dx = gridSnap(c.x + 20 - x0), dy = gridSnap(c.y + 40 - y0);
             for (const q of placed) { const n = nodeOf(q.id); touchN(n.id); n.x = q.x + dx; n.y = q.y + dy; if (CONTAINERS.includes(n.shape) && !n.sized) { n.w = q.w; n.h = q.h; } pin(n); }
-            if (!hadSize) { c.w = Math.max(...kids.map((n) => n.x + n.w + 20 - c.x)); c.h = Math.max(...kids.map((n) => n.y + n.h + 20 - c.y)); }
+            if (!hadSize && !cLocked) { c.w = Math.max(...kids.map((n) => n.x + n.w + 20 - c.x)); c.h = Math.max(...kids.map((n) => n.y + n.h + 20 - c.y)); }
             pin(c);
           }
           break;

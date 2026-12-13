@@ -50,7 +50,7 @@ await loadEngine('elk');
   const near = edit('```board\nx: rect\ny: rect\nz: rect\nx -> y\n```\n\n<!-- board-view\nx @40,40\ny @400,40\n-->\n', [{ op: 'add', id: 'w', kind: 'rect' }, { op: 'connect', from: 'x', to: 'w' }, { op: 'layout', engine: 'elk', scope: 'auto' }]);
   const Nn = nodes(near);
   assert.deepEqual([Nn.x.x, Nn.y.x], [40, 400]);
-  assert.ok(Nn.w.x < 400 + 120 + 200, 'the new shape is placed next to what it is connected to: ' + JSON.stringify([Nn.w.x, Nn.w.y]));
+  assert.ok(Nn.w.x <= Nn.y.x, 'the new shape is placed next to what it is connected to: ' + JSON.stringify([Nn.w.x, Nn.w.y]));
   assert.deepEqual(overlaps(Object.values(Nn)), []);
   // adding one shape places only it and rewrites no other view line
   const added = edit(src, [{ op: 'add', id: 'z', kind: 'rect' }]);
