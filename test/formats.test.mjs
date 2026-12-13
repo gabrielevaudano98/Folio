@@ -1,6 +1,7 @@
 // Folio format tests: round-trips must be lossless, formulas and charts must compute.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { iconOf, iconPath, iconNames } from '../src/renderer/board-icons.js';
 import { customSvgSrc, parseBoard, serializeBoard, splitBoardDoc, joinBoardDoc, applyEdgeStyle, autoLayout } from '../src/renderer/board-core.js';
 import { parseWorkbook, serializeWorkbook, evaluator, shiftFormula } from '../src/renderer/sheet-core.js';
 import { readCell, writeText, cellValue } from '../src/sheets/core/cell-text.js';
@@ -1792,6 +1793,16 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.equal((svg.match(/<image /g) || []).length, 1, 'only the valid svg is drawn as a picture');
     assert.equal((svg.match(/class="b-image-wait"/g) || []).length, 4); assert.equal((svg.match(/class="b-shape" style="fill:transparent/g) || []).length, 5, "every custom shape keeps a hit area");
     ok('board-md v1: a custom shape draws the SVG its data names (round-trips; addresses, .. and non-SVG pictures are not drawn)');
+    // icon packs: kind `icon` and the data key `icon` round-trip, draw a glyph (canvas shapeSvg and standalone export), unknown names draw a frame
+    const itext = '# I\n\n```board\ndb: icon "DB" {icon: database}\nbad: icon "Bad" {icon: nope}\napi: rect "API" {icon: Cloud}\nplain: rect "Plain"\n```\n';
+    const im = loadBoard(itext);
+    assert.equal(writeBoardDoc(im.doc, im.model), itext);
+    assert.deepEqual(im.model.nodes.map((n) => [n.shape, iconOf(n)]), [['icon', 'database'], ['icon', null], ['rect', 'cloud'], ['rect', null]]);
+    const isvg = renderBoardSvg(im.model);
+    assert.equal((isvg.match(/<g transform="translate\([^)]*\) scale\([^)]*\)" stroke-linecap="round"/g) || []).length, 2, 'the icon shape and the corner glyph');
+    assert.equal((isvg.match(/class="b-image-wait"/g) || []).length, 1, 'an unknown icon name draws the dashed frame');
+    assert.ok(iconNames().includes('database') && iconPath(' DATABASE ') && !iconPath('nope') && !iconPath(null));
+    ok('board-md v1: icon packs draw a glyph by kind icon or data icon (round-trips; unknown name is a dashed frame)');
     // the library button adds the shape through one `add` op: the SVG path lands in the data and survives a reload
     const added = edit('# C\n\n```board\na: rect "A"\n```\n', [{ op: 'add', kind: 'custom', label: 'logo', x: 40, y: 40, w: 120, h: 80, data: { svg: '.asset/abcdef12-logo.svg' } }]);
     assert.deepEqual(loadBoard(added).model.nodes.map((n) => [n.shape, customSvgSrc(n)]), [['rect', null], ['custom', '.asset/abcdef12-logo.svg']]);

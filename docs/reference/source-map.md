@@ -225,6 +225,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-vsdx.js` | core | Visio (.vsdx, a zip of XML parts) in and out of board-md: shapes with their kind, glued connectors with arrows and dashes; first page only. |
 | `board-bpmn.js` | core | BPMN 2.0 XML (.bpmn) in and out of board-md: tasks, events, gateways, data objects, lanes, sequence and message flows, diagram bounds. |
 | `board-terraform.js` | core | Terraform state (terraform.tfstate JSON) into a board import: a shape per resource tagged with its type, a connector per dependency. |
+| `board-icons.js` | core | Board icon packs: line glyphs by name (data, so packs can be added), drawn by kind `icon` or data `icon`. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
