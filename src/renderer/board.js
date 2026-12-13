@@ -4,7 +4,7 @@
 import { t as tr, tl } from './i18n.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
-import { splitPages, joinPages, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
+import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
@@ -1765,7 +1765,17 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     },
     setMode(v) { host.classList.toggle('bd-compact', v === 'split'); requestAnimationFrame(() => { drawOverlay(); }); },
     flush: flushPending,
-    gotoNode(id) { if (model?.nodes.some((n) => n.id === id)) { sel = new Set([id]); render(); } },
+    /** a `[[Board#part]]` link: switch to the page that holds the shape (or is named), then select and reveal the shape */
+    gotoNode(part) {
+      const hit = partTarget(pages.map((p, k) => (k === pageIdx ? { ...p, text } : p)), part);
+      if (!hit) return;
+      if (hit.i !== pageIdx) gotoPage(hit.i);
+      if (!hit.id || !model) return;
+      const e = model.edges.find((x) => x.id === hit.id), d = model.drawings.find((x) => x.id === hit.id), n = model.nodes.find((x) => x.id === hit.id);
+      const key = n ? n.id : e ? 'e:' + e.key : d ? 'd:' + d.id : null;
+      if (!key || hiddenIds.has(key)) return; // a shape a collapsed container, a view or a hidden layer leaves out has nothing to select
+      sel = new Set([key]); render(); if (n) reveal(vis.get(n.id) || n);
+    },
     /** the code view's cursor moved to a line: select the shape or connector written there (code or view line) */
     selectAtLine(fileLine) {
       const line = fileLine - pageLineOffset(pages, pageIdx); // the code view counts lines of the whole file
