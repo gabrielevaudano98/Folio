@@ -2,13 +2,16 @@
 // first diagram block after the optional front matter: ```board (the visual board, board-md), ```mermaid or ```plantuml.
 // The block is plain text, so the file stays readable, diffable and editable by an AI. Pure functions, no DOM.
 export const DIAGRAM_KINDS = ['mermaid', 'plantuml'];
-const COMMENT = /<!--[\s\S]*?-->/g; // a fence inside a comment is not a diagram
-const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/im;
+const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/gim;
 
 /** the kind of a board file's text: 'mermaid', 'plantuml', or null for a visual board (also for text with no block yet) */
 export function diagramKind(text) {
-  const m = FENCE.exec(String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '').replace(COMMENT, ''));
-  return m && m[2].toLowerCase() !== 'board' ? m[2].toLowerCase() : null;
+  const t = String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '');
+  for (const m of t.matchAll(FENCE)) {
+    const before = t.slice(0, m.index); if (before.lastIndexOf('<!--') > before.lastIndexOf('-->')) continue; // a fence inside a comment is not a diagram
+    return m[2].toLowerCase() !== 'board' ? m[2].toLowerCase() : null;
+  }
+  return null;
 }
 
 /** where the first block of this kind sits: { start, end, source } (offsets of the source text between the fences), or null */
