@@ -302,6 +302,13 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.match(bp, /<definitions [^>]*BPMN\/20100524\/MODEL/);
   await run('import_diagram', { path: 'bp.board.md', source: bp, mode: 'new' });
   assert.deepEqual((await run('get_board', { path: 'bp.board.md' })).shapes.map((s) => s.id).sort(), ['x', 'y']);
+  // Terraform state: detected without a format; resources tagged by type, dependencies as connectors
+  const tf = JSON.stringify({ version: 4, terraform_version: '1.9.0', serial: 3, resources: [{ mode: 'managed', type: 'aws_vpc', name: 'main', instances: [{ attributes: {} }] }, { mode: 'managed', type: 'aws_subnet', name: 'a', instances: [{ dependencies: ['aws_vpc.main'] }] }] });
+  const tfr = await run('import_diagram', { path: 'tf.board.md', source: tf, mode: 'new' });
+  assert.deepEqual(tfr.report, []);
+  const tfb = await run('get_board', { path: 'tf.board.md' });
+  assert.deepEqual(tfb.shapes.map((s) => s.id).sort(), ['aws_subnet_a', 'aws_vpc_main']);
+  assert.equal(tfb.connectors.length, 1);
   // redacted export: labels, data and notes masked; no board source in an svg; the file is untouched
   await run('apply_board_ops', { path: 'sec.board.md', ops: [{ op: 'add', id: 'a', kind: 'rect', label: 'Payroll DB', data: { owner: 'carol' } }, { op: 'add', id: 'b', kind: 'rect', label: 'HR portal' }, { op: 'connect', from: 'a', to: 'b', label: 'salaries' }] });
   await run('add_note', { path: 'sec.board.md', on: ['a'], text: 'Fire carol', kind: 'task', owner: 'ada' });

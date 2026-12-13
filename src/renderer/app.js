@@ -30,6 +30,7 @@ import { popupMenu } from './page-table.js';
 import { render, headings, renderMermaid, exportDocument, slugify, hydrateCharts } from './markdown.js';
 import { icons } from './icons.js';
 import { mountHistory } from './history-view.js';
+import { revisionSvg } from './board-replay.js';
 import { htmlToMarkdown } from './page-paste.js';
 import { pdfOptions, pageCss } from './page-docx.js';
 import { parseProps } from './page-props.js';
@@ -3025,6 +3026,7 @@ function initHistory() {
     getPath: () => S.active, getText: () => activeTab()?.text ?? '',
     setText: async (text) => { setActiveText(text); await saveActive(); renderStatus(); previewSoon(); },
     isPage: () => curType() === 'md', renderMd: (t) => render(t),
+    get renderBoard() { return curType() === 'board' ? (t) => revisionSvg(t, { theme: S.dark ? 'dark' : 'light' }) : null; },
     toast, ask: prompt, confirm: confirmSheet, menu: (el, items) => showMenu(el, items),
     copyAs: async (path, text, v) => {
       const dot = path.lastIndexOf('.'); const when = new Date(v.t).toISOString().slice(0, 16).replace('T', ' ');
@@ -3254,7 +3256,7 @@ function bindChrome() {
   document.addEventListener('keydown', (e) => {
     if (!e.altKey || e.shiftKey || (S.platform === 'darwin' ? !e.metaKey : e.ctrlKey || e.metaKey)) return;
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    if (e.target.closest?.('input, textarea, select, .bd-wp')) return; // a board bend point takes Alt+arrow as a one-pixel move
+    if (e.target.closest?.('input, textarea, select, .bd-wp, .bd-guide-hit')) return; // a board bend point or guide takes Alt+arrow as a one-pixel move
     e.preventDefault(); e.stopPropagation(); navGo(e.key === 'ArrowLeft' ? -1 : 1);
   }, true);
   document.addEventListener('mouseup', (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });

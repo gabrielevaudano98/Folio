@@ -21,6 +21,7 @@ A file has an optional front matter and a `board` block (what is on the board). 
 | --- | --- |
 | `minimal.board.md` | a block only; implicit shapes, auto placement |
 | `checkout.board.md` | view lines, tags, `when` rules, layers, votes, guides, fan-out, `=id`, bend points, notes |
+| `architecture.board.md` | `forbid` architecture rules (tags, layers) and their lint errors |
 | `sequence.board.md` | lifelines, messages, `autonumber`, `alt`/`else` fragments |
 | `pages.board.md` | two pages, a layer line on the second |
 | `newer-version.board.md` | a newer format version, read-only |
