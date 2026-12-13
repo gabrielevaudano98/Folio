@@ -107,7 +107,12 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   open('Draw.board.md'), { js: '1', wait: 800 },
   step(`window.__pos = () => [...document.querySelectorAll('${B} .b-node[data-id]')].map((g) => g.dataset.id + '@' + g.getAttribute('transform')).sort().join(); window.__p0 = __pos(); document.querySelector('${B} [data-b="layout"]').click()`, 300),
   step(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent.trim() === 'Layered (ELK)').click()`, 2500),
-  log(`[document.querySelectorAll('${B} .b-node').length, __pos() !== __p0]`), // 12
+  // the layout is only shown: Cancel puts the board back, then the same choice applied with Apply
+  step(`window.__pv = [!document.querySelector('${B} .bd-preview').hidden, __pos() !== __p0]; document.querySelector('${B} [data-pv="cancel"]').click()`, 300),
+  step(`window.__pv.push(__pos() === __p0, document.querySelector('${B} .bd-preview').hidden); document.querySelector('${B} [data-b="layout"]').click()`, 300),
+  step(`[...document.querySelectorAll('.menu-item')].find((b) => b.textContent.trim() === 'Layered (ELK)').click()`, 2500),
+  step(`document.querySelector('${B} [data-pv="apply"]').click()`, 400),
+  log(`[document.querySelectorAll('${B} .b-node').length, __pos() !== __p0, ...__pv]`), // 12
   // the legend: shown by its button, a row per look; the button hides it again
   step(`document.querySelector('${B} [data-b="legend"]').click(); const l = document.querySelector('${B} .bd-legend'); window.__lg = [!l.hasAttribute('hidden'), l.querySelectorAll('.bd-lg-row').length, document.querySelector('${B} [data-b="legend"]').getAttribute('aria-pressed')]; document.querySelector('${B} [data-b="legend"]').click()`, 300),
   log(`[...__lg, document.querySelector('${B} .bd-legend').hasAttribute('hidden')]`), // 13
@@ -183,7 +188,7 @@ assert.deepEqual(j[11], [true, 2, 1, 1, 1, true], 'rulers: two guides made by dr
 assert.match(w.read('Big.board.md'), /\nguides y -?\d+\n/, 'the horizontal guide is kept in the view section, and the stale drag added nothing');
 assert.ok(!/\nguides /.test(w.read('Draw.board.md')), 'the stale guide drag never lands on the other document');
 console.log('  ✓ dragging from a ruler makes a guide kept in the file; a double-click removes one');
-assert.ok(j[12][0] > 0 && j[12][1], 'ELK moved the shapes: ' + JSON.stringify(j[12])); assert.match(w.read('Draw.board.md'), /\nlayout elk 0\.12\.2 \w\w\n/, 'the Layout menu runs ELK and records it');
+assert.deepEqual(j[12].slice(2), [true, true, true, true], 'the layout is shown first (Cancel restores the board)'); assert.ok(j[12][0] > 0 && j[12][1], 'ELK moved the shapes: ' + JSON.stringify(j[12])); assert.match(w.read('Draw.board.md'), /\nlayout elk 0\.12\.2 \w\w\n/, 'the Layout menu runs ELK and records it');
 console.log('  ✓ the Layout menu loads ELK on first use, lays the board out and records the engine');
 assert.ok(j[13][0] && j[13][1] >= 2 && j[13][2] === 'true' && j[13][3], 'the legend shows a row per look and its button hides it: ' + JSON.stringify(j[13]));
 assert.ok(!/legend/i.test(w.read('Draw.board.md')), 'the legend is never written');

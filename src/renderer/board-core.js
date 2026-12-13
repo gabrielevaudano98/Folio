@@ -208,7 +208,7 @@ export function containerMap(nodes) {
  * outside). An engine that nests (dagre, elk) does all of this itself; another (board-layout.js) then places the
  * top-level blocks.
  */
-export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', keep = null } = {}) {
+export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', keep = null, dirOf = null } = {}) {
   // keep: ids that do not move or resize (locked shapes); what is in a kept container is laid out inside it
   const need = (all ? model.nodes : model.nodes.filter(isFree)).filter((n) => !keep?.has(n.id));
   if (!need.length) return false;
@@ -216,8 +216,17 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const parentOf = containerMap(model.nodes);
   const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
-  const lay = (list, ox, oy) => {
-    const pos = (ENGINES[engine]?.nests ? ENGINES[engine] : ENGINES.dagre).layout({ nodes: list, edges: model.edges }, { dir, parentOf });
+  // fixed: shapes that stay where they are but take part (an engine that anchors uses their places as hints, and the
+  // free shapes are then shifted so the fixed ones sit where they already are)
+  const lay = (list, ox, oy, fixed = null) => {
+    const eng = ENGINES[engine]?.nests ? ENGINES[engine] : ENGINES.dagre;
+    const anchors = fixed ? new Map(fixed.map((n) => [n.id, { cx: n.x + n.w / 2, cy: n.y + n.h / 2 }])) : null;
+    const pos = eng.layout({ nodes: fixed ? [...list, ...fixed] : list, edges: model.edges }, { dir, parentOf, dirOf, anchors });
+    if (fixed) {
+      const med = (v) => { v.sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+      const both = fixed.filter((n) => pos.has(n.id));
+      ox += med(both.map((n) => anchors.get(n.id).cx - pos.get(n.id).cx)); oy += med(both.map((n) => anchors.get(n.id).cy - pos.get(n.id).cy));
+    }
     for (const n of list) {
       const q = pos.get(n.id);
       if (!q) continue;
@@ -257,7 +266,12 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   let ox = 0;
   if (!all) { const placed = model.nodes.filter((n) => !free.has(n.id) && n.x != null && !need.includes(n)); if (placed.length) ox = Math.max(...placed.map((n) => n.x + n.w)) + 80; }
   ox = Math.max(ox, lifeRight); // never on top of the lifeline row just placed
-  lay(rest, ox, 0);
+  // an engine that anchors (ELK, interactive layering) places the free shapes among the placed ones, so a new shape lands
+  // next to what it is connected to; the placed ones never move, and a free shape that lands on one is pushed clear of it
+  const fixedTop = !all && ENGINES[engine]?.anchored && rest.length
+    ? model.nodes.filter((n) => !free.has(n.id) && !need.includes(n) && n.x != null && !n.auto && !parentOf.get(n.id) && n.shape !== 'lifeline') : [];
+  if (fixedTop.length) { lay(rest, 0, 0, fixedTop); clearOf(rest, model, free, parentOf, dir, keep); }
+  else lay(rest, ox, 0);
   // empty containers (and anything the engine did not place) go in a row below
   let lx = ox + 40; const ly = Math.max(40, ...rest.map((n) => (n.y ?? 0) + n.h + 60));
   for (const n of lone) { set(n, lx, ly); lx += n.w + 40; }
@@ -284,6 +298,29 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   return true;
 }
 
+
+/** push the free top-level shapes just laid out (with what is in them) clear of every shape that stays, along the flow */
+function clearOf(rest, model, free, parentOf, dir, keep) {
+  const topOf = (id) => { let t = id; for (let p = parentOf.get(t); p; p = parentOf.get(p)) t = p; return t; };
+  const mine = new Set(rest.map((n) => n.id));
+  const staying = model.nodes.filter((n) => !mine.has(n.id) && n.x != null && n.y != null && !(free.has(n.id) && mine.has(topOf(n.id))));
+  const hit = (a, b) => a.x < b.x + b.w + 10 && b.x < a.x + a.w + 10 && a.y < b.y + b.h + 10 && b.y < a.y + a.h + 10;
+  const vertical = dir === 'LR' || dir === 'RL'; // the flow runs sideways, so a clash is cleared downwards
+  const placed = [];
+  for (const n of rest.filter((q) => !parentOf.get(q.id) || !mine.has(parentOf.get(q.id)))) {
+    if (n.x == null) continue;
+    const group = model.nodes.filter((q) => q === n || (mine.has(q.id) && topOf(q.id) === n.id));
+    for (;;) { // each step moves past the shape it hit, so this ends
+      const box = { x: Math.min(...group.map((q) => q.x)), y: Math.min(...group.map((q) => q.y)), w: 0, h: 0 };
+      box.w = Math.max(...group.map((q) => q.x + q.w)) - box.x; box.h = Math.max(...group.map((q) => q.y + q.h)) - box.y;
+      const other = [...staying, ...placed].find((o) => hit(box, o));
+      if (!other) break;
+      const d = vertical ? other.y + other.h + 40 - box.y : other.x + other.w + 40 - box.x;
+      for (const q of group) { if (vertical) q.y = Math.round((q.y + d) / 10) * 10; else q.x = Math.round((q.x + d) / 10) * 10; }
+    }
+    placed.push(...group);
+  }
+}
 
 /* ---------- geometry ---------- */
 export function ports(n) {

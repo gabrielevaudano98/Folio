@@ -2,7 +2,7 @@
 // speak this one language: applyOps(model, ops) → { model, inverse, created }. A batch is all or nothing: the first
 // failing op throws a BoardOpError naming the op, and the model passed in is never touched.
 import { ENGINES } from './board-layout.js';
-import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout } from './board-core.js';
+import { SHAPES, ARROWS, MARKERS, CONTAINERS, defaultSize, fitAuto, autoLayout, containerMap } from './board-core.js';
 import { LAYER_NAME, layerOf, isLocked, layerState } from './board-layers.js';
 import { FRAGMENTS, BRANCHES, structureOf, messagesOf, directivesFor, keepSources, reanchor, seqText } from './board-sequence.js';
 import { fitShape, drawingPoints, AUTOSHAPE_KINDS } from './board-autoshape.js';
@@ -32,7 +32,7 @@ function cleanRule(r, i, fail) {
   if (!/^[\w-]+$/.test(tag)) fail(`rule ${i + 1}: tag is a tag name (letters, digits, - and _)`);
   return { match: '#' + tag, style };
 }
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'autoshape', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'rules', 'restore'];
+export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'pin', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'autoshape', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'rules', 'restore'];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 /** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
 const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
@@ -147,6 +147,9 @@ export function applyOps(model, ops, opts = {}) {
         if (op.id != null && m.edges.some((e) => e.id === op.id)) fail(`the id "${op.id}" names a connector; pick another id`);
         if (op.id != null && (m.drawings || []).some((d) => d.id === op.id)) fail(`the id "${op.id}" names a drawing; pick another id`);
         if ((op.x == null) !== (op.y == null)) fail('give x and y together, or neither to let auto layout place the shape');
+        const rel = relativeKey(op, fail);
+        if (rel && op.id != null && op[rel] === op.id) fail('a shape cannot be placed against itself');
+        if (rel && op.x != null) fail(`give x and y, or ${rel}, not both`);
         const id = op.id ?? makeId(m, op.label || shape);
         touchN(id);
         const [dw, dh] = defaultSize(shape);
@@ -154,6 +157,7 @@ export function applyOps(model, ops, opts = {}) {
           x: coord(op.x) ?? null, y: coord(op.y) ?? null, w: size(op.w) ?? dw, h: size(op.h) ?? dh, sized: op.w != null || op.h != null, auto: op.x == null, style: {}, locked: !!op.locked, codeStyle: {}, codePos: null, codeSize: null, src: { code: null, view: null } };
         n.style = style(n, op.style);
         fitAuto(n);
+        if (rel) { const at = placeNear(m, op, rel, n, nodeOf(op[rel]), fail); n.x = at[0]; n.y = at[1]; n.auto = false; }
         if (exists) m.nodes[m.nodes.indexOf(exists)] = { ...n, implicit: false, src: exists.src }; // a name only connectors used becomes a shape of its own (written)
         else m.nodes.push(n);
         created.push(id);
@@ -252,7 +256,14 @@ export function applyOps(model, ops, opts = {}) {
       }
       case 'move': {
         const list = ids(op.id ?? op.ids).map((id) => nodeOf(id));
-        if (op.x != null || op.y != null) {
+        const rel = relativeKey(op, fail);
+        if (rel) {
+          if (list.length !== 1) fail(`${rel} moves one shape`);
+          if (op.x != null || op.y != null || op.dx != null || op.dy != null) fail(`give ${rel} or x, y, dx, dy, not both`);
+          const n = list[0]; lockedGuard(n, 'move'); touchN(n.id);
+          if (n.id === op[rel]) fail('a shape cannot be placed against itself');
+          const at = placeNear(m, op, rel, n, nodeOf(op[rel]), fail); n.x = at[0]; n.y = at[1]; pin(n);
+        } else if (op.x != null || op.y != null) {
           if (list.length !== 1) fail('x and y move one shape; use dx and dy for several');
           const n = list[0]; lockedGuard(n, 'move'); touchN(n.id);
           if ((op.x == null || op.y == null) && n.auto) fail(`${n.id} has no position yet; give x and y together`);
@@ -340,6 +351,19 @@ export function applyOps(model, ops, opts = {}) {
         m.zTouched = [...new Set([...m.zTouched, ...pick])];
         break;
       }
+      // pin: keep a shape where it is drawn now (an auto shape gets its drawn place written; one already pinned stays)
+      case 'pin': {
+        const list = ids(op.id ?? op.ids); if (!list.length) fail('name the shape to pin: id, or ids');
+        let at = null;
+        for (const id of list) {
+          const n = nodeOf(id); lockedGuard(n, 'pin');
+          if (!(n.auto || n.x == null || n.y == null)) continue;
+          touchN(n.id); at ||= drawnBoxes(m);
+          const b = at.get(n.id); if (!b) fail(`${n.id} has no drawn place to pin`);
+          n.x = b.x; n.y = b.y; if (CONTAINERS.includes(n.shape) && !n.sized) { n.w = b.w; n.h = b.h; } pin(n);
+        }
+        break;
+      }
       case 'unpin': for (const id of ids(op.id ?? op.ids)) { const n = nodeOf(id); lockedGuard(n, 'move'); touchN(n.id); n.auto = true; n.x = null; n.y = null; } break;
       // the guides across the board: `x` and `y` replace that side's list (a side left out stays)
       case 'guides': {
@@ -374,15 +398,53 @@ export function applyOps(model, ops, opts = {}) {
         const engine = op.engine || 'dagre';
         if (!ENGINES[engine]) fail(`Unknown layout "${engine}"; use ${Object.keys(ENGINES).join(', ')}`, nearest(String(engine), Object.keys(ENGINES)));
         if (ENGINES[engine].ready && !ENGINES[engine].ready()) fail(`The ${engine} layout is not loaded yet; try again`);
-        const all = op.scope !== 'auto';
+        const scope = op.scope ?? (op.container != null ? 'container' : 'all');
+        if (!['all', 'auto', 'container'].includes(scope)) fail('scope is all, auto or container');
+        if (op.dirs != null && (typeof op.dirs !== 'object' || Array.isArray(op.dirs) || Object.values(op.dirs).some((d) => !['LR', 'RL', 'TB', 'BT'].includes(d)))) fail('dirs maps a container id to LR, RL, TB or BT');
+        const dirOf = op.dirs ? new Map(Object.entries(op.dirs).map(([id, d]) => [nodeOf(id).id, d])) : null;
+        if (ENGINES[engine].routeOnly && scope === 'container') fail('route re-routes the whole board; leave container out');
+        if (ENGINES[engine].routeOnly) { // routing only: no shape moves; the connectors forget their bend points and take the router's route
+          for (const e of m.edges) {
+            const a = m.nodes.find((n) => n.id === e.from), b = m.nodes.find((n) => n.id === e.to);
+            if (!e.via?.length || (a && isLocked(m, a) && !opts.force) || (b && isLocked(m, b) && !opts.force)) continue;
+            touchE(e.key); e.via = null;
+          }
+          break;
+        }
         const pinnedLocked = m.nodes.filter((n) => isLocked(m, n) && !opts.force);
+        const lockedKeep = (list) => new Map(list.map((n) => [n.id, [n.x, n.y, n.auto, n.w, n.h]]));
+        if (scope === 'container') {
+          // lay out what is in one container, inside it: the container keeps its place (and its size when it has one)
+          const c = nodeOf(op.container ?? op.id); if (!CONTAINERS.includes(c.shape)) fail(`${c.id} is a ${c.shape}, not a container`);
+          touchN(c.id); const cLocked = isLocked(m, c) && !opts.force; // a locked container keeps its box; what is in it is still laid out
+          const hadSize = !!c.sized;
+          const parentOf = containerMap(m.nodes), under = (n) => { for (let p = parentOf.get(n.id); p; p = parentOf.get(p)) if (p === c.id) return true; return false; };
+          const kids = m.nodes.filter(under);
+          if (!kids.length) fail(`${c.id} holds no shapes`);
+          if (c.x == null || c.y == null || c.auto) { const b = drawnBoxes(m).get(c.id); c.x = b.x; c.y = b.y; if (!c.sized) { c.w = b.w; c.h = b.h; } }
+          const ids = new Set(kids.map((n) => n.id));
+          const sub = { nodes: kids.map((n) => ({ ...clone(n), parent: n.parent === c.id ? null : n.parent })), edges: m.edges.filter((e) => ids.has(e.from) && ids.has(e.to)), settings: m.settings };
+          const keepIds = new Set(kids.filter((n) => isLocked(m, n) && !opts.force).map((n) => n.id));
+          for (const n of sub.nodes) if (n.x == null || n.y == null) n.auto = true;
+          autoLayout(sub, { dir: (engine === 'elk' && dirOf?.get(c.id)) || dir, all: true, engine, keep: keepIds, dirOf });
+          const placed = sub.nodes.filter((n) => !keepIds.has(n.id));
+          if (placed.length) {
+            const x0 = Math.min(...placed.map((n) => n.x)), y0 = Math.min(...placed.map((n) => n.y));
+            const dx = gridSnap(c.x + 20 - x0), dy = gridSnap(c.y + 40 - y0);
+            for (const q of placed) { const n = nodeOf(q.id); touchN(n.id); n.x = q.x + dx; n.y = q.y + dy; if (CONTAINERS.includes(n.shape) && !n.sized) { n.w = q.w; n.h = q.h; } pin(n); }
+            if (!hadSize && !cLocked) { c.w = Math.max(...kids.map((n) => n.x + n.w + 20 - c.x)); c.h = Math.max(...kids.map((n) => n.y + n.h + 20 - c.y)); }
+            pin(c);
+          }
+          break;
+        }
+        const all = scope !== 'auto';
         for (const n of m.nodes) touchN(n.id);
-        const keep = new Map(pinnedLocked.map((n) => [n.id, [n.x, n.y, n.auto, n.w, n.h]]));
+        const keep = lockedKeep(pinnedLocked);
         const wasAuto = new Set(m.nodes.filter((n) => n.auto || n.x == null).map((n) => n.id));
-        autoLayout(m, { dir, all, engine, keep: new Set(keep.keys()) }); // a locked shape neither moves nor resizes, and what is in a locked container is laid out inside it
+        autoLayout(m, { dir, all, engine, keep: new Set(keep.keys()), dirOf }); // a locked shape neither moves nor resizes, and what is in a locked container is laid out inside it
         for (const [id, [x, y, auto, w, h]] of keep) { const n = m.nodes.find((q) => q.id === id); n.x = x; n.y = y; n.auto = auto; n.w = w; n.h = h; }
         if (!all) for (const n of m.nodes) if (wasAuto.has(n.id) && !keep.has(n.id)) pin(n);
-        if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine, version: ENGINES[engine].version, dir }; }
+        if (all) { for (const n of m.nodes) if (!keep.has(n.id)) { n.auto = false; if (CONTAINERS.includes(n.shape)) n.sized = true; } m.layout = { engine, version: ENGINES[engine].version, dir: ENGINES[engine].fixedDir || dir }; }
         break;
       }
       case 'draw': case 'update_drawing': case 'erase': {
@@ -544,6 +606,31 @@ export function applyOps(model, ops, opts = {}) {
   { const re = reanchor(m.directives, model.edges, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}), ...(layersBefore !== undefined ? { layers: layersBefore } : {}), ...(rulesBefore !== undefined ? { rules: rulesBefore } : {}) }];
   return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined, layers: layersBefore !== undefined, rules: rulesBefore !== undefined } };
+}
+/** where every shape is drawn now: stored places as they are, auto shapes where auto layout puts them */
+function drawnBoxes(m) {
+  const c = clone({ nodes: m.nodes, edges: m.edges, settings: m.settings });
+  if (c.nodes.some((n) => n.x == null || n.y == null)) autoLayout(c, { dir: m.settings?.direction || 'LR' });
+  return new Map(c.nodes.map((n) => [n.id, { x: n.x, y: n.y, w: n.w, h: n.h }]));
+}
+const REL = { below: 'below', above: 'above', left_of: 'left_of', right_of: 'right_of' };
+/** the one relative-placement key an op carries (below, above, left_of, right_of), if any */
+function relativeKey(op, fail = (m) => { throw new BoardOpError(m); }) {
+  const keys = Object.keys(REL).filter((k) => op[k] != null);
+  if (keys.length > 1) fail(`give one of ${Object.keys(REL).join(', ')}, not ${keys.join(' and ')}`);
+  return keys[0] || null;
+}
+/** a place for n next to the shape it is named against (below api): centred on it, gap apart (50 unless `gap`), snapped to the grid */
+function placeNear(m, op, rel, n, ref, fail) {
+  const gap = op.gap == null ? 50 : op.gap;
+  if (typeof gap !== 'number' || !Number.isFinite(gap) || gap < 0 || gap > 5000) fail('gap is a number from 0 to 5000');
+  if (ref.auto || ref.x == null) fail(`${ref.id} has no stored position, so a place against it would move with it; pin it first (op pin)`);
+  const b = drawnBoxes(m).get(ref.id);
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+  const x = rel === 'below' || rel === 'above' ? cx - n.w / 2 : rel === 'right_of' ? b.x + b.w + gap : b.x - gap - n.w;
+  const y = rel === 'left_of' || rel === 'right_of' ? cy - n.h / 2 : rel === 'below' ? b.y + b.h + gap : b.y - gap - n.h;
+  const lim = (v) => Math.max(-LIMITS.coord, Math.min(LIMITS.coord, gridSnap(v)));
+  return [lim(x), lim(y)];
 }
 // a shape that moves is no longer auto; a container that was sized by the layout keeps that size
 const gridSnap = (v) => Math.round(v / 10) * 10; // the canvas grid
