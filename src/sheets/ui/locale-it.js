@@ -450,6 +450,8 @@ export default {
   "Normal (mean, sd)": "Normale (media, dev. st.)",
   "Not a cell or range: {ref}": "Non è una cella né un intervallo: {ref}",
   "Not available yet.": "Non ancora disponibile.",
+  "These cells are already in a table.": "Queste celle sono già in una tabella.",
+  "The table could not be created here.": "Non è possibile creare la tabella qui.",
   "Not empty": "Non vuota",
   "Not installed": "Non installato",
   "Not verified": "Non verificata",
