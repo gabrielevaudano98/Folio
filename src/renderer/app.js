@@ -1836,7 +1836,8 @@ async function importPowerPointFile() {
   let picked;
   try { picked = await folio.pickOffice(); } catch (e) { return toast(e.message, { kind: 'error' }); }
   if (!picked) return;
-  const asTemplate = picked.ext === 'potx';
+  const odf = picked.ext === 'otp' || picked.ext === 'odp';
+  const asTemplate = picked.ext === 'potx' || picked.ext === 'potm' || odf; // an .odp is taken as a template: its masters and look
   const T = await import('./slides-templates.js');
   const folder = asTemplate ? T.TEMPLATE_DIR : dirOf(S.active || '');
   const safe = picked.name.replace(/[\\/:*?"<>|]/g, '-');
@@ -1844,10 +1845,11 @@ async function importPowerPointFile() {
   while (S.files.includes(path)) path = `${folder ? folder + '/' : ''}${safe} ${n++}.slides.md`;
   toast(`Importing ${picked.name}…`);
   try {
-    const { importPowerPoint } = await import('./slides-import.js');
-    const text = await importPowerPoint(picked.bytes.buffer, { name: picked.name, template: asTemplate, saveAsset: (name, bytes) => folio.saveImage(path, name, bytes) });
+    let report = [];
+    const opts = { name: picked.name, saveAsset: (name, bytes) => folio.saveImage(path, name, bytes), onReport: (r) => { report = r; } };
+    const text = odf ? await (await import('./slides-odf.js')).importOdf(picked.bytes.buffer, opts) : await (await import('./slides-import.js')).importPowerPoint(picked.bytes.buffer, { ...opts, template: asTemplate });
     await folio.create(path, text); await refreshTree(); await openFile(path);
-    toast(asTemplate ? `${picked.name} is now a template. Find it in New from template.` : `Imported ${picked.name}.`);
+    toast((asTemplate ? `${picked.name} is now a template. Find it in New from template.` : `Imported ${picked.name}.`) + (report.length ? ` Not imported: ${report.join(' ')}` : ''));
   } catch (e) { toast(`Import failed. ${e.message}`, { kind: 'error' }); }
 }
 async function saveTemplate(name, text) {
@@ -2769,7 +2771,7 @@ const COMMANDS = [
   { id: 'export-gif', title: 'Export slides as an animated GIF…', run: () => (curType() === 'slides' ? exportAs('gif') : toast('Open a slides document first.')) },
   { id: 'export-mp4', title: 'Export slides as a video (MP4)…', run: () => (curType() === 'slides' ? exportAs('mp4') : toast('Open a slides document first.')) },
   { id: 'export-webm', title: 'Export slides as a video (WebM)…', run: () => (curType() === 'slides' ? exportAs('webm') : toast('Open a slides document first.')) },
-  { id: 'import-pptx', title: 'Import PowerPoint or template (.pptx, .potx)…', run: () => importPowerPointFile() },
+  { id: 'import-pptx', title: 'Import PowerPoint or template (.pptx, .potx, .potm, .otp, .odp)…', run: () => importPowerPointFile() },
   { id: 'export-handouts', title: 'Export slide handouts as PDF…', run: async () => {
     if (curType() !== 'slides') return toast('Open a slides document first.');
     const n = await prompt({ title: 'Export handouts', label: 'Slides per page', value: '3', hint: '1, 2, 3, 4, 6 or 9. Three per page adds lines for notes.', action: 'Export' });
