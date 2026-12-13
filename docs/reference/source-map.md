@@ -225,6 +225,9 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-formats.js` | core | D2, Graphviz DOT and JSON Canvas in and out of board-md (readers in the Mermaid import shape, writers with warnings), format detection, a new board from an import. |
 | `board-vsdx.js` | core | Visio (.vsdx, a zip of XML parts) in and out of board-md: shapes with their kind, glued connectors with arrows and dashes; first page only. |
 | `board-bpmn.js` | core | BPMN 2.0 XML (.bpmn) in and out of board-md: tasks, events, gateways, data objects, lanes, sequence and message flows, diagram bounds. |
+| `board-terraform.js` | core | Terraform state (terraform.tfstate JSON) into a board import: a shape per resource tagged with its type, a connector per dependency. |
+| `board-autoshape.js` | core | Autoshape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`). |
+| `board-icons.js` | core | Board icon packs: line glyphs by name (data, so packs can be added), drawn by kind `icon` or data `icon`. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |
 | `board-ops.js` | core | Batches of board operations on ids (validated, all or nothing, with an inverse), undo hunks. |
@@ -244,6 +247,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-minimap.js` | core | Minimap geometry: the board and the visible frame scaled into the corner map, and the view a click there moves to. |
 | `contrast.js` | core | WCAG contrast of two plain colours, shared by the slide and board accessibility checks. |
 | `board-views.js` | core | Named views over a board (filters by tag, container, kind, id) and Structurizr DSL (C4) export. |
+| `board-replay.js` | core | History replay of a board: one stored revision as a read-only SVG (first page, hidden layers dropped) and the step between revisions, for the version-history panel. |
 | `board-pages.js` | core | Several pages in one board file: split on `## Page: Name` headings (outside fences and comments), join back byte for byte, add, rename and remove a page; pick a page for a tool or link (`pageSlice`, `pageForPart`) and list what a file's links can name (`boardTargets`). |
 | `board-lint.js` | core | Board issues (syntax, structure, overlaps, crossings, reachability), compact outline, shape search. |
 | `board.js` | surface | draw.io-style canvas over board-md: minimal writes, exact undo, locks, find, bend points (pointer and keyboard), exports. |

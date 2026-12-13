@@ -25,7 +25,7 @@ import { SHAPES, IMAGE_SRC_RE, ARROWS, MESSAGE_OPS, defaultSize, fitAuto } from 
 import { parseSeqLine, seqText, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 export const FORMAT_VERSION = 1;
-export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status', 'views', 'architecture'];
+export const SETTING_KEYS = ['version', 'direction', 'connectorStyle', 'layout', 'title', 'description', 'status', 'views'];
 /** review status of a shape (its data `status`) or of the board (front matter `board: { status: … }`) */
 export const STATUSES = ['Draft', 'In review', 'Approved', 'Blocked'];
 export const NOTE_KINDS = ['note', 'open', 'question', 'task', 'decision', 'done'];
@@ -262,6 +262,8 @@ function parseViewLine(raw, codeIds) {
   if ((m = raw.match(/^\s*#([\w-]+)\s*(\{[^}]*\})\s*(\/\/.*)?$/))) return { type: 'rule', match: '#' + m[1], style: parseAttrs(m[2].slice(1, -1)) };
   // `when status = blocked {fill: #ddd}`: a style for every shape whose data (or `connections`) matches; a shape named `when` has `when @x,y`, never this
   if ((m = raw.match(/^\s*when\s+([A-Za-z_][\w-]*)\s*(>=|<=|!=|=|>|<)\s*("[^"]*"|[^\s{}"]+)\s*(\{[^}]*\})\s*(\/\/.*)?$/))) return { type: 'rule', match: 'when', when: { key: m[1], op: m[2], value: m[3].replace(/^"|"$/g, '') }, style: parseAttrs(m[4].slice(1, -1)) };
+  // `forbid #ui -> #db` / `forbid layer app -> layer data`: a lint rule, no style; a shape named forbid has `forbid @x,y`
+  if ((m = raw.match(/^\s*forbid\s+(#[\w-]+|layer\s+[\w-]+)\s*->\s*(#[\w-]+|layer\s+[\w-]+)\s*(\/\/.*)?$/))) return { type: 'forbid', rule: { from: m[1].replace(/\s+/g, ' '), to: m[2].replace(/\s+/g, ' ') } };
   if ((m = raw.match(/^\s*layer\s+([\w-]+)((?:\s+(?:hidden|locked))*)\s*(\/\/.*)?$/))) return { type: 'layer', name: m[1], hidden: /hidden/.test(m[2]), locked: /locked/.test(m[2]) };
   if ((m = raw.match(/^\s*layout\s+([a-z][\w-]*)(?:\s+([\w.+-]+))?(?:\s+(LR|RL|TB|BT))?\s*(\/\/.*)?$/)) && !codeIds.has('layout')) return { type: 'layout', engine: m[1], version: m[2] || null, dir: m[3] || null };
   // guides: `guides x 240 480 y 120`, lines across the board at those coordinates that shapes snap to
@@ -305,8 +307,8 @@ function parseFrontMatter(lines) {
       for (let j = i + 1; j < end && /^\s+\S/.test(lines[j].t); j++) {
         const mm = lines[j].t.match(/^(\s+)([\w-]+)\s*:\s*(.*)$/); if (!mm) continue;
         // views: one `name: filter` line each, indented under it (named views over the same code)
-        if ((mm[2] === 'views' || mm[2] === 'architecture') && !mm[3].trim()) { // architecture: one `name: forbid a -> b` rule each (board-arch.js), read the same way
-          const views = Object.create(null); settings[mm[2]] = views; // a view may be called __proto__ or constructor
+        if (mm[2] === 'views' && !mm[3].trim()) {
+          const views = Object.create(null); settings.views = views; // a view may be called __proto__ or constructor
           // blank lines inside the map are skipped; the first line indented no deeper ends it
           const deeper = (k) => lines[k].t.match(/^(\s*)/)[1].length > mm[1].length;
           for (;;) {
@@ -419,7 +421,7 @@ export function parseBoardDoc(text) {
   }
   for (const n of nodes.values()) if (n.parent && !nodes.has(n.parent)) warnings.push({ line: n.src.code?.[0] ?? 1, msg: `${n.id} is in “${n.parent}”, which is not a shape`, kind: 'parent' });
   // view
-  const rules = [], layers = {}; let layout = null, guides = null; const viewOrder = [], drawings = new Map();
+  const rules = [], forbids = [], layers = {}; let layout = null, guides = null; const viewOrder = [], drawings = new Map();
   if (vo >= 0) {
     const codeIds = new Set([...nodes.keys(), ...edgeIds]);
     const edgeById = new Map([...edges.values()].filter((e) => e.id).map((e) => [e.id, e]));
@@ -443,6 +445,7 @@ export function parseBoardDoc(text) {
         if (drawings.has(st.id) || codeIds.has(st.id)) { item.type = 'orphan'; warnings.push({ line: i + 1, msg: `The id “${st.id}” is already used; this drawing is kept, not drawn`, kind: 'orphan', id: st.id }); }
         else { const { type, ...d } = st; drawings.set(st.id, { ...d, line: i + 1 }); item.ref = { drawing: st.id }; }
       } else if (st.type === 'rule') rules.push(st.when ? { match: st.match, when: st.when, style: st.style } : { match: st.match, style: st.style });
+      else if (st.type === 'forbid') forbids.push(st.rule);
       else if (st.type === 'layer') layers[st.name] = { hidden: st.hidden, locked: st.locked };
       else if (st.type === 'layout') layout = { engine: st.engine, version: st.version, dir: st.dir };
       else if (st.type === 'guides') guides = normGuides({ x: [...(guides?.x || []), ...st.guides.x], y: [...(guides?.y || []), ...st.guides.y] }); // two guides lines read as one
@@ -461,7 +464,7 @@ export function parseBoardDoc(text) {
   // z-order: shapes without a view line first (code order), then view lines in their order
   const zOrder = [...order.filter((id) => !nodes.get(id).src.view), ...viewOrder];
   doc.mode = vo >= 0 ? 'split' : inlineGeometry ? 'inline' : 'split';
-  doc.nodes = nodes; doc.edges = edges; doc.zOrder = zOrder; doc.rules = rules; doc.layers = layers; doc.layout = layout; doc.guides = guides; doc.drawings = drawings;
+  doc.nodes = nodes; doc.edges = edges; doc.zOrder = zOrder; doc.rules = rules; doc.forbids = forbids; doc.layers = layers; doc.layout = layout; doc.guides = guides; doc.drawings = drawings;
   doc.title = settings.title || (lines.slice(fm.end + 1, hasBlock ? bo : lines.length).find((l) => /^#\s+\S/.test(l.t))?.t.replace(/^#\s+/, '').trim()) || '';
   doc.description = settings.description || '';
   return doc;
@@ -473,7 +476,7 @@ export function boardModel(doc) {
     mode: doc.mode, readOnly: doc.readOnly, settings: { ...doc.settings }, title: doc.title, description: doc.description,
     nodes: doc.zOrder.map((id) => clone(doc.nodes.get(id))),
     edges: [...doc.edges.values()].map(clone),
-    rules: clone(doc.rules), layers: clone(doc.layers), layout: clone(doc.layout), guides: clone(doc.guides), notes: clone(doc.notes),
+    rules: clone(doc.rules), forbids: clone(doc.forbids || []), layers: clone(doc.layers), layout: clone(doc.layout), guides: clone(doc.guides), notes: clone(doc.notes),
     drawings: [...doc.drawings.values()].map(({ line, ...d }) => clone(d)), directives: clone(doc.directives || []),
     errors: doc.errors, warnings: doc.warnings, zTouched: [],
   };

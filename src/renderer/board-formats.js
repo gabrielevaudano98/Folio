@@ -436,11 +436,16 @@ function skipSqlComments(t) {
     else return i;
   }
 }
-/** which format a pasted or given text is in: excalidraw, canvas, drawio, bpmn, svg, mermaid, dot, sql, outline, d2 (or null for plain prose) */
+/** is this JSON text a Terraform state file? (the `terraform_version` field, or a `resources` list beside a `serial`) */
+export function isTfstate(j) {
+  return !!j && typeof j === 'object' && !Array.isArray(j) && Array.isArray(j.resources) && (typeof j.terraform_version === 'string' || typeof j.serial === 'number');
+}
+
+/** which format a pasted or given text is in: excalidraw, canvas, tfstate, drawio, bpmn, svg, mermaid, dot, sql, outline, d2 (or null for plain prose) */
 export function detectDiagram(text) {
   const t = String(text || '').trim();
   if (!t) return null;
-  if (t.startsWith('{')) { try { const j = JSON.parse(t); if (j?.type === 'excalidraw' || Array.isArray(j?.elements)) return 'excalidraw'; if (Array.isArray(j?.nodes)) return 'canvas'; } catch { /* not JSON */ } }
+  if (t.startsWith('{')) { try { const j = JSON.parse(t); if (j?.type === 'excalidraw' || Array.isArray(j?.elements)) return 'excalidraw'; if (Array.isArray(j?.nodes)) return 'canvas'; if (isTfstate(j)) return 'tfstate'; } catch { /* not JSON */ } }
   if (t.startsWith('<')) {
     // an SVG Folio wrote carries its board (exact); a .drawio.svg from elsewhere carries a draw.io file in content=
     const svg = /<svg[\s>]/.test(t.slice(0, 4096));

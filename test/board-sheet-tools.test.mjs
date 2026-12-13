@@ -302,6 +302,13 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.match(bp, /<definitions [^>]*BPMN\/20100524\/MODEL/);
   await run('import_diagram', { path: 'bp.board.md', source: bp, mode: 'new' });
   assert.deepEqual((await run('get_board', { path: 'bp.board.md' })).shapes.map((s) => s.id).sort(), ['x', 'y']);
+  // Terraform state: detected without a format; resources tagged by type, dependencies as connectors
+  const tf = JSON.stringify({ version: 4, terraform_version: '1.9.0', serial: 3, resources: [{ mode: 'managed', type: 'aws_vpc', name: 'main', instances: [{ attributes: {} }] }, { mode: 'managed', type: 'aws_subnet', name: 'a', instances: [{ dependencies: ['aws_vpc.main'] }] }] });
+  const tfr = await run('import_diagram', { path: 'tf.board.md', source: tf, mode: 'new' });
+  assert.deepEqual(tfr.report, []);
+  const tfb = await run('get_board', { path: 'tf.board.md' });
+  assert.deepEqual(tfb.shapes.map((s) => s.id).sort(), ['aws_subnet_a', 'aws_vpc_main']);
+  assert.equal(tfb.connectors.length, 1);
   // redacted export: labels, data and notes masked; no board source in an svg; the file is untouched
   await run('apply_board_ops', { path: 'sec.board.md', ops: [{ op: 'add', id: 'a', kind: 'rect', label: 'Payroll DB', data: { owner: 'carol' } }, { op: 'add', id: 'b', kind: 'rect', label: 'HR portal' }, { op: 'connect', from: 'a', to: 'b', label: 'salaries' }] });
   await run('add_note', { path: 'sec.board.md', on: ['a'], text: 'Fire carol', kind: 'task', owner: 'ada' });
@@ -428,7 +435,7 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   files.set('inl.board.md', '# I\n\n```board\na: rect "A" @0,0 #t\n```\n');
   await run('set_rules', { path: 'inl.board.md', rules: [{ tag: 't', style: { fill: '#eee' } }] });
   assert.ok(/#t \{fill: #eee\}/.test(files.get('inl.board.md')) && (await run('get_board_rules', { path: 'inl.board.md' })).rules.length === 1, 'an inline board moves its look to a view section for a rule');
-  { // review fixes: order, numeric values, comment injection, locked replace and layer removal, page-aware architecture rules
+  { // review fixes: order, numeric values, comment injection, locked replace and layer removal
     const O = 'order.board.md';
     files.set(O, '# O\n\n```board\na: rect "A" #x #y\n```\n<!-- board-view\n#x {width: 2} // note\n#y {fill: #eee}\n-->\n');
     await run('set_rules', { path: O, rules: [{ tag: 'x', style: { width: 2 } }, { tag: 'y', style: { fill: '#eee' } }] });
@@ -442,8 +449,6 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
     files.set('ll.board.md', '# L\n\n```board\na: rect "A" @0,0 {layer: d}\n```\n<!-- board-view\nlayer d locked\n-->\n');
     await assert.rejects(run('set_layer', { path: 'll.board.md', name: 'd', remove: true }), /locked/);
     await run('set_layer', { path: 'll.board.md', name: 'd', remove: true, force: true });
-    files.set('mp.board.md', '---\nboard:\n  version: 1\n  architecture:\n    r: forbid id:p -> id:q\n---\n\n# M\n\n```board\n```\n\n## Page: Two\n\n```board\np: rect "P"\nq: rect "Q"\np -> q "x"\n```\n');
-    assert.ok((await run('get_board_issues', { path: 'mp.board.md', page: 'Two', layout: false })).issues.some((i) => i.code === 'architecture'), 'first-page rules apply to a later page');
   }
   ok('set_rules, create_board and set_layer review fixes');
   ok('set_rules writes one line per rule, removing one restores the bytes, bad input is refused');
@@ -477,12 +482,5 @@ ok('import_diagram turns a Mermaid flowchart into a board; export_board gives Me
   assert.deepEqual((await runF('find_shapes', { scope: 'folder', tag: 'zed' })).shapes.map((s) => s.id), ['x']);
   await assert.rejects(runF('find_shapes', { text: 'a' }), /Give the path/);
   ok('find_shapes scope folder searches every board and page, paginated, each hit with its path');
-  // architecture rules in the front matter
-  files.set('arch.board.md', '---\nboard:\n  version: 1\n  architecture:\n    ui-not-db: forbid tag:ui -> kind:cylinder\n    api-store: require id:api -> tag:store\n    junk: whatever\n---\n\n# Arch\n\n```board\nweb: rect "Web" #ui\napi: component "API"\ndb: cylinder "DB" #store\nweb -> db "SQL"\n```\n');
-  const ai = (await run('get_board_issues', { path: 'arch.board.md', layout: false })).issues;
-  assert.deepEqual(ai.filter((i) => i.code === 'architecture').map((i) => [i.severity, i.ids]), [['error', ['web', 'db']], ['error', ['api']]]);
-  assert.equal(ai.filter((i) => i.code === 'architecture-rule').length, 1, 'a rule Folio cannot read is reported');
-  assert.equal((await run('get_board_rules', { path: 'arch.board.md' })).architecture.length, 2);
-  ok('architecture rules in the front matter are checked by get_board_issues and listed by get_board_rules');
 }
 console.log(`\n${n} board and sheet tool checks passed`);

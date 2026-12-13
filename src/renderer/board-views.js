@@ -22,22 +22,14 @@ export function parseViewFilter(text) {
   return { include, exclude, bad };
 }
 
-/** does a shape match one filter term [type, value] (tag, in, kind, id)? `byId` maps ids to shapes, for `in` */
-export function matchTerm(byId, n, [type, v]) {
-  if (type === 'tag') return (n.tags || []).includes(v);
-  if (type === 'kind') return n.shape === v;
-  if (type === 'id') return n.id === v;
-  for (let p = n, k = 0; p && k < 64; p = byId.get(p.parent), k++) if (p.id === v) return true;
-  return false;
-}
-
 /** the shapes, containers and connectors a view shows: a copy of the model, the rest left out */
 export function viewModel(model, filter) {
   const f = typeof filter === 'string' ? parseViewFilter(filter) : filter;
   // a filter with a term it cannot read shows nothing, rather than (with no include terms left) the whole board
   if (f.bad?.length) return { ...model, nodes: [], edges: [], drawings: [] };
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
-  const hit = (n, t) => matchTerm(byId, n, t);
+  const inside = (n, c) => { for (let p = n, k = 0; p && k < 64; p = byId.get(p.parent), k++) if (p.id === c) return true; return false; };
+  const hit = (n, [type, v]) => (type === 'tag' ? (n.tags || []).includes(v) : type === 'in' ? inside(n, v) : type === 'kind' ? n.shape === v : n.id === v);
   const keep = new Set(model.nodes.filter((n) => (!f.include.length || f.include.some((t) => hit(n, t))) && !f.exclude.some((t) => hit(n, t))).map((n) => n.id));
   // the containers that hold a kept shape stay, so it is drawn where it belongs
   for (const id of [...keep]) for (let p = byId.get(byId.get(id).parent), k = 0; p && k < 64; p = byId.get(p.parent), k++) keep.add(p.id);
