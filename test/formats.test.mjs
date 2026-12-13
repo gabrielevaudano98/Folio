@@ -84,6 +84,10 @@ assert.equal(deck.slides[3].layout, 'image-right'); ok('layout directives do not
     assert.equal(parseFrontmatter(raw + 'x').data.title, title, title);
     if (/[:#"'\\]|^\?|^(null|yes|\d+)$/.test(title)) assert.match(raw, /\ntitle: ".*"\n/, 'quoted: ' + title);
   }
+  const only = '---\ntitle: Solo\n---\n';
+  assert.equal(setGlobal(only, 'title', null), '', 'clearing the only key leaves no empty header');
+  const cleared = joinDeck(setGlobal(only, 'title', null), ['\n## One', '\n## Two']);
+  assert.equal(splitSlides(parseFrontmatter(cleared).body).length, 2, 'both slides survive');
   ok('a deck title with a colon, quote or $ is written as quoted YAML and reads back unchanged');
 }
 const fm = parseFrontmatter(deckText);

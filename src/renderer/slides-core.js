@@ -554,7 +554,11 @@ export function setGlobal(fmRaw, key, value) {
   if (key === 'title' && typeof value === 'string' && value && /[:#"'\\]|^[\s&*!|>%@`\[\]{}?-]|\s$|^(?:null|~|true|false|yes|no|on|off|[-+.]?\d[\w.:+-]*)$/i.test(value)) value = `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`; // one escaped, quoted path for a title: valid YAML for any text
   else if (typeof value === 'string' && /^#/.test(value)) value = `"${value}"`;
   const re = new RegExp(`^${key}:.*$`, 'm');
-  if (value == null || value === '') return fmRaw && re.test(fmRaw) ? fmRaw.replace(new RegExp(`^${key}:.*\\r?\\n`, 'm'), '') : fmRaw;
+  if (value == null || value === '') {
+    if (!fmRaw || !re.test(fmRaw)) return fmRaw;
+    const out = fmRaw.replace(new RegExp(`^${key}:.*\\r?\\n`, 'm'), '');
+    return /^---\r?\n---\r?\n?$/.test(out) ? '' : out; // the last key gone: no empty header, which would read as the start of the first slide
+  }
   if (!fmRaw) return `---\nmarp: true\n${key}: ${value}\n---\n\n`;
   return re.test(fmRaw) ? fmRaw.replace(re, () => `${key}: ${value}`) : fmRaw.replace(/\n---\r?\n?$/, () => `\n${key}: ${value}\n---\n`);
 }
