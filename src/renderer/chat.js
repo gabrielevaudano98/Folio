@@ -315,7 +315,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const models = [...new Set([...(st.providers[c.provider].models || []), st.config.models[c.provider], c.model].filter(Boolean))];
     selEl.innerHTML = `<select data-sel="provider" aria-label="${esc(tr('chat.sel-provider'))}">${provs.map((id) => opt(id, st.providers[id].label + (st.usable[id] ? '' : ' ✕'), id === c.provider)).join('')}</select>`
       + `<select data-sel="model" aria-label="${esc(tr('chat.sel-model'))}"${models.length ? '' : ' disabled'}>${models.length ? models.map((m) => opt(m, m, m === c.model)).join('') : opt('', tr('chat.no-model'), true)}</select>`
-      + (c.effortOk ? `<select data-sel="effort" aria-label="${esc(tr('chat.sel-effort'))}">${opt('', tr('chat.effort-auto'), !c.effort)}${['low', 'medium', 'high'].map((e) => opt(e, tr('chat.effort-' + e), c.effort === e)).join('')}</select>` : '')
+      + (c.effortOk ? `<select data-sel="effort" aria-label="${esc(tr('chat.sel-effort'))}">${opt('', tr('chat.effort-auto'), !c.effort)}${[['low', tr('chat.effort-low')], ['medium', tr('chat.effort-medium')], ['high', tr('chat.effort-high')]].map(([e, label]) => opt(e, label, c.effort === e)).join('')}</select>` : '')
       + `<select data-sel="mode" aria-label="${esc(tr('chat.sel-mode'))}" title="${esc(tr(c.mode === 'manual' ? 'chat.mode-manual-tip' : 'chat.mode-auto-tip'))}">${opt('auto', tr('chat.mode-auto'), c.mode === 'auto')}${opt('manual', tr('chat.mode-manual'), c.mode === 'manual')}</select>`;
     $('#chat-model').textContent = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
   }
