@@ -2,18 +2,26 @@
 // first diagram block after the optional front matter: ```board (the visual board, board-md), ```mermaid or ```plantuml.
 // The block is plain text, so the file stays readable, diffable and editable by an AI. Pure functions, no DOM.
 export const DIAGRAM_KINDS = ['mermaid', 'plantuml'];
-const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/im;
+const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/gim;
+
+/** is this offset inside an HTML comment (ended by --> or --!>) */
+const inComment = (t, at) => { const before = t.slice(0, at); return before.lastIndexOf('<!--') > Math.max(before.lastIndexOf('-->'), before.lastIndexOf('--!>')); };
 
 /** the kind of a board file's text: 'mermaid', 'plantuml', or null for a visual board (also for text with no block yet) */
 export function diagramKind(text) {
-  const m = FENCE.exec(String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, ''));
-  return m && m[2].toLowerCase() !== 'board' ? m[2].toLowerCase() : null;
+  const t = String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '');
+  for (const m of t.matchAll(FENCE)) {
+    if (inComment(t, m.index)) continue; // a fence inside a comment is not a diagram
+    return m[2].toLowerCase() !== 'board' ? m[2].toLowerCase() : null;
+  }
+  return null;
 }
 
 /** where the first block of this kind sits: { start, end, source } (offsets of the source text between the fences), or null */
 function blockOf(text, kind) {
-  const open = new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\n]*\\r?\\n`, 'im');
-  const m = open.exec(text); if (!m) return null;
+  const open = new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\n]*\\r?\\n`, 'gim');
+  let m = null; for (const x of text.matchAll(open)) { if (!inComment(text, x.index)) { m = x; break; } } // the same block diagramKind saw
+  if (!m) return null;
   const start = m.index + m[0].length, fence = m[1];
   const close = new RegExp(`^${fence[0] === '`' ? '`' : '~'}{${fence.length},}[ \\t]*$`, 'm');
   const rest = text.slice(start), c = close.exec(rest);

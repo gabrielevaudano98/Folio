@@ -39,7 +39,7 @@ renderer  chat.js (view)  ──IPC chat:*──►  main  chat/agent.js (loop)
   arguments, so it is tested without a network or Electron. Limits: 24 model calls per turn, 30 000 characters per tool
   result, old tool results dropped from the context when it grows past about 400 000 characters, stop button aborts the
   request and the tool queue.
-- **Conversations** are files in `<folder>/.folio/chat/<id>.json`, written with `atomic.js`, beside version history.
+- **Conversations** are files in `<folder>/.folio/chat/<id>.json`, written with `atomic.js`, beside version history. The file is readable JSON; besides `title`, `created`, `updated` and `messages` it may hold `pinned: true` and `archived: true` (written only when on). Renaming, pinning and archiving rewrite the file but leave `updated` (last activity) alone. The archive panel (search, Active / Archived tabs, pages of 30) is served by `chat:list`; summaries are cached by file size and time stamp, so hundreds of conversations are parsed once.
   Dot folders are not part of the workspace for the tree, search or any tool, so they never show up as notes.
 
 ## Permission model

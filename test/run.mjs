@@ -92,6 +92,7 @@ const RAW = [
   ['test/sheets-tabs.test.mjs', 'ui'],
   ['test/sheets-keys.test.mjs', 'ui'],
   ['test/board-diagram-core.test.mjs'],
+  ['test/chat-archive.test.mjs', 'ui'],
   ['test/board-diagram.test.mjs', 'ui'],
   ['test/insert.test.mjs', 'ui'],
   ['test/format.test.mjs', 'ui'],
