@@ -17,6 +17,7 @@ Robustness, stability and speed, in that order of concern. Lossless round-trip a
 Folio Sheets targets: recalculation under 1 s, opening a big workbook under 4 s, incremental recalculation.
 
 ## Decisions
+- **Slides track 1.8.2** (maintainer, 2026-12-13): study in [SLIDES-STUDY.md](SLIDES-STUDY.md) (#428). Decision for #429: remove the Markdown source mode and keep `.slides.md` as the stored format (board, MCP, export and git depend on it). Then #430 (templates), #422 (ribbon). Fidelity test: `test/slides-fidelity.test.mjs`.
 - **No code signing for now.** There are no certificates. Signing and notarisation (#3 macOS, #4 Windows) move to milestone 2.0, a few weeks out. Builds are unsigned.
 - **Release rule.** When a batch of tasks is merged to `main`, even if follow-ups remain, bump the version and publish a GitHub release (see [release how-to](how-to/release.md)). Auto-update reads GitHub releases.
 - **Milestone 1.8 keeps everything except signing.** Later milestones are defined by the maintainer.
