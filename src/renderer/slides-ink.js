@@ -12,7 +12,7 @@ export function recognizeStroke(raw) {
   const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
   const x = Math.min(...xs), y = Math.min(...ys), w = Math.max(...xs) - x, h = Math.max(...ys) - y, big = Math.max(w, h);
   const L = length(raw); if (big < 6 || L < 8) return null;
-  const a = raw[0], b = raw.at(-1), closed = dist(a, b) < 0.22 * L;
+  const a = raw[0], b = raw.at(-1), closed = dist(a, b) < 0.12 * L;
   if (!closed) {
     if (Math.max(...raw.map((p) => offLine(p, a, b))) < 0.07 * dist(a, b)) return { kind: 'line', x1: a[0], y1: a[1], x2: b[0], y2: b[1] };
     return { kind: 'path', pts: simplify(raw, 2.5), closed: false };

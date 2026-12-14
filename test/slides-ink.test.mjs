@@ -13,6 +13,7 @@ console.log('ink');
   const rect = walk([[100, 100], [300, 100], [300, 220], [100, 220], [103, 104]]); assert.equal(recognizeStroke(rect).type, 'rect');
   const oval = [...Array(48)].map((_, i) => [200 + 100 * Math.cos(i / 46 * Math.PI * 2) + jitter(i), 150 + 60 * Math.sin(i / 46 * Math.PI * 2) + jitter(i + 1)]); assert.equal(recognizeStroke(oval).type, 'ellipse');
   const wave = [...Array(30)].map((_, i) => [i * 10, 50 * Math.sin(i / 3)]); assert.equal(recognizeStroke(wave).kind, 'path');
+  const caret = walk([[100, 200], [150, 100], [200, 200]]); assert.deepEqual([recognizeStroke(caret).kind, recognizeStroke(caret).closed], ['path', false], 'a narrow open V stays open');
   assert.equal(recognizeStroke([[5, 5], [6, 6]]), null, 'a dot is nothing');
   ok('a rough line, triangle, rectangle and oval are recognised; a wavy stroke stays a path; a dot is dropped');
 }

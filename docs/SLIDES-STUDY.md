@@ -20,7 +20,7 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 | Picture | Crop, crop to shape, corrections, grayscale, background removal | Has |
 | Picture | Compress pictures, artistic effects | Missing |
 | Shape tools | Merge shapes, edit points, freeform | Has |
-| Shape tools | Ink, ink to shape, ink-to-text | Has (ink and ink to shape, #442); ink-to-text not planned |
+| Shape tools | Ink, ink to shape, ink-to-text | Partial (ink and ink to shape done in #442; pen colour and width are fixed; ink-to-text not planned) |
 | Tables | Styles, merge cells, resize | Partial (Markdown tables in a box: no merged cells, no per-cell fill) |
 | Show | From start/current, custom shows, loop, kiosk, rehearse timings, narration, presenter view, pen, laser, magnifier, hide slide | Has |
 | Show | Live captions, audience Q&A and polls | Partial (captions: #96; Q&A: local network; polls missing) |

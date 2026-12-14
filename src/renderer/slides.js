@@ -1118,7 +1118,8 @@ export function mountSlides(host, ctx) {
   }
   let drawing = null;
   function startDraw(mode = 'free') { // 'free': one stroke becomes a free shape; 'ink' / 'shape': a pen that stays on until Escape (shape: rough lines and outlines become clean objects, #442)
-    if (drawing) return;
+    if (drawing?.isConnected) return;
+    drawing?.stop?.(); // the overlay was swept away by a render: clear its leftovers
     const ink = mode !== 'free';
     ctx.toast(tr(ink ? 'slides.ink-hint' : 'slides.draw-on-the-slide-with-the-mouse-relea'));
     canvas?.select([], { notify: true });
@@ -1135,10 +1136,12 @@ export function mountSlides(host, ctx) {
       const at = (ev) => [(ev.clientX - r.left) / k(), (ev.clientY - r.top) / k()];
       pts = [at(e)];
       veil.onpointermove = (ev) => { pts.push(at(ev)); pl.setAttribute('points', pts.map((p) => p.map((v) => v * k()).join(',')).join(' ')); };
+      const cancel = () => { veil.onpointermove = null; pl.setAttribute('points', ''); pts = []; };
+      veil.onpointercancel = cancel; veil.onlostpointercapture = (ev) => { if (ink && pts.length && ev.buttons === 0 && veil.onpointermove) cancel(); };
       veil.onpointerup = () => {
         if (ink) {
-          pl.setAttribute('points', ''); const done = pts; pts = [];
-          editChunk2((c) => { const blk = inkBlock(nextId(c, mode === 'shape' ? 'shape' : 'path'), done, { shape: mode === 'shape', color: '#111111', width: 4 }); if (!blk) return c; const t = addObject(c, blk); selected = []; return t; });
+          veil.onpointermove = null; pl.setAttribute('points', ''); const done = pts; pts = [];
+          editChunk2((c) => { const blk = inkBlock(nextId(c, mode === 'shape' ? 'shape' : 'path'), done, { shape: mode === 'shape', color: inkColor(), width: 4 }); if (!blk) return c; const t = addObject(c, blk); selected = []; return t; });
           if (!veil.isConnected) frame.appendChild(veil);
           return;
         }
@@ -1150,7 +1153,12 @@ export function mountSlides(host, ctx) {
         editChunk2((c) => { const t = addObject(c, pathBlock(nextId(c, 'path'), ptsOut, closed ? ' closed=true smooth=true fill=#e8e8e8' : ' smooth=true')); selected = [scanObjects(t).length - 1]; return t; });
       };
     });
-    drawing = veil;
+    veil.stop = stop; drawing = veil;
+  }
+  /** the pen takes the slide's own text colour, so ink stays visible on dark themes */
+  function inkColor() {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(frame.querySelector('.sl-slide, .slide') || frame).color || '');
+    return m ? '#' + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, '0')).join('') : '#111111';
   }
   /* vertex handles for a selected points path: drag to move a point, double-click to delete it */
   let vtx = [];
