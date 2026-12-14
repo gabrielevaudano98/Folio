@@ -121,7 +121,7 @@ export function htmlToMd(html) {
   const dominant = +Object.entries(weight).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
   if (look && dominant) look.size = dominant;
   // a box that is one big bold line is a heading (a slide title), not bold body text
-  if (sizes.length === 1 && !sizes[0].li && look?.bold && look.size >= 28 && lines[0]?.trim()) lines[0] = `${look.size >= 44 ? '#' : '##'} ${lines[0].replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\\/, '')}`;
+  if (sizes.length === 1 && !sizes[0].li && look?.bold && look.size >= 28 && /^\*\*[^\n*]+\*\*$/.test(lines[0]?.trim() || '')) lines[0] = `${look.size >= 44 ? '#' : '##'} ${lines[0].trim().replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\\/, '')}`; // only a line that is bold from end to end
   if (dominant && sizes.length > 1) for (const z of sizes) if (!z.li && z.size && z.size >= dominant * 1.25 && lines[z.at]?.trim()) lines[z.at] = `${z.size >= dominant * 1.8 ? '#' : '##'} ${lines[z.at].replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\\/, '')}`;
   // paragraphs are separated by blank lines; list items stay together
   const md = []; for (const [i, l] of lines.entries()) { const isItem = /^\s*(-|\d+\.) /.test(l); const prevItem = i && /^\s*(-|\d+\.) /.test(lines[i - 1]); if (i && !(isItem && prevItem) && l !== '' && md[md.length - 1] !== '') md.push(''); if (l !== '' || md[md.length - 1] !== '') md.push(l); }
@@ -329,7 +329,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       const table = c.chartType === 'scatterChart'
         ? [`| Point | X | ${items.map((s) => s.key).join(' | ')} |`, `|---|---|${items.map(() => '---').join('|')}|`, ...items[0].values.map((v, i) => `| ${i + 1} | ${v.x ?? ''} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)]
         : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${until(String(cat).replace(/[\r\n]+/g, ' ').replace(/\|/g, '/'), /<!--/g, '<!-')} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
-      if (ctitle) keys += `title: ${ctitle}\n`;
+      if (ctitle) keys += `title: ${until(ctitle, /<!--/g, '<!-')}\n`; // a title is a label: it never opens a slide comment
       return [`::: box ${attrs({ [own(el, 'c')]: 1, ...geo })}\n\`\`\`chart\n${keys}data:\n${table.join('\n')}\n\`\`\`\n:::`];
     }
     // shapes and text boxes

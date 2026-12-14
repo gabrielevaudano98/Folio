@@ -92,3 +92,6 @@ console.log('  ✓ the import keeps a chart title, a layout name, list numbers a
 const { htmlToMd } = await import('../src/renderer/slides-import.js');
 assert.match(htmlToMd('<ol start="0"><li>zero</li><li>one</li></ol>').md, /^0\. zero\n1\. one$/, 'a list may start at zero');
 console.log('  ✓ an ordered list keeps its own start, zero included');
+assert.match(htmlToMd('<p><span style="font-size:36pt;font-weight:bold">Big title</span></p>').md, /^## Big title$/, 'one bold big line is a heading');
+assert.doesNotMatch(htmlToMd('<p><span style="font-size:36pt;font-weight:bold">Big</span><span style="font-size:36pt"> and plain</span></p>').md, /^#/, 'mixed bold and plain text stays a paragraph');
+console.log('  ✓ only a line that is bold from end to end becomes a heading');
