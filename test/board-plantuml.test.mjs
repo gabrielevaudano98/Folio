@@ -1,0 +1,35 @@
+// PlantUML → Mermaid subset (#465): what translates, and what is reported instead of guessed.
+import assert from 'node:assert/strict';
+import { plantumlToMermaid, plantumlKind } from '../src/renderer/board-plantuml.js';
+import { parseMermaid } from '../src/renderer/board-mermaid.js';
+import { parseUml, umlKind } from '../src/renderer/board-mermaid-uml.js';
+
+const seq = '@startuml\ntitle Login\nactor User\nparticipant "Web App" as Web\nUser -> Web: open\nWeb --> User: page\nalt ok\n  User -> Web: submit\nelse bad\n  Web -> User: error\nend\nnote over User, Web: secret\nactivate Web\n@enduml';
+let r = plantumlToMermaid(seq);
+assert.equal(r.kind, 'sequence');
+assert.match(r.text, /^sequenceDiagram/);
+assert.match(r.text, /participant Web as Web App/);
+assert.match(r.text, /User->>Web: open/);
+assert.match(r.text, /Web-->>User: page/);
+assert.match(r.text, /alt ok[\s\S]*else bad[\s\S]*end/);
+assert.equal(r.report.length, 1, 'activate is reported, not guessed');
+assert.equal(umlKind(r.text), 'sequenceDiagram'); assert.ok(parseUml(r.text).nodes.length >= 2, 'the Mermaid importer reads it');
+
+r = plantumlToMermaid('@startuml\nclass Animal {\n  +name: String\n  +eat()\n}\nclass Dog\ninterface Pet\nAnimal <|-- Dog\nDog ..|> Pet : is\nskinparam monochrome true\n@enduml');
+assert.equal(r.kind, 'class'); assert.match(r.text, /^classDiagram/);
+assert.match(r.text, /Animal <\|-- Dog/); assert.match(r.text, /Dog \.\.\|> Pet : is/);
+assert.deepEqual(r.report.map((x) => x.text), ['skinparam monochrome true'], 'skinparam is reported');
+assert.equal(umlKind(r.text), 'classDiagram'); assert.ok(parseUml(r.text).nodes.length >= 3);
+
+r = plantumlToMermaid('@startuml\n[*] --> Idle\nstate "Waiting for input" as Wait\nIdle --> Wait : start\nWait --> [*]\n@enduml');
+assert.equal(r.kind, 'state'); assert.match(r.text, /^stateDiagram-v2/); assert.match(r.text, /Idle --> Wait: start/);
+assert.equal(r.report.length, 0); assert.ok(parseUml(r.text).edges.length >= 3);
+
+r = plantumlToMermaid('@startuml\ncomponent Web\ndatabase "Main DB" as DB\n[Web] --> DB : sql\nWeb ..> Cache\n@enduml');
+assert.equal(r.kind, 'flow'); assert.match(r.text, /^flowchart LR/);
+const f = parseMermaid(r.text); assert.ok(f.nodes.length >= 3 && f.edges.length === 2, `components and arrows arrive (${f.nodes.length} nodes, ${f.edges.length} edges)`);
+
+r = plantumlToMermaid('@startuml\nstart\n:step;\nstop\n@enduml');
+assert.equal(r.kind, null); assert.equal(r.text, ''); assert.ok(r.report.length >= 1, 'an activity diagram is refused with a reason');
+assert.equal(plantumlKind('@startuml\nmindmap\n* a\n@enduml'), null);
+console.log('board plantuml: ok');

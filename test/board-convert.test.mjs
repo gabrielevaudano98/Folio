@@ -10,7 +10,10 @@ assert.equal(diagramKind(out.text), null, 'the result is a visual board, not a t
 const m = boardModel(parseBoardDoc(out.text));
 assert.ok(JSON.stringify(m).includes('Cart') && JSON.stringify(m).includes('Ship'), 'the shapes arrive');
 assert.match(out.text, /^# Order flow$/m, 'the heading names the board');
-assert.throws(() => visualFromDiagramFile('```plantuml\nA -> B\n```\n'), /Only a Mermaid/, 'PlantUML is not handled here');
+assert.throws(() => visualFromDiagramFile('```board\n```\n'), (e) => e.code === 'not-text-diagram', 'a visual board is not converted');
+const pu = visualFromDiagramFile('# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\nBob --> Alice: Hi\n@enduml\n```\n');
+assert.equal(diagramKind(pu.text), null, 'a PlantUML board becomes a visual board');
+assert.ok(JSON.stringify(boardModel(parseBoardDoc(pu.text))).includes('Hello'), 'its messages arrive');
 assert.throws(() => visualFromDiagramFile('```mermaid\npie\n  "a": 1\n```\n'), /Nothing to convert/, 'a diagram with no shapes says so');
 assert.equal(out.dropsText, false, 'a file with only a heading and the diagram loses no text');
 const rich = visualFromDiagramFile('# T\n\nSome prose.\n\n```mermaid\nflowchart TD\n  A --> B\n  click A callback\n```\n');
