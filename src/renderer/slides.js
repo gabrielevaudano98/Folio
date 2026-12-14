@@ -18,6 +18,8 @@ import { startTextEdit } from './slides-text.js';
 import { mountRulers } from './slides-rulers.js';
 import { removeBackground } from './slides-matting.js';
 import { compressImage, ART_PRESETS } from './slides-compress.js';
+import { formatPatch, animationsOf, paintAnimations } from './slides-painter.js';
+import { setAnimations } from './slides-motion.js';
 import { hydrateModels, orbitEdit } from './slides-model-ui.js';
 import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
 import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, listMarkers, keepMarkers, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
@@ -40,6 +42,8 @@ export function mountSlides(host, ctx) {
       <button class="btn" type="button" data-sl="box" title="Add a text box you can place anywhere">${icons.plus} Text box</button>
       <button class="btn" type="button" data-sl="insert" aria-haspopup="menu" title="Insert shapes, lines, images, tables, charts, icons, media">${icons.plus} Insert</button>
       <button class="btn" type="button" data-sl="arrange" aria-haspopup="menu" title="Align, distribute, order, group, lock">Arrange</button>
+      <button class="btn" type="button" data-sl="paint" aria-pressed="false" title="${tr('slides.paint-format-tip')}">${tr('slides.paint-format')}</button>
+      <button class="btn" type="button" data-sl="paint-anim" aria-pressed="false" title="${tr('slides.paint-anim-tip')}">${tr('slides.paint-anim')}</button>
       <button class="btn" type="button" data-sl="review" aria-haspopup="menu" title="Find and replace, comments, accessibility">Review</button>
       <div class="seg sl-views" role="radiogroup" aria-label="Slide view"><button type="button" role="radio" data-slv="normal" aria-checked="true">Normal</button><button type="button" role="radio" data-slv="sorter" aria-checked="false">Sorter</button><button type="button" role="radio" data-slv="outline" aria-checked="false">Outline</button></div>
       <label class="sf-check"><input type="checkbox" data-sl-ideas> Ideas</label>
@@ -298,7 +302,8 @@ export function mountSlides(host, ctx) {
       frame, stage, width: deck.width, height: deck.height, selected, guides: snapLines,
       getChunk: () => chunks().list[cur],
       edit(fn) { const { fm, list } = chunks(); list[cur] = fn(list[cur]); commit(joinDeck(fm, list)); },
-      onSelect(sel) { selected = sel; canvas?.select(sel, { notify: false }); renderLayers(); syncFmt(); renderFormat(); drawVertices(); animPane?.render(); },
+      onSelect(sel) { selected = sel; canvas?.select(sel, { notify: false }); renderLayers(); syncFmt(); renderFormat(); drawVertices(); animPane?.render(); if (painter) setTimeout(applyPainter, 150); // painting rebuilds the canvas: let the canvas finish its own selection work first
+      },
     });
     // the grid keeps snapping after the canvas is rebuilt (every edit rebuilds it)
     if (host.querySelector('[data-sl-grid]').checked) canvas.setGrid(40);
@@ -433,10 +438,32 @@ export function mountSlides(host, ctx) {
   host.querySelector('[data-sl-layers]').addEventListener('change', (e) => { host.querySelector('.sl-layers').hidden = !e.target.checked; dockRoom(); renderLayers(); });
   host.querySelector('[data-sl-grid]').addEventListener('change', (e) => { frame.classList.toggle('sl-grid', e.target.checked); canvas?.setGrid(e.target.checked ? 40 : 0); });
   host.querySelector('[data-sl="arrange"]').addEventListener('click', (e) => arrangeMenu(e.currentTarget));
+
+  /* format painter and animation painter (#438): arm with one object selected, then select the object(s) to paint */
+  let painter = null;
+  const paintBtns = () => { for (const k of ['paint', 'paint-anim']) host.querySelector(`[data-sl="${k}"]`)?.setAttribute('aria-pressed', String(painter?.kind === (k === 'paint' ? 'format' : 'anim'))); };
+  function armPainter(kind) {
+    if (painter?.kind === kind) { painter = null; paintBtns(); return; }
+    const o = selected.length === 1 ? objsNow()[selected[0]] : null;
+    if (!o?.id) return ctx.toast(tr('slides.paint-pick'));
+    painter = { kind, src: o.id, patch: kind === 'format' ? formatPatch(o.attrs) : null, anims: kind === 'anim' ? animationsOf(deck.slides[cur]?.animations, o.id) : null };
+    paintBtns(); ctx.toast(tr('slides.paint-armed'));
+  }
+  function applyPainter() {
+    if (!painter) return;
+    const objs = objsNow(); const hit = selected.filter((i) => objs[i]?.id && objs[i].id !== painter.src);
+    if (!hit.length) return;
+    const p = painter; painter = null; paintBtns();
+    if (p.kind === 'format') patchSel(hit.map((i) => [i, p.patch]));
+    else { const ids = hit.map((i) => objs[i].id); const list = deck.slides[cur]?.animations || []; editChunk2((c) => setAnimations(c, paintAnimations(list, ids, p.anims))); }
+    ctx.toast(tr('slides.paint-done'));
+  }
+  host.querySelector('[data-sl="paint"]').addEventListener('click', () => armPainter('format'));
+  host.querySelector('[data-sl="paint-anim"]').addEventListener('click', () => armPainter('anim'));
   /* text on the canvas (P3) */
   let textEdit = null, editing = -1;
   ribbonTabs(host.querySelector('.sf-toolbar:not(.sl-fmtbar)'), { key: 'slides', label: tr('ribbon.tabs'), tabs: ['home', 'insert', 'design', 'animations', 'review', 'view'], assign: {
-    home: ['[data-sl="add"]', '[data-sl="box"]', '[data-sl-layout]', '[data-sl="arrange"]'],
+    home: ['[data-sl="add"]', '[data-sl="box"]', '[data-sl-layout]', '[data-sl="arrange"]', '[data-sl="paint"]', '[data-sl="paint-anim"]'],
     insert: ['[data-sl="box"]', '[data-sl="insert"]'],
     design: ['[data-sl-title]', '[data-sl-theme]', '[data-sl-size]', '[data-sl-paginate]', '[data-sl-design]', '[data-sl-ideas]'],
     animations: ['[data-sl-anim]'],

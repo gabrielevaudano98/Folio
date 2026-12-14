@@ -2853,4 +2853,11 @@ export default {
   'slides.art-cool': 'Freddo',
   'slides.art-dream': 'Sogno',
   'slides.compress-moved': "Hai cambiato immagine durante la compressione: non è cambiato nulla.",
+  'slides.paint-format': 'Copia formato',
+  'slides.paint-format-tip': "Copia l'aspetto dell'oggetto selezionato, poi seleziona gli oggetti a cui darlo",
+  'slides.paint-anim': 'Copia animazione',
+  'slides.paint-anim-tip': "Copia le animazioni dell'oggetto selezionato, poi seleziona gli oggetti a cui darle",
+  'slides.paint-pick': 'Seleziona prima un solo oggetto con un id.',
+  'slides.paint-armed': 'Ora seleziona gli oggetti da formattare. Premi di nuovo il pulsante per annullare.',
+  'slides.paint-done': 'Fatto.',
 };

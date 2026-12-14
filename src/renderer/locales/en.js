@@ -2857,4 +2857,11 @@ export default {
   'slides.art-cool': 'Cool',
   'slides.art-dream': 'Dream',
   'slides.compress-moved': 'You moved to another picture while it was being compressed, so nothing changed.',
+  'slides.paint-format': 'Copy format',
+  'slides.paint-format-tip': 'Copy the look of the selected object, then select the objects to give it to',
+  'slides.paint-anim': 'Copy animation',
+  'slides.paint-anim-tip': 'Copy the animations of the selected object, then select the objects to give them to',
+  'slides.paint-pick': 'Select one object with an id first.',
+  'slides.paint-armed': 'Now select the object(s) to paint. Press the button again to cancel.',
+  'slides.paint-done': 'Painted.',
 };
