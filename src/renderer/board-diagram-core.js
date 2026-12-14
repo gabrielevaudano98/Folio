@@ -58,7 +58,7 @@ export const newExcalidrawDoc = (title) => `# ${title}\n\nAn Excalidraw drawing.
 export function excalidrawScene(text) {
   const raw = diagramSource(text, 'excalidraw'); let o; try { o = JSON.parse(raw.trim() ? raw : EMPTY_SCENE); } catch { o = null; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
-  return { elements: Array.isArray(o.elements) ? o.elements : [], appState: o.appState && typeof o.appState === 'object' ? o.appState : {}, files: o.files && typeof o.files === 'object' ? o.files : {}, valid: !!o.elements }; // valid is false for a block that is there but not a scene: the editor must not write over it
+  return { elements: Array.isArray(o.elements) ? o.elements : [], appState: o.appState && typeof o.appState === 'object' ? o.appState : {}, files: o.files && typeof o.files === 'object' ? o.files : {}, valid: Array.isArray(o.elements) }; // valid is false for a block that is there but not a scene: the editor must not write over it
 }
 
 /** a scene as the text kept in the block: one element per line, so a change shows in a diff as the elements that moved */

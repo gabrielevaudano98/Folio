@@ -84,6 +84,7 @@ ok('the renderer runs in the SANDBOX profile and returns SVG, or a plain error')
   const changed = withDiagramSource(around, excalidrawText({ elements: [rect, { ...rect, id: 'r3' }], appState: {}, files: {} }), 'excalidraw');
   assert.ok(changed.startsWith('before text\n\n```excalidraw\n') && changed.endsWith('\n```\n\nafter text\n'), 'the text around the block is untouched');
   assert.equal(excalidrawScene('# x\n\n```excalidraw\nnot json\n```\n').valid, false, 'a broken block is told apart from an empty one');
+  assert.equal(excalidrawScene('# x\n\n```excalidraw\n{"elements":{"r1":{}}}\n```\n').valid, false, 'elements must be a list');
   assert.equal(excalidrawScene('# x\n').valid, true, 'no block at all is an empty drawing');
   assert.equal(diagramKind('```board\na: rect "A"\n```'), null);
   ok('the Excalidraw block round-trips and keeps the rest of the file');
