@@ -127,13 +127,14 @@ export function gradientPng(css, w, h, radius = 0) {
 async function canvasData(img) {
   // a picture that is already on the page, as a data URL the presentation can embed
   const src = img.currentSrc || img.src || '';
-  // the picture's adjustments and effects (CSS filters: brightness, sepia…) are baked into the exported bitmap; a blur is in screen pixels, so drop it
-  const fl = (getComputedStyle(img).filter || 'none').replace(/\s*blur\([^)]*\)/g, '').trim();
+  // the picture's adjustments and effects (CSS filters: brightness, sepia…) are baked into the exported bitmap; a blur is scaled to the bitmap
+  const k = (img.naturalWidth || 1) / Math.max(1, img.clientWidth || img.naturalWidth || 1); // a blur is in screen pixels: scale it to the bitmap's
+  const fl = (getComputedStyle(img).filter || 'none').replace(/blur\(([\d.]+)px\)/g, (_, n) => `blur(${(parseFloat(n) * k).toFixed(2)}px)`).trim();
   const filtered = fl && fl !== 'none';
   if (!filtered && /^data:/i.test(src)) return 'data:' + src.slice(5); // PowerPoint export expects the lowercase scheme
   try { await img.decode(); } catch {}
   const cv = document.createElement('canvas'); cv.width = img.naturalWidth || 1; cv.height = img.naturalHeight || 1;
-  const g = cv.getContext('2d'); if (filtered) g.filter = fl; g.drawImage(img, 0, 0); return cv.toDataURL('image/png');
+  const g = cv.getContext('2d'); if (filtered) g.filter = fl; g.drawImage(img, 0, 0); return cv.toDataURL(/^data:image\/jpe?g/i.test(src) ? 'image/jpeg' : 'image/png', 0.92);
 }
 
 /* ---------- text: paragraphs and runs from what the browser laid out ---------- */

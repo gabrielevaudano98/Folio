@@ -1042,11 +1042,11 @@ export function mountSlides(host, ctx) {
     if (act === 'art') patchSel([[i, { adjust: ART_PRESETS[b.dataset.art] ?? null }]]);
     if (act === 'compress') {
       b.disabled = true;
-      const at = { path: ctx.getPath?.(), cur, deck, src: o.src, i };
+      const at = { path: ctx.getPath?.(), ws: ctx.workspace?.(), cur, deck, src: o.src, i };
       try {
         const r = await compressImage(ctx, o.src, String(o.src || 'picture').split('/').pop());
         if (!r) ctx.toast(tr('slides.compress-none'));
-        else if (ctx.getPath?.() === at.path && cur === at.cur && objsNow()[at.i]?.src === at.src) { editChunk2((c) => replaceImageSrc(c, at.i, r.path)); ctx.toast(tr('slides.compress-done', { before: Math.round(r.before / 1024), after: Math.round(r.after / 1024) })); }
+        else if (ctx.workspace?.() === at.ws && ctx.getPath?.() === at.path && cur === at.cur && objsNow()[at.i]?.src === at.src) { editChunk2((c) => replaceImageSrc(c, at.i, r.path)); ctx.toast(tr('slides.compress-done', { before: Math.round(r.before / 1024), after: Math.round(r.after / 1024) })); }
         else ctx.toast(tr('slides.compress-moved'));
       } catch (e) { ctx.toast(e.message, { kind: 'error' }); } finally { b.disabled = false; }
     }

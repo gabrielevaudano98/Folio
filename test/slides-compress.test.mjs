@@ -12,6 +12,7 @@ console.log('  ✓ pictures are reduced to a longer side of 1920 px and never en
 assert.equal(compressedName('Photo.JPG', 'jpg'), 'Photo-small.jpg'); assert.equal(compressedName('a-small.png', 'jpg'), 'a-small.jpg', 'compressing twice does not stack suffixes'); assert.equal(compressedName('', 'png'), 'picture-small.png');
 console.log('  ✓ the compressed copy gets its own name');
 assert.ok(canCompress('a.PNG') && canCompress('x/b.jpeg') && canCompress('c.webp?v=1'));
+assert.ok(!canCompress('https://example.com/a.png') && !canCompress('http://x/b.jpg'), 'a web picture is never fetched by compression');
 assert.ok(!canCompress('anim.gif') && !canCompress('logo.svg') && !canCompress(''), 'animated and vector pictures are left alone');
 console.log('  ✓ GIF and SVG pictures are never flattened');
 
