@@ -433,7 +433,7 @@ export function mountSlides(host, ctx) {
     const i = Number(row.dataset.i); const o = objsNow()[i];
     selected = e.shiftKey ? [...new Set([...selected, i])] : [i];
     if (locked(o)) return renderLayers();
-    canvas?.select(selected, { notify: false }); renderLayers();
+    canvas?.select(selected, { notify: false }); renderLayers(); if (painter) applyPainter();
   });
   host.querySelector('[data-sl-layers]').addEventListener('change', (e) => { host.querySelector('.sl-layers').hidden = !e.target.checked; dockRoom(); renderLayers(); });
   host.querySelector('[data-sl-grid]').addEventListener('change', (e) => { frame.classList.toggle('sl-grid', e.target.checked); canvas?.setGrid(e.target.checked ? 40 : 0); });
@@ -445,13 +445,13 @@ export function mountSlides(host, ctx) {
   function armPainter(kind) {
     if (painter?.kind === kind) { painter = null; paintBtns(); return; }
     const o = selected.length === 1 ? objsNow()[selected[0]] : null;
-    if (!o?.id) return ctx.toast(tr('slides.paint-pick'));
-    painter = { kind, src: o.id, patch: kind === 'format' ? formatPatch(o.attrs) : null, anims: kind === 'anim' ? animationsOf(deck.slides[cur]?.animations, o.id) : null };
+    if (!o || (kind === 'anim' && !o.id)) return ctx.toast(tr('slides.paint-pick'));
+    painter = { kind, slide: cur, idx: selected[0], src: o.id, patch: kind === 'format' ? formatPatch(o.attrs) : null, anims: kind === 'anim' ? animationsOf(deck.slides[cur]?.animations, o.id) : null };
     paintBtns(); ctx.toast(tr('slides.paint-armed'));
   }
   function applyPainter() {
     if (!painter) return;
-    const objs = objsNow(); const hit = selected.filter((i) => objs[i]?.id && objs[i].id !== painter.src);
+    const objs = objsNow(); const hit = selected.filter((i) => objs[i] && (painter.kind === 'format' || objs[i].id) && !(cur === painter.slide && i === painter.idx));
     if (!hit.length) return;
     const p = painter; painter = null; paintBtns();
     if (p.kind === 'format') patchSel(hit.map((i) => [i, p.patch]));

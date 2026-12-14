@@ -9,7 +9,6 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47597 }));
 const lines = "[...document.querySelectorAll('.cm-line')].map((l) => l.textContent).filter((t) => t.startsWith(':::') && /x=/.test(t))";
-const key = (k, extra = '') => `document.querySelector('.sl-stage').dispatchEvent(new KeyboardEvent('keydown',{key:'${k}',${extra}bubbles:true,cancelable:true}));1`;
 const fire = "window.__fire=(t,x,y)=>{const tg=t=='mousemove'||t=='mouseup'?document:document.elementFromPoint(x,y);tg.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,buttons:t=='mouseup'?0:1,view:window}))};";
 const P = `document.querySelector('[data-sl="paint"]')`;
 const steps = [
@@ -34,7 +33,7 @@ child.on('exit', () => {
   const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\npainter');
   assert.equal(logs.length, 5, out.slice(-2000));
-  const [count, armed, objs, after, errors] = logs;
+  const [, armed, objs, after, errors] = logs;
   assert.deepEqual(errors, []);
   assert.equal(armed, 'true|1', JSON.stringify(logs).slice(0, 600)); console.log('  ✓ the button arms the painter when one object is selected');
   const claim = objs.find((l) => /#claim/.test(l)); const dot = objs.find((l) => /#dot/.test(l));
