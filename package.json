@@ -32,6 +32,7 @@
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.2",
     "@dagrejs/dagre": "^3.1.4",
+    "@excalidraw/excalidraw": "^0.18.1",
     "@joplin/turndown-plugin-gfm": "^1.0.71",
     "@lezer/highlight": "^1.2.5",
     "@modelcontextprotocol/sdk": "^1.32.2",

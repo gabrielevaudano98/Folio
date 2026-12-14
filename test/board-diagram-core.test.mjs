@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { diagramKind, diagramSource, withDiagramSource, newDiagramDoc } from '../src/renderer/board-diagram-core.js';
+import { diagramKind, diagramSource, withDiagramSource, newDiagramDoc, excalidrawScene, excalidrawText } from '../src/renderer/board-diagram-core.js';
 import { COMPONENTS, validateCatalog } from '../src/main/features/catalog.js';
 import { createPlantuml, renderWith, PLANTUML_ID } from '../src/main/plantuml.js';
 
@@ -68,6 +68,26 @@ ok('the renderer runs in the SANDBOX profile and returns SVG, or a plain error')
   for (const [f, name] of [['m.board.md', 'Mermaid'], ['p.board.md', 'PlantUML']]) await assert.rejects(runBoardSheetTool(notes, 'get_board', { path: f }, () => {}), new RegExp(`${name} board`));
   for (const tool of ['create_board', 'create_flow']) await assert.rejects(runBoardSheetTool(notes, tool, tool === 'create_board' ? { path: 'm.board.md', template: Object.keys((await import('../src/renderer/board-templates.js')).BOARD_TEMPLATES)[0], replace: true } : { path: 'm.board.md', steps: ['a', 'b'], replace: true }, () => {}), /Mermaid board/, `${tool} must not replace a text diagram`);
   ok('the MCP board tools refuse a Mermaid or PlantUML board with a clear message');
+}
+
+{ // Excalidraw boards (#465): the scene is JSON in the block, one element per line, the rest of the file kept byte for byte
+  const doc = newDiagramDoc('excalidraw', 'Sketch');
+  assert.equal(diagramKind(doc), 'excalidraw'); assert.match(doc, /^# Sketch/); assert.deepEqual(excalidrawScene(doc).elements, []); assert.equal(excalidrawScene(doc).valid, true);
+  const rect = { id: 'r1', type: 'rectangle', x: 10, y: 20, width: 100, height: 50, version: 1 };
+  const gone = { id: 'r2', type: 'ellipse', x: 0, y: 0, width: 5, height: 5, isDeleted: true };
+  const src = excalidrawText({ elements: [rect, gone], appState: { viewBackgroundColor: '#fff' }, files: {} });
+  assert.equal(src.split('\n').filter((l) => l.startsWith('  {')).length, 1, 'one element per line, deleted ones left out');
+  const next = withDiagramSource(doc, src, 'excalidraw');
+  assert.equal(withDiagramSource(next, excalidrawText(excalidrawScene(next)), 'excalidraw'), next, 'the scene round-trips byte for byte');
+  assert.deepEqual(excalidrawScene(next).elements, [rect]);
+  const around = `before text\n\n\`\`\`excalidraw\n${src}\n\`\`\`\n\nafter text\n`;
+  const changed = withDiagramSource(around, excalidrawText({ elements: [rect, { ...rect, id: 'r3' }], appState: {}, files: {} }), 'excalidraw');
+  assert.ok(changed.startsWith('before text\n\n```excalidraw\n') && changed.endsWith('\n```\n\nafter text\n'), 'the text around the block is untouched');
+  assert.equal(excalidrawScene('# x\n\n```excalidraw\nnot json\n```\n').valid, false, 'a broken block is told apart from an empty one');
+  assert.equal(excalidrawScene('# x\n\n```excalidraw\n{"elements":{"r1":{}}}\n```\n').valid, false, 'elements must be a list');
+  assert.equal(excalidrawScene('# x\n').valid, true, 'no block at all is an empty drawing');
+  assert.equal(diagramKind('```board\na: rect "A"\n```'), null);
+  ok('the Excalidraw block round-trips and keeps the rest of the file');
 }
 
 console.log(`\n${n} board diagram checks passed`);

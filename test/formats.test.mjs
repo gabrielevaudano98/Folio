@@ -16,6 +16,7 @@ import { pageExtensions } from '../src/renderer/page-schema.js';
 import { portableMarkdown, summaryNodes, summaryHtml } from '../src/renderer/page-syntax.js';
 import { headings } from '../src/renderer/markdown.js';
 import { INSERTS, CATEGORIES, filterInserts } from '../src/renderer/inserts.js';
+import { diagramKind, withDiagramSource, newDiagramDoc, excalidrawScene, excalidrawText } from '../src/renderer/board-diagram-core.js';
 import { Window } from 'happy-dom';
 import { createPageCodec, splitBlocks, refence } from '../src/renderer/page-core.js';
 import { mentionEntries, extractTags, blockIds, linkKind, ymd, statusClass, statusOptions, STATUSES } from '../src/renderer/page-mentions.js';
@@ -3086,4 +3087,11 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
   assert.equal(fillPlaceholders('%owner% %missing% %id%', { id: 'q', data: { owner: 'ann' } }), 'ann %missing% q'); ok('inline Markdown (bold, italic, underline, code, links) and %key% placeholders; look-alikes and unsafe links stay plain');
 }
 assert.deepEqual(parseChartSpec('type: column\ndata:\n| | S |\n|---|:---:|\n| -5 C | 3 |\n| --x | 4 |\n| Jan | 5 |').data.map((r) => r[0]), ['', '-5 C', '--x', 'Jan']); ok('chart data: only a row of dashes is the separator, so a category such as -5 C keeps its values');
+{ // an Excalidraw board (#465): the scene is JSON in the ```excalidraw block, one element per line; the rest of the file stays byte for byte
+  const doc = newDiagramDoc('excalidraw', 'Sketch'), rect = { id: 'r1', type: 'rectangle', x: 10, y: 20, width: 100, height: 50, version: 1 };
+  assert.equal(diagramKind(doc), 'excalidraw'); assert.deepEqual(excalidrawScene(doc).elements, []);
+  const next = withDiagramSource(doc, excalidrawText({ elements: [rect, { ...rect, id: 'r2', isDeleted: true }], appState: { viewBackgroundColor: '#fff' }, files: {} }), 'excalidraw');
+  assert.deepEqual(excalidrawScene(next).elements, [rect]); assert.match(next, /^# Sketch\n/);
+  assert.equal(withDiagramSource(next, excalidrawText(excalidrawScene(next)), 'excalidraw'), next); ok('an Excalidraw board round-trips byte for byte and keeps the text around its block');
+}
 console.log(`\n${n} format checks passed`);
