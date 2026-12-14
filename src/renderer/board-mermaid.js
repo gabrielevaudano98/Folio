@@ -366,6 +366,7 @@ export function visualFromDiagramFile(text, { to = 'board' } = {}) {
   if (!parsed.nodes.length) throw Object.assign(new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.'), { code: 'empty' });
   // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
   const rest = withDiagramSource(text, '', kind).replace(new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\r\\n]*\\r?\\n(\`{3,}|~{3,})[ \\t]*(\\r?\\n|$)`, 'm'), '').replace(/^#[ \t]+.+$/m, '').trim(); // the same block boundaries as the conversion
+  if (to === 'excalidraw' && parsed.seq) throw Object.assign(new Error('A sequence diagram cannot be drawn as an Excalidraw drawing: its messages have no layout there. Convert it to a visual board instead.'), { code: 'sequence-excalidraw' });
   if (to === 'excalidraw') { // the same reading, drawn as an Excalidraw scene (the board model is only the go-between)
     const bm = boardModel(parseBoardDoc(out)), ex = boardToExcalidraw(bm), seq = bm.directives?.length ? [{ reason: 'sequence fragments, activations and autonumbering are not drawn' }] : [];
     const head = /^#[ \t]+.+$/m.exec(out)?.[0] || '# Imported diagram';

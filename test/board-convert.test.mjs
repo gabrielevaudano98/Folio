@@ -28,7 +28,7 @@ assert.throws(() => visualFromDiagramFile('```mermaid\npie\n```\n'), (e) => e.co
 
 // the same readings, drawn as an Excalidraw scene (#465 phase 4)
 import { excalidrawScene } from '../src/renderer/board-diagram-core.js';
-for (const f of [file, '# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@enduml\n```\n']) {
+for (const f of [file, '# Cls\n\n```plantuml\n@startuml\nclass A\nclass B\nA --> B\n@enduml\n```\n']) {
   const ex = visualFromDiagramFile(f, { to: 'excalidraw' });
   assert.equal(diagramKind(ex.text), 'excalidraw', 'the result is an Excalidraw board');
   const sc = excalidrawScene(ex.text);
@@ -37,4 +37,5 @@ for (const f of [file, '# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@e
 }
 assert.ok(excalidrawScene(visualFromDiagramFile(file, { to: 'excalidraw' }).text).elements.some((e) => e.type === 'arrow'), 'connectors arrive as arrows');
 assert.throws(() => visualFromDiagramFile('```board\n```\n', { to: 'excalidraw' }), (e) => e.code === 'not-text-diagram', 'a visual board is not converted');
+assert.throws(() => visualFromDiagramFile('# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@enduml\n```\n', { to: 'excalidraw' }), (e) => e.code === 'sequence-excalidraw', 'a sequence diagram is not drawn as Excalidraw (messages would overlap)');
 console.log('board convert (excalidraw): ok');

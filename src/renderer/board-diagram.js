@@ -102,9 +102,10 @@ export function mountDiagram(host, ctx) {
         } },
       ];
     };
+    let ex = true; try { mod.visualFromDiagramFile(text0, { to: 'excalidraw' }); } catch { ex = false; } // a sequence diagram has no Excalidraw layout: only the visual board is offered
     ctx.showMenu(anchor, [
       ...entries('board', 'diagram.visual-suffix', { copy: 'diagram.convert-copy', replace: 'diagram.convert-replace', copied: 'diagram.converted-copy', converted: 'diagram.converted', confirm: 'diagram.convert-confirm-body' }),
-      ...entries('excalidraw', 'diagram.excalidraw-suffix', { copy: 'diagram.convert-copy-excalidraw', replace: 'diagram.convert-replace-excalidraw', copied: 'diagram.converted-copy-excalidraw', converted: 'diagram.converted-excalidraw', confirm: 'diagram.convert-confirm-body-excalidraw' }),
+      ...(!ex ? [] : entries('excalidraw', 'diagram.excalidraw-suffix', { copy: 'diagram.convert-copy-excalidraw', replace: 'diagram.convert-replace-excalidraw', copied: 'diagram.converted-copy-excalidraw', converted: 'diagram.converted-excalidraw', confirm: 'diagram.convert-confirm-body-excalidraw' })),
     ]);
   }
   host.addEventListener('click', (e) => { const b = e.target.closest?.('[data-act]'); const a = b?.dataset.act; if (a === 'convert') convert(b); else if (a) exportAs(a); });
