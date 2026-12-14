@@ -302,7 +302,13 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
     }
     if (el.type === 'table') {
       const rows = el.data || []; if (!rows.length) return [];
-      const cell = (c) => plain(c.text).replace(/\|/g, '\\|') || ' ';
+      // merged cells: a cell that continues one on its left is `<`, one under it is `^`; a cell fill is `{fill=#hex}` (#439)
+      const hex = (v) => { const h = String(v || '').replace(/^#/, ''); return /^[0-9a-f]{6}$/i.test(h) ? `#${h.toLowerCase()}` : ''; };
+      const cell = (c) => {
+        if (c.hMerge) return '<'; if (c.vMerge) return '^';
+        const f = hex(c.fillColor); const t = plain(c.text).replace(/\|/g, '\\|').replace(/\s*\{fill=[^}]*\}\s*$/, '');
+        return `${t || ' '}${f ? ` {fill=${f}}` : ''}`;
+      };
       const head = `| ${rows[0].map(cell).join(' | ')} |`, sep = `|${rows[0].map(() => ' --- ').join('|')}|`;
       return [`::: box ${attrs({ [own(el, 't')]: 1, ...geo })}\n${[head, sep, ...rows.slice(1).map((r) => `| ${r.map(cell).join(' | ')} |`)].join('\n')}\n:::`];
     }
