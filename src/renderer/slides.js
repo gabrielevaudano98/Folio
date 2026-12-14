@@ -1723,10 +1723,11 @@ export function mountSlides(host, ctx) {
   }
   async function exportPptx() {
     try {
+      const startNote = ctx.getPath?.(); // pictures and fonts resolve against the note the export started on, not the tab open when they arrive
       const { buildPptx } = await import('./slides-pptx.js');
       const prepare = async (html) => {
         // mounted off-screen at 1:1 so the exporter can measure what the browser laid out
-        const host = await resolvedBox(html);
+        const host = await resolvedBox(html, startNote);
         host.style.cssText = 'position:fixed;left:-100000px;top:0;pointer-events:none;';
         host.insertAdjacentHTML('afterbegin', `<style>${await fontFaces()}</style>`);
         document.body.appendChild(host);
@@ -1735,7 +1736,6 @@ export function mountSlides(host, ctx) {
         return host;
       };
       let fonts = { done: [], skipped: [] };
-      const startNote = ctx.getPath?.(); // pictures and fonts resolve against the note the export started on, not the tab open when they arrive
       const bytes = await buildPptx(deck, { dataUrl: (src) => ctx.dataUrl(src, startNote), renderSlide, readNote: ctx.readNote, prepare, onFonts: (f) => { fonts = f; } });
       const out = await ctx.saveBinary('pptx', bytes);
       if (out) {
