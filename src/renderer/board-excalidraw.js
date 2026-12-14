@@ -109,8 +109,9 @@ export function mountExcalidraw(host, ctx) {
 
   return {
     setText(t) {
+      idle = false; // the surface is showing this document again
       if (t === emitted) { emitted = null; return; } // our own edit coming back
-      emitted = null; text = t; idle = false;
+      emitted = null; text = t;
       const scene = excalidrawScene(t);
       broken = !scene.valid; host.querySelector('[data-broken]').hidden = !broken; rootEl.hidden = broken;
       if (broken) { clearTimeout(timer); pending = null; return; } // shown as a note; the text stays editable in the code view
