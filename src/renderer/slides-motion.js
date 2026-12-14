@@ -11,7 +11,6 @@
 // a duration (`0.5s` or `500ms`), `delay=`, `repeat=` (a number or `loop`), `by=paragraph`, `path=dx,dy` for custom paths.
 
 /** transitions: name → label and what PowerPoint calls it */
-import { DIRECTIVES } from './slides-core.js';
 export const TRANSITIONS = {
   none: ['None', null], fade: ['Fade', 'fade'], 'fade-black': ['Fade through black', 'fade:thruBlk'], dissolve: ['Dissolve', 'dissolve'],
   'push-left': ['Push left', 'push:l'], 'push-right': ['Push right', 'push:r'], 'push-up': ['Push up', 'push:u'], 'push-down': ['Push down', 'push:d'],
@@ -85,6 +84,9 @@ export function animText(a) {
 }
 
 /** replace the slide's animation lines (one comment block at the end of the slide, before nothing else) */
+/** the slide directives the reader accepts in a comment (kept in step with slides-core.js, which a test checks; this file stays free of the Markdown engine so the video window stays light) */
+const DIRECTIVES = ['theme', 'paginate', 'header', 'footer', 'class', 'backgroundColor', 'backgroundImage', 'color', 'layout', 'size', 'transition', 'math', 'title', 'author', 'description', 'marp', 'style', 'headingDivider', 'source', 'master', 'section', 'animate', 'advance', 'link'];
+
 export function setAnimations(chunk, list) {
   // drop every comment made only of animate: lines, scanning comment by comment (no backtracking regex)
   let out = ''; let at = 0;
@@ -92,11 +94,13 @@ export function setAnimations(chunk, list) {
     const open = chunk.indexOf('<!--', at); if (open < 0) { out += chunk.slice(at); break; }
     const close = chunk.indexOf('-->', open + 4); if (close < 0) { out += chunk.slice(at); break; }
     const inner = chunk.slice(open + 4, close).split('\n').map((l) => l.trim()).filter(Boolean);
-    const onlyAnim = inner.length > 0 && inner.every((l) => /^animate\s*:/.test(l));
+    const isAnim = (l) => /^_?animate\s*:/.test(l);
+    const onlyAnim = inner.length > 0 && inner.every(isAnim) && !/\r?\n[ \t]*\r?\n/.test(chunk.slice(open + 4, close).trim()); // a blank line makes it a note to the reader
     // a comment that mixes animate: with other slide directives (transition: …) loses only its animate: lines, the rest stays as written; a speaker note is never touched
     const isDirective = (l) => { const m = l.match(/^_?([a-zA-Z]+)\s*:/); return !!m && DIRECTIVES.includes(m[1]); };
-    const mixed = !onlyAnim && inner.some((l) => /^animate\s*:/.test(l)) && inner.every(isDirective);
-    const kept = mixed ? chunk.slice(open + 4, close).split('\n').filter((l) => !/^\s*animate\s*:/.test(l)) : null;
+    const rawLines = chunk.slice(open + 4, close).trim().split(/\r?\n/).map((l) => l.trim()); // the reader's own split: a blank line makes the comment a note
+    const mixed = !onlyAnim && inner.some(isAnim) && rawLines.every(isDirective);
+    const kept = mixed ? chunk.slice(open + 4, close).split('\n').filter((l) => !isAnim(l.trim())) : null;
     out += chunk.slice(at, open) + (onlyAnim ? '' : mixed ? `<!--${kept.join('\n')}-->` : chunk.slice(open, close + 3));
     at = close + 3; if (onlyAnim && chunk[at] === '\n') at++;
   }

@@ -11,12 +11,12 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 | Insert | Photo album, action buttons, header/footer picker, date and slide number fields | Partial (footer and slide numbers through front matter; no photo album, no action buttons) |
 | Insert | Hyperlinks, Zoom (slide, section, summary) | Has |
 | Home | Layouts, reset, sections, fonts, paragraph, columns, selection pane, find and replace | Has |
-| Home | Format painter | Missing |
+| Home | Format painter | Done in #438 |
 | Design | Themes, variants, slide size (7 sizes), background format, Designer | Has (offline rules; AI ideas through MCP) |
 | Master | Slide master, layouts, placeholders, theme fonts and colours, shared template deck | Has |
 | Transitions | 24 effects, duration, advance after N s, Morph | Has |
 | Animations | Entrance, emphasis, exit, motion paths, pane, triggers, delay, repeat, by paragraph | Has |
-| Animations | Animation painter, sound on transitions | Missing |
+| Animations | Animation painter (done in #438), sound on transitions | Missing |
 | Picture | Crop, crop to shape, corrections, grayscale, background removal | Has |
 | Picture | Compress pictures, artistic effects | Missing |
 | Shape tools | Merge shapes, edit points, freeform | Has |
@@ -52,7 +52,7 @@ Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already
 | Motion | 2→2→2 | none | 0 | 0 | 2 | 2 | none | none |
 | Charts | 2→2→2 | none | 0 | 2 | 0 | 0 | none | none |
 
-Found by this test and fixed in the same PR: PowerPoint-style bar-chart categories (`multiLvlStrRef`) were not read, so an imported column chart lost its labels (Jan, Feb, Mar became 0, 1, 2). Known gaps that remain (sub-issue "Import fidelity"): a chart title is not imported; a two-column layout comes back as free boxes; a list that follows another list loses its numbering (`1.` repeats); heading levels come back as bold text. Layout-faithful rendering is not compared pixel by pixel yet (sub-issue "Visual fidelity in CI").
+Found by this test and fixed in the same PR: PowerPoint-style bar-chart categories (`multiLvlStrRef`) were not read, so an imported column chart lost its labels (Jan, Feb, Mar became 0, 1, 2). Four import gaps found by the same test were closed in #437: a chart title is imported (`title:`), a slide keeps its Folio layout name (the export now writes it even without a master), a numbered list counts on, and a slide title comes back as a heading, not bold text. Layout-faithful rendering is not compared pixel by pixel yet (sub-issue "Visual fidelity in CI").
 
 ## 4. Work plan (sub-issues, in order)
 
@@ -63,8 +63,8 @@ Sizes: S under a day, M a few days, L a week or more.
 | 1 | **#429** Visual-only editor: remove the Markdown source mode, keep `.slides.md` as the stored format (decision below) | L | Data loss: none by design (no conversion); round-trip tests stay. Before the source pane goes, code and equation blocks, mixed-marker lists and placeholders need visual editors, and editing flowed text must not move the other blocks |
 | 2 | **#422** Ribbon for Slides (and Board) | L | Many existing commands to move: no command may disappear |
 | 3 | **#430** Import `.potx`, `.potm`, `.otp`, `.odp` templates | M | Untrusted files: size limits, zip-bomb and path checks, macros ignored |
-| 4 | Import fidelity (chart title, layouts, list numbering, heading levels) | S | Low |
-| 5 | Format painter and animation painter | S | Low |
+| 4 | Import fidelity (chart title, layouts, list numbering, heading levels), done in #437 | S | Low |
+| 5 | Format painter and animation painter, done in #438 | S | Low |
 | 6 | Tables: merged cells, cell fill, row/column resize (port from PPTist where licence-compatible) | M | Markdown table cannot hold merges: needs a placed-table object in FORMATS.md |
 | 7 | Photo album, action buttons | S | Low |
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |

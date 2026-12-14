@@ -39,8 +39,16 @@ console.log('  ✓ replacing animations keeps the other directives of a mixed co
 {
   const { setAnimations } = await import('../src/renderer/slides-motion.js');
   const note = '# A\n\n<!--\nanimate: this is my speaker note\nremember to smile\n-->\n';
-  assert.ok(setAnimations(note, []).includes('remember to smile'), 'a speaker note that starts with animate: is not an animation');
+  assert.equal(setAnimations(note, []).trim(), note.trim(), 'a speaker note that starts with animate: is not an animation');
+  const blank = '# A\n\n<!--\nanimate: x\n\nmaster\n-->\n'; assert.equal(setAnimations(blank, []).trim(), blank.trim(), 'a comment with a blank line is a note to the reader');
+  assert.ok(!setAnimations('# A\n\n<!-- _animate: #b fly-in-up -->\n', []).includes('animate'), '_animate: lines are replaced too');
   const keep = setAnimations('# A\n\n<!--\ntransition:   fade\nanimate: #b fly-in-up\n-->\n', []);
   assert.ok(keep.includes('transition:   fade'), 'the other directive keeps its own spacing');
 }
 console.log('  ✓ notes and untouched directives are kept as written');
+{
+  const fsx = await import('node:fs');
+  const list = (f) => fsx.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8').match(/const DIRECTIVES = (\[.*?\]);/)[1];
+  assert.equal(list('slides-motion.js'), list('slides-core.js'), 'the motion writer knows the same directives as the reader');
+}
+console.log('  ✓ the motion writer and the reader share one directive list');
