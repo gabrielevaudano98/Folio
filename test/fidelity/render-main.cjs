@@ -17,7 +17,7 @@ app.whenReady().then(async () => {
         const v = await PptxViewer.open(bin.buffer, box, { zipLimits: RECOMMENDED_ZIP_LIMITS });
         await new Promise((r) => setTimeout(r, 800));
         const slides = [...box.querySelectorAll('[data-slide-index],[data-slide]')];
-        return { ok: true, count: v.slideCount ?? slides.length, texts: slides.map((s) => s.textContent.replace(/\\s+/g, ' ').trim()), whole: box.innerText.replace(/\\s+/g, ' ').trim(), shapes: box.querySelectorAll('svg,img,canvas,table').length, canvases: box.querySelectorAll('canvas').length + box.querySelectorAll('[_echarts_instance_]').length };
+        return { ok: true, count: v.slideCount ?? slides.length, texts: slides.map((s) => s.textContent.replace(/\\s+/g, ' ').trim()), whole: box.innerText.replace(/\\s+/g, ' ').trim(), shapes: box.querySelectorAll('svg,img,canvas,table').length, canvases: box.querySelectorAll('[_echarts_instance_]').length };
       } catch (e) { return { ok: false, error: String(e && e.stack || e) }; }
     })()`);
     console.log('render ' + JSON.stringify({ file: path.basename(f), ...out }));
