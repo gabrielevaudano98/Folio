@@ -131,11 +131,12 @@ export function mountCanvas(o) {
   selecto.on('selectEnd', (e) => {
     const next = e.selected.map(indexOf).sort((a, b) => a - b);
     set(next);
-    if (e.isDragStart) { e.inputEvent.preventDefault(); setTimeout(() => moveable.dragStart(e.inputEvent)); }
+    if (e.isDragStart) { e.inputEvent.preventDefault(); setTimeout(() => { if (!dead) moveable.dragStart(e.inputEvent); }); }
   });
 
-  let sel = [];
+  let sel = [], dead = false; // after destroy(), a late timer, scroll or call must not touch Moveable (its component is gone: "reading '$_timer'")
   function set(next, { notify = true } = {}) {
+    if (dead) return;
     const all = scanObjects(o.getChunk());
     const grp = new Set(next.map((i) => groupOf(all[i] || { attrs: {} })).filter(Boolean));
     next = [...new Set([...next, ...all.map((ob, i) => (grp.has(groupOf(ob)) ? i : -1)).filter((i) => i >= 0)])].sort((a, b) => a - b);
@@ -215,7 +216,8 @@ export function mountCanvas(o) {
   stage.addEventListener('keydown', onKey);
 
   set(o.selected || [], { notify: false });
-  frame.addEventListener('scroll', () => moveable.updateRect());
+  const onScroll = () => { if (!dead) moveable.updateRect(); };
+  frame.addEventListener('scroll', onScroll);
 
   /* endpoint handles for a selected line; ends snap to the ports of objects that have an id */
   function drawEnds(el) {
@@ -265,10 +267,10 @@ export function mountCanvas(o) {
 
   return {
     select: set,
-    setGrid(n) { grid = n; applySnap(); moveable.updateRect(); },
-    setGuides(g) { guideLines = g || { x: [], y: [] }; applySnap(); moveable.updateRect(); },
+    setGrid(n) { grid = n; if (dead) return; applySnap(); moveable.updateRect(); },
+    setGuides(g) { guideLines = g || { x: [], y: [] }; if (dead) return; applySnap(); moveable.updateRect(); },
     selection: () => sel,
-    update: () => { applySnap(); moveable.updateRect(); if (ends.length) drawEnds(byIndex(sel[0])); },
-    destroy() { document.removeEventListener('mousemove', trackAlt, true); document.removeEventListener('pointermove', trackAlt, true); live.remove(); ends.forEach((h) => h.remove()); stage.removeEventListener('keydown', onKey); selecto.destroy(); moveable.destroy(); },
+    update: () => { if (dead) return; applySnap(); moveable.updateRect(); if (ends.length) drawEnds(byIndex(sel[0])); },
+    destroy() { if (dead) return; dead = true; frame.removeEventListener('scroll', onScroll); document.removeEventListener('mousemove', trackAlt, true); document.removeEventListener('pointermove', trackAlt, true); live.remove(); ends.forEach((h) => h.remove()); stage.removeEventListener('keydown', onKey); selecto.destroy(); moveable.destroy(); },
   };
 }
