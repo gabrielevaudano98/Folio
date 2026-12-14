@@ -7,7 +7,8 @@ import { diagramSource } from './board-diagram-core.js';
 const unquote = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1');
 const idOf = (raw) => { const v = unquote(raw).replace(/^[[(:]+|[\]):]+$/g, '').trim(); return /^[A-Za-z_][\w]*$/.test(v) ? v : 'n_' + (v.replace(/[^\w]/g, '_') || 'x'); };
 const labelOf = (raw) => unquote(raw).replace(/^[[(:]+|[\]):]+$/g, '').trim();
-const clean = (src) => String(src).split(/\r?\n/).map((l, i) => ({ n: i + 1, s: l.replace(/^\s*'.*$/, '').trim() })).filter((x) => x.s && !/^@(startuml|enduml)\b/i.test(x.s) && !/^\/'[\s\S]*'\/$/.test(x.s));
+// block comments /' ... '/ are blanked out but keep their newlines, so line numbers stay right
+const clean = (src) => String(src).replace(/\/'[\s\S]*?'\//g, (c) => c.replace(/[^\n]/g, '')).split(/\r?\n/).map((l, i) => ({ n: i + 1, s: l.replace(/^\s*'.*$/, '').trim() })).filter((x) => x.s && !/^@(startuml|enduml)\b/i.test(x.s) && !/^\/'[\s\S]*'\/$/.test(x.s));
 
 /** which diagram the PlantUML text is, or null when it is none of the handled ones */
 export function plantumlKind(src) {
@@ -41,7 +42,8 @@ function sequence(lines, out, report) {
       else { par.pop(); out.push('  end'); }
     } else if ((m = /^(?:r?note)\s+(over|left of|right of)\s+([^:]+?)(?:\s*:\s*(.*))?$/i.exec(s))) {
       let text = m[3];
-      if (text == null) { const body = []; while (k + 1 < lines.length && !/^end\s*r?note/i.test(lines[k + 1].s)) body.push(lines[++k].s); k++; text = body.join('<br/>'); }
+      if (text == null) { const body = []; while (k + 1 < lines.length && !/^end\s*r?note/i.test(lines[k + 1].s)) body.push(lines[++k].s);
+        if (k + 1 < lines.length) k++; else report.push({ line: n, text: s, reason: 'the note has no "end note"' }); text = body.join('<br/>'); }
       out.push(`  Note ${m[1].toLowerCase()} ${m[2].split(',').map(idOf).join(',')}: ${text}`);
     } else report.push({ line: n, text: s, reason: 'not part of the supported PlantUML sequence subset' });
   }

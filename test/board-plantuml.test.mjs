@@ -43,3 +43,9 @@ r = plantumlToMermaid('@startuml\nclass "Foo Bar" as FB <<entity>>\nclass B\nFB 
 assert.equal(r.report.length, 2, 'a dropped display name and stereotype are reported');
 assert.equal(plantumlKind('@startuml\nmindmap\n* a\n@enduml'), null);
 console.log('board plantuml: ok');
+{
+  const b = plantumlToMermaid("@startuml\n/' class Hidden\n'/\nA -> B: hi\n@enduml");
+  assert.equal(b.kind, 'sequence'); assert.ok(!/Hidden/.test(b.text), 'block comments are ignored');
+  const u = plantumlToMermaid('@startuml\nA -> B: hi\nnote over A\n  open\n@enduml');
+  assert.ok(u.report.some((x) => /end note/.test(x.reason)), 'an unterminated note is reported');
+}
