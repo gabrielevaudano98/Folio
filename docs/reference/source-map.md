@@ -244,7 +244,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-autoshape.js` | core | Autoshape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`). |
 | `board-icons.js` | core | Board icon packs: line glyphs by name (data, so packs can be added), drawn by kind `icon` or data `icon`. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
-| `board-diagram-core.js` | core | Mermaid and PlantUML boards: the kind of a `.board.md` from its first block, the block's source, and new-file text. |
+| `board-diagram-core.js` | core | Mermaid, PlantUML and Excalidraw boards: the kind of a `.board.md` from its first block, the block's source, new-file text, and the Excalidraw scene's read and write. |
 | `board-diagram.js` | surface | The text-diagram surface (source beside the drawing, SVG and PNG export) and the wrapper that picks it, the Excalidraw surface or the visual board. |
 | `board-excalidraw.js` | surface | The Excalidraw board surface: loads the editor on first use, keeps the scene JSON in the ```excalidraw block, exports SVG and PNG. |
 | `board-doc.js` | core | board-md v1: parser to a canonical model (code, board-view, notes), line-preserving writer, Separate layout, per-field merge. |

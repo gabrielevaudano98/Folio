@@ -140,7 +140,7 @@ export function mountBoardOrDiagram(mountBoard) {
         if (!diagram) diagram = mountDiagram(diagramHost, { ...ctx, replaceText: (t) => { ctx.onChange(t, ctx.docKey?.()); own.setText(t); } });
         visualEls.forEach((el) => { el.hidden = true; }); diagramHost.hidden = false; active = diagram;
       } else {
-        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); host.append(diagramHost); visualEls = [...host.children].filter((el) => !before.has(el)); }
+        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); host.append(diagramHost, excaliHost); visualEls = [...host.children].filter((el) => !before.has(el)); } // mountBoard may replace the host's contents
         visualEls.forEach((el) => { el.hidden = el.dataset?.folded === '1'; }); /* a folded ribbon stays folded */ diagramHost.hidden = true; active = visual;
       }
       return active;

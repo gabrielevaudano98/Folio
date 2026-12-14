@@ -2770,6 +2770,7 @@ export default {
   'diagram.kind-excalidraw': 'Excalidraw (hand-drawn style, drag shapes)',
   'diagram.excalidraw-canvas': 'Excalidraw drawing',
   'diagram.excalidraw-failed': 'The Excalidraw editor could not load: {error}',
+  'diagram.excalidraw-broken': "This note's Excalidraw block is not a readable scene, so the editor is not opened and nothing is written. Fix the JSON in the code view.",
   'diagram.export-svg': 'Export SVG',
   'diagram.export-png': 'Export PNG',
   'diagram.source': 'Diagram text',

@@ -31,10 +31,11 @@ export function mountExcalidraw(host, ctx) {
   host.classList.add('diagram-surface', 'excali-surface');
   host.innerHTML = `<div class="diagram-bar"><span class="diagram-kind">Excalidraw</span><span class="diagram-sp"></span>
       <button class="btn" type="button" data-act="svg">${tr('diagram.export-svg')}</button><button class="btn" type="button" data-act="png">${tr('diagram.export-png')}</button></div>
+    <p class="diagram-note" data-broken hidden>${tr('diagram.excalidraw-broken')}</p>
     <div class="excali-root" role="application" aria-label="${tr('diagram.excalidraw-canvas')}"></div>`;
   const rootEl = host.querySelector('.excali-root');
   let text = '', api = null, lib = null, reactRoot = null, emitted = null, timer = 0, seq = 0, lastSource = '';
-  let settling = false, loadedAt = 0, booting = false, pending = null; // the scene of a document that arrived before the editor was ready
+  let settling = false, touched = false, broken = false, booting = false, pending = null; // the scene of a document that arrived before the editor was ready
 
   const theme = () => (ctx.isDark?.() ? 'dark' : 'light');
 
@@ -49,7 +50,8 @@ export function mountExcalidraw(host, ctx) {
   function emit() {
     if (!api) return;
     const src = sceneText();
-    if (settling && Date.now() - loadedAt < 1500) { settling = false; lastSource = src; return; } // the editor settling the stored scene (defaults, fit to view) is not an edit
+    if (broken) return; // the block is not a scene: never write over it
+    if (settling && !touched) { settling = false; lastSource = src; return; } // the editor settling the stored scene (defaults, fit to view) is not an edit; a touch of the person's is
     if (src === lastSource) return; // a selection or a scroll is not an edit
     lastSource = src;
     text = withDiagramSource(text, src, 'excalidraw'); emitted = text;
@@ -63,7 +65,7 @@ export function mountExcalidraw(host, ctx) {
     if (Object.keys(scene.files).length) api.addFiles(Object.values(scene.files));
     api.updateScene({ elements: els, appState: { viewBackgroundColor: scene.appState.viewBackgroundColor || '#ffffff', gridSize: scene.appState.gridSize ?? null } });
     api.history.clear();
-    settling = true; loadedAt = Date.now();
+    settling = true; touched = false;
     queueMicrotask(() => api.scrollToContent?.(undefined, { fitToViewport: true, viewportZoomFactor: 0.9 }));
   }
 
@@ -75,7 +77,7 @@ export function mountExcalidraw(host, ctx) {
       const React = reactNs.createElement ? reactNs : reactNs.default, client = clientNs.createRoot ? clientNs : clientNs.default; // CommonJS packages arrive as a namespace or as default
       if (mine !== seq && api) return;
       lib = { excal, React };
-      const scene0 = excalidrawScene(text); settling = true; loadedAt = Date.now();
+      const scene0 = excalidrawScene(text); settling = true; touched = false;
       reactRoot ||= client.createRoot(rootEl);
       reactRoot.render(React.createElement(excal.Excalidraw, {
         excalidrawAPI: (a) => { api = rootEl.excalidrawAPI = a; /* the element carries the editor's API, for tests and scripts */ if (pending) { const p = pending; pending = null; load(p); } },
@@ -84,6 +86,7 @@ export function mountExcalidraw(host, ctx) {
         UIOptions: { canvasActions: { loadScene: false, saveToActiveFile: false, export: false, saveAsImage: false } },
       }));
     } catch (e) {
+      booting = false; // a later document tries again
       rootEl.textContent = ''; const p = document.createElement('p'); p.className = 'diagram-note'; p.textContent = tr('diagram.excalidraw-failed', { error: String(e.message || e) }); rootEl.append(p);
     }
   }
@@ -100,6 +103,8 @@ export function mountExcalidraw(host, ctx) {
       const r = await ctx.saveBinary(ext, bytes); if (r) ctx.toast(tr('diagram.exported'));
     } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }
+  // a person's pointer or key means the next change is theirs, not the editor settling a stored scene
+  for (const t of ['pointerdown', 'keydown']) host.addEventListener(t, () => { touched = true; }, true);
   host.addEventListener('click', (e) => { const a = e.target.closest?.('[data-act]')?.dataset.act; if (a === 'svg' || a === 'png') exportAs(a); });
 
   return {
@@ -107,12 +112,14 @@ export function mountExcalidraw(host, ctx) {
       if (t === emitted) { emitted = null; return; } // our own edit coming back
       emitted = null; text = t;
       const scene = excalidrawScene(t);
+      broken = !scene.valid; host.querySelector('[data-broken]').hidden = !broken; rootEl.hidden = broken;
+      if (broken) { clearTimeout(timer); return; } // shown as a note; the text stays editable in the code view
       if (api) { clearTimeout(timer); load(scene); } else if (booting) pending = scene; else { booting = true; boot(); }
     },
     setMode() {},
     focus() { rootEl.querySelector('canvas')?.focus(); },
     flush() { clearTimeout(timer); emit(); },
-    refresh() { api?.refresh?.(); }, gotoNode() {}, selectAtLine() {}, showChanges() { ctx.toast(tr('diagram.no-changes-view')); },
+    refresh() { api?.updateScene?.({ appState: { theme: theme() } }); api?.refresh?.(); }, gotoNode() {}, selectAtLine() {}, showChanges() { ctx.toast(tr('diagram.no-changes-view')); },
     get svg() { return ''; },
     get source() { return diagramSource(text, 'excalidraw'); },
   };

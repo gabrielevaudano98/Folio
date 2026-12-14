@@ -54,11 +54,11 @@ const EMPTY_SCENE = '{"type":"excalidraw","version":2,"source":"folio","elements
 /** a new Excalidraw board file: the scene is JSON in the block, so the file stays diffable */
 export const newExcalidrawDoc = (title) => `# ${title}\n\nAn Excalidraw drawing. The block holds the scene as JSON: draw in the editor, or let your AI edit it.\n\n\`\`\`excalidraw\n${EMPTY_SCENE}\n\`\`\`\n`;
 
-/** the scene of an Excalidraw board file: { elements, appState, files }, empty when the block is missing or not valid JSON */
+/** the scene of an Excalidraw board file: { elements, appState, files, valid }; empty when the block is missing, and valid false when it is there but unreadable */
 export function excalidrawScene(text) {
-  let o; try { o = JSON.parse(diagramSource(text, 'excalidraw') || EMPTY_SCENE); } catch { o = null; }
+  const raw = diagramSource(text, 'excalidraw'); let o; try { o = JSON.parse(raw.trim() ? raw : EMPTY_SCENE); } catch { o = null; }
   if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
-  return { elements: Array.isArray(o.elements) ? o.elements : [], appState: o.appState && typeof o.appState === 'object' ? o.appState : {}, files: o.files && typeof o.files === 'object' ? o.files : {}, valid: !!o.elements };
+  return { elements: Array.isArray(o.elements) ? o.elements : [], appState: o.appState && typeof o.appState === 'object' ? o.appState : {}, files: o.files && typeof o.files === 'object' ? o.files : {}, valid: !!o.elements }; // valid is false for a block that is there but not a scene: the editor must not write over it
 }
 
 /** a scene as the text kept in the block: one element per line, so a change shows in a diff as the elements that moved */

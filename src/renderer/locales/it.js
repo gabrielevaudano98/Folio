@@ -2766,6 +2766,7 @@ export default {
   'diagram.kind-excalidraw': 'Excalidraw (stile a mano libera, trascina le forme)',
   'diagram.excalidraw-canvas': 'Disegno Excalidraw',
   'diagram.excalidraw-failed': "Non è stato possibile caricare l'editor Excalidraw: {error}",
+  'diagram.excalidraw-broken': "Il blocco Excalidraw di questa nota non è una scena leggibile: l'editor non viene aperto e non viene scritto nulla. Correggi il JSON nella vista codice.",
   'diagram.export-svg': 'Esporta SVG',
   'diagram.export-png': 'Esporta PNG',
   'diagram.source': 'Testo del diagramma',
