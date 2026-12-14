@@ -61,5 +61,6 @@ console.log('board plantuml: ok');
 {
   let r = plantumlToMermaid('@startuml\ncomponent "Service" as A\ncomponent "A" as B\nA --> B\n@enduml');
   const p = parseMermaid(r.text); assert.equal(p.nodes.length, 2); assert.notEqual(p.edges[0].from, p.edges[0].to, 'an alias is not replaced by a display name');
-  r = plantumlToMermaid('@startuml\ncomponent end_\ncomponent end\nend --> end_\n@enduml'); assert.equal(parseMermaid(r.text).nodes.length, 2, 'a node named end stays apart');
+  r = plantumlToMermaid('@startuml\ncomponent end_\ncomponent end\nend --> end_\n@enduml'); { const q = parseMermaid(r.text); assert.equal(q.nodes.length, 2, 'a node named end stays apart'); assert.notEqual(q.edges[0].from, q.edges[0].to); }
+  r = plantumlToMermaid('@startuml\ncomponent Foo\ncomponent "Bar" as Foo\n@enduml'); assert.equal(parseMermaid(r.text).nodes.length, 2, 'an alias is its own node even when a display name matches it');
 }
