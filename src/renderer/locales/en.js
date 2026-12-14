@@ -2900,4 +2900,7 @@ export default {
   'slides.btn-last': 'Last slide',
   'slides.btn-return': 'Back to the last slide viewed',
   'slides.btn-end': 'End the show',
+  'slides.ink-pen': 'Ink pen',
+  'slides.ink-to-shape': 'Ink to shape',
+  'slides.ink-hint': 'Draw with the pen or mouse. Each stroke stays on the slide. Press Escape when you are done.',
 };

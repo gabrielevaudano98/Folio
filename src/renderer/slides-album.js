@@ -27,7 +27,7 @@ export function albumSlides(srcs, { perSlide = 1, W = 1280, H = 720, title = '' 
     const group = srcs.slice(i, i + n); const parts = [`# ${title || nameOf(group[0])}`];
     group.forEach((src, k) => {
       const x = pad + (k % cols) * (cw + gap), y = top + Math.floor(k / cols) * (ch + gap);
-      parts.push(`![${nameOf(src)}](${src}){x=${x} y=${y} w=${cw} h=${ch - cap} fit=contain}`);
+      parts.push(`![${/^bg(?:\s|$)/i.test(nameOf(src)) ? 'Picture ' + nameOf(src) : nameOf(src)}](${src}){x=${x} y=${y} w=${cw} h=${ch - cap} fit=contain}`);
       if (n > 1 || title) parts.push(`::: box x=${x} y=${y + ch - cap} w=${cw} h=${cap} size=20 align=center\n${nameOf(src)}\n:::`);
     });
     out.push(`\n${parts.join('\n\n')}\n`);

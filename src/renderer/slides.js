@@ -20,6 +20,7 @@ import { removeBackground } from './slides-matting.js';
 import { compressImage, ART_PRESETS } from './slides-compress.js';
 import { formatPatch, animationsOf, paintAnimations } from './slides-painter.js';
 import { setAnimations } from './slides-motion.js';
+import { inkBlock } from './slides-ink.js';
 import { albumSlides, buttonBlock, BUTTONS } from './slides-album.js';
 import { hydrateModels, orbitEdit } from './slides-model-ui.js';
 import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
@@ -1116,9 +1117,11 @@ export function mountSlides(host, ctx) {
     ctx.toast(tr('slides.merged-into-one-shape-undo-with-ctrl-z'));
   }
   let drawing = null;
-  function startDraw() {
-    if (drawing) return;
-    ctx.toast(tr('slides.draw-on-the-slide-with-the-mouse-relea'));
+  function startDraw(mode = 'free') { // 'free': one stroke becomes a free shape; 'ink' / 'shape': a pen that stays on until Escape (shape: rough lines and outlines become clean objects, #442)
+    if (drawing?.isConnected) return;
+    drawing?.stop?.(); // the overlay was swept away by a render: clear its leftovers
+    const ink = mode !== 'free';
+    ctx.toast(tr(ink ? 'slides.ink-hint' : 'slides.draw-on-the-slide-with-the-mouse-relea'));
     canvas?.select([], { notify: true });
     const veil = document.createElement('div'); veil.className = 'sl-draw'; frame.appendChild(veil);
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -1133,7 +1136,15 @@ export function mountSlides(host, ctx) {
       const at = (ev) => [(ev.clientX - r.left) / k(), (ev.clientY - r.top) / k()];
       pts = [at(e)];
       veil.onpointermove = (ev) => { pts.push(at(ev)); pl.setAttribute('points', pts.map((p) => p.map((v) => v * k()).join(',')).join(' ')); };
+      const cancel = () => { veil.onpointermove = null; pl.setAttribute('points', ''); pts = []; };
+      veil.onpointercancel = cancel; veil.onlostpointercapture = (ev) => { if (ink && pts.length && ev.buttons === 0 && veil.onpointermove) cancel(); };
       veil.onpointerup = () => {
+        if (ink) {
+          veil.onpointermove = null; pl.setAttribute('points', ''); const done = pts; pts = [];
+          editChunk2((c) => { const blk = inkBlock(nextId(c, mode === 'shape' ? 'shape' : 'path'), done, { shape: mode === 'shape', color: inkColor(), width: 4 }); if (!blk) return c; const t = addObject(c, blk); selected = []; return t; });
+          if (!veil.isConnected) frame.appendChild(veil);
+          return;
+        }
         stop();
         const simple = simplify(pts, 2.5);
         if (simple.length < 2 || Math.hypot(simple.at(-1)[0] - simple[0][0], simple.at(-1)[1] - simple[0][1]) + simple.length < 6) return;
@@ -1142,7 +1153,12 @@ export function mountSlides(host, ctx) {
         editChunk2((c) => { const t = addObject(c, pathBlock(nextId(c, 'path'), ptsOut, closed ? ' closed=true smooth=true fill=#e8e8e8' : ' smooth=true')); selected = [scanObjects(t).length - 1]; return t; });
       };
     });
-    drawing = veil;
+    veil.stop = stop; drawing = veil;
+  }
+  /** the pen takes the slide's own text colour, so ink stays visible on dark themes */
+  function inkColor() {
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(frame.querySelector('.sl-slide, .slide') || frame).color || '');
+    return m ? '#' + [m[1], m[2], m[3]].map((v) => Number(v).toString(16).padStart(2, '0')).join('') : '#111111';
   }
   /* vertex handles for a selected points path: drag to move a point, double-click to delete it */
   let vtx = [];
@@ -1403,7 +1419,9 @@ export function mountSlides(host, ctx) {
       { label: tr('slides.shape'), run: shapeGallery },
       { label: tr('slides.icon'), run: () => iconGallery() },
       { label: 'Diagram (SmartArt)…', run: insertSmart }, '-',
-      { label: tr('slides.freeform-draw'), run: startDraw },
+      { label: tr('slides.freeform-draw'), run: () => startDraw() },
+      { label: tr('slides.ink-pen'), run: () => startDraw('ink') },
+      { label: tr('slides.ink-to-shape'), run: () => startDraw('shape') },
       { label: tr('slides.line'), run: () => line('', 320, 0) },
       { label: tr('slides.arrow'), run: () => line(' head=arrow', 320, 0) },
       { label: tr('slides.connector-between-two-objects'), run: connectSelected, disabled: selected.length !== 2 }, '-',

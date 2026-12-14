@@ -2896,4 +2896,7 @@ export default {
   'slides.btn-last': 'Ultima slide',
   'slides.btn-return': 'Torna all’ultima slide vista',
   'slides.btn-end': 'Termina la presentazione',
+  'slides.ink-pen': 'Penna (inchiostro)',
+  'slides.ink-to-shape': 'Da inchiostro a forma',
+  'slides.ink-hint': 'Disegna con la penna o il mouse. Ogni tratto resta sulla slide. Premi Esc quando hai finito.',
 };

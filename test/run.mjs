@@ -164,6 +164,8 @@ const RAW = [
   ['test/slides-tables.test.mjs'],
   ['test/slides-album.test.mjs'],
   ['test/slides-album-ui.test.mjs', 'ui'],
+  ['test/slides-ink.test.mjs'],
+  ['test/slides-ink-ui.test.mjs', 'ui'],
   ['test/slides-fonts.test.mjs'],
   ['test/slides-fonts-ui.test.mjs', 'ui'],
   ['test/builds.test.mjs', 'ui'],
