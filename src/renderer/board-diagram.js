@@ -76,8 +76,8 @@ export function mountDiagram(host, ctx) {
   /** Mermaid → visual board (#465): replace this file, or keep it and make a copy; never back to text */
   async function convert(anchor) {
     const path0 = ctx.getPath?.(), text0 = text; // the menu acts on this document only: another tab or an edit cancels it
-    const stale = () => ctx.getPath?.() !== path0 || text !== text0;
-    let out; try { out = (await import('./board-mermaid.js')).visualFromDiagramFile(text0); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
+    const stale = () => ctx.getPath?.() !== path0 || text !== text0 || (ctx.docText && ctx.docText() !== text0); // the app's own copy of the document too
+    let out; try { out = (await import('./board-mermaid.js')).visualFromDiagramFile(text0); } catch (e) { return ctx.toast(e.code === 'not-mermaid' ? tr('diagram.convert-not-mermaid') : e.code === 'empty' ? tr('diagram.convert-empty') : e.message, { kind: 'error' }); }
     const lost = out.report.length ? tr('diagram.converted-lost', { n: out.report.length }) : '';
     const done = (key) => ctx.toast(tr(key) + (lost ? ` ${lost}` : ''));
     const changed = () => ctx.toast(tr('diagram.convert-changed'), { kind: 'error' });

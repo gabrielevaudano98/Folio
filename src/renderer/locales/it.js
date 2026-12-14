@@ -2784,6 +2784,8 @@ export default {
   'diagram.converted-copy': 'Copia visuale creata.',
   'diagram.convert-confirm-text': 'Il testo e il front matter fuori dal diagramma in questo file non vengono riportati.',
   'diagram.convert-changed': 'Il documento è cambiato nel frattempo; riapri la conversione.',
+  'diagram.convert-not-mermaid': 'Qui si può convertire solo un diagramma Mermaid.',
+  'diagram.convert-empty': 'Niente da convertire: il diagramma non ha forme che Folio sappia disegnare.',
   'diagram.visual-suffix': 'visuale',
   'diagram.converted-lost_one': '{n} costrutto non si poteva disegnare ed è stato lasciato fuori.',
   'diagram.converted-lost_other': '{n} costrutti non si potevano disegnare e sono stati lasciati fuori.',

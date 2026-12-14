@@ -2788,6 +2788,8 @@ export default {
   'diagram.converted-copy': 'Visual copy created.',
   'diagram.convert-confirm-text': 'Text and front matter outside the diagram in this file are not carried over.',
   'diagram.convert-changed': 'The document changed meanwhile; open the conversion again.',
+  'diagram.convert-not-mermaid': 'Only a Mermaid diagram can be converted here.',
+  'diagram.convert-empty': 'Nothing to convert: the diagram has no shapes Folio can draw.',
   'diagram.visual-suffix': 'visual',
   'diagram.converted-lost_one': '{n} construct could not be drawn and was left out.',
   'diagram.converted-lost_other': '{n} constructs could not be drawn and were left out.',
