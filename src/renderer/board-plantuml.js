@@ -14,9 +14,11 @@ export function plantumlKind(src) {
   const t = String(src);
   if (/^\s*(abstract\s+)?(class|interface|enum|annotation)\b/m.test(t) || /\s(<\||\|>)(--|\.\.)|(--|\.\.)(\|>|<\|)|\s\*--|--\*\s|\so--|--o\s/m.test(t)) return 'class';
   if (/\[\*\]/.test(t) || /^\s*state\b/m.test(t)) return 'state';
-  if (/^\s*(component|node|cloud|database|folder|frame|package|rectangle|artifact|usecase)\b/m.test(t) && !/^\s*(participant|boundary|control|entity)\b/m.test(t)) return 'flow';
-  if (/^\s*\[[^\]]+\]\s*(\.\.|--|->|\.)/m.test(t) || /^\s*\([^)]+\)\s*(\.\.|--|->)|^\s*:[^:]+:\s*(\.\.|--|->)/m.test(t)) return 'flow';
-  if (/(^|\s)(<?-{1,2}>{0,2}|<?\.{1,2}>{0,2})\s*\S+/m.test(t) && /\S+\s*(-+>|<-+)\s*\S+/m.test(t)) return 'sequence';
+  // activity, mind map, Gantt and the like are not handled: refuse them before the arrow detectors take them for something else
+  if (/\(\*\)|^\s*(start|stop|repeat|fork|partition|swimlane|while\s*\(|if\s*\(|mindmap|gantt|wbs|salt)\b|^\s*:[^:\n]*;\s*$|^\s*(-+>|\*+)\s.*;?\s*$/m.test(t) && !/^\s*(participant|alt|loop)\b/m.test(t)) return null;
+  const flowSigns = /^\s*(component|node|cloud|folder|frame|package|rectangle|artifact|usecase)\b|^\s*\[[^\]]+\]\s*(\.\.|--|->|\.|as\b)|^\s*\([^)]+\)\s*(\.\.|--|->|as\b)|^\s*:[^:\n]+:\s*(\.\.|--|->|as\b)/m.test(t);
+  if (flowSigns) return 'flow';
+  if (/\S+\s*(-+>|<-+)\s*\S+/m.test(t)) return 'sequence'; // participants, actors, databases and plain message arrows
   return null;
 }
 
@@ -53,6 +55,8 @@ function klass(lines, out, report) {
     if (depth > 0) { if (s === '}') { depth--; out.push('  }'); } else if (/^--$|^\.\.$|^==/.test(s)) continue; else out.push(`    ${s.replace(/\{(static|abstract)\}\s*/gi, '')}`); continue; }
     if ((m = /^(?:abstract\s+class|abstract|class|interface|enum|annotation)\s+(?:"([^"]+)"\s+as\s+(\S+)|(\S+?))\s*(<<[^>]*>>)?\s*(\{)?$/i.exec(s))) {
       const id = idOf(m[2] || m[3]), kind = /^(interface|enum|abstract)/i.exec(s)?.[1]?.toLowerCase();
+      if (m[1]) report.push({ line: n, text: s, reason: `the display name "${m[1]}" is not carried over (the class is called ${id})` });
+      if (m[4]) report.push({ line: n, text: s, reason: `the stereotype ${m[4]} is not carried over` });
       if (m[5]) { depth++; out.push(`  class ${id} {`); if (kind) out.push(`    <<${kind}>>`); } else { out.push(`  class ${id}`); if (kind) out.push(`  <<${kind}>> ${id}`); }
     } else if ((m = REL.exec(s))) {
       const a = idOf(m[1] ?? m[2]), b = idOf(m[6] ?? m[7]);

@@ -31,5 +31,15 @@ const f = parseMermaid(r.text); assert.ok(f.nodes.length >= 3 && f.edges.length 
 
 r = plantumlToMermaid('@startuml\nstart\n:step;\nstop\n@enduml');
 assert.equal(r.kind, null); assert.equal(r.text, ''); assert.ok(r.report.length >= 1, 'an activity diagram is refused with a reason');
+r = plantumlToMermaid('@startuml\nstart\n:Login;\nif (ok?) then (yes)\n  :home;\nendif\n-> done;\nstop\n@enduml');
+assert.equal(r.kind, null, 'an activity diagram with arrows is still refused');
+r = plantumlToMermaid('@startuml\n(*) --> "First Activity"\n"First Activity" --> (*)\n@enduml');
+assert.equal(r.kind, null, 'the legacy activity syntax is refused');
+r = plantumlToMermaid('@startuml\nactor Customer\nusecase "Pay bill" as UC1\n(Login) as L\nCustomer --> UC1\nCustomer --> L : needs\n@enduml');
+assert.equal(r.kind, 'flow', 'a use-case diagram, with and without the usecase keyword'); assert.equal(parseMermaid(r.text).edges.length, 2);
+r = plantumlToMermaid('@startuml\nactor User\ndatabase DB\nUser -> DB: query\nDB --> User: rows\n@enduml');
+assert.equal(r.kind, 'sequence', 'a database participant does not make a sequence diagram a flowchart');
+r = plantumlToMermaid('@startuml\nclass "Foo Bar" as FB <<entity>>\nclass B\nFB --> B\n@enduml');
+assert.equal(r.report.length, 2, 'a dropped display name and stereotype are reported');
 assert.equal(plantumlKind('@startuml\nmindmap\n* a\n@enduml'), null);
 console.log('board plantuml: ok');
