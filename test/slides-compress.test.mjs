@@ -13,6 +13,7 @@ assert.equal(compressedName('Photo.JPG', 'jpg'), 'Photo-small.jpg'); assert.equa
 console.log('  ✓ the compressed copy gets its own name');
 assert.ok(canCompress('a.PNG') && canCompress('x/b.jpeg') && canCompress('c.webp?v=1'));
 assert.ok(!canCompress('https://example.com/a.png') && !canCompress('http://x/b.jpg'), 'a web picture is never fetched by compression');
+assert.ok(canCompress('file:///w/a.png') && !canCompress('C:\\w\\a.png'), 'local file addresses are fine');
 assert.ok(!canCompress('anim.gif') && !canCompress('logo.svg') && !canCompress(''), 'animated and vector pictures are left alone');
 console.log('  ✓ GIF and SVG pictures are never flattened');
 

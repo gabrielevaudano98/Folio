@@ -22,7 +22,7 @@ export function fitSize(w, h, max = 1920) {
 }
 
 /** Only still bitmaps are re-encoded: a GIF may be animated and an SVG is already vector, so a canvas copy would flatten them. Pictures that live on the web are never fetched from here. */
-export const canCompress = (src) => !/^[a-z][a-z0-9+.-]*:/i.test(String(src || '')) /* local pictures only: no request to a deck-named server */ && /\.(png|jpe?g|webp|bmp)(\?.*)?$/i.test(String(src || ''));
+export const canCompress = (src) => { const s = String(src || ''); return (!/^[a-z][a-z0-9+.-]*:/i.test(s) || /^file:\/\//.test(s)) /* local pictures only (the loader reads relative paths and file:// addresses): no request to a deck-named server */ && /\.(png|jpe?g|webp|bmp)(\?.*)?$/i.test(s); };
 
 /** The name a compressed copy is saved under. */
 export const compressedName = (name, ext) => `${String(name || 'picture').replace(/\.\w+$/, '').replace(/-small$/, '')}-small.${ext}`;
