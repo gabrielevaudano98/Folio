@@ -12,5 +12,10 @@ assert.ok(JSON.stringify(m).includes('Cart') && JSON.stringify(m).includes('Ship
 assert.match(out.text, /^# Order flow$/m, 'the heading names the board');
 assert.throws(() => visualFromDiagramFile('```plantuml\nA -> B\n```\n'), /Only a Mermaid/, 'PlantUML is not handled here');
 assert.throws(() => visualFromDiagramFile('```mermaid\npie\n  "a": 1\n```\n'), /Nothing to convert/, 'a diagram with no shapes says so');
-assert.equal(diagramKind(file), 'mermaid', 'the source text is not touched by converting');
+assert.equal(out.dropsText, false, 'a file with only a heading and the diagram loses no text');
+const rich = visualFromDiagramFile('# T\n\nSome prose.\n\n```mermaid\nflowchart TD\n  A --> B\n  click A callback\n```\n');
+assert.equal(rich.dropsText, true, 'prose around the block is reported so the caller can warn');
+assert.ok(rich.report.length >= 1, 'a construct the board cannot draw is reported');
+const fm = visualFromDiagramFile('```mermaid\n---\ntitle: X\n---\nflowchart TD\n  A --> B\n```\n');
+assert.equal(fm.report.length, 0, 'front matter inside the diagram is not an error');
 console.log('board convert: ok');

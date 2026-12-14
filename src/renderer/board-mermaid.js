@@ -353,9 +353,13 @@ function sequenceToMermaid(model) {
 export function visualFromDiagramFile(text) {
   text = String(text ?? '');
   if (diagramKind(text) !== 'mermaid') throw new Error('Only a Mermaid diagram can be turned into a visual board here.');
-  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '');
+  const FM = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/;
+  const body = text.replace(FM, '');
   const title = /^#[ \t]+(.+?)[ \t]*$/m.exec(body)?.[1] || '';
-  const { text: out, report, parsed } = boardFromMermaid(diagramSource(text, 'mermaid'), { title });
+  const src = diagramSource(text, 'mermaid');
+  const { text: out, report, parsed } = boardFromMermaid(src.replace(FM, ''), { title });
   if (!parsed.nodes.length) throw new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.');
-  return { text: out, report };
+  // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
+  const rest = body.replace(/^(`{3,}|~{3,})[ \t]*mermaid\b[^\r\n]*\r?\n[\s\S]*?(^\1[ \t]*$|(?![\s\S]))/m, '').replace(/^#[ \t]+.+$/m, '').trim();
+  return { text: out, report, dropsText: rest.length > 0 };
 }

@@ -75,17 +75,24 @@ export function mountDiagram(host, ctx) {
   }
   /** Mermaid → visual board (#465): replace this file, or keep it and make a copy; never back to text */
   async function convert(anchor) {
-    let out; try { out = (await import('./board-mermaid.js')).visualFromDiagramFile(text); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
+    const path0 = ctx.getPath?.(), text0 = text; // the menu acts on this document only: another tab or an edit cancels it
+    const stale = () => ctx.getPath?.() !== path0 || text !== text0;
+    let out; try { out = (await import('./board-mermaid.js')).visualFromDiagramFile(text0); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
     const lost = out.report.length ? tr('diagram.converted-lost', { n: out.report.length }) : '';
     const done = (key) => ctx.toast(tr(key) + (lost ? ` ${lost}` : ''));
+    const changed = () => ctx.toast(tr('diagram.convert-changed'), { kind: 'error' });
     ctx.showMenu(anchor, [
       { label: tr('diagram.convert-copy'), run: async () => {
-        const name = (ctx.getPath?.() || 'diagram').split('/').pop().replace(/\.board\.md$|\.md$/i, '');
-        const r = await ctx.createDoc({ type: 'board', name: `${name} (visual)`, content: () => out.text });
+        if (stale()) return changed();
+        const name = (path0 || 'diagram').split('/').pop().replace(/\.board\.md$|\.md$/i, '');
+        const r = await ctx.createDoc({ type: 'board', name: `${name} (${tr('diagram.visual-suffix')})`, content: () => out.text });
         if (r) { await ctx.openFile(r.path); done('diagram.converted-copy'); }
       } },
       { label: tr('diagram.convert-replace'), run: async () => {
-        if (!await ctx.confirm({ title: tr('diagram.convert-confirm-title'), body: tr('diagram.convert-confirm-body'), action: tr('diagram.convert-replace'), danger: true })) return;
+        if (stale()) return changed();
+        const body = tr('diagram.convert-confirm-body') + (out.dropsText ? ` ${tr('diagram.convert-confirm-text')}` : '');
+        if (!await ctx.confirm({ title: tr('diagram.convert-confirm-title'), body, action: tr('diagram.convert-replace'), danger: true })) return;
+        if (stale()) return changed(); // the confirmation took time
         ctx.replaceText(out.text); done('diagram.converted');
       } },
     ]);
