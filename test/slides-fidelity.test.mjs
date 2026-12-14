@@ -105,3 +105,34 @@ console.log('  ✓ only a line that is bold from end to end becomes a heading');
   assert.match(placedBack, /\| Region \| 2025 \| < \|/); assert.match(placedBack, /\| North \{fill=#e8f0ff\} \| 4 \| 5 \|/); assert.match(placedBack, /\| South \| Total \| \^ \|/);
   console.log('  ✓ a table keeps its merged cells and fills through export and import');
 }
+
+// reference renderer (#444): an independent engine (@aiden0z/pptx-renderer, Apache-2.0, dev only) draws each exported .pptx in a real browser window.
+// It is not our importer, so it catches a package that Folio reads back but PowerPoint-style viewers would not: slide count and every word of the slide body must be on screen.
+{
+  const files = names.map((n) => path.join(out, `${n}.pptx`));
+  const drawn = await new Promise((resolve) => {
+    const child = spawn(electron, ['test/fidelity/render-main.cjs', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--', ...files], { stdio: ['ignore', 'pipe', 'pipe'] });
+    let log = ''; child.stdout.on('data', (d) => (log += d)); child.stderr.on('data', (d) => (log += d));
+    const timer = setTimeout(() => child.kill(), 120000);
+    child.on('close', () => { clearTimeout(timer); resolve(log.split('\n').filter((l) => l.startsWith('render ')).map((l) => JSON.parse(l.slice(7)))); });
+  });
+  assert.equal(drawn.length, names.length, 'the reference renderer answered for every deck');
+  const view = [];
+  for (const d of drawn) {
+    const n = d.file.replace(/\.pptx$/, '');
+    assert(d.ok, `${n}: the reference renderer could not open the deck: ${d.error}`);
+    const src = fs.readFileSync(path.join(ws, `${n}.slides.md`), 'utf8');
+    const srcSlides = src.replace(/^---\n[\s\S]*?\n---\n/, '').split(/\n---\n/).length;
+    assert.equal(d.count, srcSlides, `${n}: slides drawn by the reference renderer`);
+    const shown = new Set((d.whole.match(/[\p{L}\p{N}]{2,}/gu) || []).map((w) => w.toLowerCase()));
+    // chart data is drawn on a canvas, so for a chart deck only the title text can be read back from the page
+    const need = n === 'Charts' ? ['revenue'] : [...words(src)];
+    const missing = need.filter((w) => !shown.has(w));
+    view.push({ deck: n, slides: d.count, drawnObjects: d.shapes, missing: missing.length ? missing.join(' ') : '-' });
+    assert.deepEqual(missing, [], `${n}: words the reference renderer does not show`);
+    assert(d.shapes > 0, `${n}: the reference renderer drew no objects`);
+    if (n === 'Charts') assert(d.canvases >= 2, `Charts: both charts must be drawn, got ${d.canvases}`);
+  }
+  console.table(view);
+  console.log('  ✓ an independent renderer opens every exported deck, draws every slide and shows every word');
+}
