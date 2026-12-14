@@ -25,3 +25,20 @@ console.log('board convert: ok');
 assert.equal(visualFromDiagramFile('---\ntags: [x]\n---\n# T\n\n```mermaid\nflowchart TD\n  A --> B\n```\n').dropsText, true, 'front matter of the file is reported too');
 assert.equal(visualFromDiagramFile('```mermaid\nflowchart TD\n  A --> B\n````\n\nProse after a longer closing fence.\n').dropsText, true, 'text after a longer closing fence is reported');
 assert.throws(() => visualFromDiagramFile('```mermaid\npie\n```\n'), (e) => e.code === 'empty');
+
+// the same readings, drawn as an Excalidraw scene (#465 phase 4)
+import { excalidrawScene } from '../src/renderer/board-diagram-core.js';
+for (const f of [file, '# Cls\n\n```plantuml\n@startuml\nclass A\nclass B\nA --> B\n@enduml\n```\n']) {
+  const ex = visualFromDiagramFile(f, { to: 'excalidraw' });
+  assert.equal(diagramKind(ex.text), 'excalidraw', 'the result is an Excalidraw board');
+  const sc = excalidrawScene(ex.text);
+  assert.ok(sc.valid && sc.elements.length >= 2, 'the scene holds the shapes');
+  assert.equal(ex.text.match(/^#[ \t]+(.+)$/m)?.[1], f.match(/^#[ \t]+(.+)$/m)?.[1], 'the heading is kept');
+}
+assert.ok(excalidrawScene(visualFromDiagramFile(file, { to: 'excalidraw' }).text).elements.some((e) => e.type === 'arrow'), 'connectors arrive as arrows');
+assert.throws(() => visualFromDiagramFile('```board\n```\n', { to: 'excalidraw' }), (e) => e.code === 'not-text-diagram', 'a visual board is not converted');
+assert.throws(() => visualFromDiagramFile('# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@enduml\n```\n', { to: 'excalidraw' }), (e) => e.code === 'sequence-excalidraw', 'a sequence diagram is not drawn as Excalidraw (messages would overlap)');
+console.log('board convert (excalidraw): ok');
+const loop = visualFromDiagramFile('# L\n\n```mermaid\nflowchart LR\n  A -->|yes| B\n  A -->|no| B\n  A -->|retry| A\n```\n', { to: 'excalidraw' });
+assert.ok(loop.report.some((r) => /itself/.test(r.reason)) && loop.report.some((r) => /overlap/.test(r.reason)), 'self and parallel connectors are reported, not lost silently');
+console.log('board convert (connectors): ok');

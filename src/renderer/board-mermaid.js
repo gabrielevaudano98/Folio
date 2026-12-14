@@ -4,7 +4,8 @@
 import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { parseUml, umlKind } from './board-mermaid-uml.js';
-import { diagramKind, diagramSource, withDiagramSource } from './board-diagram-core.js';
+import { diagramKind, diagramSource, withDiagramSource, excalidrawText, excalidrawScene } from './board-diagram-core.js';
+import { boardToExcalidraw } from './board-interop.js';
 import { plantumlToMermaid } from './board-plantuml.js';
 import { directivesFor, messagesOf, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
@@ -351,7 +352,7 @@ function sequenceToMermaid(model) {
  * cannot draw comes back in report, one line each. One way only: a visual board never becomes text again. The heading of
  * the file names the new board; prose around the old block is not carried over (the caller keeps the file or asks first).
  */
-export function visualFromDiagramFile(text) {
+export function visualFromDiagramFile(text, { to = 'board' } = {}) {
   text = String(text ?? '');
   const kind = diagramKind(text);
   if (kind !== 'mermaid' && kind !== 'plantuml') throw Object.assign(new Error('Only a Mermaid or PlantUML diagram can be turned into a visual board here.'), { code: 'not-text-diagram' });
@@ -365,5 +366,14 @@ export function visualFromDiagramFile(text) {
   if (!parsed.nodes.length) throw Object.assign(new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.'), { code: 'empty' });
   // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
   const rest = withDiagramSource(text, '', kind).replace(new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\r\\n]*\\r?\\n(\`{3,}|~{3,})[ \\t]*(\\r?\\n|$)`, 'm'), '').replace(/^#[ \t]+.+$/m, '').trim(); // the same block boundaries as the conversion
+  if (to === 'excalidraw' && parsed.seq) throw Object.assign(new Error('A sequence diagram cannot be drawn as an Excalidraw drawing: its messages have no layout there. Convert it to a visual board instead.'), { code: 'sequence-excalidraw' });
+  if (to === 'excalidraw') { // the same reading, drawn as an Excalidraw scene (the board model is only the go-between)
+    const bm = boardModel(parseBoardDoc(out)), ex = boardToExcalidraw(bm), seq = bm.directives?.length ? [{ reason: 'sequence fragments, activations and autonumbering are not drawn' }] : [];
+    const head = /^#[ \t]+.+$/m.exec(out)?.[0] || '# Imported diagram';
+    const doc = `${head}\n\n\`\`\`excalidraw\n${excalidrawText(JSON.parse(ex.text))}\n\`\`\`\n`;
+    // the result must open as an Excalidraw drawing with something in it (a heading that opens a comment would hide the block)
+    if (diagramKind(doc) !== 'excalidraw' || !excalidrawScene(doc).elements.length) throw Object.assign(new Error('Nothing to convert: the diagram has no shapes Folio can draw.'), { code: 'empty' });
+    return { text: doc, report: [...pre, ...report, ...seq, ...(parsed.description ? [{ reason: 'the diagram description is not carried over' }] : []), ...ex.warnings.map((w) => ({ reason: w }))], dropsText: rest.length > 0 };
+  }
   return { text: out, report: [...pre, ...report], dropsText: rest.length > 0 };
 }
