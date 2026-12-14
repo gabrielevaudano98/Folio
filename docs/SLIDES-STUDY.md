@@ -39,7 +39,7 @@ Better than PowerPoint, and worth protecting: the deck is readable text with cle
 
 Do not copy: real-time co-authoring (files and git instead), Copilot/Designer cloud services, real SmartArt `.dgm` (exports as grouped shapes), macros and OLE objects (never executed, see #430), stock-image cloud search, password-protected files.
 
-Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already used), **pptxtojson** (import, MIT, already used), **PPTist** (AGPL-3.0 like Folio; ported code keeps its licence and copyright notices, stays under AGPL and is covered by Folio's corresponding-source offer, and is credited in NOTICE: table editor, format painter, ink, slide compare UI), **Univer Slides** (Apache-2.0, same family as Sheets, but young and not a PowerPoint superset: not adopted, revisit), **pptx-renderer** (aiden0z/pptx-renderer, Apache-2.0): candidate to render reference `.pptx` for visual fidelity checks in CI, evaluate before adopting. No new runtime dependency is needed for the first six work items.
+Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already used), **pptxtojson** (import, MIT, already used), **PPTist** (AGPL-3.0 like Folio; ported code keeps its licence and copyright notices, stays under AGPL and is covered by Folio's corresponding-source offer, and is credited in NOTICE: table editor, format painter, ink, slide compare UI), **Univer Slides** (Apache-2.0, same family as Sheets, but young and not a PowerPoint superset: not adopted, revisit), **pptx-renderer** (`@aiden0z/pptx-renderer`, Apache-2.0, a dev dependency used only by the fidelity test, never packaged in the app; about 5.5 MB plus ECharts): adopted in #444 to draw the exported `.pptx` files in a hidden Electron window. No new runtime dependency is needed for the first six work items.
 
 ## 3. .pptx fidelity on a test set
 
@@ -52,7 +52,7 @@ Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already
 | Motion | 2→2→2 | none | 0 | 0 | 2 | 2 | none | none |
 | Charts | 2→2→2 | none | 0 | 2 | 0 | 0 | none | none |
 
-Found by this test and fixed in the same PR: PowerPoint-style bar-chart categories (`multiLvlStrRef`) were not read, so an imported column chart lost its labels (Jan, Feb, Mar became 0, 1, 2). Four import gaps found by the same test were closed in #437: a chart title is imported (`title:`), a slide keeps its Folio layout name (the export now writes it even without a master), a numbered list counts on, and a slide title comes back as a heading, not bold text. Layout-faithful rendering is not compared pixel by pixel yet (sub-issue "Visual fidelity in CI").
+Found by this test and fixed in the same PR: PowerPoint-style bar-chart categories (`multiLvlStrRef`) were not read, so an imported column chart lost its labels (Jan, Feb, Mar became 0, 1, 2). Four import gaps found by the same test were closed in #437: a chart title is imported (`title:`), a slide keeps its Folio layout name (the export now writes it even without a master), a numbered list counts on, and a slide title comes back as a heading, not bold text. A second, independent check (#444) draws each exported deck with the reference renderer (see below). Layout is not compared pixel by pixel: there is no PowerPoint in CI to produce ground-truth images.
 
 ## 4. Work plan (sub-issues, in order)
 
@@ -70,7 +70,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |
 | 9 | Ink and ink to shape, done in #442 | M | Pen input on desktop is hard to test |
 | 10 | Compare with another deck (slide by slide), done in #443 | M | Low |
-| 11 | Visual fidelity in CI against a reference renderer | M | Licence and size of the renderer |
+| 11 | Visual fidelity in CI against a reference renderer, done in #444 | M | Licence and size of the renderer (Apache-2.0, dev only) |
 | 12 | Embedded fonts in `.pptx` export | M | Font licences |
 
 ## 5. Decision for #429
