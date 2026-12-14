@@ -420,6 +420,8 @@ layer drafts hidden
 
 A `.board.md` file is a visual board when its first diagram block is ` ```board `. When the first block is ` ```mermaid ` or ` ```plantuml ` it is a text diagram instead: the block holds the diagram's own source, and the rest of the file (front matter, title, notes) is ordinary Markdown. Folio draws it beside the text (Mermaid with the bundled library; PlantUML with a renderer the person downloads first and Java) and exports SVG and PNG. The visual-board tools (`board_*`, `create_board`, the check's board lint) do not apply to these files; the MCP board tools say so. A new file's type is chosen when it is created, and the file name does not change. A Mermaid or PlantUML diagram can be converted to a visual board (button in the diagram bar; PlantUML goes through Mermaid and handles sequence, class, state, component and use-case diagrams only; other kinds are refused): replace the file, or keep it and create a copy `name (visual).board.md`. The conversion goes one way only (#465); constructs the board cannot draw are counted and left out.
 
+A fourth type, **Excalidraw** (#465), is a drawing: the first block is ` ```excalidraw ` and holds the Excalidraw scene as JSON (`type`, `version`, `source`, `elements` one per line, `appState` with the background colour and grid, `files` with the images the elements use, as data URLs). Folio draws it with the Excalidraw editor, which loads the first time such a file opens, and exports SVG and PNG. Deleted elements are not kept. An unreadable block opens as an empty drawing. Like the text diagrams it has no board shapes: the MCP board tools refuse it and say so.
+
 ````markdown
 # Order flow
 

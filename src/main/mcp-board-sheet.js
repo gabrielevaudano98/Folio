@@ -245,9 +245,10 @@ const cellText = (v) => (v === null || v === undefined ? '' : String(v));
 // texts this process has seen, by revision, so a stale write can list what changed since the client read the board
 const seen = new Map();
 function remember(text) { const r = revisionOf(text); seen.delete(r); seen.set(r, text); while (seen.size > 64) seen.delete(seen.keys().next().value); return r; }
-/** a Mermaid or PlantUML board is text, not shapes: no board tool reads, merges into or replaces it */
+/** a Mermaid, PlantUML or Excalidraw board is text, not shapes: no board tool reads, merges into or replaces it */
 function refuseDiagram(path, text) {
   const kind = text == null ? null : diagramKind(text);
+  if (kind === 'excalidraw') throw new Error(`${path} is an Excalidraw board: its drawing is the JSON scene in its \`\`\`excalidraw block, not board shapes. The board tools work on visual boards only; read and edit this note with the note tools instead.`);
   if (kind) throw new Error(`${path} is a ${kind === 'plantuml' ? 'PlantUML' : 'Mermaid'} board: its diagram is the text of its \`\`\`${kind} block, not shapes. The board tools work on visual boards only; read and edit this note with the note tools instead.`);
 }
 async function readBoard(notes, path, { create = false } = {}) {

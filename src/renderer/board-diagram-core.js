@@ -1,13 +1,14 @@
 // Folio — boards written as Mermaid or PlantUML text (#424). A `.board.md` file keeps its name; what it holds is told by the
-// first diagram block after the optional front matter: ```board (the visual board, board-md), ```mermaid or ```plantuml.
+// first diagram block after the optional front matter: ```board (the visual board, board-md), ```mermaid, ```plantuml or
+// ```excalidraw (an Excalidraw scene, #465: JSON, drawn by the lazy-loaded Excalidraw editor).
 // The block is plain text, so the file stays readable, diffable and editable by an AI. Pure functions, no DOM.
-export const DIAGRAM_KINDS = ['mermaid', 'plantuml'];
-const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml)\b[^\r\n]*\r?\n/gim;
+export const DIAGRAM_KINDS = ['mermaid', 'plantuml']; // the text kinds; 'excalidraw' is a drawing, not text to convert
+const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml|excalidraw)\b[^\r\n]*\r?\n/gim;
 
 /** is this offset inside an HTML comment (ended by --> or --!>) */
 const inComment = (t, at) => { const before = t.slice(0, at); return before.lastIndexOf('<!--') > Math.max(before.lastIndexOf('-->'), before.lastIndexOf('--!>')); };
 
-/** the kind of a board file's text: 'mermaid', 'plantuml', or null for a visual board (also for text with no block yet) */
+/** the kind of a board file's text: 'mermaid', 'plantuml', 'excalidraw', or null for a visual board (also for text with no block yet) */
 export function diagramKind(text) {
   const t = String(text ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '');
   for (const m of t.matchAll(FENCE)) {
@@ -43,7 +44,26 @@ const MERMAID_START = 'flowchart LR\n  start([Start]) --> idea[Write the idea]\n
 const PLANTUML_START = '@startuml\nAlice -> Bob: Hello\nBob --> Alice: Hi\n@enduml';
 /** a new board file of this kind ('board' for the visual one is made by the app) */
 export function newDiagramDoc(kind, title) {
+  if (kind === 'excalidraw') return newExcalidrawDoc(title);
   const src = kind === 'plantuml' ? PLANTUML_START : MERMAID_START;
   const what = kind === 'plantuml' ? 'PlantUML' : 'Mermaid';
   return `# ${title}\n\nA ${what} diagram. The block is plain text: edit it here, or let your AI edit it. The picture is drawn from it.\n\n\`\`\`${kind}\n${src}\n\`\`\`\n`;
+}
+
+const EMPTY_SCENE = '{"type":"excalidraw","version":2,"source":"folio","elements":[],"appState":{},"files":{}}';
+/** a new Excalidraw board file: the scene is JSON in the block, so the file stays diffable */
+export const newExcalidrawDoc = (title) => `# ${title}\n\nAn Excalidraw drawing. The block holds the scene as JSON: draw in the editor, or let your AI edit it.\n\n\`\`\`excalidraw\n${EMPTY_SCENE}\n\`\`\`\n`;
+
+/** the scene of an Excalidraw board file: { elements, appState, files }, empty when the block is missing or not valid JSON */
+export function excalidrawScene(text) {
+  let o; try { o = JSON.parse(diagramSource(text, 'excalidraw') || EMPTY_SCENE); } catch { o = null; }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) o = {};
+  return { elements: Array.isArray(o.elements) ? o.elements : [], appState: o.appState && typeof o.appState === 'object' ? o.appState : {}, files: o.files && typeof o.files === 'object' ? o.files : {}, valid: !!o.elements };
+}
+
+/** a scene as the text kept in the block: one element per line, so a change shows in a diff as the elements that moved */
+export function excalidrawText(scene) {
+  const els = (scene.elements || []).filter((e) => !e.isDeleted).map((e) => '  ' + JSON.stringify(e));
+  const rest = (k, v) => `${JSON.stringify(k)}:${JSON.stringify(v ?? {})}`;
+  return `{"type":"excalidraw","version":2,"source":"folio",\n"elements":[${els.length ? '\n' + els.join(',\n') + '\n' : ''}],\n${rest('appState', scene.appState)},\n${rest('files', scene.files)}}`;
 }

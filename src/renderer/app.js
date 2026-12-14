@@ -1804,7 +1804,7 @@ function newDocSheet({ folder, type = 'md', fromTemplate = false }) {
         <div class="field" style="margin-top:var(--space-md)"><label for="prompt-input">${tr('app.name')}</label>
           <input class="input" id="prompt-input" type="text" autocomplete="off" spellcheck="false" value="Untitled" required aria-describedby="prompt-help"><span class="field-help" id="prompt-help"></span></div>
         <div class="field new-kind" style="margin-top:var(--space-sm)" hidden><label for="new-kind">${tr('diagram.board-kind')}</label>
-          <select class="rb-select" id="new-kind"><option value="board">${tr('diagram.kind-visual')}</option><option value="mermaid">${tr('diagram.kind-mermaid')}</option><option value="plantuml">${tr('diagram.kind-plantuml')}</option></select></div>
+          <select class="rb-select" id="new-kind"><option value="board">${tr('diagram.kind-visual')}</option><option value="mermaid">${tr('diagram.kind-mermaid')}</option><option value="plantuml">${tr('diagram.kind-plantuml')}</option><option value="excalidraw">${tr('diagram.kind-excalidraw')}</option></select></div>
         <div class="field new-tpl" style="margin-top:var(--space-sm)"><label for="new-template">${tr('app.template')}</label>
           <select class="rb-select" id="new-template"><option value="">${tr('app.blank-page')}</option>${listTemplates(S.files).map((t, i) => `<option value="${i}">${esc(t.name)}${t.starter ? ' (starter)' : ''}</option>`).join('')}</select></div>
       </div>

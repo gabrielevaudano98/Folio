@@ -2785,3 +2785,5 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .chat-sel select { max-width: 100%; padding: 2px var(--space-xs); border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-md); background: var(--color-paper); color: var(--color-muted); font: inherit; font-size: var(--text-sm); }
 .chat-sel select:focus-visible { color: var(--color-ink); }
 .sf-toolbar .btn[aria-pressed="true"] { background: var(--color-press); color: var(--color-ink); }
+.excali-surface .excali-root { position: relative; flex: 1; min-height: 0; }
+.excali-surface .excali-root .excalidraw { height: 100%; }

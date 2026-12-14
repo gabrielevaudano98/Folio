@@ -13,6 +13,8 @@ fs.copyFileSync('src/renderer/capture-picker.html', 'dist/renderer/capture-picke
 fs.copyFileSync('src/main/capture-picker-preload.cjs', 'dist/capture-picker-preload.cjs');
 fs.copyFileSync('src/renderer/video-render.html', 'dist/renderer/video-render.html'); // the hidden window that draws and encodes a deck as video
 fs.copyFileSync('src/main/video-preload.cjs', 'dist/video-preload.cjs');
+// Excalidraw's own fonts, read from dist/renderer/excalidraw/fonts at run time (EXCALIDRAW_ASSET_PATH, board-excalidraw.js); the large CJK face is left out
+fs.cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts', 'dist/renderer/excalidraw/fonts', { recursive: true, filter: (src) => !/[\\/]Xiaolai([\\/]|$)/.test(src) });
 fs.copyFileSync('node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm', 'dist/quickjs.wasm'); // Folio Sheets' script sandbox
 // `jquery` → jquery-lite.cjs: pivottable's computations need its helpers, not a DOM (src/sheets/core/jquery-lite.cjs)
 const common = { alias: { jquery: './src/sheets/core/jquery-lite.cjs' }, bundle: true, minify: !watch && !process.env.FOLIO_NOMINIFY, sourcemap: watch, logLevel: 'info', legalComments: 'none' };
@@ -24,9 +26,10 @@ await Promise.all([
   esbuild.build({ ...common, entryPoints: ['src/main/matting-worker.js'], outfile: 'dist/matting-worker.cjs', platform: 'node', format: 'cjs', target: 'node22' }),
   esbuild.build({ ...common, entryPoints: { 'sheets-formula-worker': 'src/sheets/ui/formula-worker.js' }, outdir: 'dist/renderer', platform: 'browser', format: 'iife', target: 'chrome130' }), // Folio Sheets' formula engine off the window's thread
   esbuild.build({ ...common, entryPoints: { 'sheets-univer': 'src/sheets/ui/sheets.css' }, outdir: 'dist/renderer', loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file', '.svg': 'dataurl', '.png': 'dataurl', '.gif': 'dataurl' }, assetNames: 'fonts/[name]-[hash]', legalComments: 'inline' }),
+  esbuild.build({ ...common, entryPoints: { excalidraw: 'node_modules/@excalidraw/excalidraw/dist/prod/index.css' }, outdir: 'dist/renderer', loader: { '.woff2': 'file', '.woff': 'file', '.ttf': 'file' }, assetNames: 'fonts/[name]-[hash]', legalComments: 'inline' }), // the Excalidraw editor's stylesheet (a file of its own, loaded with the editor)
   esbuild.build({ ...common, entryPoints: ['src/sheets/cli.js'], outfile: 'dist/folio-sheets.mjs', platform: 'node', format: 'esm', target: 'node22', banner, external: ['puppeteer-core'], loader: { '.md': 'text' } }),
   esbuild.build({ ...common, entryPoints: ['src/mcp/stdio.js'], outfile: 'dist/mcp-stdio.mjs', platform: 'node', format: 'esm', target: 'node22', banner, loader: { '.md': 'text' } }),
-  esbuild.build({ ...common, entryPoints: ['src/renderer/app.js'], outdir: 'dist/renderer', platform: 'browser', format: 'esm', splitting: true, target: 'chrome130', loader: { '.css': 'text', '.md': 'text' }, chunkNames: 'chunks/[name]-[hash]' }),
+  esbuild.build({ ...common, entryPoints: ['src/renderer/app.js'], outdir: 'dist/renderer', platform: 'browser', format: 'esm', splitting: true, target: 'chrome130', loader: { '.css': 'text', '.md': 'text' }, chunkNames: 'chunks/[name]-[hash]', define: { 'process.env.NODE_ENV': '"production"', 'process.env.IS_PREACT': '"false"' } }),
   esbuild.build({ ...common, entryPoints: { 'video-render': 'src/renderer/video-render.js' }, outdir: 'dist/renderer', platform: 'browser', format: 'iife', target: 'chrome130' }), // read only by the video export's window, never by the app
   esbuild.build({ ...common, entryPoints: { 'meeting-widget': 'src/renderer/meeting-widget.js' }, outdir: 'dist/renderer', platform: 'browser', format: 'iife', target: 'chrome130' }),
   esbuild.build({ ...common, entryPoints: { 'meeting-widget': 'src/renderer/meeting-widget.css' }, outdir: 'dist/renderer', legalComments: 'inline' }),

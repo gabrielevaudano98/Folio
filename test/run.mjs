@@ -101,6 +101,7 @@ const RAW = [
   ['test/chat-artifact.test.mjs'],
   ['test/chat-archive.test.mjs', 'ui'],
   ['test/board-diagram.test.mjs', 'ui'],
+  ['test/board-excalidraw.test.mjs', 'ui'],
   ['test/insert.test.mjs', 'ui'],
   ['test/format.test.mjs', 'ui'],
   ['test/design.test.mjs', 'ui'],
