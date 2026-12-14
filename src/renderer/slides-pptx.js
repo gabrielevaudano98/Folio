@@ -128,7 +128,9 @@ async function canvasData(img) {
   // a picture that is already on the page, as a data URL the presentation can embed
   const src = img.currentSrc || img.src || '';
   // the picture's adjustments and effects (CSS filters: brightness, sepia…) are baked into the exported bitmap; a blur is scaled to the bitmap
-  const k = (img.naturalWidth || 1) / Math.max(1, img.clientWidth || img.naturalWidth || 1); // a blur is in screen pixels: scale it to the bitmap's
+  const nw0 = img.naturalWidth || 1, nh0 = img.naturalHeight || 1, cw = img.clientWidth || nw0, ch = img.clientHeight || nh0, fit0 = getComputedStyle(img).objectFit;
+  const shown = fit0 === 'cover' ? Math.max(cw / nw0, ch / nh0) : fit0 === 'contain' ? Math.min(cw / nw0, ch / nh0) : cw / nw0; // screen pixels per bitmap pixel
+  const k = 1 / Math.max(shown, 0.01); // a blur is in screen pixels: scale it to the bitmap's
   const fl = (getComputedStyle(img).filter || 'none').replace(/blur\(([\d.]+)px\)/g, (_, n) => `blur(${(parseFloat(n) * k).toFixed(2)}px)`).trim();
   const filtered = fl && fl !== 'none';
   if (!filtered && /^data:/i.test(src)) return 'data:' + src.slice(5); // PowerPoint export expects the lowercase scheme
