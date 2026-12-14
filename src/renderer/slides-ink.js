@@ -28,13 +28,15 @@ export function recognizeStroke(raw) {
   if (poly.length === 3) { // the shape draws a triangle pointing up: one corner near the top edge, two near the bottom; anything else stays a path
     const top = poly.filter((p) => p[1] < y + 0.34 * box.h).length, bottom = poly.filter((p) => p[1] > y + 0.66 * box.h).length;
     if (top === 1 && bottom === 2) return { kind: 'shape', type: 'triangle', ...box };
+    return { kind: 'path', pts: poly, closed: true, smooth: false }; // an upside-down triangle keeps its straight edges
   }
   if (poly.length === 4) {
     const near = (v, t) => Math.abs(v - t) < 0.2 * big;
     const squareish = poly.every((p) => (near(p[0], x) || near(p[0], x + box.w)) && (near(p[1], y) || near(p[1], y + box.h)));
     if (squareish) return { kind: 'shape', type: 'rect', ...box };
   }
-  return { kind: 'path', pts: simplify(raw, 2.5).slice(0, -1), closed: true };
+  const pts = simplify(raw, 2.5); if (pts.length > 2 && dist(pts[0], pts.at(-1)) < 0.12 * L) pts.pop(); // drop only the point that closes the loop
+  return { kind: 'path', pts, closed: true };
 }
 
 const num = (v) => Math.round(v);
@@ -46,5 +48,5 @@ export function inkBlock(id, raw, { shape = false, color = '#111111', width = 4 
   if (found.kind === 'line') return `::: line #${id} x=${num(found.x1)} y=${num(found.y1)} w=${num(found.x2 - found.x1)} h=${num(found.y2 - found.y1)} stroke=${hex} width=${bw} :::`;
   if (found.kind === 'shape') return `::: shape #${id} type=${found.type} x=${num(found.x)} y=${num(found.y)} w=${num(found.w)} h=${num(found.h)} fill=none stroke=${hex} border=${bw} :::`;
   if (found.pts.length < 2) return null;
-  return pathBlock(id, found.pts, ` smooth=true stroke=${hex} border=${bw}${found.closed ? ' closed=true fill=none' : ''}`);
+  return pathBlock(id, found.pts, `${found.smooth === false ? '' : ' smooth=true'} stroke=${hex} border=${bw}${found.closed ? ' closed=true fill=none' : ''}`);
 }

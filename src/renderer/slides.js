@@ -676,6 +676,7 @@ export function mountSlides(host, ctx) {
       const all = deck.slides.flatMap((sl) => sl.comments.map((c, k) => ({ ...c, k, sl })));
       rpane.innerHTML = tabs + `<div class="fp-btns"><button class="btn" type="button" data-rv="add">${tr('slides.add-comment-to-this-slide')}</button></div>` + (all.length ? `<ul class="rv-list">${all.map((c) => `<li class="${c.sl.index === cur ? 'is-cur' : ''}"><a href="#" data-go="${c.sl.index}">${c.sl.master ? 'Master' : 'Slide ' + c.sl.number}</a>${c.author || c.date ? ` <span class="rv-meta">${esc(c.author)}${c.date ? ' · ' + esc(c.date) : ''}</span>` : ''}<p>${esc(c.text)}</p><button class="dp-x" type="button" data-resolve="${c.sl.index}:${c.k}">${tr('slides.resolve')}</button></li>`).join('')}</ul>` : '<p class="fp-note">' + tr('slides.no-comments-comments-are-saved-in-the') + '</p>');
     } else if (reviewTab === 'compare') {
+      if (cmp && cmp.at !== ctx.getPath?.()) cmp = null; // a comparison belongs to the deck it was made for
       const c = cmp && { name: cmp.name, res: compareDecks(cmp.other, text) }, LAB = { same: tr('slides.cmp-same'), changed: tr('slides.cmp-changed'), moved: tr('slides.cmp-moved'), added: tr('slides.cmp-added'), removed: tr('slides.cmp-removed') }, st = (s) => LAB[s];
       rpane.innerHTML = tabs + `<div class="fp-btns"><button class="btn" type="button" data-cmp="deck">${tr('slides.compare-deck')}</button><button class="btn" type="button" data-cmp="version">${tr('slides.compare-version')}</button></div>` + (!c ? `<p class="fp-note">${tr('slides.compare-hint')}</p>` : `<p class="fp-note">${tr('slides.cmp-vs', { name: esc(c.name) })}</p>` + (c.res.identical ? `<p class="fp-note">${tr('slides.cmp-none')}</p>` : `<p class="fp-note">${['changed', 'moved', 'added', 'removed', 'same'].filter((k) => c.res[k]).map((k) => `${c.res[k]} ${st(k)}`).join(' · ')}</p>`) + `<ul class="rv-list cmp-list">${c.res.rows.filter((r) => r.status !== 'same').map((r) => `<li class="cmp-${r.status}">${r.b != null ? `<a href="#" data-go="${r.b}">` : '<span>'}<b class="cmp-chip">${st(r.status)}</b> ${r.b != null ? `${r.b + 1}. ` : ''}${esc(r.bTitle || r.aTitle || '…')}${r.b != null ? '</a>' : '</span>'}${r.status === 'changed' || r.status === 'moved' ? `<span class="fp-note">${r.status === 'moved' ? `${r.a + 1} → ${r.b + 1}` : `${r.removed.slice(0, 3).map((l) => `<del>${esc(l)}</del>`).join('<br>')}${r.removed.length && r.added.length ? '<br>' : ''}${r.added.slice(0, 3).map((l) => `<ins>${esc(l)}</ins>`).join('<br>')}`}</span>` : ''}</li>`).join('')}</ul>`);
     } else {
@@ -684,19 +685,19 @@ export function mountSlides(host, ctx) {
     }
   }
   let cmp = null; // { name, other }: the other deck's text, compared with the open deck each time the pane draws, against another deck or a version from history (#443)
-  const setCompare = (name, other) => { cmp = { name, other }; showReview('compare'); };
+  const setCompare = (name, other, at) => { cmp = { name, other, at }; showReview('compare'); };
   async function compareWithDeck() {
-    const t = await ctx.pickRef?.({ kind: 'link' }); if (!t) return;
+    const at = ctx.getPath?.(); const t = await ctx.pickRef?.({ kind: 'link' }); if (!t) return;
     const { parseRef, resolveTarget } = await import('./refs-syntax.js');
     const { target } = parseRef(t.replace(/^!?\[\[|\]\]$/g, '').replace(/\|.*$/, ''));
     const env = ctx.refEnv(); const path = resolveTarget(target, env.files, env.from);
     if (!path || !/\.slides\.md$/i.test(path)) return ctx.toast(tr('slides.choose-a-slide-deck'));
-    try { setCompare(path, await env.read(path)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
+    try { const other = await env.read(path); if (ctx.getPath?.() === at) setCompare(path, other, at); } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }
   async function compareWithVersion(anchor) {
-    const list = ((await ctx.deckVersions?.()) || []).slice(0, 20);
+    const at = ctx.getPath?.(); const list = ((await ctx.deckVersions?.()) || []).slice(0, 20); if (ctx.getPath?.() !== at) return;
     if (!list.length) return ctx.toast(tr('slides.cmp-no-versions'));
-    ctx.showMenu(anchor, list.map((v) => { const when = new Date(v.t).toLocaleString(); return { label: v.name ? `${when} · ${v.name}` : when, run: async () => { try { setCompare(when, await ctx.deckVersion(v.id)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); } } }; }));
+    ctx.showMenu(anchor, list.map((v) => { const when = new Date(v.t).toLocaleString(); return { label: v.name ? `${when} · ${v.name}` : when, run: async () => { try { const other = await ctx.deckVersion(v.id); if (ctx.getPath?.() === at) setCompare(when, other, at); } catch (e) { ctx.toast(e.message, { kind: 'error' }); } } }; }));
   }
   async function runA11y() { const { checkDeck } = await import('./slides-a11y.js'); a11yIssues = checkDeck(deck); showReview('a11y'); }
   rpane.addEventListener('click', async (e) => {

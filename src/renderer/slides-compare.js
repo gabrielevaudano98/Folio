@@ -1,16 +1,19 @@
 // Compare two decks slide by slide (#443): the other deck is a file or a version from history. Pure, so it is tested without a screen.
 import { parseFrontmatter, splitSlides } from './slides-core.js';
 
-const norm = (s) => String(s).replace(/<!--\s*master[^>]*-->/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).filter((l, i, a) => l || (a[i - 1] && a[i - 1] !== '')).join('\n').trim();
+const norm = (s) => String(s).split('\n').map((l) => l.replace(/\s+$/, '')).filter((l, i, a) => l || (a[i - 1] && a[i - 1] !== '')).join('\n').trim();
 const titleOf = (s) => ((/^\s*#{1,6}\s+(.+)$/m.exec(s) || [])[1] || '').replace(/[*_`]/g, '').trim();
 const words = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) || []);
-const similar = (a, b) => { const A = words(a), B = words(b); if (!A.size && !B.size) return 1; let n = 0; for (const w of A) if (B.has(w)) n++; return n / (A.size + B.size - n); };
+const similar = (a, b) => { const A = words(a), B = words(b); if (!A.size && !B.size) return String(a).trim() === String(b).trim() ? 1 : 0; let n = 0; for (const w of A) if (B.has(w)) n++; return n / (A.size + B.size - n); };
 /** what changed between two versions of one slide: lines gone and lines new, in order */
-export function lineChanges(from, to) {
+export function lineChanges(from, to) { // lines in order: a line that only moved counts as gone from one place and new in the other
   const A = String(from).split('\n').filter((l) => l.trim()), B = String(to).split('\n').filter((l) => l.trim());
-  const inB = new Map(), inA = new Map(); for (const l of B) inB.set(l, (inB.get(l) || 0) + 1); for (const l of A) inA.set(l, (inA.get(l) || 0) + 1);
-  const take = (m, l) => { const n = m.get(l) || 0; if (n) m.set(l, n - 1); return n > 0; };
-  return { removed: A.filter((l) => !take(inB, l)), added: B.filter((l) => !take(inA, l)) };
+  const n = A.length, m = B.length, L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const removed = [], added = []; let i = 0, j = 0;
+  while (i < n && j < m) { if (A[i] === B[j]) { i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) removed.push(A[i++]); else added.push(B[j++]); }
+  while (i < n) removed.push(A[i++]); while (j < m) added.push(B[j++]);
+  return { removed, added };
 }
 const slidesOf = (text) => splitSlides(parseFrontmatter(String(text ?? '')).body).map(norm);
 
@@ -33,6 +36,7 @@ export function compareDecks(thenText, nowText) {
     for (const a of ra) if (!used.has(a)) rows.push({ status: 'removed', a, b: null });
   };
   while (i < n && j < m) {
+    if (L[i][j] === 0) break; // no identical slide left to anchor on: what remains is paired as one gap
     if (A[i] === B[j]) { rows.push({ status: 'same', a: i, b: j }); i++; j++; continue; }
     // the next identical pair along the LCS path ends this gap
     let i2 = i, j2 = j; while (i2 < n && j2 < m && A[i2] !== B[j2]) { if (L[i2 + 1][j2] >= L[i2][j2 + 1]) i2++; else j2++; }

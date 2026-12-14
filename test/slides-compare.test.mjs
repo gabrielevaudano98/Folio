@@ -35,3 +35,13 @@ console.log('compare');
   assert.equal(compareDecks('', deck('# A')).added, 1);
   ok('line changes count repeats; an empty other deck makes everything new');
 }
+{ // an edit after the last unchanged slide is one changed slide, not a missing one and a new one
+  const r = compareDecks(deck('# Intro\n\nHi', '# Plan\n\n- one'), deck('# Intro\n\nHi', '# Plan\n\n- one\n- two'));
+  assert.deepEqual(r.rows.map((x) => x.status), ['same', 'changed']); assert.deepEqual(r.rows[1].added, ['- two']);
+  // reordered lines show up as removed and added
+  const q = compareDecks(deck('# Plan\n\n- alpha\n- beta'), deck('# Plan\n\n- beta\n- alpha'));
+  assert.equal(q.rows[0].status, 'changed'); assert.ok(q.rows[0].added.length && q.rows[0].removed.length);
+  // a master directive is part of the slide
+  assert.equal(compareDecks(deck('# A\n\nx'), deck('<!-- master -->\n# A\n\nx')).identical, false);
+  ok('edits after the last anchor pair up; reordered lines are changes; master directives count');
+}
