@@ -33,10 +33,11 @@ export async function unwoff(d) {
   if (tag(d, 0) !== 'wOFF') return d;
   const flavor = d.slice(4, 8), n = u16(d, 12);
   const inflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
-  const parts = [];
+  const parts = []; let total = 0;
   for (let i = 0; i < n; i++) {
     const o = 44 + i * 20, off = u32(d, o + 4), comp = u32(d, o + 8), orig = u32(d, o + 12);
-    if (off + comp > d.length || orig > 64 * 1024 * 1024) throw new Error('This font file is damaged.');
+    total += orig; // a font of tens of MB is not a font: the whole file, not one table, is capped
+    if (off + comp > d.length || orig > 64 * 1024 * 1024 || total > 64 * 1024 * 1024) throw new Error('This font file is damaged.');
     const raw = d.slice(off, off + comp);
     parts.push({ tag: d.slice(o, o + 4), checksum: d.slice(o + 16, o + 20), data: comp < orig ? await inflate(raw) : raw });
   }
