@@ -2874,4 +2874,6 @@ export default {
   'slides.paint-pick': 'Seleziona prima un solo oggetto (con un id per copiare le animazioni).',
   'slides.paint-armed': 'Ora seleziona gli oggetti da modificare. Premi di nuovo il pulsante per annullare.',
   'slides.paint-done': 'Fatto.',
+  'slides.fonts-embedded': 'Font incorporati nella presentazione: {names}.',
+  'slides.fonts-skipped': 'Font non incorporati: {list}.',
 };

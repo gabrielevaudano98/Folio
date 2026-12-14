@@ -6,6 +6,7 @@ import PptxGenJS from 'pptxgenjs';
 import JSZip from 'jszip';
 import { parseChartSpec, resolveChart, toSeries, comboLines } from './chart.js';
 import { mastersFor, placeholdersFor, enteringIds } from './slides-core.js';
+import { prepareFonts, embedFonts } from './slides-fonts.js';
 import { geometry, linePoints, linePath, parsePoints, pointsPath } from './slides-objects.js';
 
 const IN = 1 / 96; // inches per CSS pixel
@@ -397,7 +398,7 @@ export function buildPptx(deck, opts) {
   exportChain = run.catch(() => {});
   return run;
 }
-async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare }) {
+async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare, onFonts }) {
   const pptx = new PptxGenJS();
   const W = deck.width * IN, H = deck.height * IN;
   pptx.defineLayout({ name: 'FOLIO', width: r2(W), height: r2(H) });
@@ -452,7 +453,11 @@ async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare }) {
   const bytes = await pptx.write({ outputType: 'uint8array' });
   const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []), layoutCols }; fxRuns = null; layoutCols = null;
   const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations, fragments: slides[k]?._folioFragments || [] }));
-  return finishPackage(bytes, { palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
+  // the deck's own font files go into the package where their licence allows; the rest are reported
+  const files = String(deck.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
+  const embed = files.length ? await prepareFonts(files, async (f) => { const url = await dataUrl(f).catch(() => null); return url ? new Uint8Array(await (await fetch(url)).arrayBuffer()) : null; }) : { done: [], skipped: [] };
+  onFonts?.(embed);
+  return finishPackage(bytes, { embed: embed.done, palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
 }
 
 /** the deck's tokens as a PowerPoint colour scheme, so theme colours in PowerPoint are the deck's */
@@ -464,10 +469,10 @@ function themePalette(sec) {
   return { dk1: ink, lt1: paper, dk2: v('--sl-muted') || '6B6B6B', lt2: v('--sl-card') || 'F0F0F0', accent1: accent, accent2: ch[0] || accent, accent3: ch[1] || accent, accent4: ch[2] || accent, accent5: ch[3] || accent, accent6: ch[4] || accent, hlink: accent, folHlink: v('--sl-muted') || accent };
 }
 /** what pptxgenjs cannot write: the deck's colour scheme and how layout placeholders anchor their text */
-export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], motion = [], textFx = null, W = 1280, H = 720, loop = false, kiosk = false } = {}) {
+export async function finishPackage(bytes, { embed = [], palette, fonts = {}, anchors = [], motion = [], textFx = null, W = 1280, H = 720, loop = false, kiosk = false } = {}) {
   const moving = motion.filter((m) => m.transition || m.advance || m.animations?.length || m.fragments?.length);
   const fx = textFx && (Object.keys(textFx.runs || {}).length || textFx.cols?.some((c) => c.length) || textFx.layoutCols?.length) ? textFx : null;
-  if (!palette && !anchors.length && !moving.length && !loop && !kiosk && !fx) return bytes;
+  if (!palette && !anchors.length && !moving.length && !loop && !kiosk && !fx && !embed.length) return bytes;
   const zip = await JSZip.loadAsync(bytes);
   if (fx) { // text shadows, gradient text fills and text columns: what pptxgenjs cannot write
     for (const name of Object.keys(zip.files).filter((n) => /^ppt\/(slides\/slide|slideLayouts\/slideLayout|slideMasters\/slideMaster)\d+\.xml$/.test(n))) {
@@ -495,6 +500,7 @@ export async function finishPackage(bytes, { palette, fonts = {}, anchors = [], 
       zip.file(name, xml);
     }
   }
+  if (embed.length) await embedFonts(zip, embed);
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
 }
 async function withTheme(zip, pal, fonts = {}) {

@@ -2878,4 +2878,6 @@ export default {
   'slides.paint-pick': 'Select one object first (with an id to copy animations).',
   'slides.paint-armed': 'Now select the object(s) to paint. Press the button again to cancel.',
   'slides.paint-done': 'Painted.',
+  'slides.fonts-embedded': 'Fonts embedded in the presentation: {names}.',
+  'slides.fonts-skipped': 'Fonts not embedded: {list}.',
 };
