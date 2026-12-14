@@ -1717,9 +1717,14 @@ export function mountSlides(host, ctx) {
         shrinkFit(host);
         return host;
       };
-      const bytes = await buildPptx(deck, { dataUrl: ctx.dataUrl, renderSlide, readNote: ctx.readNote, prepare });
+      let fonts = { done: [], skipped: [] };
+      const bytes = await buildPptx(deck, { dataUrl: ctx.dataUrl, renderSlide, readNote: ctx.readNote, prepare, onFonts: (f) => { fonts = f; } });
       const out = await ctx.saveBinary('pptx', bytes);
-      if (out) ctx.toast(tr('slides.slides-exported-to-powerpoint'));
+      if (out) {
+        ctx.toast(tr('slides.slides-exported-to-powerpoint'));
+        if (fonts.done.length) ctx.toast(tr('slides.fonts-embedded', { names: [...new Set(fonts.done.map((f) => f.family))].join(', ') }));
+        if (fonts.skipped.length) ctx.toast(tr('slides.fonts-skipped', { list: fonts.skipped.map((f) => `${f.file.split('/').pop()}: ${f.reason}`).join('; ') }));
+      }
     } catch (e) { ctx.toast(tr('slides.export-failed-message', { message: e.message }), { kind: 'error' }); }
   }
 
