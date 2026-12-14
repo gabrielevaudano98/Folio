@@ -691,12 +691,12 @@ export function mountSlides(host, ctx) {
     const { target } = parseRef(t.replace(/^!?\[\[|\]\]$/g, '').replace(/\|.*$/, ''));
     const env = ctx.refEnv(); const path = resolveTarget(target, env.files, env.from);
     if (!path || !/\.slides\.md$/i.test(path)) return ctx.toast(tr('slides.choose-a-slide-deck'));
-    setCompare(path, await env.read(path));
+    try { setCompare(path, await env.read(path)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }
   async function compareWithVersion(anchor) {
     const list = ((await ctx.deckVersions?.()) || []).slice(0, 20);
     if (!list.length) return ctx.toast(tr('slides.cmp-no-versions'));
-    ctx.showMenu(anchor, list.map((v) => { const when = new Date(v.t).toLocaleString(); return { label: v.label ? `${when} · ${v.label}` : when, run: async () => setCompare(when, await ctx.deckVersion(v.id)) }; }));
+    ctx.showMenu(anchor, list.map((v) => { const when = new Date(v.t).toLocaleString(); return { label: v.name ? `${when} · ${v.name}` : when, run: async () => { try { setCompare(when, await ctx.deckVersion(v.id)); } catch (e) { ctx.toast(e.message, { kind: 'error' }); } } }; }));
   }
   async function runA11y() { const { checkDeck } = await import('./slides-a11y.js'); a11yIssues = checkDeck(deck); showReview('a11y'); }
   rpane.addEventListener('click', async (e) => {
