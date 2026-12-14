@@ -11,6 +11,7 @@
 // a duration (`0.5s` or `500ms`), `delay=`, `repeat=` (a number or `loop`), `by=paragraph`, `path=dx,dy` for custom paths.
 
 /** transitions: name → label and what PowerPoint calls it */
+import { DIRECTIVES } from './slides-core.js';
 export const TRANSITIONS = {
   none: ['None', null], fade: ['Fade', 'fade'], 'fade-black': ['Fade through black', 'fade:thruBlk'], dissolve: ['Dissolve', 'dissolve'],
   'push-left': ['Push left', 'push:l'], 'push-right': ['Push right', 'push:r'], 'push-up': ['Push up', 'push:u'], 'push-down': ['Push down', 'push:d'],
@@ -92,8 +93,11 @@ export function setAnimations(chunk, list) {
     const close = chunk.indexOf('-->', open + 4); if (close < 0) { out += chunk.slice(at); break; }
     const inner = chunk.slice(open + 4, close).split('\n').map((l) => l.trim()).filter(Boolean);
     const onlyAnim = inner.length > 0 && inner.every((l) => /^animate\s*:/.test(l));
-    const rest = inner.filter((l) => !/^animate\s*:/.test(l)); // a comment that mixes directives keeps the others (transition: …)
-    out += chunk.slice(at, open) + (onlyAnim ? '' : rest.length < inner.length ? `<!--\n${rest.join('\n')}\n-->` : chunk.slice(open, close + 3));
+    // a comment that mixes animate: with other slide directives (transition: …) loses only its animate: lines, the rest stays as written; a speaker note is never touched
+    const isDirective = (l) => { const m = l.match(/^_?([a-zA-Z]+)\s*:/); return !!m && DIRECTIVES.includes(m[1]); };
+    const mixed = !onlyAnim && inner.some((l) => /^animate\s*:/.test(l)) && inner.every(isDirective);
+    const kept = mixed ? chunk.slice(open + 4, close).split('\n').filter((l) => !/^\s*animate\s*:/.test(l)) : null;
+    out += chunk.slice(at, open) + (onlyAnim ? '' : mixed ? `<!--${kept.join('\n')}-->` : chunk.slice(open, close + 3));
     at = close + 3; if (onlyAnim && chunk[at] === '\n') at++;
   }
   out = out.replace(/\n+$/, '');

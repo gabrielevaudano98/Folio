@@ -36,3 +36,11 @@ assert.ok(FORMAT_KEYS.length === new Set(FORMAT_KEYS).size, 'no key twice');
   assert.ok(out.includes('transition: fade') && !out.includes('animate'), 'the transition stays, the replaced animation goes');
 }
 console.log('  ✓ replacing animations keeps the other directives of a mixed comment');
+{
+  const { setAnimations } = await import('../src/renderer/slides-motion.js');
+  const note = '# A\n\n<!--\nanimate: this is my speaker note\nremember to smile\n-->\n';
+  assert.ok(setAnimations(note, []).includes('remember to smile'), 'a speaker note that starts with animate: is not an animation');
+  const keep = setAnimations('# A\n\n<!--\ntransition:   fade\nanimate: #b fly-in-up\n-->\n', []);
+  assert.ok(keep.includes('transition:   fade'), 'the other directive keeps its own spacing');
+}
+console.log('  ✓ notes and untouched directives are kept as written');
