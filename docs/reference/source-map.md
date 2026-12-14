@@ -200,6 +200,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides.js` | surface (~1,350 lines) | The slide editor: thumbnails, stage, panels, insert, format, export menu. |
 | `slides-canvas.js` | surface | Select, move, resize, rotate, snap (Moveable + Selecto); each gesture is one text edit. |
 | `slides-span.js` | core | Styled words (`[text]{color= size= outline= glow= text-shadow= gradient=}`), box text effects and columns: parsing and CSS. |
+| `slides-ink.js` | core | Insert → Ink pen and Ink to shape: a pen stroke becomes a free path; a rough line, triangle, rectangle or oval becomes the clean object (deck text out). |
 | `slides-album.js` | core | Insert → Photo album (pictures → slides, 1 or 4 per slide) and Action buttons (a shape with `link=`): the deck text they write. |
 | `slides-tables.js` | core | Table cells in slides: `<` and `^` merge a cell left or up, `{fill=#hex}` fills it (markdown-it core rule). |
 | `slides-rulers.js` | surface | Rulers along the slide and guides dragged out of them; view state only, never written to the file. |

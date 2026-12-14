@@ -20,7 +20,7 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 | Picture | Crop, crop to shape, corrections, grayscale, background removal | Has |
 | Picture | Compress pictures, artistic effects | Missing |
 | Shape tools | Merge shapes, edit points, freeform | Has |
-| Shape tools | Ink, ink to shape, ink-to-text | Missing |
+| Shape tools | Ink, ink to shape, ink-to-text | Has (ink and ink to shape, #442); ink-to-text not planned |
 | Tables | Styles, merge cells, resize | Partial (Markdown tables in a box: no merged cells, no per-cell fill) |
 | Show | From start/current, custom shows, loop, kiosk, rehearse timings, narration, presenter view, pen, laser, magnifier, hide slide | Has |
 | Show | Live captions, audience Q&A and polls | Partial (captions: #96; Q&A: local network; polls missing) |
@@ -68,7 +68,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 6 | Tables: merged cells and cell fill done in #439; row/column resize (port from PPTist where licence-compatible) | M | No editor UI for merging or resizing yet; authors write the syntax documented in FORMATS.md |
 | 7 | Photo album, action buttons, done in #440 | S | Low |
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |
-| 9 | Ink and ink to shape | M | Pen input on desktop is hard to test |
+| 9 | Ink and ink to shape, done in #442 | M | Pen input on desktop is hard to test |
 | 10 | Compare with another deck (slide by slide) | M | Low |
 | 11 | Visual fidelity in CI against a reference renderer | M | Licence and size of the renderer |
 | 12 | Embedded fonts in `.pptx` export | M | Font licences |

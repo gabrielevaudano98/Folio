@@ -20,6 +20,7 @@ import { removeBackground } from './slides-matting.js';
 import { compressImage, ART_PRESETS } from './slides-compress.js';
 import { formatPatch, animationsOf, paintAnimations } from './slides-painter.js';
 import { setAnimations } from './slides-motion.js';
+import { inkBlock } from './slides-ink.js';
 import { albumSlides, buttonBlock, BUTTONS } from './slides-album.js';
 import { hydrateModels, orbitEdit } from './slides-model-ui.js';
 import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
@@ -1116,9 +1117,10 @@ export function mountSlides(host, ctx) {
     ctx.toast(tr('slides.merged-into-one-shape-undo-with-ctrl-z'));
   }
   let drawing = null;
-  function startDraw() {
+  function startDraw(mode = 'free') { // 'free': one stroke becomes a free shape; 'ink' / 'shape': a pen that stays on until Escape (shape: rough lines and outlines become clean objects, #442)
     if (drawing) return;
-    ctx.toast(tr('slides.draw-on-the-slide-with-the-mouse-relea'));
+    const ink = mode !== 'free';
+    ctx.toast(tr(ink ? 'slides.ink-hint' : 'slides.draw-on-the-slide-with-the-mouse-relea'));
     canvas?.select([], { notify: true });
     const veil = document.createElement('div'); veil.className = 'sl-draw'; frame.appendChild(veil);
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -1134,6 +1136,12 @@ export function mountSlides(host, ctx) {
       pts = [at(e)];
       veil.onpointermove = (ev) => { pts.push(at(ev)); pl.setAttribute('points', pts.map((p) => p.map((v) => v * k()).join(',')).join(' ')); };
       veil.onpointerup = () => {
+        if (ink) {
+          pl.setAttribute('points', ''); const done = pts; pts = [];
+          editChunk2((c) => { const blk = inkBlock(nextId(c, mode === 'shape' ? 'shape' : 'path'), done, { shape: mode === 'shape', color: '#111111', width: 4 }); if (!blk) return c; const t = addObject(c, blk); selected = []; return t; });
+          if (!veil.isConnected) frame.appendChild(veil);
+          return;
+        }
         stop();
         const simple = simplify(pts, 2.5);
         if (simple.length < 2 || Math.hypot(simple.at(-1)[0] - simple[0][0], simple.at(-1)[1] - simple[0][1]) + simple.length < 6) return;
@@ -1403,7 +1411,9 @@ export function mountSlides(host, ctx) {
       { label: tr('slides.shape'), run: shapeGallery },
       { label: tr('slides.icon'), run: () => iconGallery() },
       { label: 'Diagram (SmartArt)…', run: insertSmart }, '-',
-      { label: tr('slides.freeform-draw'), run: startDraw },
+      { label: tr('slides.freeform-draw'), run: () => startDraw() },
+      { label: tr('slides.ink-pen'), run: () => startDraw('ink') },
+      { label: tr('slides.ink-to-shape'), run: () => startDraw('shape') },
       { label: tr('slides.line'), run: () => line('', 320, 0) },
       { label: tr('slides.arrow'), run: () => line(' head=arrow', 320, 0) },
       { label: tr('slides.connector-between-two-objects'), run: connectSelected, disabled: selected.length !== 2 }, '-',
