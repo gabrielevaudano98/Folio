@@ -43,6 +43,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `saveImage` | request | `fs:save-image` | `src/main/main.js` |
 | `absUrl` | request | `fs:abs-url` | `src/main/main.js` |
 | `pickImage` | request | `fs:pick-image` | `src/main/main.js` |
+| `pickImages` | request | `fs:pick-images` | `src/main/main.js` |
 | `pickMedia` | request | `fs:pick-media` | `src/main/main.js` |
 | `pickModel` | request | `fs:pick-model` | `src/main/main.js` |
 | `capture.pick` | request | `capture:pick` | `src/main/main.js` |

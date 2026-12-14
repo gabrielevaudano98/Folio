@@ -3,6 +3,7 @@
 // hidden slides) is read here straight from the XML, so the result is a native Folio deck:
 // slide layouts become masters with placeholders, titles and body text become flow Markdown,
 // everything else becomes placed objects at the same geometry.
+import { colorCss } from './slides-span.js';
 import { loadPackage, scanPackage, LIMITS, DECK_LIMITS } from './slides-package.js';
 import { SIZES } from './slides-core.js';
 
@@ -306,7 +307,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       const hex = (v) => { const h = String(v || '').replace(/^#/, ''); return /^[0-9a-f]{6}$/i.test(h) ? `#${h.toLowerCase()}` : ''; };
       const cell = (c) => {
         if (c.hMerge) return '<'; if (c.vMerge) return '^';
-        const f = hex(c.fillColor); const t = plain(c.text).replace(/[\\|*_`[\]~]/g, '\\$&').replace(/^([<^])$/, '\\$1').replace(/\s*\{fill=[^}]*\}\s*$/, '');
+        const f = hex(c.fillColor); const t = plain(c.text).replace(/[\\|*_`[\]~]/g, '\\$&').replace(/^([<^])$/, '\\$1').replace(/\s*\{fill=([^}\s]+)\}\s*$/, (m, v) => (colorCss(v, true) ? '' : m)); // a fill the table reader would accept is syntax; anything else is the cell's own text
         return `${t || ' '}${f ? ` {fill=${f}}` : ''}`;
       };
       const head = `| ${rows[0].map(cell).join(' | ')} |`, sep = `|${rows[0].map(() => ' --- ').join('|')}|`;

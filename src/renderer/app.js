@@ -130,6 +130,7 @@ function surfaceCtx(type) {
     templateGallery: slideTemplateGallery, ensureTemplate, saveTemplate,
     userName: () => folio.userName(),
     pickImage: () => folio.pickImage(S.active),
+    pickImages: () => folio.pickImages(S.active),
     pickMedia: (kind) => folio.pickMedia(S.active, kind),
     pickModel: () => folio.pickModel(S.active),
     capture: folio.capture, notePath: () => S.active,

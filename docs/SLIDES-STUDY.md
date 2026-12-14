@@ -8,7 +8,7 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 |---|---|---|
 | Insert | Text boxes, shapes, lines and connectors that follow, icons, pictures, tables, charts (8 types incl. combo), equations, code, video, audio, screen recording, screenshots, 3D models, SmartArt (process, cycle, hierarchy, matrix, pyramid, list) | Has |
 | Insert | WordArt | Has (outline, glow, shadow, gradient; exported natively) |
-| Insert | Photo album, action buttons, header/footer picker, date and slide number fields | Partial (footer and slide numbers through front matter; no photo album, no action buttons) |
+| Insert | Photo album, action buttons, header/footer picker, date and slide number fields | Partial (footer and slide numbers through front matter; photo album and action buttons done in #440) |
 | Insert | Hyperlinks, Zoom (slide, section, summary) | Has |
 | Home | Layouts, reset, sections, fonts, paragraph, columns, selection pane, find and replace | Has |
 | Home | Format painter | Done in #438 |
@@ -66,7 +66,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 4 | Import fidelity (chart title, layouts, list numbering, heading levels), done in #437 | S | Low |
 | 5 | Format painter and animation painter, done in #438 | S | Low |
 | 6 | Tables: merged cells and cell fill done in #439; row/column resize (port from PPTist where licence-compatible) | M | No editor UI for merging or resizing yet; authors write the syntax documented in FORMATS.md |
-| 7 | Photo album, action buttons | S | Low |
+| 7 | Photo album, action buttons, done in #440 | S | Low |
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |
 | 9 | Ink and ink to shape | M | Pen input on desktop is hard to test |
 | 10 | Compare with another deck (slide by slide) | M | Low |
