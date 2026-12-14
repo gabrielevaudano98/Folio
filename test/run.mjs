@@ -68,6 +68,7 @@ const RAW = [
   ['test/chat-plan.test.mjs'],
   ['test/chat-local.test.mjs'],
   ['test/matting.test.mjs'],
+  ['test/slides-compress.test.mjs'],
   ['test/meeting.test.mjs'],
   ['test/stdio-binary.test.mjs', 'ui'],
   ['test/canvas.test.mjs', 'ui'],
