@@ -2718,7 +2718,7 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 
 /* Mermaid and PlantUML boards (board-diagram.js): the text on the left, the drawing on the right */
 .diagram-surface { display: flex; flex-direction: column; background: var(--color-paper); color: var(--color-ink); }
-.diagram-bar { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); }
+.diagram-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); }
 .diagram-kind { font-weight: var(--weight-medium, 600); }
 .diagram-sp { flex: 1; }
 .diagram-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(16em, 2fr) 3fr; }

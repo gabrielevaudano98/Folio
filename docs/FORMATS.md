@@ -418,7 +418,7 @@ layer drafts hidden
 
 ### Mermaid and PlantUML boards
 
-A `.board.md` file is a visual board when its first diagram block is ` ```board `. When the first block is ` ```mermaid ` or ` ```plantuml ` it is a text diagram instead: the block holds the diagram's own source, and the rest of the file (front matter, title, notes) is ordinary Markdown. Folio draws it beside the text (Mermaid with the bundled library; PlantUML with a renderer the person downloads first and Java) and exports SVG and PNG. The visual-board tools (`board_*`, `create_board`, the check's board lint) do not apply to these files; the MCP board tools say so. A new file's type is chosen when it is created, and the file name does not change.
+A `.board.md` file is a visual board when its first diagram block is ` ```board `. When the first block is ` ```mermaid ` or ` ```plantuml ` it is a text diagram instead: the block holds the diagram's own source, and the rest of the file (front matter, title, notes) is ordinary Markdown. Folio draws it beside the text (Mermaid with the bundled library; PlantUML with a renderer the person downloads first and Java) and exports SVG and PNG. The visual-board tools (`board_*`, `create_board`, the check's board lint) do not apply to these files; the MCP board tools say so. A new file's type is chosen when it is created, and the file name does not change. A Mermaid diagram can be converted to a visual board (button in the diagram bar): replace the file, or keep it and create a copy `name (visual).board.md`. The conversion goes one way only (#465); constructs the board cannot draw are counted and left out.
 
 ````markdown
 # Order flow
