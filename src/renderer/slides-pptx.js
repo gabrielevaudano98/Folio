@@ -454,7 +454,7 @@ async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare, onF
   const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []), layoutCols }; fxRuns = null; layoutCols = null;
   const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations, fragments: slides[k]?._folioFragments || [] }));
   // the deck's own font files go into the package where their licence allows; the rest are reported
-  const files = String(deck.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
+  const files = String(deck.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x) && !/^[a-z][a-z0-9+.-]*:/i.test(x)); // a remote font address is never fetched for the package (no remote-content grant here)
   const embed = files.length ? await prepareFonts(files, async (f) => { const url = await dataUrl(f).catch(() => null); return url ? new Uint8Array(await (await fetch(url)).arrayBuffer()) : null; }) : { done: [], skipped: [] };
   onFonts?.(embed);
   return finishPackage(bytes, { embed: embed.done, palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
