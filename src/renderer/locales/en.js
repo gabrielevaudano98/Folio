@@ -2786,7 +2786,7 @@ export default {
   'diagram.convert-confirm-body': 'The file becomes a visual board and cannot go back to Mermaid text. To keep both, choose the copy instead.',
   'diagram.converted': 'Converted to a visual board.',
   'diagram.converted-copy': 'Visual copy created.',
-  'diagram.convert-confirm-text': 'Text outside the diagram in this file is not carried over.',
+  'diagram.convert-confirm-text': 'Text and front matter outside the diagram in this file are not carried over.',
   'diagram.convert-changed': 'The document changed meanwhile; open the conversion again.',
   'diagram.visual-suffix': 'visual',
   'diagram.converted-lost_one': '{n} construct could not be drawn and was left out.',

@@ -19,3 +19,4 @@ assert.ok(rich.report.length >= 1, 'a construct the board cannot draw is reporte
 const fm = visualFromDiagramFile('```mermaid\n---\ntitle: X\n---\nflowchart TD\n  A --> B\n```\n');
 assert.equal(fm.report.length, 0, 'front matter inside the diagram is not an error');
 console.log('board convert: ok');
+assert.equal(visualFromDiagramFile('---\ntags: [x]\n---\n# T\n\n```mermaid\nflowchart TD\n  A --> B\n```\n').dropsText, true, 'front matter of the file is reported too');

@@ -360,6 +360,6 @@ export function visualFromDiagramFile(text) {
   const { text: out, report, parsed } = boardFromMermaid(src.replace(FM, ''), { title });
   if (!parsed.nodes.length) throw new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.');
   // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
-  const rest = body.replace(/^(`{3,}|~{3,})[ \t]*mermaid\b[^\r\n]*\r?\n[\s\S]*?(^\1[ \t]*$|(?![\s\S]))/m, '').replace(/^#[ \t]+.+$/m, '').trim();
+  const rest = text.replace(/^(`{3,}|~{3,})[ \t]*mermaid\b[^\r\n]*\r?\n[\s\S]*?(^\1[ \t]*$|(?![\s\S]))/m, '').replace(/^#[ \t]+.+$/m, '').trim();
   return { text: out, report, dropsText: rest.length > 0 };
 }

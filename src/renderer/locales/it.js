@@ -2782,7 +2782,7 @@ export default {
   'diagram.convert-confirm-body': 'Il file diventa una board visuale e non torna più testo Mermaid. Per tenere entrambi scegli la copia.',
   'diagram.converted': 'Convertita in board visuale.',
   'diagram.converted-copy': 'Copia visuale creata.',
-  'diagram.convert-confirm-text': 'Il testo fuori dal diagramma in questo file non viene riportato.',
+  'diagram.convert-confirm-text': 'Il testo e il front matter fuori dal diagramma in questo file non vengono riportati.',
   'diagram.convert-changed': 'Il documento è cambiato nel frattempo; riapri la conversione.',
   'diagram.visual-suffix': 'visuale',
   'diagram.converted-lost_one': '{n} costrutto non si poteva disegnare ed è stato lasciato fuori.',
