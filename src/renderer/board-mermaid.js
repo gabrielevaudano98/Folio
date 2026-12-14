@@ -4,6 +4,7 @@
 import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { parseUml, umlKind } from './board-mermaid-uml.js';
+import { diagramKind, diagramSource } from './board-diagram-core.js';
 import { directivesFor, messagesOf, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
@@ -342,4 +343,19 @@ function sequenceToMermaid(model) {
   }
   if (model.nodes.some((n) => !n.auto || Object.keys(n.style || {}).length) || model.edges.some((e) => Object.keys(e.style || {}).length) || (model.rules || []).length) warnings.unshift('positions and styles (the view) are not part of Mermaid and were dropped');
   return { text: lines.join('\n') + '\n', warnings };
+}
+
+/**
+ * A Mermaid board file as a visual board file (#465): the diagram is read like an import, so every construct the board
+ * cannot draw comes back in report, one line each. One way only: a visual board never becomes text again. The heading of
+ * the file names the new board; prose around the old block is not carried over (the caller keeps the file or asks first).
+ */
+export function visualFromDiagramFile(text) {
+  text = String(text ?? '');
+  if (diagramKind(text) !== 'mermaid') throw new Error('Only a Mermaid diagram can be turned into a visual board here.');
+  const body = text.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/, '');
+  const title = /^#[ \t]+(.+?)[ \t]*$/m.exec(body)?.[1] || '';
+  const { text: out, report, parsed } = boardFromMermaid(diagramSource(text, 'mermaid'), { title });
+  if (!parsed.nodes.length) throw new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.');
+  return { text: out, report };
 }
