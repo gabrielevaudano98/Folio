@@ -21,6 +21,7 @@ import { compressImage, ART_PRESETS } from './slides-compress.js';
 import { formatPatch, animationsOf, paintAnimations } from './slides-painter.js';
 import { setAnimations } from './slides-motion.js';
 import { inkBlock } from './slides-ink.js';
+import { compareDecks } from './slides-compare.js';
 import { albumSlides, buttonBlock, BUTTONS } from './slides-album.js';
 import { hydrateModels, orbitEdit } from './slides-model-ui.js';
 import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
@@ -670,14 +671,32 @@ export function mountSlides(host, ctx) {
   function showReview(tab) { reviewTab = tab; rpane.hidden = false; dockRoom(); renderReview(); }
   function renderReview() {
     if (rpane.hidden || !deck) return;
-    const tabs = `<div class="fp-head rv-tabs"><button type="button" data-rt="comments" aria-pressed="${reviewTab === 'comments'}">${tr('slides.comments')}</button><button type="button" data-rt="a11y" aria-pressed="${reviewTab === 'a11y'}">${tr('slides.accessibility')}</button><button type="button" class="dp-x rv-close" data-rt="close" aria-label="${tr('slides.close-review-pane')}">${tr('slides.close')}</button></div>`;
+    const tabs = `<div class="fp-head rv-tabs"><button type="button" data-rt="comments" aria-pressed="${reviewTab === 'comments'}">${tr('slides.comments')}</button><button type="button" data-rt="a11y" aria-pressed="${reviewTab === 'a11y'}">${tr('slides.accessibility')}</button><button type="button" data-rt="compare" aria-pressed="${reviewTab === 'compare'}">${tr('slides.compare')}</button><button type="button" class="dp-x rv-close" data-rt="close" aria-label="${tr('slides.close-review-pane')}">${tr('slides.close')}</button></div>`;
     if (reviewTab === 'comments') {
       const all = deck.slides.flatMap((sl) => sl.comments.map((c, k) => ({ ...c, k, sl })));
       rpane.innerHTML = tabs + `<div class="fp-btns"><button class="btn" type="button" data-rv="add">${tr('slides.add-comment-to-this-slide')}</button></div>` + (all.length ? `<ul class="rv-list">${all.map((c) => `<li class="${c.sl.index === cur ? 'is-cur' : ''}"><a href="#" data-go="${c.sl.index}">${c.sl.master ? 'Master' : 'Slide ' + c.sl.number}</a>${c.author || c.date ? ` <span class="rv-meta">${esc(c.author)}${c.date ? ' · ' + esc(c.date) : ''}</span>` : ''}<p>${esc(c.text)}</p><button class="dp-x" type="button" data-resolve="${c.sl.index}:${c.k}">${tr('slides.resolve')}</button></li>`).join('')}</ul>` : '<p class="fp-note">' + tr('slides.no-comments-comments-are-saved-in-the') + '</p>');
+    } else if (reviewTab === 'compare') {
+      const c = cmp, LAB = { same: tr('slides.cmp-same'), changed: tr('slides.cmp-changed'), moved: tr('slides.cmp-moved'), added: tr('slides.cmp-added'), removed: tr('slides.cmp-removed') }, st = (s) => LAB[s];
+      rpane.innerHTML = tabs + `<div class="fp-btns"><button class="btn" type="button" data-cmp="deck">${tr('slides.compare-deck')}</button><button class="btn" type="button" data-cmp="version">${tr('slides.compare-version')}</button></div>` + (!c ? `<p class="fp-note">${tr('slides.compare-hint')}</p>` : `<p class="fp-note">${tr('slides.cmp-vs', { name: esc(c.name) })}</p>` + (c.res.identical ? `<p class="fp-note">${tr('slides.cmp-none')}</p>` : `<p class="fp-note">${['changed', 'moved', 'added', 'removed', 'same'].filter((k) => c.res[k]).map((k) => `${c.res[k]} ${st(k)}`).join(' · ')}</p>`) + `<ul class="rv-list cmp-list">${c.res.rows.filter((r) => r.status !== 'same').map((r) => `<li class="cmp-${r.status}"><a href="#" ${r.b != null ? `data-go="${r.b}"` : ''}><b class="cmp-chip">${st(r.status)}</b> ${r.b != null ? `${r.b + 1}. ` : ''}${esc(r.bTitle || r.aTitle || '…')}</a>${r.status === 'changed' || r.status === 'moved' ? `<span class="fp-note">${r.status === 'moved' ? `${r.a + 1} → ${r.b + 1}` : `${r.removed.slice(0, 3).map((l) => `<del>${esc(l)}</del>`).join('<br>')}${r.removed.length && r.added.length ? '<br>' : ''}${r.added.slice(0, 3).map((l) => `<ins>${esc(l)}</ins>`).join('<br>')}`}</span>` : ''}</li>`).join('')}</ul>`);
     } else {
       const sev = { error: 'Error', warning: 'Warning', tip: tr('slides.tip') };
       rpane.innerHTML = tabs + (a11yIssues.length ? `<p class="fp-note">${a11yIssues.filter((x) => x.severity === 'error').length} errors, ${a11yIssues.filter((x) => x.severity === 'warning').length} warnings.</p><ul class="rv-list">${a11yIssues.map((x, n) => `<li class="rv-${x.severity}"><span class="rv-sev">${sev[x.severity]}</span><p>${esc(x.message)}</p><span class="fp-btns"><button class="btn" type="button" data-go="${x.slide}" data-go-obj="${x.object ?? ''}">${tr('slides.go-to-slide')}</button>${x.kind === 'alt' && x.object != null ? `<button class="btn" type="button" data-fix="${n}">${tr('slides.add-description')}</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="fp-note">' + tr('slides.no-problems-found-titles-picture-descr') + '</p>') + '<div class="fp-btns"><button class="btn" type="button" data-rv="recheck">' + tr('slides.check-again') + '</button></div>';
     }
+  }
+  let cmp = null; // { name, res }: the open deck against another deck or a version from history (#443)
+  const setCompare = (name, other) => { cmp = { name, res: compareDecks(other, text) }; showReview('compare'); };
+  async function compareWithDeck() {
+    const t = await ctx.pickRef?.({ kind: 'link' }); if (!t) return;
+    const { parseRef, resolveTarget } = await import('./refs-syntax.js');
+    const { target } = parseRef(t.replace(/^!?\[\[|\]\]$/g, '').replace(/\|.*$/, ''));
+    const env = ctx.refEnv(); const path = resolveTarget(target, env.files, env.from);
+    if (!path || !/\.slides\.md$/i.test(path)) return ctx.toast(tr('slides.choose-a-slide-deck'));
+    setCompare(path, await env.read(path));
+  }
+  async function compareWithVersion(anchor) {
+    const list = ((await ctx.deckVersions?.()) || []).slice(0, 20);
+    if (!list.length) return ctx.toast(tr('slides.cmp-no-versions'));
+    ctx.showMenu(anchor, list.map((v) => { const when = new Date(v.t).toLocaleString(); return { label: v.label ? `${when} · ${v.label}` : when, run: async () => setCompare(when, await ctx.deckVersion(v.id)) }; }));
   }
   async function runA11y() { const { checkDeck } = await import('./slides-a11y.js'); a11yIssues = checkDeck(deck); showReview('a11y'); }
   rpane.addEventListener('click', async (e) => {
@@ -690,6 +709,7 @@ export function mountSlides(host, ctx) {
       if (alt && alt.trim()) { editAt(it.slide, (c) => setObjectAttrs(c, it.object, { alt: alt.trim() })); runA11y(); }
       return;
     }
+    const cm = e.target.closest('[data-cmp]'); if (cm) return cm.dataset.cmp === 'deck' ? compareWithDeck() : compareWithVersion(cm);
     const rv = e.target.closest('[data-rv]'); if (!rv) return;
     if (rv.dataset.rv === 'add') commentPrompt(); else runA11y();
   });
@@ -739,6 +759,7 @@ export function mountSlides(host, ctx) {
     { label: tr('slides.comments'), run: () => showReview('comments') },
     { label: tr('slides.add-comment-2'), run: commentPrompt },
     { label: tr('slides.check-accessibility'), run: runA11y }, '-',
+    { label: tr('slides.compare-deck'), run: () => { showReview('compare'); compareWithDeck(); } },
     { label: tr('slides.insert-slides-from-another-deck'), run: reuseFromDeck },
     { label: deck.slides[cur].hidden ? tl('slides', 'Show this slide') : tl('slides', 'Hide this slide'), run: () => hideSlides([cur], !deck.slides[cur].hidden) },
   ]));

@@ -42,6 +42,6 @@ const srcs = ['.asset/1a2b3c4d-beach.jpg', '.asset/5e6f7a8b-forest.png', '.asset
   const t = albumSlides(['.asset/x1x1x1x1-bg.png'])[0];
   assert.match(t, /!\[Picture bg\]/);
   const s = parseDeck('---\nmarp: true\n---\n' + t).slides[0];
-  assert.ok(!s.bg && !s.background, 'no background'); assert.equal(s.objects.filter((o) => o.kind === 'image').length, 1);
+  assert.equal(s.bgs.length, 0, 'no background'); assert.equal(s.objects.filter((o) => o.kind === 'image').length, 1);
   ok('a picture named bg stays a placed picture');
 }

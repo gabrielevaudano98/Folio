@@ -25,7 +25,10 @@ export function recognizeStroke(raw) {
   if (w > 0.15 * big && h > 0.15 * big && Math.abs(mean - 1) < 0.12 && sd < 0.1) return { kind: 'shape', type: 'ellipse', ...box };
   // corners: simplify with a tolerance relative to the size, drop the closing duplicate
   const poly = simplify([...raw, raw[0]], 0.08 * big).slice(0, -1);
-  if (poly.length === 3) return { kind: 'shape', type: 'triangle', ...box };
+  if (poly.length === 3) { // the shape draws a triangle pointing up: one corner near the top edge, two near the bottom; anything else stays a path
+    const top = poly.filter((p) => p[1] < y + 0.34 * box.h).length, bottom = poly.filter((p) => p[1] > y + 0.66 * box.h).length;
+    if (top === 1 && bottom === 2) return { kind: 'shape', type: 'triangle', ...box };
+  }
   if (poly.length === 4) {
     const near = (v, t) => Math.abs(v - t) < 0.2 * big;
     const squareish = poly.every((p) => (near(p[0], x) || near(p[0], x + box.w)) && (near(p[1], y) || near(p[1], y + box.h)));
