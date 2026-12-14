@@ -430,7 +430,7 @@ async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare }) {
       // the slide's layout: its masters (an all-slides master plus a layout master) as one PowerPoint layout
       const masters = mastersFor(deck, s);
       let masterName = null;
-      if (masters.length) {
+      if (masters.length || (s.layout && s.layout !== 'default')) { // a layout the deck names keeps its name in the package even when it has no master
         const key = s.layout;
         if (!defined.has(key)) defined.set(key, await defineMaster(ctx, sec, key));
         masterName = defined.get(key);

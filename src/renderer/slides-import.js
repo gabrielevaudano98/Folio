@@ -102,7 +102,7 @@ export function htmlToMd(html) {
   const blocks = s.match(/<(p|li)\b[^>]*>[\s\S]*?<\/\1>|<\/?(ul|ol)\b[^>]*>/g) || [];
   const lists = [];
   for (const b of blocks) {
-    if (/^<(ul|ol)/.test(b)) { lists.push(b.startsWith('<ol') ? 'ol' : 'ul'); continue; }
+    if (/^<(ul|ol)/.test(b)) { lists.push(b.startsWith('<ol') ? { t: 'ol', n: (parseInt(attr(b, 'start'), 10) || 1) - 1 } : { t: 'ul' }); continue; }
     if (/^<\/(ul|ol)/.test(b)) { lists.pop(); continue; }
     const inner = b.replace(/^<(p|li)\b[^>]*>|<\/(p|li)>$/g, '');
     const text = inlineMd(inner).replace(/ /g, ' ').trimEnd();
@@ -113,13 +113,15 @@ export function htmlToMd(html) {
     }
     const psz = parseFloat((unxml(inner.match(/<span\b[^>]*style="([^"]*)"/)?.[1] || '').match(/font-size:\s*([\d.]+)pt/) || [])[1]) || null;
     sizes.push({ size: psz, chars: plain(inner).length, li: b.startsWith('<li'), at: lines.length });
-    if (b.startsWith('<li')) { const depth = Math.max(0, lists.length - 1); const n = lists[lists.length - 1] === 'ol' ? '1.' : '-'; lines.push(`${'  '.repeat(depth)}${n} ${text.trim()}`); }
+    if (b.startsWith('<li')) { const depth = Math.max(0, lists.length - 1); const top = lists[lists.length - 1]; const n = top?.t === 'ol' ? `${++top.n}.` : '-'; /* a numbered list counts on (a restart is the list's own start) */ lines.push(`${'  '.repeat(depth)}${n} ${text.trim()}`); }
     else lines.push(text.trim() ? text.replace(ESC_START, '$1\\$2$3') : '');
   }
   // the box's size is the size most of its text has; clearly bigger paragraphs become headings
   const weight = {}; for (const z of sizes) if (z.size) weight[z.size] = (weight[z.size] || 0) + z.chars;
   const dominant = +Object.entries(weight).sort((x, y) => y[1] - x[1])[0]?.[0] || null;
   if (look && dominant) look.size = dominant;
+  // a box that is one big bold line is a heading (a slide title), not bold body text
+  if (sizes.length === 1 && !sizes[0].li && look?.bold && look.size >= 28 && lines[0]?.trim()) lines[0] = `${look.size >= 44 ? '#' : '##'} ${lines[0].replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\\/, '')}`;
   if (dominant && sizes.length > 1) for (const z of sizes) if (!z.li && z.size && z.size >= dominant * 1.25 && lines[z.at]?.trim()) lines[z.at] = `${z.size >= dominant * 1.8 ? '#' : '##'} ${lines[z.at].replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\\/, '')}`;
   // paragraphs are separated by blank lines; list items stay together
   const md = []; for (const [i, l] of lines.entries()) { const isItem = /^\s*(-|\d+\.) /.test(l); const prevItem = i && /^\s*(-|\d+\.) /.test(lines[i - 1]); if (i && !(isItem && prevItem) && l !== '' && md[md.length - 1] !== '') md.push(''); if (l !== '' || md[md.length - 1] !== '') md.push(l); }
@@ -249,11 +251,24 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
     const x = await zip.file(f).async('string'), y = flattenCategories(x);
     if (y !== x) zip.file(f, y);
   }
+  // the chart reader gives no title: read each chart's own, in the order its slide places its charts
+  const chartTitleOf = async (slidePart) => {
+    const sx = (await zip.file(slidePart)?.async('string')) || '', rels = (await zip.file(slidePart.replace(/([^/]+)$/, '_rels/$1.rels'))?.async('string')) || '';
+    const target = {}; for (const m of rels.matchAll(/<Relationship\b[^>]*>/g)) { const id = attr(m[0], 'Id'), t = attr(m[0], 'Target'); if (id && t) target[id] = t; }
+    const titles = [];
+    for (const m of sx.matchAll(/<c:chart\b[^>]*\br:id="([^"]+)"/g)) {
+      const t = target[m[1]]; const part = t ? 'ppt/' + t.replace(/^\.\.\//, '').replace(/^\/?(ppt\/)?/, '') : null;
+      const cx = part ? (await zip.file(part)?.async('string')) || '' : '';
+      const head = cx.slice(0, Math.max(0, cx.indexOf('<c:plotArea')) || cx.length); const tt = head.match(/<c:title>([\s\S]*?)<\/c:title>/);
+      titles.push(tt ? unxml([...tt[1].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((x) => x[1]).join('').replace(/\s+/g, ' ').trim()) : '');
+    }
+    return titles;
+  };
   const out = await zip.generateAsync({ type: 'arraybuffer' });
   const lib = parse ? null : await import('pptxtojson');
   const parsed = await (parse || lib.parse || lib.default?.parse)(out, { imageMode: 'base64', videoMode: 'blob', audioMode: 'blob' });
 
-  let assetN = 0;
+  let assetN = 0, chartTitles = [];
   const save = async (dataOrBlob, ext, label) => {
     if (!saveAsset || !dataOrBlob) return null;
     let bytes;
@@ -313,6 +328,8 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       const table = c.chartType === 'scatterChart'
         ? [`| Point | X | ${items.map((s) => s.key).join(' | ')} |`, `|---|---|${items.map(() => '---').join('|')}|`, ...items[0].values.map((v, i) => `| ${i + 1} | ${v.x ?? ''} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)]
         : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${until(String(cat).replace(/[\r\n]+/g, ' ').replace(/\|/g, '/'), /<!--/g, '<!-')} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
+      const ctitle = (chartTitles.shift() || '').replace(/\n/g, ' ');
+      if (ctitle) keys += `title: ${ctitle}\n`;
       return [`::: box ${attrs({ [own(el, 'c')]: 1, ...geo })}\n\`\`\`chart\n${keys}data:\n${table.join('\n')}\n\`\`\`\n:::`];
     }
     // shapes and text boxes
@@ -411,7 +428,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       if (L?.ph.some((p) => p.role === 'subtitle')) lines.push('Replace with your subtitle');
       if (L?.ph.some((p) => p.role === 'body')) lines.push('- A first point\n- A second point\n  - A detail');
     } else {
-      spidMap = {};
+      spidMap = {}; chartTitles = await chartTitleOf(si.part);
       const { flow, objects } = await slideText(s, si);
       if (flow) lines.push(flow);
       lines.push(...objects);

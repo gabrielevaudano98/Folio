@@ -80,3 +80,11 @@ const by = Object.fromEntries(rows.map((r) => [r.deck, r]));
 assert.equal(by.Flow.tables, 1); assert.equal(by.Charts.charts, 2); assert(by.Motion.transitions >= 2 && by.Motion.animations >= 2);
 assert(Number(by.Flow.notes.split('/')[1]) > 0 && by.Flow.notes.split('/')[0] === by.Flow.notes.split('/')[1], 'speaker notes are in the package');
 console.log('  ✓ every word and slide survive the export and the round trip; the Flow notes and table, the Charts native charts and the Motion transitions and animations are in the package');
+
+// the four import gaps the study found (#437): chart title, layout name, list numbering, heading levels
+const flowBack = fs.readFileSync(path.join(ws, 'Flow 2.slides.md'), 'utf8'), chartsBack = fs.readFileSync(path.join(ws, 'Charts 2.slides.md'), 'utf8');
+assert.match(chartsBack, /^title: Revenue by month$/m, 'a chart keeps its title');
+assert.match(flowBack, /<!-- layout: two-columns -->/, 'a slide keeps its layout name');
+assert.match(flowBack, /^1\. First numbered point\n2\. Second numbered point$/m, 'a numbered list counts on');
+assert.match(flowBack, /^## Numbers$/m, 'a slide title is a heading, not bold text');
+console.log('  ✓ the import keeps a chart title, a layout name, list numbers and heading levels');

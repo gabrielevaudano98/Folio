@@ -7,6 +7,7 @@ theme: folio
 
 ```chart
 type: column
+title: Revenue by month
 data:
 |  | Revenue |
 | --- | --- |

@@ -52,7 +52,7 @@ Libraries (reuse before building, as asked): **pptxgenjs** (export, MIT, already
 | Motion | 2→2→2 | none | 0 | 0 | 2 | 2 | none | none |
 | Charts | 2→2→2 | none | 0 | 2 | 0 | 0 | none | none |
 
-Found by this test and fixed in the same PR: PowerPoint-style bar-chart categories (`multiLvlStrRef`) were not read, so an imported column chart lost its labels (Jan, Feb, Mar became 0, 1, 2). Known gaps that remain (sub-issue "Import fidelity"): a chart title is not imported; a two-column layout comes back as free boxes; a list that follows another list loses its numbering (`1.` repeats); heading levels come back as bold text. Layout-faithful rendering is not compared pixel by pixel yet (sub-issue "Visual fidelity in CI").
+Found by this test and fixed in the same PR: PowerPoint-style bar-chart categories (`multiLvlStrRef`) were not read, so an imported column chart lost its labels (Jan, Feb, Mar became 0, 1, 2). Four import gaps found by the same test were closed in #437: a chart title is imported (`title:`), a slide keeps its Folio layout name (the export now writes it even without a master), a numbered list counts on, and a slide title comes back as a heading, not bold text. Layout-faithful rendering is not compared pixel by pixel yet (sub-issue "Visual fidelity in CI").
 
 ## 4. Work plan (sub-issues, in order)
 
