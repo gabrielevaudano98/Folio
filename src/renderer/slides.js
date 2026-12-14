@@ -1726,7 +1726,7 @@ export function mountSlides(host, ctx) {
   return {
     setText(t) {
       const key = ctx.docKey?.();
-      if (key && key !== doc) { if (doc) flushPending(); doc = key; notesFor = -1; } // what the deck shown so far still holds is written to it first
+      if (key && key !== doc) { if (doc) flushPending(); doc = key; notesFor = -1; if (painter) { painter = null; paintBtns(); } /* a painter armed in another deck must not paint this one */ } // what the deck shown so far still holds is written to it first
       const moved = docs.bind(key); const had = seen; seen = true;
       if (moved) lastPush = 0; // the coalescing timer belongs to one document
       if (t === text) { if (moved) syncHistory(); return; }

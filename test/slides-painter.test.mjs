@@ -28,3 +28,11 @@ assert.deepEqual(paintAnimations(list, ['b'], []).map((a) => a.target), ['a', 'a
 console.log('  ✓ the animation painter replaces the target\'s animations with copies of the source\'s and keeps the rest');
 
 assert.ok(FORMAT_KEYS.length === new Set(FORMAT_KEYS).size, 'no key twice');
+
+// a comment that mixes directives keeps the others when its animations are replaced
+{
+  const { setAnimations } = await import('../src/renderer/slides-motion.js');
+  const out = setAnimations('# A\n\n<!--\ntransition: fade\nanimate: #b fly-in-up\n-->\n', []);
+  assert.ok(out.includes('transition: fade') && !out.includes('animate'), 'the transition stays, the replaced animation goes');
+}
+console.log('  ✓ replacing animations keeps the other directives of a mixed comment');

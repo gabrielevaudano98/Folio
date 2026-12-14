@@ -3,7 +3,7 @@
 
 /** Look-and-feel attributes a painted object takes. Geometry, identity, text, links and sources are never copied. */
 export const FORMAT_KEYS = ['fill', 'color', 'radius', 'border', 'stroke', 'dash', 'shadow', 'opacity', 'flip', 'adjust', 'mask',
-  'outline', 'glow', 'text-shadow', 'gradient', 'font', 'size', 'bold', 'italic', 'align', 'valign', 'line', 'columns', 'gap', 'fit', 'weight', 'head'];
+  'outline', 'glow', 'text-shadow', 'gradient', 'font', 'size', 'bold', 'italic', 'align', 'valign', 'line', 'columns', 'gap', 'fit', 'weight', 'head', 'width'];
 
 /** The patch that gives `to` the format of `from`: a key `from` lacks is cleared on `to`, so the result looks the same. */
 export function formatPatch(from, keys = FORMAT_KEYS) {

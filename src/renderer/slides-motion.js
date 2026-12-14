@@ -92,7 +92,8 @@ export function setAnimations(chunk, list) {
     const close = chunk.indexOf('-->', open + 4); if (close < 0) { out += chunk.slice(at); break; }
     const inner = chunk.slice(open + 4, close).split('\n').map((l) => l.trim()).filter(Boolean);
     const onlyAnim = inner.length > 0 && inner.every((l) => /^animate\s*:/.test(l));
-    out += chunk.slice(at, open) + (onlyAnim ? '' : chunk.slice(open, close + 3));
+    const rest = inner.filter((l) => !/^animate\s*:/.test(l)); // a comment that mixes directives keeps the others (transition: …)
+    out += chunk.slice(at, open) + (onlyAnim ? '' : rest.length < inner.length ? `<!--\n${rest.join('\n')}\n-->` : chunk.slice(open, close + 3));
     at = close + 3; if (onlyAnim && chunk[at] === '\n') at++;
   }
   out = out.replace(/\n+$/, '');
