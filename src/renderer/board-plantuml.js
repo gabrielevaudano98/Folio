@@ -5,8 +5,8 @@
 import { diagramSource } from './board-diagram-core.js';
 
 const unquote = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1');
-const idOf = (raw) => { const v = unquote(raw).replace(/^[[(:]+|[\])\]:]+$/g, '').trim(); return /^[A-Za-z_][\w]*$/.test(v) ? v : 'n_' + (v.replace(/[^\w]/g, '_') || 'x'); };
-const labelOf = (raw) => unquote(raw).replace(/^[[(:]+|[\])\]:]+$/g, '').trim();
+const idOf = (raw) => { const v = unquote(raw).replace(/^[[(:]+|[\]):]+$/g, '').trim(); return /^[A-Za-z_][\w]*$/.test(v) ? v : 'n_' + (v.replace(/[^\w]/g, '_') || 'x'); };
+const labelOf = (raw) => unquote(raw).replace(/^[[(:]+|[\]):]+$/g, '').trim();
 const clean = (src) => String(src).split(/\r?\n/).map((l, i) => ({ n: i + 1, s: l.replace(/^\s*'.*$/, '').trim() })).filter((x) => x.s && !/^@(startuml|enduml)\b/i.test(x.s) && !/^\/'[\s\S]*'\/$/.test(x.s));
 
 /** which diagram the PlantUML text is, or null when it is none of the handled ones */
