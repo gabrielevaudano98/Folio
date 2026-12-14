@@ -564,7 +564,8 @@ h('fs:pick-images', async (noteRel) => { // several pictures at once (Insert →
   if (!app.isPackaged && process.env.FOLIO_PICK_IMAGE) return Promise.all(process.env.FOLIO_PICK_IMAGE.split('|').map((f) => assets.importFile(noteRel, f))); // tests: stands in for the dialog
   const r = await dialog.showOpenDialog(win, { title: tl('dlg', 'Insert image'), properties: ['openFile', 'multiSelections'], filters: [{ name: tl('dlg', 'Images'), extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif'] }] });
   if (r.canceled || !r.filePaths.length) return [];
-  const out = []; for (const f of r.filePaths.slice(0, 60)) out.push(await assets.importFile(noteRel, f)); return out;
+  if (r.filePaths.length > 60) throw new Error('Choose up to 60 pictures at a time.');
+  const out = []; for (const f of r.filePaths) out.push(await assets.importFile(noteRel, f)); return out;
 });
 /** a PowerPoint file or template to import: its name and bytes (FOLIO_IMPORT_FILE stands in for the dialog in tests) */
 h('qa:start', (title) => startQa(String(title || '').slice(0, 80)));

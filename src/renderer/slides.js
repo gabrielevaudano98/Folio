@@ -1287,7 +1287,7 @@ export function mountSlides(host, ctx) {
   async function insertAlbum(perSlide = 1) {
     try {
       const srcs = (await ctx.pickImages?.()) || []; if (!srcs.length) return;
-      const { fm, list } = chunks(); const made = albumSlides(srcs, { perSlide, W: deck.width, H: deck.height });
+      const { fm, list } = chunks(); const made = albumSlides(srcs, { perSlide, W: deck.width, H: deck.height }); selected = [];
       list.splice(cur + 1, 0, ...made); cur += 1; commit(joinDeck(fm, list));
       ctx.toast(tr('slides.album-added', { n: made.length }));
     } catch (e) { ctx.toast(String(e?.message || e), { kind: 'error' }); }

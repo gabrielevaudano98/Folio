@@ -2883,7 +2883,7 @@ export default {
   'slides.photo-album': 'Album fotografico…',
   'slides.photo-album-grid': 'Album fotografico, quattro per slide…',
   'slides.action-button': 'Pulsante di azione…',
-  'slides.album-added': 'Album fotografico: {n} slide aggiunte.',
+  'slides.album-added': 'Album fotografico: slide aggiunte: {n}.',
   'slides.btn-back': 'Slide precedente',
   'slides.btn-forward': 'Slide successiva',
   'slides.btn-first': 'Prima slide',
