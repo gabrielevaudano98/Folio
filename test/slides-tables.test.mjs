@@ -41,7 +41,8 @@ const cells = (h) => [...h.matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)<\/t[dh]>/g)].map
 }
 { // the table text is untouched: the deck joins back to the exact same bytes
   const { splitSlides, joinDeck, parseFrontmatter } = await import('../src/renderer/slides-core.js');
-  const text = '---\nmarp: true\n---\n\n# T\n\n::: box #t x=1 y=2 w=300 h=100\n| Region | 2025 | < |\n|---|---|---|\n| N {fill=#e8f0ff} | 4 | ^ |\n:::\n';
+  const text = '---\nmarp: true\n---\n\n# T\n\n::: box #t x=1 y=2 w=300 h=100\n| Region | 2025 | < |\n|---|---|---|\n| N {fill=#e8f0ff} | ^ | ^ |\n:::\n';
   const fm = parseFrontmatter(text); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), text);
+  const h = md.render('| Region | 2025 | < |\n|---|---|---|\n| N {fill=#e8f0ff} | ^ | ^ |'); assert.match(h, /colspan="2"/); assert.match(h, /rowspan="2"/); // the case really holds a merged span
   ok('a deck with merged cells and fills joins back to the same bytes');
 }

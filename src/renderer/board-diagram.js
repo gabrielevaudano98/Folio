@@ -4,6 +4,7 @@
 // `mountBoardOrDiagram` wraps the visual board surface and picks by what the file holds, so the app sees one surface.
 import { t as tr } from './i18n.js';
 import { diagramKind, diagramSource, withDiagramSource } from './board-diagram-core.js';
+import { mountExcalidraw } from './board-excalidraw.js';
 
 const svgUrl = (svg) => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 let mermaidSeq = 0;
@@ -118,7 +119,7 @@ export function mountDiagram(host, ctx) {
 }
 
 /**
- * The board surface the app mounts: the visual board as before, or the diagram surface when the file holds a Mermaid or
+ * The board surface the app mounts: the visual board as before, the Excalidraw editor, or the diagram surface when the file holds a Mermaid or
  * PlantUML block. Each is built the first time it is needed; a file that changes kind (code view edit) switches.
  */
 export function mountBoardOrDiagram(mountBoard) {
@@ -126,12 +127,21 @@ export function mountBoardOrDiagram(mountBoard) {
     let visual = null, diagram = null, active = null, visualEls = [];
     const diagramHost = document.createElement('div'); diagramHost.style.cssText = 'position:absolute;inset:0'; diagramHost.hidden = true; host.append(diagramHost);
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+    const excaliHost = document.createElement('div'); excaliHost.style.cssText = 'position:absolute;inset:0'; excaliHost.hidden = true; host.append(excaliHost);
+    let excali = null;
     const use = (kind) => {
+      if (kind !== 'excalidraw') excali?.cancel(); // a save still waiting must not write the old drawing over the new document
+      excaliHost.hidden = kind !== 'excalidraw';
+      if (kind === 'excalidraw') { // the editor itself loads on first use (board-excalidraw.js)
+        excali ||= mountExcalidraw(excaliHost, ctx);
+        visualEls.forEach((el) => { el.hidden = true; }); diagramHost.hidden = true;
+        return (active = excali);
+      }
       if (kind) {
         if (!diagram) diagram = mountDiagram(diagramHost, { ...ctx, replaceText: (t) => { ctx.onChange(t, ctx.docKey?.()); own.setText(t); } });
         visualEls.forEach((el) => { el.hidden = true; }); diagramHost.hidden = false; active = diagram;
       } else {
-        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); host.append(diagramHost); visualEls = [...host.children].filter((el) => !before.has(el)); }
+        if (!visual) { const before = new Set(host.children); visual = mountBoard(host, ctx); host.append(diagramHost, excaliHost); visualEls = [...host.children].filter((el) => !before.has(el)); } // mountBoard may replace the host's contents
         visualEls.forEach((el) => { el.hidden = el.dataset?.folded === '1'; }); /* a folded ribbon stays folded */ diagramHost.hidden = true; active = visual;
       }
       return active;

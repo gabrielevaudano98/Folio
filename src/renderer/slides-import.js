@@ -306,7 +306,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       const hex = (v) => { const h = String(v || '').replace(/^#/, ''); return /^[0-9a-f]{6}$/i.test(h) ? `#${h.toLowerCase()}` : ''; };
       const cell = (c) => {
         if (c.hMerge) return '<'; if (c.vMerge) return '^';
-        const f = hex(c.fillColor); const t = plain(c.text).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\{fill=[^}]*\}\s*$/, '');
+        const f = hex(c.fillColor); const t = plain(c.text).replace(/[\\|*_`[\]~]/g, '\\$&').replace(/^([<^])$/, '\\$1').replace(/\s*\{fill=[^}]*\}\s*$/, '');
         return `${t || ' '}${f ? ` {fill=${f}}` : ''}`;
       };
       const head = `| ${rows[0].map(cell).join(' | ')} |`, sep = `|${rows[0].map(() => ' --- ').join('|')}|`;
