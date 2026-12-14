@@ -46,6 +46,7 @@ const words = (md, { keepNotes = false } = {}) => {
   t = t.replace(COMMENT, (c, b) => (keepNotes && !/^\s*(layout|transition|animate|hidden|section|master|_)/.test(b) ? b : ''));
   t = t.replace(/^```chart\n([\s\S]*?)^```/gm, (_, b) => b.split('\n').filter((l) => !/^(type|data|source|secondary|labels):|^\|\s*-/.test(l) && !/^[a-z0-9]+:/.test(l) || /^title:/.test(l)).map((l) => l.replace(/^title:/, '')).join(' '));
   t = t.replace(/^(:::.*|animate:.*)$/gm, (l) => (l.startsWith(':::') ? '' : ''));
+  t = t.replace(/\s*\{fill=[^}]*\}/g, ''); // a table cell's fill is syntax, not text (#439)
   return new Set((t.match(/[\p{L}\p{N}]{2,}/gu) || []).map((w) => w.toLowerCase()));
 };
 const xmlText = (xml) => [...xml.matchAll(/<a:t[^>]*>([^<]*)<\/a:t>/g)].map((m) => m[1]).join(' ');
@@ -95,3 +96,12 @@ console.log('  ✓ an ordered list keeps its own start, zero included');
 assert.match(htmlToMd('<p><span style="font-size:36pt;font-weight:bold">Big title</span></p>').md, /^## Big title$/, 'one bold big line is a heading');
 assert.doesNotMatch(htmlToMd('<p><span style="font-size:36pt;font-weight:bold">Big</span><span style="font-size:36pt"> and plain</span></p>').md, /^#/, 'mixed bold and plain text stays a paragraph');
 console.log('  ✓ only a line that is bold from end to end becomes a heading');
+
+// merged cells and cell fill (#439): the placed table exports with gridSpan/rowSpan and a fill, and comes back with `<`, `^` and `{fill=…}`
+{
+  const placedBack = fs.readFileSync(path.join(ws, 'Placed 2.slides.md'), 'utf8');
+  const px = await JSZip.loadAsync(fs.readFileSync(path.join(out, 'Placed.pptx'))); const sx = (await Promise.all(Object.keys(px.files).filter((f) => /^ppt\/slides\/slide\d+\.xml$/.test(f)).map((f) => px.file(f).async('string')))).join(' ');
+  assert.match(sx, /gridSpan="2"/, 'the header cell spans two columns'); assert.match(sx, /rowSpan="2"/, 'a cell spans two rows'); assert.match(sx, /<a:solidFill><a:srgbClr val="E8F0FF"/i, 'the cell fill is exported');
+  assert.match(placedBack, /\| Region \| 2025 \| < \|/); assert.match(placedBack, /\| North \{fill=#e8f0ff\} \| 4 \| 5 \|/); assert.match(placedBack, /\| South \| Total \| \^ \|/);
+  console.log('  ✓ a table keeps its merged cells and fills through export and import');
+}

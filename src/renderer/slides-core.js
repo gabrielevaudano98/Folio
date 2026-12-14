@@ -23,6 +23,7 @@ export const THEMES = [['folio', 'Folio'], ['graphite', 'Graphite'], ['paper', '
 import { parseAnim } from './slides-motion.js';
 import { enteringIds } from './slides-targets.js';
 import { spanPlugin, effectCss, columnsCss } from './slides-span.js';
+import { tablesPlugin } from './slides-tables.js';
 export const SIZES = { '16:9': [1280, 720], '4:3': [960, 720], '1:1': [1080, 1080], '9:16': [720, 1280], '16:10': [1280, 800], A4: [1123, 794], 'A4-portrait': [794, 1123] };
 /** theme tokens a deck (or its template) may set in front matter, and the CSS variable each one drives */
 // pictures in slide text keep their address in data-src, so nothing is requested until the view checks it (workspace boundary, web-image setting)
@@ -47,6 +48,7 @@ const md = new MarkdownIt({
 }).use(taskLists).use(mark).use(katex.default || katex, { throwOnError: false });
 md.use(refsPlugin, { escape });
 md.use(spanPlugin); // [word]{color=red size=48 outline=#111 …}
+md.use(tablesPlugin); // a `<` or `^` cell merges, `{fill=#hex}` fills a table cell
 // code blocks render through highlight(), which writes its own <pre>: the block's number for Place goes onto that <pre>
 for (const rule of ['fence', 'code_block']) {
   const base = md.renderer.rules[rule];

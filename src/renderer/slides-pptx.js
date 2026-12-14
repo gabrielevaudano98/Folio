@@ -454,7 +454,7 @@ async function buildPptxNow(deck, { dataUrl, renderSlide, readNote, prepare, onF
   const textFx = { runs: fxRuns, cols: slides.map((sl) => sl?._folioCols || []), layoutCols }; fxRuns = null; layoutCols = null;
   const motion = list.map((s, k) => ({ n: k + 1, transition: s.transition ?? deck.global.transition ?? null, advance: s.advance ?? deck.global.advance ?? null, animations: s.animations, fragments: slides[k]?._folioFragments || [] }));
   // the deck's own font files go into the package where their licence allows; the rest are reported
-  const files = String(deck.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x));
+  const files = String(deck.global.fonts || '').split(',').map((x) => x.trim()).filter((x) => /\.(woff2?|ttf|otf)$/i.test(x) && !/^[a-z][a-z0-9+.-]*:/i.test(x)); // a remote font address is never fetched for the package (no remote-content grant here)
   const embed = files.length ? await prepareFonts(files, async (f) => { const url = await dataUrl(f).catch(() => null); return url ? new Uint8Array(await (await fetch(url)).arrayBuffer()) : null; }) : { done: [], skipped: [] };
   onFonts?.(embed);
   return finishPackage(bytes, { embed: embed.done, palette, fonts: pptx.theme, anchors, motion, textFx, W: deck.width, H: deck.height, loop: String(deck.global.loop) === 'true', kiosk: String(deck.global.kiosk) === 'true' });
@@ -664,7 +664,7 @@ function table(ctx, el, out) {
     const paras = paragraphsOf(td);
     return { text: paras.length ? unmark(textRuns(paras, paras[0].top)).map((x) => { delete x.options.paraSpaceBefore; return x; }) : '', options: opt };
   }));
-  const first = el.rows[0]; const colW = first ? [...first.cells].map((c) => inch(c.getBoundingClientRect().width)) : undefined;
+  const first = el.rows[0]; const colW = first ? [...first.cells].flatMap((c) => Array.from({ length: c.colSpan || 1 }, () => inch(c.getBoundingClientRect().width / (c.colSpan || 1)))) : undefined; // a merged header cell counts for each column it covers
   out.table(rows, { x: inch(r.left - o.left), y: inch(r.top - o.top), w: inch(r.width), colW, rowH: [...el.rows].map((tr) => inch(tr.getBoundingClientRect().height)), autoPage: false });
 }
 

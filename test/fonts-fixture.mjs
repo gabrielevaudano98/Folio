@@ -1,6 +1,6 @@
 // A synthetic TrueType font (head, name and OS/2 tables only) for the font-embedding tests (#445).
 export function ttf({ family = 'Brand', fsType = 0, italic = false, weight = 400, flavor = '\0\x01\0\0' } = {}) {
-  const name = Buffer.alloc(6 + 12 * 3 + 64); name.writeUInt16BE(0, 0); name.writeUInt16BE(3, 2); name.writeUInt16BE(6 + 36, 4);
+  const name = Buffer.alloc(6 + 12 * 3 + 2 * (family.length * 2 + 'Italic'.length + 'Regular'.length + 2) + 16); name.writeUInt16BE(0, 0); name.writeUInt16BE(3, 2); name.writeUInt16BE(6 + 36, 4);
   let at = 6 + 36; const put = (i, id, s) => { const b = Buffer.from(s, 'utf16le').swap16(); name.writeUInt16BE(3, 6 + i * 12); name.writeUInt16BE(1, 6 + i * 12 + 2); name.writeUInt16BE(0x409, 6 + i * 12 + 4); name.writeUInt16BE(id, 6 + i * 12 + 6); name.writeUInt16BE(b.length, 6 + i * 12 + 8); name.writeUInt16BE(at - (6 + 36), 6 + i * 12 + 10); b.copy(name, at); at += b.length; };
   put(0, 1, family); put(1, 2, italic ? 'Italic' : 'Regular'); put(2, 4, `${family} ${italic ? 'Italic' : 'Regular'}`);
   const nameT = name.subarray(0, at);

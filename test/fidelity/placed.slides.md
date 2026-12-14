@@ -28,3 +28,14 @@ Round
 - Design
 - Build
 :::
+
+---
+
+## Budget
+
+::: box #tbl x=80 y=200 w=900 h=240
+| Region | 2025 | < |
+|---|---|---|
+| North {fill=#e8f0ff} | 4 | 5 |
+| South | Total | ^ |
+:::
