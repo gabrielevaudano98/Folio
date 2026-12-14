@@ -4,7 +4,8 @@
 import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { parseUml, umlKind } from './board-mermaid-uml.js';
-import { diagramKind, diagramSource, withDiagramSource } from './board-diagram-core.js';
+import { diagramKind, diagramSource, withDiagramSource, excalidrawText } from './board-diagram-core.js';
+import { boardToExcalidraw } from './board-interop.js';
 import { plantumlToMermaid } from './board-plantuml.js';
 import { directivesFor, messagesOf, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
@@ -351,7 +352,7 @@ function sequenceToMermaid(model) {
  * cannot draw comes back in report, one line each. One way only: a visual board never becomes text again. The heading of
  * the file names the new board; prose around the old block is not carried over (the caller keeps the file or asks first).
  */
-export function visualFromDiagramFile(text) {
+export function visualFromDiagramFile(text, { to = 'board' } = {}) {
   text = String(text ?? '');
   const kind = diagramKind(text);
   if (kind !== 'mermaid' && kind !== 'plantuml') throw Object.assign(new Error('Only a Mermaid or PlantUML diagram can be turned into a visual board here.'), { code: 'not-text-diagram' });
@@ -365,5 +366,10 @@ export function visualFromDiagramFile(text) {
   if (!parsed.nodes.length) throw Object.assign(new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.'), { code: 'empty' });
   // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
   const rest = withDiagramSource(text, '', kind).replace(new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\r\\n]*\\r?\\n(\`{3,}|~{3,})[ \\t]*(\\r?\\n|$)`, 'm'), '').replace(/^#[ \t]+.+$/m, '').trim(); // the same block boundaries as the conversion
+  if (to === 'excalidraw') { // the same reading, drawn as an Excalidraw scene (the board model is only the go-between)
+    const ex = boardToExcalidraw(boardModel(parseBoardDoc(out)));
+    const head = /^#[ \t]+.+$/m.exec(out)?.[0] || '# Imported diagram';
+    return { text: `${head}\n\n\`\`\`excalidraw\n${excalidrawText(JSON.parse(ex.text))}\n\`\`\`\n`, report: [...pre, ...report, ...ex.warnings.map((w) => ({ reason: w }))], dropsText: rest.length > 0 };
+  }
   return { text: out, report: [...pre, ...report], dropsText: rest.length > 0 };
 }

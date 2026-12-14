@@ -78,24 +78,33 @@ export function mountDiagram(host, ctx) {
   async function convert(anchor) {
     const path0 = ctx.getPath?.(), text0 = text; // the menu acts on this document only: another tab or an edit cancels it
     const stale = () => ctx.getPath?.() !== path0 || text !== text0 || (ctx.docText && ctx.docText() !== text0); // the app's own copy of the document too
-    let out; try { out = (await import('./board-mermaid.js')).visualFromDiagramFile(text0); } catch (e) { return ctx.toast(e.code === 'not-text-diagram' ? tr('diagram.convert-not-mermaid') : e.code === 'empty' ? tr('diagram.convert-empty') : e.message, { kind: 'error' }); }
-    const lost = out.report.length ? tr('diagram.converted-lost', { n: out.report.length }) : '';
-    const done = (key) => ctx.toast(tr(key) + (lost ? ` ${lost}` : ''));
+    const mod = await import('./board-mermaid.js');
+    const read = (to) => { try { return mod.visualFromDiagramFile(text0, { to }); } catch (e) { ctx.toast(e.code === 'not-text-diagram' ? tr('diagram.convert-not-mermaid') : e.code === 'empty' ? tr('diagram.convert-empty') : e.message, { kind: 'error' }); return null; } };
+    if (!read('board')) return; // nothing to convert: say so once, before the menu
     const changed = () => ctx.toast(tr('diagram.convert-changed'), { kind: 'error' });
+    const entries = (to, suffix, keys) => {
+      const make = () => { const out = read(to); return out && { out, done: (key) => ctx.toast(tr(key) + (out.report.length ? ` ${tr('diagram.converted-lost', { n: out.report.length })}` : '')) }; };
+      return [
+        { label: tr(keys.copy), run: async () => {
+          if (stale()) return changed();
+          const r0 = make(); if (!r0) return;
+          const name = (path0 || 'diagram').split('/').pop().replace(/\.board\.md$|\.md$/i, '');
+          const r = await ctx.createDoc({ type: 'board', name: `${name} (${tr(suffix)})`, content: () => r0.out.text });
+          if (r) { await ctx.openFile(r.path); r0.done('diagram.converted-copy'); }
+        } },
+        { label: tr(keys.replace), run: async () => {
+          if (stale()) return changed();
+          const r0 = make(); if (!r0) return;
+          const body = tr('diagram.convert-confirm-body') + (r0.out.dropsText ? ` ${tr('diagram.convert-confirm-text')}` : '');
+          if (!await ctx.confirm({ title: tr('diagram.convert-confirm-title'), body, action: tr(keys.replace), danger: true })) return;
+          if (stale()) return changed(); // the confirmation took time
+          ctx.replaceText(r0.out.text); r0.done('diagram.converted');
+        } },
+      ];
+    };
     ctx.showMenu(anchor, [
-      { label: tr('diagram.convert-copy'), run: async () => {
-        if (stale()) return changed();
-        const name = (path0 || 'diagram').split('/').pop().replace(/\.board\.md$|\.md$/i, '');
-        const r = await ctx.createDoc({ type: 'board', name: `${name} (${tr('diagram.visual-suffix')})`, content: () => out.text });
-        if (r) { await ctx.openFile(r.path); done('diagram.converted-copy'); }
-      } },
-      { label: tr('diagram.convert-replace'), run: async () => {
-        if (stale()) return changed();
-        const body = tr('diagram.convert-confirm-body') + (out.dropsText ? ` ${tr('diagram.convert-confirm-text')}` : '');
-        if (!await ctx.confirm({ title: tr('diagram.convert-confirm-title'), body, action: tr('diagram.convert-replace'), danger: true })) return;
-        if (stale()) return changed(); // the confirmation took time
-        ctx.replaceText(out.text); done('diagram.converted');
-      } },
+      ...entries('board', 'diagram.visual-suffix', { copy: 'diagram.convert-copy', replace: 'diagram.convert-replace' }),
+      ...entries('excalidraw', 'diagram.excalidraw-suffix', { copy: 'diagram.convert-copy-excalidraw', replace: 'diagram.convert-replace-excalidraw' }),
     ]);
   }
   host.addEventListener('click', (e) => { const b = e.target.closest?.('[data-act]'); const a = b?.dataset.act; if (a === 'convert') convert(b); else if (a) exportAs(a); });
