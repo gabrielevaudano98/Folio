@@ -10,9 +10,6 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47602 }));
 const tab = (id) => `document.querySelector('.rb-tabs-bar .rb-tab[data-tab="${id}"]')`;
-const stroke = (pts) => `(() => { const v = document.querySelector('.sl-draw'); const r = v.getBoundingClientRect(); const ev = (t, p) => v.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: r.left + p[0], clientY: r.top + p[1] })); const P = ${JSON.stringify(pts)}; ev('pointerdown', P[0]); P.slice(1).forEach((p) => ev('pointermove', p)); ev('pointerup', P.at(-1)); return !!document.querySelector('.sl-draw'); })()`;
-const rect = []; for (let t = 0; t <= 1; t += 0.1) rect.push([100 + 200 * t, 100 + (t * 10 % 2 ? 2 : -1)]); for (let t = 0.1; t <= 1; t += 0.1) rect.push([300, 100 + 120 * t]); for (let t = 0.1; t <= 1; t += 0.1) rect.push([300 - 200 * t, 220]); for (let t = 0.1; t <= 0.9; t += 0.1) rect.push([100, 220 - 120 * t]); rect.push([104, 104]);
-const wave = Array.from({ length: 24 }, (_, i) => [60 + i * 10, 300 + 40 * Math.sin(i / 3)]);
 const kinds = "[...document.querySelectorAll('.sl-frame .sl-obj')].map((e) => e.className.split(' ').filter((c) => /^sl-(shape|path|line)$/.test(c))[0]?.slice(3)).filter(Boolean)";
 const steps = [
   { size: [1400, 900], wait: 1200 },
@@ -20,12 +17,12 @@ const steps = [
   { js: `${kinds}`, log: true, wait: 100 },
   { js: `${tab('insert')}.click(); document.querySelector('[data-sl="insert"]').click(); 1`, wait: 400 },
   { js: "[...document.querySelectorAll('#menu [data-mi]')].find((b) => b.textContent.includes('Ink to shape')).click();1", wait: 400 },
-  { js: stroke(rect), log: true, wait: 700 },
+  { js: "(() => { const v = document.querySelector('.sl-draw'); const r = v.getBoundingClientRect(); const ev = (t, p) => v.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: r.left + p[0], clientY: r.top + p[1] })); const P = []; for (let t = 0; t <= 1; t += 0.1) P.push([100 + 200 * t, 100 + (Math.round(t * 10) % 2 ? 2 : -1)]); for (let t = 0.1; t <= 1; t += 0.1) P.push([300, 100 + 120 * t]); for (let t = 0.1; t <= 1; t += 0.1) P.push([300 - 200 * t, 220]); for (let t = 0.1; t <= 0.9; t += 0.1) P.push([100, 220 - 120 * t]); P.push([104, 104]); ev('pointerdown', P[0]); P.slice(1).forEach((p) => ev('pointermove', p)); ev('pointerup', P.at(-1)); return !!document.querySelector('.sl-draw'); })()", log: true, wait: 700 },
   { js: `${kinds}`, log: true, wait: 100 },
   { js: "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); !!document.querySelector('.sl-draw')", log: true, wait: 300 },
   { js: `document.querySelector('[data-sl="insert"]').click(); 1`, wait: 400 },
   { js: "[...document.querySelectorAll('#menu [data-mi]')].find((b) => b.textContent.includes('Ink pen')).click();1", wait: 400 },
-  { js: stroke(wave), log: true, wait: 700 },
+  { js: "(() => { const v = document.querySelector('.sl-draw'); const r = v.getBoundingClientRect(); const ev = (t, p) => v.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: r.left + p[0], clientY: r.top + p[1] })); const P = Array.from({ length: 24 }, (_, i) => [60 + i * 10, 300 + 40 * Math.sin(i / 3)]); ev('pointerdown', P[0]); P.slice(1).forEach((p) => ev('pointermove', p)); ev('pointerup', P.at(-1)); return !!document.querySelector('.sl-draw'); })()", log: true, wait: 700 },
   { js: `${kinds}`, log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
