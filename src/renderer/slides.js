@@ -20,6 +20,7 @@ import { removeBackground } from './slides-matting.js';
 import { compressImage, ART_PRESETS } from './slides-compress.js';
 import { formatPatch, animationsOf, paintAnimations } from './slides-painter.js';
 import { setAnimations } from './slides-motion.js';
+import { albumSlides, buttonBlock, BUTTONS } from './slides-album.js';
 import { hydrateModels, orbitEdit } from './slides-model-ui.js';
 import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
 import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, listMarkers, keepMarkers, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
@@ -1282,6 +1283,19 @@ export function mountSlides(host, ctx) {
     const k2 = Math.min(1, 640 / dim[0], 420 / dim[1]); const w = Math.round(dim[0] * k2), h = Math.round(dim[1] * k2);
     placeBlock(({ x, y }) => `![${src.split('/').pop().replace(/^[a-z0-9]+-/, '').replace(/\.\w+$/, '')}](${src}){x=${x} y=${y} w=${w} h=${h}}`, w, h);
   }
+  /** Insert → Photo album: several pictures become one slide each (or a grid of two or four) after this slide */
+  async function insertAlbum(perSlide = 1) {
+    try {
+      const srcs = (await ctx.pickImages?.()) || []; if (!srcs.length) return;
+      const { fm, list } = chunks(); const made = albumSlides(srcs, { perSlide, W: deck.width, H: deck.height });
+      list.splice(cur + 1, 0, ...made); cur += 1; commit(joinDeck(fm, list));
+      ctx.toast(tr('slides.album-added', { n: made.length }));
+    } catch (e) { ctx.toast(String(e?.message || e), { kind: 'error' }); }
+  }
+  /** Insert → Action button: a rounded shape that jumps to the next, previous, first or last slide (or back, or ends the show) */
+  function insertButton(anchor) {
+    ctx.showMenu(anchor, BUTTONS.map((b) => ({ label: `${b.glyph}  ${tr(b.key)}`, run: () => placeBlock(({ x, y, id }) => buttonBlock({ kind: b.kind, id: id('shape'), x, y }), 120, 64) })));
+  }
   async function insertMedia() {
     const src = await ctx.pickMedia?.(); if (!src) return;
     const audio = /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(src);
@@ -1393,6 +1407,9 @@ export function mountSlides(host, ctx) {
       { label: tr('slides.arrow'), run: () => line(' head=arrow', 320, 0) },
       { label: tr('slides.connector-between-two-objects'), run: connectSelected, disabled: selected.length !== 2 }, '-',
       { label: tr('slides.image'), run: insertImage },
+      { label: tr('slides.photo-album'), run: () => insertAlbum(1), disabled: !ctx.pickImages },
+      { label: tr('slides.photo-album-grid'), run: () => insertAlbum(4), disabled: !ctx.pickImages },
+      { label: tr('slides.action-button'), run: () => insertButton(anchor) },
       { label: tr('slides.video-or-audio'), run: insertMedia },
       { label: tr('slides.screen-recording'), run: insertRecording, disabled: !ctx.capture },
       { label: tr('slides.screenshot'), run: insertScreenshot, disabled: !ctx.capture },
