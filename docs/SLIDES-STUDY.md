@@ -63,7 +63,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 1 | **#429** Visual-only editor: remove the Markdown source mode, keep `.slides.md` as the stored format (decision below) | L | Data loss: none by design (no conversion); round-trip tests stay. Before the source pane goes, code and equation blocks, mixed-marker lists and placeholders need visual editors, and editing flowed text must not move the other blocks |
 | 2 | **#422** Ribbon for Slides (and Board) | L | Many existing commands to move: no command may disappear |
 | 3 | **#430** Import `.potx`, `.potm`, `.otp`, `.odp` templates | M | Untrusted files: size limits, zip-bomb and path checks, macros ignored |
-| 4 | Import fidelity (chart title, layouts, list numbering, heading levels) | S | Low |
+| 4 | Import fidelity (chart title, layouts, list numbering, heading levels), done in #437 | S | Low |
 | 5 | Format painter and animation painter | S | Low |
 | 6 | Tables: merged cells, cell fill, row/column resize (port from PPTist where licence-compatible) | M | Markdown table cannot hold merges: needs a placed-table object in FORMATS.md |
 | 7 | Photo album, action buttons | S | Low |

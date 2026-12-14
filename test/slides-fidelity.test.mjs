@@ -86,5 +86,9 @@ const flowBack = fs.readFileSync(path.join(ws, 'Flow 2.slides.md'), 'utf8'), cha
 assert.match(chartsBack, /^title: Revenue by month$/m, 'a chart keeps its title');
 assert.match(flowBack, /<!-- layout: two-columns -->/, 'a slide keeps its layout name');
 assert.match(flowBack, /^1\. First numbered point\n2\. Second numbered point$/m, 'a numbered list counts on');
+assert.match(flowBack, /^3\. Third numbered point\n4\. Fourth numbered point$/m, 'a list that follows another keeps its own numbers');
 assert.match(flowBack, /^## Numbers$/m, 'a slide title is a heading, not bold text');
 console.log('  ✓ the import keeps a chart title, a layout name, list numbers and heading levels');
+const { htmlToMd } = await import('../src/renderer/slides-import.js');
+assert.match(htmlToMd('<ol start="0"><li>zero</li><li>one</li></ol>').md, /^0\. zero\n1\. one$/, 'a list may start at zero');
+console.log('  ✓ an ordered list keeps its own start, zero included');

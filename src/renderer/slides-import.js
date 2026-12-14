@@ -102,7 +102,7 @@ export function htmlToMd(html) {
   const blocks = s.match(/<(p|li)\b[^>]*>[\s\S]*?<\/\1>|<\/?(ul|ol)\b[^>]*>/g) || [];
   const lists = [];
   for (const b of blocks) {
-    if (/^<(ul|ol)/.test(b)) { lists.push(b.startsWith('<ol') ? { t: 'ol', n: (parseInt(attr(b, 'start'), 10) || 1) - 1 } : { t: 'ul' }); continue; }
+    if (/^<(ul|ol)/.test(b)) { lists.push(b.startsWith('<ol') ? { t: 'ol', n: (Number.isFinite(parseInt(attr(b, 'start'), 10)) ? parseInt(attr(b, 'start'), 10) : 1) - 1 } : { t: 'ul' }); continue; }
     if (/^<\/(ul|ol)/.test(b)) { lists.pop(); continue; }
     const inner = b.replace(/^<(p|li)\b[^>]*>|<\/(p|li)>$/g, '');
     const text = inlineMd(inner).replace(/ /g, ' ').trimEnd();
@@ -260,7 +260,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       const t = target[m[1]]; const part = t ? 'ppt/' + t.replace(/^\.\.\//, '').replace(/^\/?(ppt\/)?/, '') : null;
       const cx = part ? (await zip.file(part)?.async('string')) || '' : '';
       const head = cx.slice(0, Math.max(0, cx.indexOf('<c:plotArea')) || cx.length); const tt = head.match(/<c:title>([\s\S]*?)<\/c:title>/);
-      titles.push(tt ? unxml([...tt[1].matchAll(/<a:t>([^<]*)<\/a:t>/g)].map((x) => x[1]).join('').replace(/\s+/g, ' ').trim()) : '');
+      titles.push(tt ? unxml([...tt[1].matchAll(/<a:t>([^<]*)<\/a:t>|<c:v>([^<]*)<\/c:v>/g)].map((x) => x[1] ?? x[2]).join('').replace(/\s+/g, ' ').trim()) : '');
     }
     return titles;
   };
@@ -321,6 +321,7 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
           keys = `type: combo\n${bars.some((g) => g.grouping === 'stacked') ? 'stacked: true\n' : ''}${named.length === lineItems.length || lineItems.length > 1 ? `lines: ${named.join(', ')}\n` : ''}${lines.some((g) => ids(g) !== ids(bars[0])) ? 'secondary: true\n' : ''}`;
         } else { c = gs[0] || {}; items = c.data || []; }
       }
+      const ctitle = (chartTitles.shift() || '').replace(/\n/g, ' '); // one queued title per chart, even one with no data
       const cats = items[0]?.values?.map((v) => items[0].xlabels?.[v.x] ?? v.x) || [];
       if (!items.length) return [];
       if (!keys) keys = `type: ${T(c)}\n${(c.grouping || c.barGrouping) === 'stacked' ? 'stacked: true\n' : ''}`;
@@ -328,7 +329,6 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       const table = c.chartType === 'scatterChart'
         ? [`| Point | X | ${items.map((s) => s.key).join(' | ')} |`, `|---|---|${items.map(() => '---').join('|')}|`, ...items[0].values.map((v, i) => `| ${i + 1} | ${v.x ?? ''} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)]
         : [`| | ${items.map((s) => s.key).join(' | ')} |`, `|---|${items.map(() => '---').join('|')}|`, ...cats.map((cat, i) => `| ${until(String(cat).replace(/[\r\n]+/g, ' ').replace(/\|/g, '/'), /<!--/g, '<!-')} | ${items.map((s) => s.values[i]?.y ?? '').join(' | ')} |`)];
-      const ctitle = (chartTitles.shift() || '').replace(/\n/g, ' ');
       if (ctitle) keys += `title: ${ctitle}\n`;
       return [`::: box ${attrs({ [own(el, 'c')]: 1, ...geo })}\n\`\`\`chart\n${keys}data:\n${table.join('\n')}\n\`\`\`\n:::`];
     }

@@ -267,7 +267,7 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
         close(); const box = n.querySelector(':scope > input[type=checkbox]');
         const type = getComputedStyle(n).listStyleType;
         const pad = parseFloat(getComputedStyle(n.parentElement).paddingLeft) || 0;
-        open(n, { level, fragment: n.hasAttribute('data-fragment') ? n : null, bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT) } : { indent: r2(pad * PT) } });
+        open(n, { level, fragment: n.hasAttribute('data-fragment') ? n : null, bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT), numberStartAt: Number.isFinite(n.parentElement?.start) ? n.parentElement.start : 1 } /* the list's own first number */ : { indent: r2(pad * PT) } });
         if (box) cur.runs.push({ text: box.checked ? '☑ ' : '☐ ', options: runOptions(n, opacity) });
         walk(n, level, list); close(); continue;
       }

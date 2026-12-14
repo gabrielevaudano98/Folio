@@ -95,7 +95,7 @@ export function setAnimations(chunk, list) {
     const close = chunk.indexOf('-->', open + 4); if (close < 0) { out += chunk.slice(at); break; }
     const inner = chunk.slice(open + 4, close).split('\n').map((l) => l.trim()).filter(Boolean);
     const isAnim = (l) => /^_?animate\s*:/.test(l);
-    const onlyAnim = inner.length > 0 && inner.every(isAnim);
+    const onlyAnim = inner.length > 0 && inner.every(isAnim) && !/\r?\n[ \t]*\r?\n/.test(chunk.slice(open + 4, close).trim()); // a blank line makes it a note to the reader
     // a comment that mixes animate: with other slide directives (transition: …) loses only its animate: lines, the rest stays as written; a speaker note is never touched
     const isDirective = (l) => { const m = l.match(/^_?([a-zA-Z]+)\s*:/); return !!m && DIRECTIVES.includes(m[1]); };
     const rawLines = chunk.slice(open + 4, close).trim().split(/\r?\n/).map((l) => l.trim()); // the reader's own split: a blank line makes the comment a note
