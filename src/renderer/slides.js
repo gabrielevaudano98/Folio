@@ -1286,7 +1286,8 @@ export function mountSlides(host, ctx) {
   /** Insert → Photo album: several pictures become one slide each (or a grid of two or four) after this slide */
   async function insertAlbum(perSlide = 1) {
     try {
-      const srcs = (await ctx.pickImages?.()) || []; if (!srcs.length) return;
+      const at = origin(null); const srcs = (await ctx.pickImages?.()) || []; if (!srcs.length) return;
+      if (!stillThere(at)) return ctx.toast(tr('model.moved'));
       const { fm, list } = chunks(); const made = albumSlides(srcs, { perSlide, W: deck.width, H: deck.height }); selected = [];
       list.splice(cur + 1, 0, ...made); cur += 1; commit(joinDeck(fm, list));
       ctx.toast(tr('slides.album-added', { n: made.length }));
@@ -1723,7 +1724,7 @@ export function mountSlides(host, ctx) {
   }
   async function exportPptx() {
     try {
-      const startNote = ctx.getPath?.(); // pictures and fonts resolve against the note the export started on, not the tab open when they arrive
+      const startNote = ctx.getPath?.(); // pictures resolve against the note the export started on, not the tab open when they arrive
       const { buildPptx } = await import('./slides-pptx.js');
       const prepare = async (html) => {
         // mounted off-screen at 1:1 so the exporter can measure what the browser laid out
