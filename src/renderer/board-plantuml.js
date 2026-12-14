@@ -12,11 +12,12 @@ const clean = (src) => String(src).replace(/\/'[\s\S]*?'\//g, (c) => c.replace(/
 
 /** which diagram the PlantUML text is, or null when it is none of the handled ones */
 export function plantumlKind(src) {
-  const t = String(src);
+  // classify the text without comments, so a commented-out declaration decides nothing
+  const t = clean(src).map((x) => x.s).join('\n');
   if (/^\s*(abstract\s+)?(class|interface|enum|annotation)\b/m.test(t) || /\s(<\||\|>)(--|\.\.)|(--|\.\.)(\|>|<\|)|\s\*--|--\*\s|\so--|--o\s/m.test(t)) return 'class';
-  if (/\[\*\]/.test(t) || /^\s*state\b/m.test(t)) return 'state';
+  if (/^\[\*\]\s*[-.]|[->.]\s*\[\*\]\s*(:.*)?$/m.test(t) || /^\s*state\b/m.test(t)) return 'state';
   // activity, mind map, Gantt and the like are not handled: refuse them before the arrow detectors take them for something else
-  if (/\(\*\)|^\s*(start|stop|repeat|fork|partition|swimlane|while\s*\(|if\s*\(|mindmap|gantt|wbs|salt)\b|^\s*:[^:\n]*;\s*$|^\s*(-+>|\*+)\s.*;?\s*$/m.test(t) && !/^\s*(participant|alt|loop)\b/m.test(t)) return null;
+  if (/\(\*\)|^\s*((start|stop|repeat|fork)\s*$|partition\b|swimlane\b|while\s*\(|if\s*\(|mindmap\b|gantt\b|wbs\b|salt\b)|^\s*:[^:\n]*;\s*$|^\s*(-+>|\*+)\s.*;?\s*$/m.test(t) && !/^\s*(participant|alt|loop)\b/m.test(t)) return null;
   const flowSigns = /^\s*(component|node|cloud|folder|frame|package|rectangle|artifact|usecase)\b|^\s*\[[^\]]+\]\s*(\.\.|--|->|\.|as\b)|^\s*\([^)]+\)\s*(\.\.|--|->|as\b)|^\s*:[^:\n]+:\s*(\.\.|--|->|as\b)/m.test(t);
   if (flowSigns) return 'flow';
   if (/\S+\s*(-+>|<-+)\s*\S+/m.test(t)) return 'sequence'; // participants, actors, databases and plain message arrows
@@ -83,20 +84,29 @@ function state(lines, out, report) {
 
 /** components, nodes, databases, use cases and actors with arrows between them, drawn as a flowchart */
 function flow(lines, out, report) {
-  out.push('flowchart LR'); const seen = new Map();
+  out.push('flowchart LR');
+  // one id per distinct source name; names that normalise to the same id get a numbered one, so no two components merge
+  const byKey = new Map(), used = new Set();
   const node = (raw, as) => {
-    const label = labelOf(raw), id = as ? idOf(as) : idOf(raw);
-    if (!seen.has(id)) { seen.set(id, label); out.push(`  ${id}["${label.replace(/"/g, "'")}"]`); }
+    const label = labelOf(raw), key = as ? unquote(as) : label;
+    if (byKey.has(key)) return byKey.get(key);
+    let id = idOf(key), k = 1;
+    while (used.has(id)) id = `${idOf(key)}_${++k}`;
+    used.add(id); byKey.set(key, id); if (as) byKey.set(label, id);
+    out.push(`  ${id}["${label.replace(/"/g, "'")}"]`);
     return id;
   };
   const END = String.raw`("[^"]+"|\[[^\]]+\]|\([^)]+\)|:[^:]+:|[\w.]+)`;
   for (const { n, s } of lines) {
     let m;
-    if ((m = /^(?:component|node|cloud|database|folder|frame|package|rectangle|artifact|usecase|actor|queue|interface)\s+(\[[^\]]+\]|"[^"]+"|\S+?)(?:\s+as\s+(\S+))?\s*\{?$/i.exec(s))) node(m[1], m[2]);
+    if ((m = /^(?:component|node|cloud|database|folder|frame|package|rectangle|artifact|usecase|actor|queue|interface)\s+(\[[^\]]+\]|"[^"]+"|\S+?)(?:\s+as\s+(\S+))?\s*(\{?)$/i.exec(s))) {
+      node(m[1], m[2]);
+      if (m[3]) report.push({ line: n, text: s, reason: 'the container is not drawn; its members are placed flat' });
+    }
     else if ((m = new RegExp(`^${END}\\s+as\\s+(\\S+)$`).exec(s)) && /^[[(:"]/.test(m[1])) node(m[1], m[2]);
     else if ((m = new RegExp(`^${END}\\s*(-+>|\\.+>|-+|\\.+)\\s*${END}\\s*(?::\\s*(.*))?$`).exec(s))) {
       const a = node(m[1], null), b = node(m[3], null), dotted = m[2].startsWith('.');
-      out.push(`  ${a} ${dotted ? '-.->' : '-->'}${m[4] ? `|${m[4].replace(/\|/g, '/')}|` : ''} ${b}`);
+      out.push(`  ${a} ${dotted ? (m[2].endsWith('>') ? '-.->' : '-.-') : (m[2].endsWith('>') ? '-->' : '---')}${m[4] ? `|${m[4].replace(/\|/g, '/')}|` : ''} ${b}`);
     } else if (s === '}') continue; // a package or node block: its members are drawn flat
     else report.push({ line: n, text: s, reason: 'not part of the supported PlantUML component and use-case subset' });
   }

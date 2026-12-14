@@ -49,3 +49,12 @@ console.log('board plantuml: ok');
   const u = plantumlToMermaid('@startuml\nA -> B: hi\nnote over A\n  open\n@enduml');
   assert.ok(u.report.some((x) => /end note/.test(x.reason)), 'an unterminated note is reported');
 }
+{
+  let r = plantumlToMermaid('@startuml\nA -> B: [*]\n@enduml'); assert.equal(r.kind, 'sequence', 'a [*] in message text is not a state marker');
+  r = plantumlToMermaid("@startuml\n/'\nclass Hidden\n'/\nA -> B: hi\n@enduml"); assert.equal(r.kind, 'sequence');
+  r = plantumlToMermaid('@startuml\nstart -> Bob: hi\n@enduml'); assert.equal(r.kind, 'sequence', 'start can be a participant name');
+  r = plantumlToMermaid('@startuml\ncomponent "a.b"\ncomponent n_a_b\n[a.b] --> n_a_b\n@enduml');
+  assert.equal(parseMermaid(r.text).nodes.length, 2, 'names that normalise alike stay two nodes'); assert.equal(parseMermaid(r.text).edges.length, 1);
+  r = plantumlToMermaid('@startuml\ncomponent A\ncomponent B\nA -- B\nA .. B\n@enduml'); assert.ok(/A --- B/.test(r.text) && /A -\.- B/.test(r.text), 'links without a head stay headless');
+  r = plantumlToMermaid('@startuml\npackage P {\ncomponent A\n}\n@enduml'); assert.ok(r.report.some((x) => /container/.test(x.reason)), 'a flattened container is reported');
+}
