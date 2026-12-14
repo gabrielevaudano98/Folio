@@ -118,7 +118,7 @@ export function mountExcalidraw(host, ctx) {
     },
     setMode() {},
     focus() { rootEl.querySelector('canvas')?.focus(); },
-    flush() { clearTimeout(timer); emit(); },
+    flush() { clearTimeout(timer); emit(); }, cancel() { clearTimeout(timer); },
     refresh() { api?.updateScene?.({ appState: { theme: theme() } }); api?.refresh?.(); }, gotoNode() {}, selectAtLine() {}, showChanges() { ctx.toast(tr('diagram.no-changes-view')); },
     get svg() { return ''; },
     get source() { return diagramSource(text, 'excalidraw'); },

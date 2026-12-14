@@ -130,6 +130,7 @@ export function mountBoardOrDiagram(mountBoard) {
     const excaliHost = document.createElement('div'); excaliHost.style.cssText = 'position:absolute;inset:0'; excaliHost.hidden = true; host.append(excaliHost);
     let excali = null;
     const use = (kind) => {
+      if (kind !== 'excalidraw') excali?.cancel(); // a save still waiting must not write the old drawing over the new document
       excaliHost.hidden = kind !== 'excalidraw';
       if (kind === 'excalidraw') { // the editor itself loads on first use (board-excalidraw.js)
         excali ||= mountExcalidraw(excaliHost, ctx);
