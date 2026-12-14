@@ -58,3 +58,8 @@ console.log('board plantuml: ok');
   r = plantumlToMermaid('@startuml\ncomponent A\ncomponent B\nA -- B\nA .. B\n@enduml'); assert.ok(/A --- B/.test(r.text) && /A -\.- B/.test(r.text), 'links without a head stay headless');
   r = plantumlToMermaid('@startuml\npackage P {\ncomponent A\n}\n@enduml'); assert.ok(r.report.some((x) => /container/.test(x.reason)), 'a flattened container is reported');
 }
+{
+  let r = plantumlToMermaid('@startuml\ncomponent "Service" as A\ncomponent "A" as B\nA --> B\n@enduml');
+  const p = parseMermaid(r.text); assert.equal(p.nodes.length, 2); assert.notEqual(p.edges[0].from, p.edges[0].to, 'an alias is not replaced by a display name');
+  r = plantumlToMermaid('@startuml\ncomponent end_\ncomponent end\nend --> end_\n@enduml'); assert.equal(parseMermaid(r.text).nodes.length, 2, 'a node named end stays apart');
+}

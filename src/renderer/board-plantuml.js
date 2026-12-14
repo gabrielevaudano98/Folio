@@ -86,13 +86,14 @@ function state(lines, out, report) {
 function flow(lines, out, report) {
   out.push('flowchart LR');
   // one id per distinct source name; names that normalise to the same id get a numbered one, so no two components merge
-  const byKey = new Map(), used = new Set();
+  // 'end' is reserved in Mermaid (the importer renames it), so no node may take it
+  const byKey = new Map(), used = new Set(['end']);
   const node = (raw, as) => {
     const label = labelOf(raw), key = as ? unquote(as) : label;
     if (byKey.has(key)) return byKey.get(key);
     let id = idOf(key), k = 1;
     while (used.has(id)) id = `${idOf(key)}_${++k}`;
-    used.add(id); byKey.set(key, id); if (as) byKey.set(label, id);
+    used.add(id); byKey.set(key, id); if (as && !byKey.has(label)) byKey.set(label, id); // a display name never replaces an explicit alias
     out.push(`  ${id}["${label.replace(/"/g, "'")}"]`);
     return id;
   };
