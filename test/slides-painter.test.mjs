@@ -44,3 +44,9 @@ console.log('  ✓ replacing animations keeps the other directives of a mixed co
   assert.ok(keep.includes('transition:   fade'), 'the other directive keeps its own spacing');
 }
 console.log('  ✓ notes and untouched directives are kept as written');
+{
+  const fsx = await import('node:fs');
+  const list = (f) => fsx.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8').match(/const DIRECTIVES = (\[.*?\]);/)[1];
+  assert.equal(list('slides-motion.js'), list('slides-core.js'), 'the motion writer knows the same directives as the reader');
+}
+console.log('  ✓ the motion writer and the reader share one directive list');

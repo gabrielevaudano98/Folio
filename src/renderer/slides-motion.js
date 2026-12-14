@@ -11,7 +11,6 @@
 // a duration (`0.5s` or `500ms`), `delay=`, `repeat=` (a number or `loop`), `by=paragraph`, `path=dx,dy` for custom paths.
 
 /** transitions: name → label and what PowerPoint calls it */
-import { DIRECTIVES } from './slides-core.js';
 export const TRANSITIONS = {
   none: ['None', null], fade: ['Fade', 'fade'], 'fade-black': ['Fade through black', 'fade:thruBlk'], dissolve: ['Dissolve', 'dissolve'],
   'push-left': ['Push left', 'push:l'], 'push-right': ['Push right', 'push:r'], 'push-up': ['Push up', 'push:u'], 'push-down': ['Push down', 'push:d'],
@@ -85,6 +84,9 @@ export function animText(a) {
 }
 
 /** replace the slide's animation lines (one comment block at the end of the slide, before nothing else) */
+/** the slide directives the reader accepts in a comment (kept in step with slides-core.js, which a test checks; this file stays free of the Markdown engine so the video window stays light) */
+const DIRECTIVES = ['theme', 'paginate', 'header', 'footer', 'class', 'backgroundColor', 'backgroundImage', 'color', 'layout', 'size', 'transition', 'math', 'title', 'author', 'description', 'marp', 'style', 'headingDivider', 'source', 'master', 'section', 'animate', 'advance', 'link'];
+
 export function setAnimations(chunk, list) {
   // drop every comment made only of animate: lines, scanning comment by comment (no backtracking regex)
   let out = ''; let at = 0;
