@@ -78,7 +78,7 @@ export function mountDiagram(host, ctx) {
   async function convert(anchor) {
     const path0 = ctx.getPath?.(), text0 = text; // the menu acts on this document only: another tab or an edit cancels it
     const stale = () => ctx.getPath?.() !== path0 || text !== text0 || (ctx.docText && ctx.docText() !== text0); // the app's own copy of the document too
-    const mod = await import('./board-mermaid.js');
+    let mod; try { mod = await import('./board-mermaid.js'); } catch (e) { return ctx.toast(e.message || String(e), { kind: 'error' }); }
     const read = (to) => { try { return mod.visualFromDiagramFile(text0, { to }); } catch (e) { ctx.toast(e.code === 'not-text-diagram' ? tr('diagram.convert-not-mermaid') : e.code === 'empty' ? tr('diagram.convert-empty') : e.message, { kind: 'error' }); return null; } };
     if (!read('board')) return; // nothing to convert: say so once, before the menu
     const changed = () => ctx.toast(tr('diagram.convert-changed'), { kind: 'error' });
@@ -90,21 +90,21 @@ export function mountDiagram(host, ctx) {
           const r0 = make(); if (!r0) return;
           const name = (path0 || 'diagram').split('/').pop().replace(/\.board\.md$|\.md$/i, '');
           const r = await ctx.createDoc({ type: 'board', name: `${name} (${tr(suffix)})`, content: () => r0.out.text });
-          if (r) { await ctx.openFile(r.path); r0.done('diagram.converted-copy'); }
+          if (r) { await ctx.openFile(r.path); r0.done(keys.copied); }
         } },
         { label: tr(keys.replace), run: async () => {
           if (stale()) return changed();
           const r0 = make(); if (!r0) return;
-          const body = tr('diagram.convert-confirm-body') + (r0.out.dropsText ? ` ${tr('diagram.convert-confirm-text')}` : '');
+          const body = tr(keys.confirm) + (r0.out.dropsText ? ` ${tr('diagram.convert-confirm-text')}` : '');
           if (!await ctx.confirm({ title: tr('diagram.convert-confirm-title'), body, action: tr(keys.replace), danger: true })) return;
           if (stale()) return changed(); // the confirmation took time
-          ctx.replaceText(r0.out.text); r0.done('diagram.converted');
+          ctx.replaceText(r0.out.text); r0.done(keys.converted);
         } },
       ];
     };
     ctx.showMenu(anchor, [
-      ...entries('board', 'diagram.visual-suffix', { copy: 'diagram.convert-copy', replace: 'diagram.convert-replace' }),
-      ...entries('excalidraw', 'diagram.excalidraw-suffix', { copy: 'diagram.convert-copy-excalidraw', replace: 'diagram.convert-replace-excalidraw' }),
+      ...entries('board', 'diagram.visual-suffix', { copy: 'diagram.convert-copy', replace: 'diagram.convert-replace', copied: 'diagram.converted-copy', converted: 'diagram.converted', confirm: 'diagram.convert-confirm-body' }),
+      ...entries('excalidraw', 'diagram.excalidraw-suffix', { copy: 'diagram.convert-copy-excalidraw', replace: 'diagram.convert-replace-excalidraw', copied: 'diagram.converted-copy-excalidraw', converted: 'diagram.converted-excalidraw', confirm: 'diagram.convert-confirm-body-excalidraw' }),
     ]);
   }
   host.addEventListener('click', (e) => { const b = e.target.closest?.('[data-act]'); const a = b?.dataset.act; if (a === 'convert') convert(b); else if (a) exportAs(a); });

@@ -367,9 +367,9 @@ export function visualFromDiagramFile(text, { to = 'board' } = {}) {
   // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
   const rest = withDiagramSource(text, '', kind).replace(new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\r\\n]*\\r?\\n(\`{3,}|~{3,})[ \\t]*(\\r?\\n|$)`, 'm'), '').replace(/^#[ \t]+.+$/m, '').trim(); // the same block boundaries as the conversion
   if (to === 'excalidraw') { // the same reading, drawn as an Excalidraw scene (the board model is only the go-between)
-    const ex = boardToExcalidraw(boardModel(parseBoardDoc(out)));
+    const bm = boardModel(parseBoardDoc(out)), ex = boardToExcalidraw(bm), seq = bm.directives?.length ? [{ reason: 'sequence fragments, activations and autonumbering are not drawn' }] : [];
     const head = /^#[ \t]+.+$/m.exec(out)?.[0] || '# Imported diagram';
-    return { text: `${head}\n\n\`\`\`excalidraw\n${excalidrawText(JSON.parse(ex.text))}\n\`\`\`\n`, report: [...pre, ...report, ...ex.warnings.map((w) => ({ reason: w }))], dropsText: rest.length > 0 };
+    return { text: `${head}\n\n\`\`\`excalidraw\n${excalidrawText(JSON.parse(ex.text))}\n\`\`\`\n`, report: [...pre, ...report, ...seq, ...ex.warnings.map((w) => ({ reason: w }))], dropsText: rest.length > 0 };
   }
   return { text: out, report: [...pre, ...report], dropsText: rest.length > 0 };
 }

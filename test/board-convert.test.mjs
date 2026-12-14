@@ -33,7 +33,7 @@ for (const f of [file, '# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@e
   assert.equal(diagramKind(ex.text), 'excalidraw', 'the result is an Excalidraw board');
   const sc = excalidrawScene(ex.text);
   assert.ok(sc.valid && sc.elements.length >= 2, 'the scene holds the shapes');
-  assert.match(ex.text, /^# \S/m, 'the heading is kept');
+  assert.equal(ex.text.match(/^#[ \t]+(.+)$/m)?.[1], f.match(/^#[ \t]+(.+)$/m)?.[1], 'the heading is kept');
 }
 assert.ok(excalidrawScene(visualFromDiagramFile(file, { to: 'excalidraw' }).text).elements.some((e) => e.type === 'arrow'), 'connectors arrive as arrows');
 assert.throws(() => visualFromDiagramFile('```board\n```\n', { to: 'excalidraw' }), (e) => e.code === 'not-text-diagram', 'a visual board is not converted');
