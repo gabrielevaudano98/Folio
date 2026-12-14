@@ -451,7 +451,7 @@ export function mountSlides(host, ctx) {
   }
   function applyPainter() {
     if (!painter) return;
-    const objs = objsNow(); const hit = selected.filter((i) => objs[i] && (painter.kind === 'format' || objs[i].id) && !(cur === painter.slide && i === painter.idx));
+    const objs = objsNow(); const hit = selected.filter((i) => objs[i] && !locked(objs[i]) && (painter.kind === 'format' || objs[i].id) && !(cur === painter.slide && i === painter.idx));
     if (!hit.length) return;
     const p = painter; painter = null; paintBtns();
     if (p.kind === 'format') patchSel(hit.map((i) => [i, p.patch]));
