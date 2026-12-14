@@ -1718,7 +1718,8 @@ export function mountSlides(host, ctx) {
         return host;
       };
       let fonts = { done: [], skipped: [] };
-      const bytes = await buildPptx(deck, { dataUrl: ctx.dataUrl, renderSlide, readNote: ctx.readNote, prepare, onFonts: (f) => { fonts = f; } });
+      const startNote = ctx.getPath?.(); // pictures and fonts resolve against the note the export started on, not the tab open when they arrive
+      const bytes = await buildPptx(deck, { dataUrl: (src) => ctx.dataUrl(src, startNote), renderSlide, readNote: ctx.readNote, prepare, onFonts: (f) => { fonts = f; } });
       const out = await ctx.saveBinary('pptx', bytes);
       if (out) {
         ctx.toast(tr('slides.slides-exported-to-powerpoint'));
