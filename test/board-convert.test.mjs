@@ -39,3 +39,6 @@ assert.ok(excalidrawScene(visualFromDiagramFile(file, { to: 'excalidraw' }).text
 assert.throws(() => visualFromDiagramFile('```board\n```\n', { to: 'excalidraw' }), (e) => e.code === 'not-text-diagram', 'a visual board is not converted');
 assert.throws(() => visualFromDiagramFile('# Seq\n\n```plantuml\n@startuml\nAlice -> Bob: Hello\n@enduml\n```\n', { to: 'excalidraw' }), (e) => e.code === 'sequence-excalidraw', 'a sequence diagram is not drawn as Excalidraw (messages would overlap)');
 console.log('board convert (excalidraw): ok');
+const loop = visualFromDiagramFile('# L\n\n```mermaid\nflowchart LR\n  A -->|yes| B\n  A -->|no| B\n  A -->|retry| A\n```\n', { to: 'excalidraw' });
+assert.ok(loop.report.some((r) => /itself/.test(r.reason)) && loop.report.some((r) => /overlap/.test(r.reason)), 'self and parallel connectors are reported, not lost silently');
+console.log('board convert (connectors): ok');

@@ -4,7 +4,7 @@
 import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { parseUml, umlKind } from './board-mermaid-uml.js';
-import { diagramKind, diagramSource, withDiagramSource, excalidrawText } from './board-diagram-core.js';
+import { diagramKind, diagramSource, withDiagramSource, excalidrawText, excalidrawScene } from './board-diagram-core.js';
 import { boardToExcalidraw } from './board-interop.js';
 import { plantumlToMermaid } from './board-plantuml.js';
 import { directivesFor, messagesOf, FRAGMENTS, BRANCHES } from './board-sequence.js';
@@ -370,7 +370,10 @@ export function visualFromDiagramFile(text, { to = 'board' } = {}) {
   if (to === 'excalidraw') { // the same reading, drawn as an Excalidraw scene (the board model is only the go-between)
     const bm = boardModel(parseBoardDoc(out)), ex = boardToExcalidraw(bm), seq = bm.directives?.length ? [{ reason: 'sequence fragments, activations and autonumbering are not drawn' }] : [];
     const head = /^#[ \t]+.+$/m.exec(out)?.[0] || '# Imported diagram';
-    return { text: `${head}\n\n\`\`\`excalidraw\n${excalidrawText(JSON.parse(ex.text))}\n\`\`\`\n`, report: [...pre, ...report, ...seq, ...(parsed.description ? [{ reason: 'the diagram description is not carried over' }] : []), ...ex.warnings.map((w) => ({ reason: w }))], dropsText: rest.length > 0 };
+    const doc = `${head}\n\n\`\`\`excalidraw\n${excalidrawText(JSON.parse(ex.text))}\n\`\`\`\n`;
+    // the result must open as an Excalidraw drawing with something in it (a heading that opens a comment would hide the block)
+    if (diagramKind(doc) !== 'excalidraw' || !excalidrawScene(doc).elements.length) throw Object.assign(new Error('Nothing to convert: the diagram has no shapes Folio can draw.'), { code: 'empty' });
+    return { text: doc, report: [...pre, ...report, ...seq, ...(parsed.description ? [{ reason: 'the diagram description is not carried over' }] : []), ...ex.warnings.map((w) => ({ reason: w }))], dropsText: rest.length > 0 };
   }
   return { text: out, report: [...pre, ...report], dropsText: rest.length > 0 };
 }

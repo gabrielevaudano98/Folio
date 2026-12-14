@@ -412,8 +412,11 @@ export function boardToExcalidraw(model) {
     return [cx + dx * t, cy + dy * t];
   };
   const headOut = (h) => (h === 'triangle' ? 'triangle_outline' : h === 'diamond' ? 'diamond' : h === 'diamondOpen' ? 'diamond_outline' : h ? 'arrow' : null);
+  const seenPairs = new Set();
   m.edges.forEach((e, i) => {
     const a = byId.get(e.from), b = byId.get(e.to); if (!a || !b) return;
+    if (a === b) { warnings.push(`${ids[i]}: a connector from a shape to itself is not exported`); return; }
+    const pair = [e.from, e.to].sort().join('\0'); if (seenPairs.has(pair)) warnings.push(`${ids[i]}: runs along another connector between the same shapes, so they overlap`); seenPairs.add(pair);
     const [sx, sy] = clip(a, b.x + b.w / 2, b.y + b.h / 2), [ex, ey] = clip(b, a.x + a.w / 2, a.y + a.h / 2);
     const id = ids[i], colour = HEX.test(String(e.style?.stroke || '')) ? { strokeColor: e.style.stroke } : {};
     if (ER_MARKERS.includes(e.start) || ER_MARKERS.includes(e.end)) warnings.push(`${id}: crow’s-foot ends are exported as plain arrows`);
