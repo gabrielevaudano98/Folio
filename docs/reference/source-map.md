@@ -251,6 +251,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-render.js` | core | DOM-free SVG of a whole board (accessible, deterministic), source in SVG metadata and PNG iTXt. |
 | `board-mermaid.js` | core | Mermaid flowchart import (with a fidelity report) and export. |
 | `board-sequence.js` | core | Sequence diagram structure on a board: fragments (loop, alt, opt, par, break, critical), activate/deactivate and autonumber lines, their message-number structure and the lines a structure stands for. |
+| `board-plantuml.js` | core | PlantUML sequence, class, state, component and use-case text into Mermaid text (a declared subset, with a report), so a PlantUML board can become a visual board. |
 | `board-mermaid-uml.js` | core | Mermaid class, ER, state and sequence diagrams into board code (members, attributes, lifelines), with a report. |
 | `board-data.js` | core | CSV/TSV rows to board shapes by an identity column (a parent column as a tree) and back; SQL DDL to ER tables and back; an indented outline (Markdown list or Mermaid mindmap) to a mind map and back. |
 | `board-layers.js` | core | Board layers: the layer a shape is on (its `layer` data), layers locked or hidden by the view, and the model without hidden layers. |

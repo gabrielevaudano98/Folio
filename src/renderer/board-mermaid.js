@@ -5,6 +5,7 @@ import { CONTAINERS, ARROWS, containerMap } from './board-core.js';
 import { parseBoardDoc, boardModel, writeBoardDoc } from './board-doc.js';
 import { parseUml, umlKind } from './board-mermaid-uml.js';
 import { diagramKind, diagramSource, withDiagramSource } from './board-diagram-core.js';
+import { plantumlToMermaid } from './board-plantuml.js';
 import { directivesFor, messagesOf, FRAGMENTS, BRANCHES } from './board-sequence.js';
 
 const DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', TD: 'TB', BT: 'BT' };
@@ -352,14 +353,17 @@ function sequenceToMermaid(model) {
  */
 export function visualFromDiagramFile(text) {
   text = String(text ?? '');
-  if (diagramKind(text) !== 'mermaid') throw Object.assign(new Error('Only a Mermaid diagram can be turned into a visual board here.'), { code: 'not-mermaid' });
+  const kind = diagramKind(text);
+  if (kind !== 'mermaid' && kind !== 'plantuml') throw Object.assign(new Error('Only a Mermaid or PlantUML diagram can be turned into a visual board here.'), { code: 'not-text-diagram' });
   const FM = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(\r?\n|$)/;
   const body = text.replace(FM, '');
   const title = /^#[ \t]+(.+?)[ \t]*$/m.exec(body)?.[1] || '';
-  const src = diagramSource(text, 'mermaid');
-  const { text: out, report, parsed } = boardFromMermaid(src.replace(FM, ''), { title });
+  let src = diagramSource(text, kind).replace(FM, ''), pre = [];
+  if (kind === 'plantuml') { const t = plantumlToMermaid(src); src = t.text; pre = t.report; } // PlantUML goes through Mermaid, as far as the subset reaches
+  if (!src.trim()) throw Object.assign(new Error(`Nothing to convert: ${pre[0]?.reason || 'the diagram is empty'}.`), { code: 'empty' });
+  const { text: out, report, parsed } = boardFromMermaid(src, { title });
   if (!parsed.nodes.length) throw Object.assign(new Error(report[0]?.reason ? `Nothing to convert: ${report[0].reason}.` : 'Nothing to convert: the diagram has no shapes.'), { code: 'empty' });
   // what else the file holds (prose, a second block) is not carried over: the caller warns before it replaces the file
-  const rest = withDiagramSource(text, '', 'mermaid').replace(/^(`{3,}|~{3,})[ \t]*mermaid\b[^\r\n]*\r?\n(`{3,}|~{3,})[ \t]*(\r?\n|$)/m, '').replace(/^#[ \t]+.+$/m, '').trim(); // the same block boundaries as the conversion
-  return { text: out, report, dropsText: rest.length > 0 };
+  const rest = withDiagramSource(text, '', kind).replace(new RegExp(`^(\`{3,}|~{3,})[ \\t]*${kind}\\b[^\\r\\n]*\\r?\\n(\`{3,}|~{3,})[ \\t]*(\\r?\\n|$)`, 'm'), '').replace(/^#[ \t]+.+$/m, '').trim(); // the same block boundaries as the conversion
+  return { text: out, report: [...pre, ...report], dropsText: rest.length > 0 };
 }
