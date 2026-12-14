@@ -2845,7 +2845,6 @@ export default {
   'slides.compress': 'Comprimi immagine',
   'slides.compress-none': "L'immagine è già leggera. Non è cambiato nulla.",
   'slides.compress-done': 'Usata una copia più piccola: {before} KB → {after} KB. L\'originale non cambia.',
-  'slides.effects': 'Effetti',
   'slides.art-none': 'Nessuno',
   'slides.art-noir': 'Noir',
   'slides.art-sepia': 'Seppia',
@@ -2853,4 +2852,5 @@ export default {
   'slides.art-faded': 'Sbiadito',
   'slides.art-cool': 'Freddo',
   'slides.art-dream': 'Sogno',
+  'slides.compress-moved': "Hai cambiato immagine durante la compressione: non è cambiato nulla.",
 };

@@ -1005,7 +1005,7 @@ export function mountSlides(host, ctx) {
     const k = el.dataset.fk; const v = parseFloat(el.value);
     for (const i of selected) { const node = frame.querySelector(`.sl-obj[data-obj="${i}"]`); if (!node) continue;
       if (k === 'opacity') node.style.opacity = v;
-      else if (k.startsWith('adj-')) { const img = node.querySelector('img') || node; const cur = adjOf(objsNow()[i].attrs); cur[k.slice(4)] = v; img.style.filter = Object.entries(cur).map(([n, x]) => (n === 'blur' ? `blur(${x}px)` : `${n}(${x})`)).join(' '); }
+      else if (k.startsWith('adj-')) { const img = node.querySelector('img') || node; const cur = adjOf(objsNow()[i].attrs); cur[k.slice(4)] = v; img.style.filter = Object.entries(cur).map(([n, x]) => (n === 'blur' ? `blur(${x}px)` : n === 'hue-rotate' ? `hue-rotate(${x}deg)` : `${n}(${x})`)).join(' '); }
     }
   });
   fpane.addEventListener('click', async (e) => {
@@ -1047,7 +1047,7 @@ export function mountSlides(host, ctx) {
         const r = await compressImage(ctx, o.src, String(o.src || 'picture').split('/').pop());
         if (!r) ctx.toast(tr('slides.compress-none'));
         else if (ctx.getPath?.() === at.path && cur === at.cur && objsNow()[at.i]?.src === at.src) { editChunk2((c) => replaceImageSrc(c, at.i, r.path)); ctx.toast(tr('slides.compress-done', { before: Math.round(r.before / 1024), after: Math.round(r.after / 1024) })); }
-        else ctx.toast(tr('slides.matting-moved'));
+        else ctx.toast(tr('slides.compress-moved'));
       } catch (e) { ctx.toast(e.message, { kind: 'error' }); } finally { b.disabled = false; }
     }
     if (act === 'natural') {

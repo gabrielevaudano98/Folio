@@ -35,8 +35,9 @@ const hasAlpha = (data) => { for (let i = 3; i < data.length; i += 4) if (data[i
  */
 export async function compressImage(ctx, src, name = 'picture', { maxSide = 1920, quality = 0.82 } = {}) {
   if (!canCompress(src)) return null;
-  const notePath = ctx.getPath?.();
+  const notePath = ctx.getPath?.(); const ws = ctx.workspace?.(); // the copy goes beside the note it came from, even if another note or folder is opened meanwhile
   const blob = await (await fetch(await ctx.dataUrl(src))).blob();
+  if (blob.type === 'image/gif') return null; // createImageBitmap keeps only frame 1: an animated GIF would lose its animation
   const bmp = await createImageBitmap(blob);
   const [w, h] = fitSize(bmp.width, bmp.height, maxSide);
   const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
@@ -45,7 +46,7 @@ export async function compressImage(ctx, src, name = 'picture', { maxSide = 1920
   const type = alpha ? 'image/png' : 'image/jpeg';
   const out = await new Promise((res) => cv.toBlob(res, type, quality));
   if (!out || out.size >= blob.size) return null;
-  if (ctx.getPath?.() !== notePath) return null; // another note was opened meanwhile: saveAsset works on the open one
-  const path = await ctx.saveAsset(compressedName(name, alpha ? 'png' : 'jpg'), new Uint8Array(await out.arrayBuffer()));
+  const bytes = new Uint8Array(await out.arrayBuffer());
+  const path = await ctx.saveAssetFor(notePath, compressedName(name, alpha ? 'png' : 'jpg'), bytes, ws);
   return { path, before: blob.size, after: out.size };
 }

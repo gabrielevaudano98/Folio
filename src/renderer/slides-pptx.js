@@ -127,10 +127,13 @@ export function gradientPng(css, w, h, radius = 0) {
 async function canvasData(img) {
   // a picture that is already on the page, as a data URL the presentation can embed
   const src = img.currentSrc || img.src || '';
-  if (/^data:/i.test(src)) return 'data:' + src.slice(5); // PowerPoint export expects the lowercase scheme
+  // the picture's adjustments and effects (CSS filters: brightness, sepia…) are baked into the exported bitmap; a blur is in screen pixels, so drop it
+  const fl = (getComputedStyle(img).filter || 'none').replace(/\s*blur\([^)]*\)/g, '').trim();
+  const filtered = fl && fl !== 'none';
+  if (!filtered && /^data:/i.test(src)) return 'data:' + src.slice(5); // PowerPoint export expects the lowercase scheme
   try { await img.decode(); } catch {}
   const cv = document.createElement('canvas'); cv.width = img.naturalWidth || 1; cv.height = img.naturalHeight || 1;
-  cv.getContext('2d').drawImage(img, 0, 0); return cv.toDataURL('image/png');
+  const g = cv.getContext('2d'); if (filtered) g.filter = fl; g.drawImage(img, 0, 0); return cv.toDataURL('image/png');
 }
 
 /* ---------- text: paragraphs and runs from what the browser laid out ---------- */

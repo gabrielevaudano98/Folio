@@ -27,3 +27,21 @@ const set = setObjectAttrs(base, 0, { adjust: ART_PRESETS.sepia });
 assert.equal(scanObjects(set)[0].attrs.adjust, ART_PRESETS.sepia, set);
 assert.equal(scanObjects(setObjectAttrs(set, 0, { adjust: null }))[0].attrs.adjust, undefined, 'None removes the effect');
 console.log('  ✓ an effect is written to the slides file and None removes it');
+
+// compressImage with a fake page: smaller copy is saved beside the originating note; nothing is saved when it is not smaller
+const mk = (size, type) => ({ size, type, arrayBuffer: async () => new ArrayBuffer(size) });
+const run = async (srcBytes, outBytes, alpha, src = 'a.png') => {
+  const saved = [];
+  globalThis.fetch = async () => ({ blob: async () => mk(srcBytes, 'image/png') });
+  globalThis.createImageBitmap = async () => ({ width: 4000, height: 3000, close() {} });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ({ drawImage() {}, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(alpha ? [0, 0, 0, 0] : [0, 0, 0, 255]) }) }), toBlob: (cb, type) => cb(mk(outBytes, type)) }) };
+  const ctx = { getPath: () => 'n.slides.md', workspace: () => '/w', dataUrl: async (s) => s, saveAssetFor: async (note, name, bytes, ws) => { saved.push([note, name, bytes.length, ws]); return '.asset/' + name; } };
+  const { compressImage } = await import('../src/renderer/slides-compress.js');
+  return { r: await compressImage(ctx, src, 'Photo.png'), saved };
+};
+let o = await run(500000, 80000, false);
+assert.deepEqual(o.saved, [['n.slides.md', 'Photo-small.jpg', 80000, '/w']]); assert.equal(o.r.path, '.asset/Photo-small.jpg'); assert.deepEqual([o.r.before, o.r.after], [500000, 80000]);
+o = await run(500000, 80000, true); assert.equal(o.saved[0][1], 'Photo-small.png', 'transparency keeps PNG');
+o = await run(50000, 80000, false); assert.equal(o.r, null); assert.equal(o.saved.length, 0, 'a copy that is not smaller is not saved');
+o = await run(500000, 80000, false, 'anim.gif'); assert.equal(o.r, null); assert.equal(o.saved.length, 0, 'a GIF is left alone');
+console.log('  ✓ compressImage saves a smaller copy beside its note, keeps transparency, and saves nothing otherwise');
