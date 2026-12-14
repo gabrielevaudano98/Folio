@@ -65,7 +65,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 3 | **#430** Import `.potx`, `.potm`, `.otp`, `.odp` templates | M | Untrusted files: size limits, zip-bomb and path checks, macros ignored |
 | 4 | Import fidelity (chart title, layouts, list numbering, heading levels), done in #437 | S | Low |
 | 5 | Format painter and animation painter, done in #438 | S | Low |
-| 6 | Tables: merged cells and cell fill done in #439; row/column resize (port from PPTist where licence-compatible) | M | Markdown table cannot hold merges: needs a placed-table object in FORMATS.md |
+| 6 | Tables: merged cells and cell fill done in #439; row/column resize (port from PPTist where licence-compatible) | M | No editor UI for merging or resizing yet; authors write the syntax documented in FORMATS.md |
 | 7 | Photo album, action buttons | S | Low |
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |
 | 9 | Ink and ink to shape | M | Pen input on desktop is hard to test |

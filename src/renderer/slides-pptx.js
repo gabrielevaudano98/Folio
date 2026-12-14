@@ -664,7 +664,7 @@ function table(ctx, el, out) {
     const paras = paragraphsOf(td);
     return { text: paras.length ? unmark(textRuns(paras, paras[0].top)).map((x) => { delete x.options.paraSpaceBefore; return x; }) : '', options: opt };
   }));
-  const first = el.rows[0]; const colW = first ? [...first.cells].map((c) => inch(c.getBoundingClientRect().width)) : undefined;
+  const first = el.rows[0]; const colW = first ? [...first.cells].flatMap((c) => Array.from({ length: c.colSpan || 1 }, () => inch(c.getBoundingClientRect().width / (c.colSpan || 1)))) : undefined; // a merged header cell counts for each column it covers
   out.table(rows, { x: inch(r.left - o.left), y: inch(r.top - o.top), w: inch(r.width), colW, rowH: [...el.rows].map((tr) => inch(tr.getBoundingClientRect().height)), autoPage: false });
 }
 

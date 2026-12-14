@@ -32,3 +32,16 @@ const cells = (h) => [...h.matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)<\/t[dh]>/g)].map
   assert(!c.some((x) => /span|background/.test(x.a)));
   ok('a `<` in the first column, a `^` in the first row and a bad fill stay ordinary text');
 }
+{ // a span must be a whole rectangle: `A <` over `B ^` is not one, so nothing merges and every marker stays text
+  const h = md.render('| A | < |\n|---|---|\n| B | ^ |');
+  const c = cells(h);
+  assert.equal(c.length, 4); assert(!c.some((x) => /span/.test(x.a)));
+  assert.equal(c[1].t, '&lt;'); assert.equal(c[3].t, '^');
+  ok('markers that would overlap another cell stay ordinary text');
+}
+{ // the table text is untouched: the deck joins back to the exact same bytes
+  const { splitSlides, joinDeck, parseFrontmatter } = await import('../src/renderer/slides-core.js');
+  const text = '---\nmarp: true\n---\n\n# T\n\n::: box #t x=1 y=2 w=300 h=100\n| Region | 2025 | < |\n|---|---|---|\n| N {fill=#e8f0ff} | 4 | ^ |\n:::\n';
+  const fm = parseFrontmatter(text); assert.equal(joinDeck(fm.raw, splitSlides(fm.body)), text);
+  ok('a deck with merged cells and fills joins back to the same bytes');
+}

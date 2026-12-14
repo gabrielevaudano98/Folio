@@ -32,14 +32,19 @@ export function sfntTables(d) {
 export async function unwoff(d) {
   if (tag(d, 0) !== 'wOFF') return d;
   const flavor = d.slice(4, 8), n = u16(d, 12);
-  const inflate = async (bytes) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer());
+  // inflate stops at the table's declared size: a table that claims 1 KB and inflates to 1 GB is refused before it is buffered
+  const inflate = async (bytes, orig) => {
+    const reader = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate')).getReader(); const chunks = []; let got = 0;
+    for (let r; !(r = await reader.read()).done;) { got += r.value.length; if (got > orig) { await reader.cancel(); throw new Error('This font file is damaged.'); } chunks.push(r.value); }
+    const out = new Uint8Array(got); let at = 0; for (const c of chunks) { out.set(c, at); at += c.length; } return out;
+  };
   const parts = []; let total = 0;
   for (let i = 0; i < n; i++) {
     const o = 44 + i * 20, off = u32(d, o + 4), comp = u32(d, o + 8), orig = u32(d, o + 12);
     total += orig; // a font of tens of MB is not a font: the whole file, not one table, is capped
     if (off + comp > d.length || orig > 64 * 1024 * 1024 || total > 64 * 1024 * 1024) throw new Error('This font file is damaged.');
     const raw = d.slice(off, off + comp);
-    parts.push({ tag: d.slice(o, o + 4), checksum: d.slice(o + 16, o + 20), data: comp < orig ? await inflate(raw) : raw });
+    parts.push({ tag: d.slice(o, o + 4), checksum: d.slice(o + 16, o + 20), data: comp < orig ? await inflate(raw, orig) : raw });
   }
   let size = 12 + n * 16; for (const p of parts) size += (p.data.length + 3) & ~3;
   const out = new Uint8Array(size), dv = new DataView(out.buffer);
