@@ -32,3 +32,8 @@ console.log('ink');
   assert.equal(inkBlock('p', [[1, 1]]), null);
   ok('a bad colour never reaches the file; a single point writes nothing');
 }
+{ // a triangle pointing down cannot be a shape (the shape always points up): it stays a path
+  const down = (() => { const a = [[100, 100], [300, 100], [200, 250], [103, 104]]; const out = []; for (let k = 0; k < 3; k++) for (let t = 0; t < 1; t += 0.1) out.push([a[k][0] + (a[k + 1][0] - a[k][0]) * t, a[k][1] + (a[k + 1][1] - a[k][1]) * t]); out.push([103, 104]); return out; })();
+  assert.equal(recognizeStroke(down).kind, 'path');
+  ok('a downward triangle stays a path');
+}

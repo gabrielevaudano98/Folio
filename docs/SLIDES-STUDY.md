@@ -20,12 +20,12 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 | Picture | Crop, crop to shape, corrections, grayscale, background removal | Has |
 | Picture | Compress pictures, artistic effects | Missing |
 | Shape tools | Merge shapes, edit points, freeform | Has |
-| Shape tools | Ink, ink to shape, ink-to-text | Partial (ink and ink to shape done in #442; pen colour and width are fixed; ink-to-text not planned) |
+| Shape tools | Ink, ink to shape, ink-to-text | Partial (ink and ink to shape done in #442; the pen takes the slide's text colour, width fixed at 4 px; ink-to-text not planned) |
 | Tables | Styles, merge cells, resize | Partial (Markdown tables in a box: no merged cells, no per-cell fill) |
 | Show | From start/current, custom shows, loop, kiosk, rehearse timings, narration, presenter view, pen, laser, magnifier, hide slide | Has |
 | Show | Live captions, audience Q&A and polls | Partial (captions: #96; Q&A: local network; polls missing) |
 | Review | Spelling, accessibility checker, alt text, comments | Has |
-| Review | Compare decks | Partial (version history diff; no slide-by-slide compare against another file) |
+| Review | Compare decks | Has (Review → Compare with another deck or a version, slide by slide, #443) |
 | View | Outline, sorter, notes page, guides, grid, ruler, zoom, greyscale | Has |
 | Output | PDF, handouts, notes pages, PNG, GIF, MP4/WebM, PPTX | Has |
 | .pptx | Export: native geometry, text runs, charts, tables, notes, transitions, animations | Has (see section 3) |
@@ -69,7 +69,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 7 | Photo album, action buttons, done in #440 | S | Low |
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |
 | 9 | Ink and ink to shape, done in #442 | M | Pen input on desktop is hard to test |
-| 10 | Compare with another deck (slide by slide) | M | Low |
+| 10 | Compare with another deck (slide by slide), done in #443 | M | Low |
 | 11 | Visual fidelity in CI against a reference renderer | M | Licence and size of the renderer |
 | 12 | Embedded fonts in `.pptx` export | M | Font licences |
 

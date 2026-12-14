@@ -131,6 +131,7 @@ function surfaceCtx(type) {
     userName: () => folio.userName(),
     pickImage: () => folio.pickImage(S.active),
     pickImages: () => folio.pickImages(S.active),
+    deckVersions: () => folio.historyList(S.active), deckVersion: (id) => folio.historyGet(S.active, id), // Review → Compare with a version (#443)
     pickMedia: (kind) => folio.pickMedia(S.active, kind),
     pickModel: () => folio.pickModel(S.active),
     capture: folio.capture, notePath: () => S.active,

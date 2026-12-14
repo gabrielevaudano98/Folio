@@ -1792,6 +1792,11 @@ li[data-checked="true"] .rich-chip.is-date.is-remind.is-due { color: var(--color
 .rv-tabs button[data-rt] { border: 0; background: transparent; font: inherit; font-weight: 600; color: var(--color-muted); padding: 2px 6px; border-radius: var(--radius-xs); cursor: pointer; }
 .rv-tabs button[aria-pressed="true"] { color: var(--color-ink); background: var(--color-hover); }
 .rv-tabs .rv-close { margin-left: auto; font-weight: 400; }
+.cmp-chip { font-size: var(--text-2xs); font-weight: var(--weight-medium); padding: 1px 6px; border-radius: var(--radius-xs); background: var(--color-hover); color: var(--color-ink); }
+.cmp-list li { display: grid; gap: 2px; }
+.cmp-list a { text-decoration: none; color: inherit; }
+.cmp-list del { color: var(--color-muted); text-decoration: line-through; }
+.cmp-list ins { text-decoration: none; font-weight: 600; }
 .rv-list { list-style: none; margin: 6px 0; padding: 0; display: grid; gap: 8px; }
 .rv-list li { padding: 6px 8px; border-radius: var(--radius-sm); background: var(--color-paper); border: 1px solid var(--color-rule); }
 .rv-list li.is-cur { border-color: var(--color-ink-2); }
