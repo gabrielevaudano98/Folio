@@ -11,12 +11,12 @@ Status survey of 13 December 2026 (code grep, [SLIDES-PLAN.md](SLIDES-PLAN.md), 
 | Insert | Photo album, action buttons, header/footer picker, date and slide number fields | Partial (footer and slide numbers through front matter; no photo album, no action buttons) |
 | Insert | Hyperlinks, Zoom (slide, section, summary) | Has |
 | Home | Layouts, reset, sections, fonts, paragraph, columns, selection pane, find and replace | Has |
-| Home | Format painter | Missing |
+| Home | Format painter | Done in #438 |
 | Design | Themes, variants, slide size (7 sizes), background format, Designer | Has (offline rules; AI ideas through MCP) |
 | Master | Slide master, layouts, placeholders, theme fonts and colours, shared template deck | Has |
 | Transitions | 24 effects, duration, advance after N s, Morph | Has |
 | Animations | Entrance, emphasis, exit, motion paths, pane, triggers, delay, repeat, by paragraph | Has |
-| Animations | Animation painter, sound on transitions | Missing |
+| Animations | Animation painter (done in #438), sound on transitions | Missing |
 | Picture | Crop, crop to shape, corrections, grayscale, background removal | Has |
 | Picture | Compress pictures, artistic effects | Missing |
 | Shape tools | Merge shapes, edit points, freeform | Has |
@@ -64,7 +64,7 @@ Sizes: S under a day, M a few days, L a week or more.
 | 2 | **#422** Ribbon for Slides (and Board) | L | Many existing commands to move: no command may disappear |
 | 3 | **#430** Import `.potx`, `.potm`, `.otp`, `.odp` templates | M | Untrusted files: size limits, zip-bomb and path checks, macros ignored |
 | 4 | Import fidelity (chart title, layouts, list numbering, heading levels), done in #437 | S | Low |
-| 5 | Format painter and animation painter | S | Low |
+| 5 | Format painter and animation painter, done in #438 | S | Low |
 | 6 | Tables: merged cells, cell fill, row/column resize (port from PPTist where licence-compatible) | M | Markdown table cannot hold merges: needs a placed-table object in FORMATS.md |
 | 7 | Photo album, action buttons | S | Low |
 | 8 | Compress pictures, artistic effects | S | Export fidelity of filters |
