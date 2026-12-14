@@ -10,7 +10,6 @@ fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mk
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47601 }));
 const pic = path.join(ws, 'assets', 'cover.png'); fs.copyFileSync(pic, path.join(tmp, 'one.png')); fs.copyFileSync(pic, path.join(tmp, 'two.png'));
 const tab = (id) => `document.querySelector('.rb-tabs-bar .rb-tab[data-tab="${id}"]')`;
-const pick = (label) => `[...document.querySelectorAll('#menu [data-mi]')].find((b) => b.textContent.includes(${JSON.stringify(label)})).click()`;
 const slides = "document.querySelectorAll('.sl-thumb').length";
 const lines = "[...document.querySelectorAll('.cm-line')].map((l) => l.textContent).filter((t) => t.startsWith(':::') && /link=/.test(t))";
 const steps = [
@@ -18,11 +17,11 @@ const steps = [
   { js: "document.querySelector('[data-file=\"Pitch.slides.md\"]').click();1", wait: 2200 },
   { js: `${slides}`, log: true, wait: 100 },
   { js: `${tab('insert')}.click(); document.querySelector('[data-sl="insert"]').click(); 1`, wait: 400 },
-  { js: pick('Photo album…') + ';1', wait: 1500 },
+  { js: "[...document.querySelectorAll('#menu [data-mi]')].find((b) => b.textContent.includes('Photo album…')).click();1", wait: 1500 },
   { js: `${slides}`, log: true, wait: 100 },
   { js: `document.querySelector('[data-sl="insert"]').click(); 1`, wait: 400 },
-  { js: pick('Action button…') + ';1', wait: 400 },
-  { js: pick('Next slide') + ';1', wait: 900 },
+  { js: "[...document.querySelectorAll('#menu [data-mi]')].find((b) => b.textContent.includes('Action button…')).click();1", wait: 400 },
+  { js: "[...document.querySelectorAll('#menu [data-mi]')].find((b) => b.textContent.includes('Next slide')).click();1", wait: 900 },
   { js: lines, log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
