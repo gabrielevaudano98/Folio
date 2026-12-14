@@ -130,6 +130,8 @@ console.log('  ✓ only a line that is bold from end to end becomes a heading');
     const missing = need.filter((w) => !shown.has(w));
     view.push({ deck: n, slides: d.count, drawnObjects: d.shapes, missing: missing.length ? missing.join(' ') : '-' });
     assert.deepEqual(missing, [], `${n}: words the reference renderer does not show`);
+    assert(d.shapes > 0, `${n}: the reference renderer drew no objects`);
+    if (n === 'Charts') assert(d.canvases >= 2, `Charts: both charts must be drawn, got ${d.canvases}`);
   }
   console.table(view);
   console.log('  ✓ an independent renderer opens every exported deck, draws every slide and shows every word');
