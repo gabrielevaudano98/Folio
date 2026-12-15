@@ -474,6 +474,7 @@ function renderRemoteNotice() {
   const scroll = $('#pane-rich .rich-scroll'); if (!scroll) return;
   const anchor = scroll.closest('.rich-main') || scroll;
   if (bar.nextElementSibling !== anchor) anchor.parentElement.insertBefore(bar, anchor);
+  renderPageHead(); // keeps the header above the notice
   bar.querySelector('span').textContent = tr('app.remote-images-blocked', { n: remoteBlockedCount });
   bar.querySelector('button').textContent = tr('app.load-remote-images');
 }
@@ -1245,12 +1246,14 @@ function renderPageHead() {
   let head = $('#page-head');
   if (!head) {
     head = document.createElement('nav'); head.id = 'page-head'; head.className = 'page-head'; head.setAttribute('aria-label', tr('app.page-location'));
-    const sc = host.querySelector('.rich-scroll'); if (!sc) return; sc.parentElement.insertBefore(head, sc);
+    host.append(head); // placed below, with the anchor
     head.addEventListener('click', (e) => {
       const c = e.target.closest('[data-crumb-dir]'); if (c) return revealFolder(c.dataset.crumbDir);
       if (e.target.closest('.page-star')) toggleFav(S.active);
     });
   }
+  /* above the editor column: with the review pane mounted the scroller sits in a row (.rich-main), and the header must not become a side column */
+  const sc = host.querySelector('.rich-scroll'); if (sc) { let anchor = sc.closest('.rich-main') || sc; const note = $('#remote-edit-bar'); if (note && note.parentElement === anchor.parentElement) anchor = note; /* header, then the remote-images notice, then the editor */ if (head.nextElementSibling !== anchor) anchor.parentElement.insertBefore(head, anchor); }
   const p = S.active; const show = !!p && docType(p) === 'md';
   head.hidden = !show; if (!show) { head.replaceChildren(); return; }
   const dirs = dirOf(p) ? dirOf(p).split('/') : [];
