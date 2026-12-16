@@ -35,20 +35,24 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     <div class="chat-notice" id="chat-notice" hidden></div>
     <div class="chat-scroll" id="chat-scroll"><div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions"></div></div>
     <form class="chat-composer" id="chat-form">
-      <div class="chat-chips" id="chat-chips" hidden></div>
-      <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
-      <div class="chat-plus-menu" id="chat-plus-menu" role="menu" hidden>
-        <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
-        <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
-        <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
-        <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
-        <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
+      <div class="chat-box">
+        <div class="chat-chips" id="chat-chips" hidden></div>
+        <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
+        <div class="chat-bar">
+          <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
+          <div class="chat-sel" id="chat-sel"></div>
+          <button class="chat-send" type="submit" id="chat-send" aria-label="${esc(tr('chat.send'))}" data-tip="${esc(tr('chat.send'))}">${icons.arrowUp}</button>
+          <button class="chat-send chat-stop" type="button" id="chat-stop" aria-label="${esc(tr('chat.stop'))}" data-tip="${esc(tr('chat.stop'))}" hidden><span aria-hidden="true"></span></button>
+        </div>
+        <div class="chat-plus-menu" id="chat-plus-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
+          <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
+          <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
+          <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
+          <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
+        </div>
       </div>
- <input type="file" id="chat-file" multiple hidden>
-      <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
-      <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
-      <button class="btn" type="button" id="chat-stop" hidden>${esc(tr('chat.stop'))}</button>
-      <div class="chat-sel" id="chat-sel"></div>
+      <input type="file" id="chat-file" multiple hidden>
       <div class="chat-mention" id="chat-mention" role="listbox" aria-label="${esc(tr('chat.mention-label'))}" hidden></div>
     </form>`;
   const $ = (s) => root.querySelector(s);
