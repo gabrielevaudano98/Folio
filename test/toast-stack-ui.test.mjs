@@ -10,7 +10,7 @@ const vis = "[...document.querySelectorAll('#toasts .toast:not(.leaving)')]";
 const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-file=\"ghosts.md\"]').click(); 1", wait: 2500 },
   log(`${vis}.map((t) => t.textContent)`), // 0
-  log("(() => { const r = document.querySelector('#toasts').getBoundingClientRect(); return [r.top >= 52, document.querySelector('#toasts').getAttribute('aria-live')]; })()"), // 1
+  log("(() => { const r = document.querySelector('#toasts').getBoundingClientRect(); return [r.top >= 90, document.querySelector('#toasts').getAttribute('aria-live')]; })()"), // 1
   { js: 'null', wait: 8500 },
   log(`${vis}.length`), // 2
   step("for (const n of ['one', 'two', 'three']) window.__folioToast('e ' + n, { kind: 'error' }); window.__folioToast('k1', { key: 'k' }); window.__folioToast('k2', { key: 'k' })", 300),

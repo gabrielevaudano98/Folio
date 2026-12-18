@@ -3181,9 +3181,9 @@ const missingWarned = new Set();
 async function checkAssets(t, { rerender = false } = {}) {
   const r = await folio.assetsHeal(t.path, t.text);
   if (r.restored?.length) { toast(tr('app.restored-length-files-this-page-uses-f', { n: r.restored.length })); if (rerender && t.path === S.active && t.text === t.saved) activate(t.path); }
-  const fresh = (r.missing || []).filter((m) => !missingWarned.has(m));
+  const fresh = (r.missing || []).filter((m) => !missingWarned.has(t.path + '|' + m)); // per document: the same file missing from two pages is told twice
   if (fresh.length) {
-    fresh.forEach((m) => missingWarned.add(m));
+    fresh.forEach((m) => missingWarned.add(t.path + '|' + m));
     const all = r.missing; // one toast per document, whatever number of files is gone (the key keeps a second check from stacking another)
     toast(all.length === 1 ? tr('app.asset-missing-one', { name: assetName(all[0]) }) : tr('app.asset-missing-many', { n: all.length }), { kind: 'error', action: [tr('app.details'), openAssets], key: 'assets-missing:' + t.path });
   }
@@ -3220,7 +3220,7 @@ async function askAssetRemoval() {
     <div class="asset-toast-actions"><button class="btn btn-quiet" type="button" data-keep>${tr('app.keep')}</button><button class="btn" type="button" data-remove>${tr('app.remove')}</button></div></div>
     <button class="icon-btn" type="button" aria-label="${tr('app.dismiss')}">${icons.close}</button>`;
   $('#toasts').appendChild(el);
-  const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 280); assetCard = null; };
+  const close = () => { el.classList.add('leaving'); setTimeout(() => { el.remove(); toastPump(); }, 280); assetCard = null; };
   el.querySelector('.icon-btn').onclick = () => { clear(); close(); };
   el.querySelector('[data-keep]').onclick = () => { if (el.querySelector('[data-always]').checked) saveSetting({ assetRemoval: 'keep' }); clear(); close(); };
   el.querySelector('[data-remove]').onclick = async () => {
@@ -3278,7 +3278,7 @@ function toast(text, { kind = 'info', action, key = null, sticky = false } = {})
 }
 function toastPump() {
   const box = $('#toasts');
-  while (toastWaiting.length && [...box.children].filter((n) => !n.classList.contains('leaving') && !n.classList.contains('asset-toast')).length < TOAST_MAX) toastShow(toastWaiting.shift());
+  while (toastWaiting.length && [...box.children].filter((n) => !n.classList.contains('leaving')).length < TOAST_MAX) toastShow(toastWaiting.shift());
 }
 function toastShow(spec) {
   const el = document.createElement('div');
