@@ -95,6 +95,7 @@ const RAW = [
   ['test/sheets-components-ui.test.mjs', 'ui'],
   ['test/sheets-tab-switch.test.mjs', 'ui'],
   ['test/sheets-grid-bounds.test.mjs', 'ui'],
+  ['test/sheets-contextual-tabs.test.mjs', 'ui'],
   ['test/sheets-value-cache.test.mjs'],
   ['test/sheets-tabs.test.mjs', 'ui'],
   ['test/sheets-keys.test.mjs', 'ui'],

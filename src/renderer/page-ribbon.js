@@ -117,8 +117,8 @@ export function buildRibbon({ icons, keyLabel = (k) => k, styleOptions, tabs: TA
   const group = (g, i, all) => `<div class="rb-g" role="group" aria-label="${esc(L(g.label))}" data-rank="${g.rank ?? all.length - i}"><button type="button" class="rb rb-big rb-g-more" aria-haspopup="true" aria-expanded="false" data-tip="${esc(L(g.label))}">${ic(groupIcon(g))}<span>${esc(L(g.label))}</span><i class="rb-caret" aria-hidden="true"></i></button><div class="rb-g-body">${g.styles ? styles : g.items.map((col) => (Array.isArray(col)
     ? `<div class="rb-col">${col.map((row) => `<div class="rb-row">${row.map((b) => button(b)).join('')}</div>`).join('')}</div>`
     : button(col))).join('')}</div><div class="rb-g-label" aria-hidden="true">${esc(L(g.label))}</div></div>`;
-  const tabs = TABS_.map((t) => `<button type="button" role="tab" class="rb-tab${t.contextual ? ' rb-tab-ctx' : ''}" id="rb-tab-${t.id}" data-tab="${t.id}" aria-controls="rb-panel-${t.id}" aria-selected="false" tabindex="-1"${t.contextual ? ' hidden' : ''}>${esc(L(t.label))}</button>`).join('');
-  const panels = TABS_.map((t) => `<div class="rb-panel" role="tabpanel" id="rb-panel-${t.id}" aria-labelledby="rb-tab-${t.id}" data-panel="${t.id}" hidden>${t.groups.map(group).join('')}</div>`).join('');
+  const tabs = TABS_.map((t) => `<button type="button" role="tab" class="rb-tab${t.contextual ? ' rb-tab-ctx' : ''}" id="rb-tab-${t.id}" data-tab="${t.id}"${t.contextual?.set ? ` data-set="${t.contextual.set}" data-tone="${t.contextual.tone || 1}"` : ''}${t.contextual?.keytip ? ` data-keytip="${t.contextual.keytip}"` : ''} aria-controls="rb-panel-${t.id}" aria-selected="false" tabindex="-1"${t.contextual ? ' hidden' : ''}>${esc(L(t.label))}</button>`).join('');
+  const panels = TABS_.map((t) => `<div class="rb-panel" role="tabpanel" id="rb-panel-${t.id}" aria-labelledby="rb-tab-${t.id}" data-panel="${t.id}"${t.contextual?.tone ? ` data-ctx-tone="${t.contextual.tone}"` : ''} hidden>${t.groups.map(group).join('')}</div>`).join('');
   const compact = COMPACT_.map((g) => {
     if (g === 'style') return `<div class="rb-group"><label class="visually-hidden" for="rb-style">${tr('rib.paragraph-style')}</label><select class="rb-select" id="rb-style" data-tip="${tr('rib.paragraph-style')}">${styleOptions}</select></div>`;
     if (g === 'table') return `<div class="rb-group rb-table" role="group" aria-label="${tr('rib.table')}" hidden><span class="rb-label">${tr('rib.table')}</span>${[B('rowAfter', 'Row below', 'rowBelow'), B('colAfter', 'Column right', 'colRight'), B('delRow', 'Delete row', 'rowDelete'), B('delCol', 'Delete column', 'colDelete'), B('tableMenu', 'More table commands', 'more', null, { menu: true })].map((b) => button(b)).join('')}</div>`;
@@ -137,9 +137,9 @@ export function buildRibbon({ icons, keyLabel = (k) => k, styleOptions, tabs: TA
 /* tabs, layout switch and contextual tab; `run(cmd, button)` executes a command */
 export function wireRibbon(ribbon, { run, onModeChange, modeKey = MODE_KEY, defaultMode = 'compact', describe = null }) {
   const tabs = [...ribbon.querySelectorAll('.rb-tab')];
-  let current = 'home', inTable = false;
+  let current = 'home', inTable = false, lastCore = 'home', ctxIds = [];
   let select = (id, { focus = false } = {}) => {
-    current = id;
+    current = id; if (!tabs.find((t) => t.dataset.tab === id)?.classList.contains('rb-tab-ctx')) lastCore = id;
     for (const t of tabs) { const on = t.dataset.tab === id; t.setAttribute('aria-selected', String(on)); t.tabIndex = on ? 0 : -1; if (on && focus) t.focus(); }
     for (const p of ribbon.querySelectorAll('.rb-panel')) p.hidden = p.dataset.panel !== id;
   };
@@ -202,6 +202,22 @@ export function wireRibbon(ribbon, { run, onModeChange, modeKey = MODE_KEY, defa
     get mode() { return ribbon.dataset.mode; },
     setMode,
     select,
+    /* contextual tabs (docs/RIBBON-STUDY.md 3.5): `ids` are the tabs that belong to the selection, shown after the core tabs in
+       the order given; the others are hidden. `activate` switches to that tab (an object just inserted or double-clicked); a plain
+       selection only shows it. When the tab in use goes away the last core tab comes back. The tabs stay in the arrow-key order. */
+    setContext(ids = [], { activate = null } = {}) {
+      const same = ids.length === ctxIds.length && ids.every((x, i) => x === ctxIds[i]);
+      ctxIds = [...ids];
+      if (!same) {
+        const list = ribbon.querySelector('.rb-tablist');
+        for (const t of tabs) if (t.classList.contains('rb-tab-ctx')) t.hidden = !ids.includes(t.dataset.tab);
+        for (const id of ids) { const t = tabs.find((x) => x.dataset.tab === id); if (t) list.append(t); }
+      }
+      if (activate && ids.includes(activate)) return select(activate);
+      const cur = tabs.find((t) => t.dataset.tab === current);
+      if (cur?.classList.contains('rb-tab-ctx') && cur.hidden) select(lastCore);
+    },
+    get context() { return [...ctxIds]; },
     /* show the Table tab while the cursor is in a table, as Word does; leaving the table goes back to Home */
     setTable(on) {
       if (on === inTable) return; inTable = on;
