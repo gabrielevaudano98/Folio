@@ -92,6 +92,8 @@ export function mountBoard(host, ctx) {
       <button class="rb" type="button" data-b="zoom-out" aria-label="${tr('board.zoom-out')}">${icons.minus || '−'}</button>
       <button class="btn bd-zoom" type="button" data-b="fit" data-tip="${tr('board.fit-to-screen')}">100%</button>
       <button class="rb" type="button" data-b="zoom-in" aria-label="${tr('board.zoom-in')}">${icons.plus}</button>
+      <button class="btn bd-panel-toggle" type="button" data-b="panel-lib" aria-pressed="false" aria-controls="bd-lib-panel">${tr('board.shapes')}</button>
+      <button class="btn bd-panel-toggle" type="button" data-b="panel-format" aria-pressed="false" aria-controls="bd-format-panel">${tr('board.format')}</button>
       <button class="btn" type="button" data-b="minimap" aria-pressed="true" data-tip="${tr('board.minimap-tip')}">${tr('board.minimap')}</button>
       <button class="btn" type="button" data-b="rulers" aria-pressed="false" data-tip="${tr('board.rulers-tip')}">${tr('board.rulers')}</button>
       <button class="btn" type="button" data-b="legend" aria-pressed="false" data-tip="${tr('board.legend-tip')}">${tr('board.legend')}</button>
@@ -104,7 +106,7 @@ export function mountBoard(host, ctx) {
     </div>
     <div class="bd-banner" role="status" hidden></div>
     <div class="bd-main">
-      <aside class="bd-lib" aria-label="${tr('board.shapes')}">
+      <aside class="bd-lib" id="bd-lib-panel" aria-label="${tr('board.shapes')}">
         <label class="sidebar-search bd-search"><span class="search-glyph">${icons.search}</span><input type="search" placeholder="${tr('board.search-shapes')}" aria-label="${tr('board.search-shapes')}"></label>
         <button class="btn bd-custom" type="button" data-b="custom-shape">${tr('board.custom-shape')}</button>
         <div class="bd-lib-list"></div>
@@ -135,7 +137,7 @@ export function mountBoard(host, ctx) {
         <div class="bd-changes" hidden role="status"><span class="bd-changes-text"></span><button class="btn" type="button" data-changes-close>${tr('board.changes-close')}</button></div>
         <div class="bd-empty" hidden><p><b>${tr('board.empty-board')}</b> ${tr('board.drag-a-shape-from-the-left-or-write-it')} <code>${tr('board.a-rect-idea')}</code>${tr('board.then')} <code>a -> b</code>.</p></div>
       </div>
-      <aside class="bd-inspector" aria-label="${tr('board.format')}"></aside>
+      <aside class="bd-inspector" id="bd-format-panel" aria-label="${tr('board.format')}"></aside>
     </div>`;
 
   const svg = host.querySelector('.bd-svg'), viewG = host.querySelector('.bd-view');
@@ -499,7 +501,7 @@ export function mountBoard(host, ctx) {
     home: ['[data-b="layout"]', '[data-b="arrange"]'],
     insert: ['[data-b="autoshape"]', '[data-b="image"]'],
     draw: ['[data-b="pen"]', '[data-b="presets"]', '[data-b="highlighter"]', '[data-b="eraser"]', '[data-b="eraser-area"]', '[data-b="lasso"]', '[data-b="ink-colors"]', '[data-b="ink-width-box"]', '[data-b="ink-opacity-box"]', '[data-b="ink-smaller"]', '[data-b="ink-bigger"]', '[data-b="autoshape"]'],
-    view: ['[data-b="present"]', '[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
+    view: ['[data-b="present"]', '[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="panel-lib"]', '[data-b="panel-format"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
   } });
   function drawSketch() { svg.classList.toggle('b-sketch', sketchOn); host.querySelector('[data-b="sketch"]').setAttribute('aria-pressed', String(sketchOn)); }
   drawSketch();
@@ -1593,6 +1595,17 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="sketch"]').onclick = () => { sketchOn = !sketchOn; try { localStorage.setItem(SKETCH_KEY, sketchOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawSketch(); };
   host.querySelector('[data-b="ranking"]').onclick = () => { rankingOn = !rankingOn; try { localStorage.setItem(RANKING_KEY, rankingOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } render(); };
   host.querySelector('[data-b="rulers"]').onclick = () => { rulersOn = !rulersOn; try { localStorage.setItem(RULERS_KEY, rulersOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawRulers(); };
+  // #540: below 1000 px the shape library and the Format panel float over the canvas; they start closed and each opens and closes with its own button (and Esc)
+  for (const [b, cls, panel] of [['panel-lib', 'bd-show-lib', '.bd-lib'], ['panel-format', 'bd-show-insp', '.bd-inspector']]) {
+    const btn = host.querySelector(`[data-b="${b}"]`), el = host.querySelector(panel);
+    const set = (on) => { host.classList.toggle(cls, on); btn.setAttribute('aria-pressed', String(on)); };
+    btn.onclick = () => { set(!host.classList.contains(cls)); if (host.classList.contains(cls)) el.querySelector('input, button, [tabindex]')?.focus(); };
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing && host.classList.contains(cls) && window.matchMedia('(max-width: 1000px)').matches) { e.preventDefault(); e.stopPropagation(); set(false); (btn.offsetParent ? btn : host.querySelector('.bd-canvas'))?.focus(); } });
+  }
+  host.querySelector('.bd-canvas').addEventListener('keydown', (e) => { // Esc on the canvas (nothing selected) also puts the floating panels away
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || e.target !== e.currentTarget || host.querySelector('.b-node.selected') || !window.matchMedia('(max-width: 1000px)').matches) return;
+    for (const [b, cls] of [['panel-lib', 'bd-show-lib'], ['panel-format', 'bd-show-insp']]) if (host.classList.contains(cls)) { e.stopPropagation(); host.classList.remove(cls); host.querySelector(`[data-b="${b}"]`).setAttribute('aria-pressed', 'false'); }
+  });
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
