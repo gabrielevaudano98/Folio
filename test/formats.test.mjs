@@ -2181,7 +2181,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const pts = penPoints(cur.src); assert.ok(pts.length > 100, 'the curve is read as sampled points, so its box follows it');
       assert.ok(drawingBox({ kind: 'pen', x: 0, y: 0, src: 'M0,0 C0,1000 100,1000 100,0', style: {} }).h > 700, 'the box covers the bulge');
       assert.ok(penCurveFromTrace([[0, 0], [30, 0], [30, 30], [0, 30], [0, 0]]).src.length > 12, 'a loop closing on its start is kept');
-      assert.ok(penPoints(penCurveFromTrace([[0, 0], [20, 0], [10, 0]]).src.replace(/^/, '')).some((p) => p[0] >= 19.9), 'a reversal past an end is kept');
+      assert.ok(penPoints(penCurveFromTrace([[0, 0], [20, 0], [10, 0]]).src).some((p) => p[0] >= 19.9), 'a reversal past an end is kept');
       { const sq = [[0, 0]]; for (let k = 0; k < 750; k++) sq.push([1000, 0], [1000, 1000], [0, 1000], [0, 0]); assert.ok(penCurveFromTrace(sq).src.length <= 19000, 'even a hostile stroke fits'); }
       assert.ok(penCurveFromTrace(Array.from({ length: 3000 }, (_, i) => [i, 10 * (i % 2)])).src.length <= 19000, 'a very long stroke still fits');
       assert.deepEqual(penCurveFromTrace([[5, 5], [9, 5]]), { x: 5, y: 5, src: 'M0,0 l4,0' }, 'a short trace stays a line');
