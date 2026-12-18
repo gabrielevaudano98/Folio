@@ -94,7 +94,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!btn) return; const was = btn.innerHTML; btn.dataset.done = 'true'; btn.innerHTML = btn.classList.contains('chat-ai-act') ? esc(tr('chat.copied')) : `${icons.check}<span>${esc(tr('chat.copied'))}</span>`; btn.setAttribute('aria-label', tr('chat.copied'));
     setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; delete btn.dataset.done; if (btn.dataset.label) btn.setAttribute('aria-label', btn.dataset.label); } }, 1500);
   };
-  const plain = (el) => el.innerText.replace(/\n{3,}/g, '\n\n').trim(); // the rendered answer keeps its line breaks, list items and table rows
+  const plain = (el) => { const hide = [...el.querySelectorAll('.chat-code-copy')]; hide.forEach((b) => (b.hidden = true)); const t = el.innerText.replace(/\n{3,}/g, '\n\n').trim(); hide.forEach((b) => (b.hidden = false)); return t; }; // the rendered answer keeps its line breaks, list items and table rows
   function codeCopy(el) {
     el.querySelectorAll('pre').forEach((pre) => {
       if (pre.parentElement?.classList.contains('chat-code')) return;
@@ -117,7 +117,11 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   async function saveAsNote(md) {
     const first = (md.split('\n').find((l) => l.trim()) || 'Chat').replace(/^[#>*\s-]+/, '').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Chat';
-    try { const p = await folio.create(`${first}.md`, md.endsWith('\n') ? md : md + '\n'); toast(tr('chat.saved-note', { path: p })); openNote(p); } catch (e) { toast(e.message, { kind: 'error' }); }
+    let err;
+    for (let n = 1; n <= 20; n++) { // a name that is taken: the next one
+      try { const p = await folio.create(`${first}${n > 1 ? ' ' + n : ''}.md`, md.endsWith('\n') ? md : md + '\n'); toast(tr('chat.saved-note', { path: p })); openNote(p); return; } catch (e) { err = e; if (!/exist/i.test(e.message)) break; }
+    }
+    toast(err.message, { kind: 'error' });
   }
   const PROBLEM = (ev) => /context|too long|too many tokens|maximum.*token|token limit/i.test(ev.message || '') && (!ev.status || ev.status === 400 || ev.status === 413) ? 'context' : ev.kind === 'network' ? 'network' : ev.status === 401 || ev.status === 403 ? 'auth' : ev.status === 429 ? 'rate' : 'generic';
   /** a failed answer: what happened and who said so, the raw detail folded away, and the way out (Retry, Change model, AI settings) */
@@ -293,7 +297,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
 
   function onEvent(ev) {
     if (ev.type === 'start') {
-      convId = ev.convId; turnSeq++; setBusy(true);
+      convId = ev.convId; turnSeq++; log.querySelectorAll('.chat-errcard').forEach((c) => c.remove()); setBusy(true);
       if (ev.text != null && !log.querySelector(`.chat-user[data-index="${ev.index}"]`)) { log.querySelector('.chat-empty')?.remove(); log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); bubble = null; userBubble(ev.text, ev.index); } // a turn started from outside the composer (Ask AI on a selection) shows its message
       return;
     }
@@ -358,7 +362,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
-  function setBusy(b) { busy = b; if (b) log.querySelectorAll('.chat-errcard').forEach((c) => c.remove()); $('#chat-send').hidden = b; $('#chat-stop').hidden = !b; root.dataset.busy = String(b); if (b) turnActions(); }
+  function setBusy(b) { busy = b; $('#chat-send').hidden = b; $('#chat-stop').hidden = !b; root.dataset.busy = String(b); if (b) turnActions(); }
 
   /** `again`: { index, text? } resends from the person's message at that position (Retry, or Edit with new text) */
   async function send(text, again) {
