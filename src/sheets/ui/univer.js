@@ -196,11 +196,12 @@ export function startUniver(container, { lang = 'en', dark = false, worker: useW
     workerStats() { if (!port) return Promise.resolve(null); const id = ++reqId; return new Promise((res) => { pending.set(id, res); port.postMessage({ op: 'stats', id }); setTimeout(() => res(null), 3000); }); },
     registerWorkerFunctions(names) { if (!port || !names.length) return Promise.resolve(); const id = ++reqId; return new Promise((res) => { pending.set(id, res); port.postMessage({ op: 'register', id, names }); setTimeout(res, 3000); }); },
     /** measure the canvas again and redraw it: a canvas sized while hidden, or left behind by a window, ribbon or display change, draws an empty hatched zone (#496) */
-    remeasure(unitId) {
+    remeasure(unitId, { dpr = false } = {}) {
       try {
-        const r = univer.__getInjector().get(IRenderManagerService).getRenderById(unitId);
+        const r = univer.__getInjector().get(IRenderManagerService).getRenderUnitById(unitId);
         if (!r) return false;
-        r.engine.resize(); r.mainComponent?.makeDirty?.(true); r.scene?.makeDirty?.(true); r.engine.getScenes?.(); return true;
+        if (dpr) r.engine.dprChange?.();
+        r.engine.resize(); r.mainComponent?.makeDirty?.(true); r.scene?.makeDirty?.(true); return true;
       } catch { return false; }
     },
     open(data) { return univer.createUnit(UniverInstanceType.UNIVER_SHEET, data); },

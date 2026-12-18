@@ -23,11 +23,12 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1500 }, open('sheets/T.she
   { js: `${S}.ws().getRange('A1').activate(); 1`, wait: 200 },
   { js: `document.querySelector('.surface-sheet.xs [data-cmd="x:asTable"]')?.click(); 1`, wait: 1500 }, g(),
   { js: `${S}.ws().getRange('A1:B3').activate(); document.querySelector('.surface-sheet.xs [data-cmd="x:asTable"]')?.click(); 1`, wait: 1500 }, g(),
+  { js: `${S}.remeasure.now()`, log: true },
   errors,
 ]);
 const res = r.js; const errs = res.at(-1);
 let n = 0; const ok = (m) => { n++; console.log('  ✓ ' + m); };
-const geos = res.slice(0, 6);
+const geos = res.slice(0, 6); assert.equal(res.at(-2), true, 'remeasure finds the render unit and resizes it');
 console.log('grid canvas bounds');
 for (const [i, x] of geos.entries()) { assert.ok(x && typeof x === 'object', `step ${i}: ${JSON.stringify(x)}`); assert.equal(x.inside, true, `inside the grid box (step ${i})`); assert.equal(x.belowRibbon, true, `below the ribbon (step ${i})`); assert.equal(x.fills, true, `fills the grid box (step ${i})`); assert.ok(x.rows > 0, `rows are visible (step ${i}): ${x.rows}`); assert.equal(x.overflow, 'hidden'); }
 ok('after opening, a window resize, a ribbon fold and two tables the canvas fills the grid box, stays inside it and below the ribbon');
