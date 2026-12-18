@@ -69,11 +69,14 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 }, { js: axeSrc + ';1
   open('sheets/Rich.sheet.md'), { wait: 5000 },
   audit(S), // 25
   log(`[[...document.querySelectorAll('${S} [tabindex]')].filter((x)=>x.tabIndex>0).length, document.querySelector('${S} [data-u-comp="sheet-bar-append-button"]')?.getAttribute('aria-label'), document.querySelector('${S} [data-u-comp="defined-name"] input')?.getAttribute('aria-label')]`), // 26
+  // #513: no empty button or 0-height item in the status bar; the ribbon combo arrows and Univer's zoom thumb and menu are 24 px targets
+  log(`[...document.querySelectorAll('#statusbar > *')].filter((e)=>{const r=e.getBoundingClientRect();return !e.classList.contains('statusbar-spacer')&&!e.hidden&&getComputedStyle(e).display!=='none'&&(r.height===0||(e.tagName==='BUTTON'&&!(e.textContent.trim()||e.getAttribute('aria-label'))))}).map((e)=>e.id||e.className)`), // 26
+  log(`[...document.querySelectorAll('.rb-combo-btn, ${S} button[class*="univer-size-3.5"], ${S} [class*="univer-w-[68px]"] > button')].filter((e)=>{const r=e.getBoundingClientRect();return r.width>0&&(r.width<24||r.height<24)}).map((e)=>(e.getAttribute('aria-label')||e.className.toString().slice(0,30))+' '+Math.round(e.getBoundingClientRect().width)+'x'+Math.round(e.getBoundingClientRect().height))`), // 27
   errors]);
 
 console.log('\naccessibility: board (and axe on the sheet)'); if (process.env.DEBUG) console.log(JSON.stringify(r.js, null, 1));
 const j = r.js, fail = r.log.slice(-2500);
-assert.equal(j.length, 28, fail);
+assert.equal(j.length, 30, fail);
 for (const i of [0, 5, 24, 25]) assert.deepEqual(j[i], [], `axe step ${i}: ${JSON.stringify(j[i])}`);
 console.log('  ✓ axe-core: no serious or critical problem on the board (with and without a selection, light and dark) and the sheet');
 const [sel1, ad1, say1] = j[1];
@@ -101,4 +104,6 @@ assert.equal(j[23], true, 'after Delete in the panel focus is on the canvas');
 console.log('  ✓ no keyboard trap on the canvas; arrows scroll; focus never falls to the page');
 assert.deepEqual(j[26], [0, 'Add sheet', 'Cell address']);
 console.log('  ✓ the sheet (Univer): no positive tabindex; the add-sheet button and the cell-address box have names');
+assert.deepEqual(j[27], [], 'status bar: no empty or 0-height item'); assert.deepEqual(j[28], [], 'targets of at least 24 px');
+console.log('  ✓ the status bar has no empty button or 0-height item; combo arrows, zoom thumb and menu are at least 24 px');
 assert.deepEqual(j.at(-1), []);
