@@ -847,14 +847,14 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 }
 .rb-select:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -1px; }
 /* combo boxes (Excel's font, size and number format boxes): a field and a list; 22px in the full ribbon */
-.rb-combo { position: relative; display: inline-flex; align-items: stretch; flex: none; height: 22px; border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-sm); background: var(--color-paper); }
+.rb-combo { min-width: 56px; position: relative; display: inline-flex; align-items: stretch; flex: none; height: 24px; border: 0.5px solid var(--color-rule-strong); border-radius: var(--radius-sm); background: var(--color-paper); }
 .rb-combo:hover { border-color: var(--color-muted); }
 .rb-combo:focus-within { outline: 2px solid var(--color-focus); outline-offset: -1px; }
 .rb-combo-input { flex: 1; min-width: 0; padding: 0 2px 0 6px; border: 0; background: transparent; font: inherit; font-size: var(--text-xs); color: var(--color-ink); text-overflow: ellipsis; outline: none; }
 .rb-combo-input[readonly] { cursor: default; }
 .rb-combo-input.is-invalid { animation: rb-shake var(--dur-micro) var(--ease-out) 2; }
 @keyframes rb-shake { 50% { transform: translateX(2px); } }
-.rb-combo-btn { flex: none; display: grid; place-items: center; width: 16px; padding: 0; border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: transparent; color: var(--color-ink-2); }
+.rb-combo-btn { flex: none; display: grid; place-items: center; width: 24px; min-height: 24px; /* #513: 24 px target (WCAG 2.5.8) */ padding: 0; border: 0; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; background: transparent; color: var(--color-ink-2); }
 .rb-combo-btn:hover { background: var(--color-hover); }
 .rb-compact .rb-combo { height: 28px; }
 .rb-compact .rb-combo-input { font-size: var(--text-sm); }
@@ -1988,7 +1988,7 @@ button.prop-key:hover { background: var(--color-hover); color: var(--color-ink);
 .rv-list.is-aligned .rv-card { position: absolute; left: 0; right: 0; }
 .rv-align { margin-left: auto; font-size: var(--text-xs); }
 .rv-align[aria-pressed="true"] { background: var(--color-select); color: var(--color-ink); }
-.rv-hover { position: fixed; z-index: 30; display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-md); background: var(--color-chrome); box-shadow: 0 0 0 0.5px var(--color-rule-strong), var(--shadow-pop); }
+.rv-hover { position: fixed; z-index: 30; display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-md); background: var(--color-chrome); box-shadow: 0 0 0 0.5px var(--color-rule-strong); }
 .rv-hover[hidden] { display: none; }
 .rv-hover button { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: transparent; font-size: var(--text-xs); font-weight: var(--weight-medium); color: var(--color-ink); }
 .rv-hover button:hover { background: var(--color-hover); }
@@ -1997,7 +1997,7 @@ button.prop-key:hover { background: var(--color-hover); color: var(--color-ink);
 .rv-empty { margin: var(--space-sm) 0; font-size: var(--text-xs); color: var(--color-muted); line-height: 1.5; }
 .rv-card { display: grid; gap: var(--space-2xs); padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-md); background: var(--color-paper); box-shadow: 0 0 0 0.5px var(--color-rule); cursor: default; }
 .rv-card:hover { box-shadow: 0 0 0 0.5px var(--color-rule-strong); }
-.rv-card.is-active { box-shadow: 0 0 0 1.5px var(--color-ink-2), var(--shadow-pop); }
+.rv-card.is-active { box-shadow: 0 0 0 1.5px var(--color-ink-2); }
 .rv-card:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .rv-card p { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
 .rv-quote { margin: 0; overflow-wrap: anywhere; padding-left: 8px; border-left: 2px solid var(--color-rule-strong); color: var(--color-muted); font-size: var(--text-xs); }
@@ -2876,3 +2876,11 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .chat-ai thead th { border-bottom-color: var(--color-rule-strong); }
 /* the document's floating bar and selection count do not show through the Chat screen */
 .app[data-app-mode="chat"][data-chat-layout="full"] :is(.bubble, #st-time, #st-cursor, #st-words) { visibility: hidden !important; }
+
+/* #513: Univer's own small targets reach 24 px without changing how they look */
+.surface-sheet button[class*="univer-size-3.5"][class*="univer-rounded-full"] { width: 24px; height: 24px; box-sizing: border-box; border: 5px solid transparent; background-clip: padding-box; box-shadow: inset 0 0 0 1px var(--color-rule-strong); }
+.surface-sheet [class*="univer-w-[68px]"] > button { min-width: 24px; }
+.st-words[hidden], #st-time[hidden], #st-cursor[hidden], #st-path[hidden] { display: none; }
+#st-save:empty, #st-time:empty, #st-cursor:empty { display: none; }
+/* #516: the "In code" block takes the room left in the Format panel (at least 160 px), with a handle, and scrolls once */
+.bd-inspector .bd-cheat { flex: none; height: clamp(160px, 30vh, 360px); min-height: 160px; resize: vertical; overflow: auto; }

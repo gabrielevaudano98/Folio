@@ -151,5 +151,12 @@ for (const [name, src] of Object.entries(FIXTURES)) {
   assert.throws(() => edit(FIXTURES.nested, [{ op: 'layout', engine: 'elk', dirs: { inner: 'UP' } }]), /dirs maps/);
   console.log('  ✓ ELK runs one container in its own direction');
 }
+{ // #516: the label under a server is inside its group
+  const { model } = loadBoard('```board\nbackend: group "Backend"\nw: server "Worker" in backend\nq: queue "Jobs" in backend\nw -> q\n```\n');
+  const { model: laid } = applyOps(model, [{ op: 'layout' }]);
+  const g = laid.nodes.find((n) => n.id === 'backend'), w = laid.nodes.find((n) => n.id === 'w');
+  assert(w.y + w.h + 44 <= g.y + g.h, `group bottom ${g.y + g.h} must clear the label of the server (${w.y + w.h + 44})`);
+  console.log('  ✓ a group holds the label drawn under its server shape');
+}
 assert.deepEqual(Object.keys(ENGINES), ['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid', 'route']);
 console.log('board layout tests passed');

@@ -1744,6 +1744,10 @@ function updateStart() {
     <button type="button" class="start-card start-more" data-start="import">${icons.upload || icons.plus || ''}<span class="start-name">${tr('app.import')}</span><span class="start-sub">${tr('app.word-or-html')}</span></button></div>`;
 }
 function renderStatus() {
+  renderStatusInner();
+  for (const id of ['#st-path', '#st-words', '#st-time', '#st-cursor']) { const el = $(id); if (el) el.hidden = !el.textContent.trim(); } // #513: an empty item is not an 8x0 stop (and an empty button has no name)
+}
+function renderStatusInner() {
   renderPageHead();
   updateStart();
   if (app.dataset.dock === 'info') infoSoon();
