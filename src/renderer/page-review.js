@@ -254,7 +254,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
   const api = {
     get open() { return visible(); },
     /* the shell tells the pane when the window is narrow: an automatic show is parked, and comes back when it widens */
-    setNarrow(n) { n = !!n; if (n === narrowShell) return; narrowShell = n; if (n) park(); else soon(); },
+    setNarrow(n) { n = !!n; if (n === narrowShell) return; narrowShell = n; if (n) park(); else if (!pane.contains(document.activeElement)) soon(); },
     toggle() { show(!visible()); if (visible()) render(); },
     show(on = true) { show(on); if (on) render(); },
     /* Docs: select text and comment; with no selection the word at the cursor is used */

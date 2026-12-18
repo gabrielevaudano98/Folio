@@ -1500,7 +1500,7 @@ export function mountBoard(host, ctx) {
     el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.isComposing && host.classList.contains(cls) && window.matchMedia('(max-width: 1000px)').matches) { e.preventDefault(); e.stopPropagation(); set(false); (btn.offsetParent ? btn : host.querySelector('.bd-canvas'))?.focus(); } });
   }
   host.querySelector('.bd-canvas').addEventListener('keydown', (e) => { // Esc on the canvas (nothing selected) also puts the floating panels away
-    if (e.key !== 'Escape' || e.isComposing || e.target !== e.currentTarget || host.querySelector('.b-node.selected') || !window.matchMedia('(max-width: 1000px)').matches) return;
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || e.target !== e.currentTarget || host.querySelector('.b-node.selected') || !window.matchMedia('(max-width: 1000px)').matches) return;
     for (const [b, cls] of [['panel-lib', 'bd-show-lib'], ['panel-format', 'bd-show-insp']]) if (host.classList.contains(cls)) { e.stopPropagation(); host.classList.remove(cls); host.querySelector(`[data-b="${b}"]`).setAttribute('aria-pressed', 'false'); }
   });
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };

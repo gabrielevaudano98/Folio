@@ -511,7 +511,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || e.isComposing || slashWasOpen || !app.classList.contains('dock-ov')) return; // the editor marks its own Esc as handled, so defaultPrevented is no signal here
   if (document.querySelector('dialog[open], #palette:not([hidden]), #menu:popover-open, #slash-list')) return;
   if (!e.target.closest?.('.ProseMirror, #pane-editor')) return;
-  e.preventDefault(); setDockOv(false, { keepFocus: true }); // typing goes on in the editor
+  e.preventDefault(); e.stopPropagation(); setDockOv(false, { keepFocus: true }); // typing goes on in the editor
 });
 /* the right dock: Outline and Review share one column (Google Docs side panel), never two */
 function setDock(tab, { focus = false } = {}) {
