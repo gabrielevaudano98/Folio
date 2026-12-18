@@ -3184,7 +3184,8 @@ async function checkAssets(t, { rerender = false } = {}) {
   const fresh = (r.missing || []).filter((m) => !missingWarned.has(m));
   if (fresh.length) {
     fresh.forEach((m) => missingWarned.add(m));
-    toast(fresh.length === 1 ? tr('app.asset-missing-one', { name: assetName(fresh[0]) }) : tr('app.asset-missing-many', { n: fresh.length }), { kind: 'error', action: [tr('app.details'), openAssets] });
+    const all = r.missing; // one toast per document, whatever number of files is gone (the key keeps a second check from stacking another)
+    toast(all.length === 1 ? tr('app.asset-missing-one', { name: assetName(all[0]) }) : tr('app.asset-missing-many', { n: all.length }), { kind: 'error', action: [tr('app.details'), openAssets], key: 'assets-missing:' + t.path });
   }
 }
 function assetsAfterSave(t, before, after) {
@@ -3262,18 +3263,44 @@ async function openAssets() {
   render(); d.showModal();
 }
 window.addEventListener('focus', () => { const t = activeTab(); if (t && ASSET_HINT.test(t.text)) checkAssets(t, { rerender: true }).catch(() => {}); });
-function toast(text, { kind = 'info', action } = {}) {
-  const el = document.createElement('div');
+/* Toasts (#508): at most TOAST_MAX on screen, the rest wait in a queue; a `key` replaces the toast already showing (or waiting) with that key;
+   non-blocking errors go away after 7 s; `sticky` errors (the ones that need an answer, like a failed save) stay; hovering or focusing pauses the clock */
+var TOAST_MAX = 2, TOAST_ERROR_MS = 7000, toastWaiting = [];
+function toast(text, { kind = 'info', action, key = null, sticky = false } = {}) {
   (window.__folioToasts ||= []).push(text); // tests read what was said
-  el.className = 'toast'; el.dataset.kind = kind; el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-  el.innerHTML = `<p>${esc(text)}</p>${action ? `<button class="btn btn-quiet" type="button">${esc(action[0])}</button>` : ''}<button class="icon-btn" type="button" aria-label="${tr('app.dismiss')}">${icons.close}</button>`;
+  const spec = { text, kind, action, key, sticky: sticky || (kind === 'error' && !!action && action[0] === tr('app.retry')) };
+  if (key) {
+    const live = [...$('#toasts').children].find((n) => n.dataset.key === key && !n.classList.contains('leaving'));
+    if (live) { live.__replace(spec); return; }
+    const w = toastWaiting.findIndex((x) => x.key === key); if (w >= 0) { toastWaiting[w] = spec; return; }
+  }
+  toastWaiting.push(spec); toastPump();
+}
+function toastPump() {
+  const box = $('#toasts');
+  while (toastWaiting.length && [...box.children].filter((n) => !n.classList.contains('leaving')).length < TOAST_MAX) toastShow(toastWaiting.shift());
+}
+function toastShow(spec) {
+  const el = document.createElement('div');
+  el.className = 'toast'; if (spec.key) el.dataset.key = spec.key;
+  let timer = null, left = 0, started = 0;
+  const remove = () => { clearTimeout(timer); if (el.classList.contains('leaving')) return; el.classList.add('leaving'); setTimeout(() => { el.remove(); toastPump(); }, 280); };
+  const arm = (ms) => { clearTimeout(timer); left = ms; started = Date.now(); timer = setTimeout(remove, ms); };
+  const duration = () => (spec.kind === 'error' ? (spec.sticky ? 0 : TOAST_ERROR_MS) : 5000);
+  const fill = () => {
+    el.dataset.kind = spec.kind; el.setAttribute('role', spec.kind === 'error' ? 'alert' : 'status');
+    el.innerHTML = `<p>${esc(spec.text)}</p>${spec.action ? `<button class="btn btn-quiet" type="button">${esc(spec.action[0])}</button>` : ''}<button class="icon-btn" type="button" aria-label="${tr('app.dismiss')}">${icons.close}</button>`;
+    if (spec.action) el.querySelector('.btn').onclick = () => { remove(); spec.action[1](); };
+    el.querySelector('.icon-btn').onclick = remove;
+    clearTimeout(timer); if (duration()) arm(duration());
+  };
+  el.__replace = (next) => { Object.assign(spec, next); fill(); };
+  const pause = () => { if (!timer) return; clearTimeout(timer); timer = null; left = Math.max(1500, left - (Date.now() - started)); };
+  const resume = () => { if (duration() && !el.classList.contains('leaving') && !el.matches(':hover') && !el.contains(document.activeElement)) arm(left || duration()); };
+  el.addEventListener('pointerenter', pause); el.addEventListener('pointerleave', resume);
+  el.addEventListener('focusin', pause); el.addEventListener('focusout', () => setTimeout(resume, 0));
+  fill();
   $('#toasts').appendChild(el);
-  const remove = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 280); };
-  if (action) el.querySelector('.btn').onclick = () => { remove(); action[1](); };
-  el.querySelector('.icon-btn').onclick = remove;
-  let timer = kind === 'error' ? null : setTimeout(remove, 5000);
-  el.addEventListener('pointerenter', () => clearTimeout(timer));
-  el.addEventListener('pointerleave', () => { if (kind !== 'error') timer = setTimeout(remove, 2500); });
 }
 function prompt({ title, label, value = '', hint = '', action = 'OK', allowEmpty = false, validate = true, check = null }) {
   return new Promise((resolve) => {
@@ -3725,6 +3752,7 @@ function bindIpc() {
   folio.onBeforeClose(async () => { try { await globalThis.folioRecording?.finish(); } catch { return folio.closeCancel?.(); } /* the recording could not be saved: the window stays open (its error is shown); closing again goes on */ if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
 }
 
+window.__folioToast = (...a) => toast(...a); // tests drive the toast queue
 window.__folioErrors = [];
 /** tests and automation: run a command by id, as the menu would */
 window.__folioRun = (id) => (id === 'palette' ? openPalette('commands') : COMMANDS.find((x) => x.id === id)?.run()); // the palette is opened by the menu, not a command
