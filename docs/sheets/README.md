@@ -145,7 +145,7 @@ The contracts are in `src/sheets/core/collab.js` and tested with two headless re
 | 4d. Sliced save | Save in ~8 ms slices that give up on an edit; writer and converter as steps; no stack overflow past 120k rows | Done |
 | 4e. Assistant tools and Settings | MCP tools on the running app: `get_sheet_values` with computed values, `run_sheet_query`, `sheet_goal_seek`, `refresh_sheet`, `run_sheet_macro` (`engine/book.js`); Settings → Spreadsheet data components (status, size, what each enables, licence, Download / Cancel / Remove with confirmation, live progress; `renderer/sheets-components.js`, test/sheets-components-ui.test.mjs) | Done |
 | 4f. Stability pass | Random-edit test (750 sequences, save → reopen identical), stress run, CPU profiles. Fixed: every edit re-parsed the whole file for script blocks (200 → 1 ms per edit); the worker's formula results counted as edits (extra save, logged for collaboration, `onEdit` fired); the cell editor's keystrokes and Folio's own chart drawing counted as edits; duplicate or invalid sheet names; Cancel ignored while checking a download; a formula worker that dies is now noticed (heartbeat); tab switches keep recent workbooks loaded (1.5 s → ~50 ms, flat memory) and a fast switch can no longer save text into the wrong tab | Done |
-| 5. Next | Live sync service and presence; AI assistant (area 28); dynamic-array metadata in .xlsx; streaming xlsx export over ~200k rows | Planned |
+| 5. Next | Live sync service and presence; AI assistant (area 28); streaming xlsx export over ~200k rows | Planned |
 
 Tests: `test/sheets.test.mjs` (15 checks: round trips, fuzz, shared formulas, 20k rows, save in slices), `test/fql.test.mjs` (11),
 `test/sheets-engine.test.mjs` (27), `test/sheets-i18n.test.mjs`, `test/sheets-ui.test.mjs` (24 checks in Electron, including
@@ -166,9 +166,14 @@ the five MCP tools), `test/sheets-components-ui.test.mjs` (4: Settings → data 
   formatting, notes, defined names, tab colours, hidden sheets, zoom, gridlines and the filter range; Excel recalculates
   every formula on open (`fullCalcOnLoad`). Functions newer than Excel 2007 get their `_xlfn.` prefix on the way out and
   lose it on the way in (`engine/xlsx-formula.js`), so `XLOOKUP`, `IFS` or `TEXTJOIN` never show #NAME?. Not exported:
-  a rule Excel cannot express ("equal to the average", icons mixed from several sets), checkbox validation, the
-  filter's criteria (the range is), charts. `FILTER`, `SORT`, `UNIQUE` are written as ordinary formulas: Excel shows
-  their first value until the cell is re-entered (dynamic-array metadata is not written yet).
+  a rule Excel cannot express ("equal to the average", icons mixed from several sets). Also written: charts (column, bar,
+  line, area, pie, donut, scatter, radar, with title, axis titles, stacked and value labels; `engine/xlsx-chart.js`, read
+  back on import, anchors in cells become pixels), the filter's value criteria, hyperlinks (web and to a cell of another
+  sheet), and dynamic arrays (`FILTER`, `SORT`, `UNIQUE`, `SEQUENCE`…) as array formulas over the cells they fill, so Excel
+  shows every value. Still not possible: funnel and combo charts (xlsx-kit holds one chart kind per plot area; the export
+  reports them as skipped), custom and colour filters, Excel's cell checkbox (a checkbox cell becomes a TRUE/FALSE
+  drop-down), the dynamic-array metadata itself (`cm`/`metadata.xml`: Excel 365 shows the result as a legacy `{=…}`
+  array until re-entered), pictures, the vertical axis title of a scatter chart on import (xlsx-kit reads one value axis).
 - **Formulas run in a Web Worker** (`ui/formula-worker.js`, a second Univer reached through `@univerjs/rpc`). Univer
   refuses to send custom functions to a worker as code, so the window sends their names and the worker asks the window
   for each value (which asks the data engine). Validation and formatting formulas, SUBTOTAL under filters and the

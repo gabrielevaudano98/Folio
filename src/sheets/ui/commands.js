@@ -269,9 +269,10 @@ export function createCommands(env) {
     const text = surface.saveNow(); const source = surface.workbook().source || null;
     const ext = source && /\.xlsm$/i.test(source) ? 'xlsm' : 'xlsx';
     try {
-      const bytes = await surface.call('file.exportXlsx', { text, source });
+      const { bytes, skipped } = await surface.call('file.exportXlsx', { text, source });
       const out = await ctx.saveBinary(ext, bytes);
-      if (out) ctx.toast(source ? L('Exported into a copy of the original {ext}: macros and parts Folio does not edit are kept.', { ext }) : L('Exported to Excel.'));
+      if (out && skipped?.length) ctx.toast(L('Exported to Excel. Not written: {list}.', { list: skipped.join(', ') }));
+      else if (out) ctx.toast(source ? L('Exported into a copy of the original {ext}: macros and parts Folio does not edit are kept.', { ext }) : L('Exported to Excel.'));
     } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }
   async function exportCsv() {
