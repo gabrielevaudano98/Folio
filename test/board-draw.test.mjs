@@ -52,7 +52,7 @@ const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   log(`[${count('.b-drawing')}, document.querySelector('${B} [data-b=pen]').getAttribute('aria-pressed')]`), // 4
   // the keyboard: Esc leaves the pen; Tab reaches the stroke and arrows move it; B on the connector adds a bend point, arrows move it
   step(`document.querySelector('${B} .bd-canvas').focus()`, 50), kc('Escape'),
-  step(`for(let i=0;i<10;i++){${ck('Tab')};if((document.querySelector('${B} .bd-canvas').getAttribute('aria-activedescendant')||'').endsWith('-d-pen'))break}`, 300),
+  step(`for(let i=0;i<10;i++){${ck('Tab')};if((document.querySelector('${B} .bd-canvas').getAttribute('aria-activedescendant')||'').endsWith('-d-stroke-1'))break}`, 300),
   log(`[document.querySelector('${B} [data-b=pen]').getAttribute('aria-pressed'), document.querySelector('${B} .bd-canvas').getAttribute('aria-activedescendant')]`), // 5
   kc('ArrowDown', '', 400),
   step(`for(let i=0;i<10;i++){${ck('Tab')};if(document.querySelector('${B} .b-edge.selected'))break}`, 300),
@@ -162,9 +162,9 @@ const draw = w.read('Draw.board.md');
 assert.ok(draw.includes('a -> c "go" =e1'), draw);
 console.log('  ✓ dragging an end onto another shape reconnects the connector');
 assert.deepEqual(j[4], [1, 'true']);
-assert.match(draw, /\npen pen @100,430 "M0,0 l[-\d, ]+"\n/, draw);
+assert.match(draw, /\npen stroke-1 @100,430 "M0,0 (?:l|c)[-\d, sc]+"\n/, draw);
 console.log('  ✓ the pen draws a stroke, saved as a compact view line');
-assert.equal(j[5][0], 'false'); assert.match(j[5][1], /-d-pen$/);
+assert.equal(j[5][0], 'false'); assert.match(j[5][1], /-d-stroke-1$/);
 assert.equal(j[6][0], 1); assert.match(j[6][1], /x \d+, y \d+/);
 assert.match(draw, /\ne1 (?:to=\w+ )?via \d+,\d+\n/, draw);
 console.log('  ✓ the keyboard reaches and moves a drawing, and adds and moves a bend point (B, arrows)');
@@ -196,7 +196,7 @@ console.log('  ✓ the Legend button shows a row per look the board uses, and hi
 assert.deepEqual(j[14], [4, 'true', 'false']);
 assert.deepEqual(j[15], [3, 'true']);
 const ink = w.read('Ink.board.md');
-assert.ok(/\npen pen @100,\d+ "M0,0 l[-\d, ]+" \{stroke: #9a9a9a; width: 14; opacity: 0.45\}\n/.test(ink), ink);
+assert.ok(/\npen stroke-1 @100,\d+ "M0,0 (?:l|c)[-\d, sc]+" \{stroke: #9a9a9a; width: 14; opacity: 0.45\}\n/.test(ink), ink);
 assert.ok(ink.includes('pen keep @400,300 "M0,0 l30,0"') && !ink.includes('pen old') && ink.includes('pen lock @100,504'), ink);
 console.log('  ✓ the highlighter saves a wide see-through stroke and the eraser removes only the strokes it passes over');
 assert.deepEqual(j[16], [1, 'alt[ok][no]', 3, 1], JSON.stringify(j[16]));

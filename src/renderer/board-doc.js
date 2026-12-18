@@ -233,7 +233,7 @@ function parseCodeLine(raw) {
 }
 
 // drawings live only in the view: `image id @x,y WxH "path" locked` and `pen id @x,y "path data" {stroke; width} locked`
-export const PEN_PATH_RE = /^[Mm][\d\s,.\-MmLl]*$/; // moves and straight segments, numbers only
+export const PEN_PATH_RE = /^[Mm][\d\s,.\-MmLlCcSs]*$/; // moves, straight segments and cubic curves (c, s), numbers only
 export { IMAGE_SRC_RE }; // a relative path inside the folder (defined with the shapes that share it)
 function parseDrawing(raw, m) {
   const lx = lex(raw, m[0].length);
