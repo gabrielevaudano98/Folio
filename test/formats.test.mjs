@@ -2180,6 +2180,8 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       assert.equal(cut.length, 2, 'a trail across a stroke leaves two pieces'); assert.ok(cut[0].x === 0 && cut[1].x > 50);
       assert.equal(K.eraseArea(line, [[50, 100], [50, 120]], 6), null, 'a trail that misses it changes nothing');
       assert.deepEqual(K.eraseArea(line, [[-5, 0], [105, 0]], 6), [], 'a trail along the whole stroke leaves nothing');
+      assert.equal(K.eraseArea({ ...line, src: 'M0,0 l100,0 M200,0 l2,0' }, [[50, -10], [50, 10]], 6).length, 3, 'an untouched short part is kept');
+      assert.equal(K.scaleSrc('M0,0 l80.8.8', 1.25), 'M0,0 l101 1', 'numbers stay apart');
       assert.equal(K.scaleSrc('M0,0 c10,0 20,5.5 30,10 s-4,2 5,5', 2), 'M0,0 c20,0 40,11 60,20 s-8,4 10,10');
       assert.equal(AS.fitArrow([[0, 0], [100, 2], [200, 0]]).kind, 'line');
       const arrow = AS.fitArrow([[0, 0], [60, 2], [120, 0], [102, -12], [120, 0], [102, 12]]);

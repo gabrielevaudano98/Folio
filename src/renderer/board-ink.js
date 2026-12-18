@@ -33,7 +33,8 @@ const toSegment = (p, a, b) => {
 function densify(pts, step) {
   const out = [];
   for (let i = 0; i < pts.length; i++) {
-    if (i) { const a = pts[i - 1], b = pts[i], n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step); for (let k = 1; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
+    if (i) { const a = pts[i - 1], b = pts[i], n = Math.min(400, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); // at most 400 points a segment: a huge coordinate cannot flood memory
+     for (let k = 1; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
     out.push(pts[i]);
   }
   return out;
@@ -51,10 +52,11 @@ export function eraseArea(d, trail, radius) {
   if (Math.min(...xs) - reach > Math.max(...tx) || Math.max(...xs) + reach < Math.min(...tx) || Math.min(...ys) - reach > Math.max(...ty) || Math.max(...ys) + reach < Math.min(...ty)) return null;
   let hit = false; const pieces = [];
   for (const sub of subs) {
-    let run = [];
+    let run = [], cut = false;
     const flush = () => { if (run.length > 1 && run.some((p) => Math.hypot(p[0] - run[0][0], p[1] - run[0][1]) >= 3)) pieces.push(run); run = []; };
-    for (const p of densify(sub, 2)) { if (segs.some(([a, b]) => toSegment(p, a, b) <= reach)) { hit = true; flush(); } else run.push(p); }
-    flush();
+    const dense = densify(sub, 2);
+    for (const p of dense) { if (segs.some(([a, b]) => toSegment(p, a, b) <= reach)) { hit = cut = true; flush(); } else run.push(p); }
+    if (!cut) { if (sub.length) pieces.push(sub); run = []; } else flush(); // a part the eraser never touched stays whole, however short
   }
   if (!hit) return null;
   return pieces.map((run) => penCurveFromTrace(run, 0.6)).filter(Boolean);
@@ -62,5 +64,6 @@ export function eraseArea(d, trail, radius) {
 
 /** a path scaled by k (every number in it, so relative and absolute steps alike), to one decimal */
 export function scaleSrc(src, k) {
-  return String(src).replace(/-?(?:\d+\.?\d*|\.\d+)/g, (n) => String(Math.round(Number(n) * k * 10) / 10));
+  const s = String(src);
+  return s.replace(/-?(?:\d+\.?\d*|\.\d+)/g, (n, at) => String(Math.round(Number(n) * k * 10) / 10) + (/[.\d]/.test(s[at + n.length] || '') ? ' ' : '')); // `80.8.8` is two numbers: keep them apart
 }

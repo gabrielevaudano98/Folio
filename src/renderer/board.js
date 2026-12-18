@@ -867,7 +867,7 @@ export function mountBoard(host, ctx) {
   // Esc or switching tools in the middle of a stroke or an erase drops that gesture
   function cancelInk() { if (drag && (drag.type === 'erase' || drag.type === 'pen' || drag.type === 'lasso')) { overG.querySelector('.bd-tmp-pen')?.remove(); overG.querySelector('.bd-lasso')?.remove(); host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); drag = null; } }
   function setPen(on, mode = 'pen') {
-    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (penOn) { ink = mode; lassoOn = false; }
+    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (penOn) { ink = mode; lassoOn = false; host.querySelector('[data-b="lasso"]').setAttribute('aria-pressed', 'false'); }
     canvas.classList.toggle('is-pen', penOn || lassoOn);
     for (const m of ['pen', 'highlighter', 'eraser']) host.querySelector(`[data-b="${m}"]`).setAttribute('aria-pressed', String(penOn && ink === m));
     if (penOn || was) say(tr(penOn ? `board.${ink}-on` : `board.${ink}-off`));
@@ -1126,7 +1126,7 @@ export function mountBoard(host, ctx) {
     if (d.type === 'lasso') {
       overG.querySelector('.bd-lasso')?.remove();
       const ids = lassoIds(model.drawings, d.pts);
-      if (ids.length) { sel = new Set(ids.map((id) => 'd:' + id)); setLasso(false); render(); say(tr('board.lasso-n', { n: ids.length })); }
+      if (ids.length) { sel = new Set(ids.map((id) => 'd:' + id)); setLasso(false); render(); say(tr('board.lasso-n', { count: ids.length })); }
     }
     if (d.type === 'erase' && d.area) { // the area eraser cuts every stroke the trail crossed: what is left of each is written again, as one undo step
       overG.querySelector('.bd-tmp-pen')?.remove();
@@ -1138,7 +1138,7 @@ export function mountBoard(host, ctx) {
       }
       if (ops.length) run(ops);
     } else if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
-    if (d.type === 'dmove' && d.moved) { const ops = d.group.map(([g, gx, gy]) => { const x = g.x, y = g.y; g.x = gx; g.y = gy; return { op: 'update_drawing', id: g.id, x, y }; }); run(ops); }
+    if (d.type === 'dmove' && d.moved) { const ops = d.group.filter(([g]) => model.drawings.includes(g)).map(([g, gx, gy]) => { const x = g.x, y = g.y; g.x = gx; g.y = gy; return { op: 'update_drawing', id: g.id, x, y }; }); run(ops); }
     if (d.type === 'label') { const t = d.e.labelAt; d.e.labelAt = d.before; if (d.moved) run([{ op: 'update_connector', id: d.e.key, labelAt: t }]); else render(); }
     if (d.type === 'wp') {
       // through the op layer, so the change is validated and undone like any other
@@ -1629,7 +1629,7 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="ink-width"]').onchange = (e) => setInk({ width: Number(e.target.value) });
   host.querySelector('[data-b="ink-opacity"]').onchange = (e) => setInk({ opacity: Number(e.target.value) / 100 });
   host.querySelector('[data-b="lasso"]').onclick = () => setLasso(!lassoOn);
-  host.querySelector('[data-b="eraser-area"]').onclick = (e) => { areaOn = !areaOn; e.currentTarget.setAttribute('aria-pressed', String(areaOn)); };
+  host.querySelector('[data-b="eraser-area"]').onclick = (e) => { areaOn = !areaOn; e.currentTarget.setAttribute('aria-pressed', String(areaOn)); if (areaOn) setPen(true, 'eraser'); }; // choosing the area eraser takes the eraser in hand
   host.querySelector('[data-b="ink-bigger"]').onclick = () => scaleSelection(1.25);
   host.querySelector('[data-b="ink-smaller"]').onclick = () => scaleSelection(0.8);
   inkReady = true; inkUi();
