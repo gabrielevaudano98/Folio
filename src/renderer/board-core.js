@@ -215,13 +215,16 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   const free = new Set(need.map((n) => n.id));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const parentOf = containerMap(model.nodes);
+  const below = (n) => { const b = labelBox(n); return b.y + b.h - n.h; }; // how far the label reaches under the shape
   const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
   // fixed: shapes that stay where they are but take part (an engine that anchors uses their places as hints, and the
   // free shapes are then shifted so the fixed ones sit where they already are)
   const lay = (list, ox, oy, fixed = null) => {
     const eng = ENGINES[engine]?.nests ? ENGINES[engine] : ENGINES.dagre;
     const anchors = fixed ? new Map(fixed.map((n) => [n.id, { cx: n.x + n.w / 2, cy: n.y + n.h / 2 }])) : null;
-    const pos = eng.layout({ nodes: fixed ? [...list, ...fixed] : list, edges: model.edges }, { dir, parentOf, dirOf, anchors });
+    // #516: a label drawn under its shape is part of the shape for the layout, so a group around it holds the label too
+    const withLabel = (n) => (LABEL_BELOW.has(n.shape) && !CONTAINERS.includes(n.shape) ? { ...n, h: n.h + below(n) } : n);
+    const pos = eng.layout({ nodes: (fixed ? [...list, ...fixed] : list).map(withLabel), edges: model.edges }, { dir, parentOf, dirOf, anchors });
     if (fixed) {
       const med = (v) => { v.sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; };
       const both = fixed.filter((n) => pos.has(n.id));
@@ -231,7 +234,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
       const q = pos.get(n.id);
       if (!q) continue;
       if (q.w != null) { if (!n.sized) { n.w = Math.round(q.w); n.h = Math.round(q.h); } set(n, q.cx - q.w / 2 + ox, q.cy - q.h / 2 + oy); }
-      else set(n, q.cx - n.w / 2 + ox, q.cy - n.h / 2 + oy);
+      else set(n, q.cx - n.w / 2 + ox, q.cy - (n.h + (LABEL_BELOW.has(n.shape) && !CONTAINERS.includes(n.shape) ? below(n) : 0)) / 2 + oy);
     }
   };
   // the free shapes under a placed container (through free containers too) are laid out inside it
@@ -244,7 +247,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
     for (const n of kids) free.delete(n.id);
     if (!p.sized) { // grow to hold them
       p.w = Math.max(p.w, ...kids.map((n) => n.x + n.w + 20 - p.x));
-      p.h = Math.max(p.h, ...kids.map((n) => n.y + n.h + 20 - p.y));
+      p.h = Math.max(p.h, ...kids.map((n) => n.y + n.h + (LABEL_BELOW.has(n.shape) ? below(n) : 0) + 20 - p.y));
     }
   }
   // free lifelines stand in a row, in the order they first take part in a connector, beside the placed ones

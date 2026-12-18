@@ -2882,3 +2882,5 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 .surface-sheet [class*="univer-w-[68px]"] > button { min-width: 24px; }
 .st-words[hidden], #st-time[hidden], #st-cursor[hidden], #st-path[hidden] { display: none; }
 #st-save:empty, #st-time:empty, #st-cursor:empty { display: none; }
+/* #516: the "In code" block takes the room left in the Format panel (at least 160 px), with a handle, and scrolls once */
+.bd-inspector .bd-cheat { flex: 1 1 auto; min-height: 160px; resize: vertical; overflow: auto; }
