@@ -1501,7 +1501,7 @@ export function mountBoard(host, ctx) {
   }
   host.querySelector('.bd-canvas').addEventListener('keydown', (e) => { // Esc on the canvas (nothing selected) also puts the floating panels away
     if (e.key !== 'Escape' || e.isComposing || e.target !== e.currentTarget || host.querySelector('.b-node.selected') || !window.matchMedia('(max-width: 1000px)').matches) return;
-    for (const [b, cls] of [['panel-lib', 'bd-show-lib'], ['panel-format', 'bd-show-insp']]) if (host.classList.contains(cls)) { host.classList.remove(cls); host.querySelector(`[data-b="${b}"]`).setAttribute('aria-pressed', 'false'); }
+    for (const [b, cls] of [['panel-lib', 'bd-show-lib'], ['panel-format', 'bd-show-insp']]) if (host.classList.contains(cls)) { e.stopPropagation(); host.classList.remove(cls); host.querySelector(`[data-b="${b}"]`).setAttribute('aria-pressed', 'false'); }
   });
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };

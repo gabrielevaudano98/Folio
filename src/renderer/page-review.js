@@ -35,7 +35,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
 
   let narrowShell = window.innerWidth < 1000; // #540: below 1000 px an automatic show would float over the page text, so it waits for the window to widen
   const visible = () => !pane.hidden;
-  const park = () => { if (narrowShell && autoShown && !pane.hidden && !typing() && !focusDraft) { pane.hidden = true; autoShown = false; onToggle?.(false); } }; // an automatic show waits while someone is typing
+  const park = () => { if (narrowShell && autoShown && !pane.hidden && !typing() && !focusDraft && !pane.contains(document.activeElement)) { pane.hidden = true; autoShown = false; onToggle?.(false); } }; // an automatic show waits while someone is typing
   const locked = () => !!editor.storage.pageLock?.on; // X3: a locked page is read here, never changed
   const mode = () => (!editor.isEditable ? 'view' : editor.storage.suggestMode?.on ? 'suggest' : 'edit');
   const show = (on, persist = true) => { if (persist) autoShown = false; pane.hidden = !on; if (persist) savePref(on ? 'auto' : 'hidden'); if (dock) { const ev = new CustomEvent('review-toggle', { detail: on }); ev.auto = !persist; dock.dispatchEvent(ev); } onToggle?.(on); };
