@@ -6,7 +6,7 @@ import { workspace, runApp, open, log, step, errors } from './harness.mjs';
 
 const w = workspace('find-keys', 47655);
 // a Ctrl+Shift+F on what has focus (or the surface itself): was it left alone (not cancelled)?
-const probe = (surf) => log(`(() => { const t = document.querySelector('${surf}') ; const el = document.activeElement && t.contains(document.activeElement) ? document.activeElement : t; const e = new KeyboardEvent('keydown', { key: 'F', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented; })()`);
+const probe = (surf) => log(`(() => { const t = document.querySelector('${surf}') ; const el = document.activeElement && t.contains(document.activeElement) ? document.activeElement : (t.querySelector('[tabindex]:not([tabindex="-1"]), canvas, .ProseMirror, textarea') || t); el.focus?.(); const e = new KeyboardEvent('keydown', { key: 'F', ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }); el.dispatchEvent(e); return !e.defaultPrevented; })()`);
 const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   open('System.board.md'), step("document.querySelector('.surface-board .bd-canvas').focus()", 200), probe('.surface-board'), // 0
   log("(() => { const c = document.querySelector('.surface-board .bd-canvas'); const e = new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }); c.dispatchEvent(e); return [e.defaultPrevented, !document.querySelector('.surface-board .bd-find').hidden]; })()"), // 1
