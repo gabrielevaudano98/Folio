@@ -147,6 +147,13 @@ export function createCommands(env) {
       const ok = await sheet.setTableRange(t.id, { startRow: g.startRow, endRow: g.endRow, startColumn: g.startColumn, endColumn: g.endColumn });
       if (ok === false) ctx.toast(L('The table could not be resized here.'), { kind: 'error' });
     }),
+    // the table's data rows (below the header), whatever cell is selected in it
+    'x:tableDedupe': withTable((t, sheet) => {
+      const r = t.range, top = r.startRow + (t.showHeader === false ? 0 : 1);
+      if (top > r.endRow) return ctx.toast(L('No duplicate rows found.'));
+      sheet.getRange(top, r.startColumn, r.endRow - top + 1, r.endColumn - r.startColumn + 1).activate();
+      return surface.removeDuplicates();
+    }),
     'x:tableToRange': withTable((t, sheet) => sheet.removeTable(t.id)),
     'x:tableFilterButtons': withTable((t, sheet) => sheet.setTableFilterButtons(t.id, { showAutoFilter: t.showAutoFilter === false })),
     'x:chartEdit': withChart((k) => surface.panels?.open('chart', { key: k })),

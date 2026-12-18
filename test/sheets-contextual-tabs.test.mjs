@@ -11,7 +11,7 @@ assert.deepEqual(contextTabs({ table: true }), ['tableDesign']);
 assert.deepEqual(contextTabs({ picture: true, table: true, chart: true }), ['tableDesign', 'chartTools', 'pictureTools']);
 
 const w = workspace('sheets-ctx-tabs', 47803);
-fs.writeFileSync(path.join(w.ws, 'sheets', 'T.sheet.md'), '## S\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n');
+fs.writeFileSync(path.join(w.ws, 'sheets', 'T.sheet.md'), '## S\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n| 3 | 4 |\n| 3 | 4 |\n');
 const S = "document.querySelector('.surface-sheet:not([hidden])').__surface";
 const R = "document.querySelector('.surface-sheet.xs:not([hidden]) .ribbon')";
 // visible contextual tabs (in tab order), the selected tab, tones
@@ -25,6 +25,7 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1500 }, open('sheets/T.she
   cell('D10'), st(),                                 // 2 outside: the tab goes, Home returns
   cell('B2'), st(),                                  // 3 inside again: shown, not switched to
   { js: `${R}.querySelector('.rb-tab[data-tab="automate"]').click(); ${R}.querySelector('.rb-tab[data-tab="automate"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true})); 1`, wait: 500 }, st(), // 4 arrow key reaches it
+  click('x:tableDedupe'), { js: `${S}.read('A1:B4')`, log: true }, // 4b a single selected cell: the table's rows lose the duplicate
   click('x:tableFilterButtons'), st(),               // 5 filter button off
   click('x:tableToRange'), { wait: 600 }, st(),      // 6 convert to range: table and tab gone
   cell('A1'), click('x:chart:column'), { wait: 1500 },
@@ -42,10 +43,11 @@ ok('a new table shows and opens Table Design, with its grey tone');
 assert.deepEqual(o[2].ctx, []); assert.equal(o[2].sel, 'home'); ok('moving outside the table hides the tab and the last core tab returns');
 assert.deepEqual(o[3].ctx, ['tableDesign']); assert.equal(o[3].sel, 'home'); ok('a plain selection in the table shows the tab without switching to it');
 assert.equal(o[4].sel, 'tableDesign'); assert.equal(o[4].order.at(-1), 'tableDesign'); ok('the tab follows the core tabs and is reached with the arrow keys');
-assert.deepEqual(o[5].filter, [false]); ok('the Filter button command turns the table filter off');
-assert.equal(o[6].tables, 0); assert.deepEqual(o[6].ctx, []); ok('Convert to range removes the table and its tab goes');
-assert.deepEqual(o[7].ctx, ['chartTools']); assert.equal(o[7].sel, 'chartTools'); ok('a double-clicked chart shows the Chart tab and opens it');
-assert.equal(o[8], 'line'); ok('the Chart tab changes the chart type');
-assert.deepEqual(o[9].ctx, []); ok('selecting a cell ends the chart context');
+assert.deepEqual(o[5], [['A', 'B'], [1, 2], [3, 4], [null, null]]); ok('Remove duplicates in Table Design cleans the table rows from a single selected cell');
+assert.deepEqual(o[6].filter, [false]); ok('the Filter button command turns the table filter off');
+assert.equal(o[7].tables, 0); assert.deepEqual(o[7].ctx, []); ok('Convert to range removes the table and its tab goes');
+assert.deepEqual(o[8].ctx, ['chartTools']); assert.equal(o[8].sel, 'chartTools'); ok('a double-clicked chart shows the Chart tab and opens it');
+assert.equal(o[9], 'line'); ok('the Chart tab changes the chart type');
+assert.deepEqual(o[10].ctx, []); ok('selecting a cell ends the chart context');
 assert.deepEqual(errs, []);
 console.log(`\n${n} checks passed`);

@@ -85,7 +85,7 @@ export const TABS = [
      commands Sheets already runs. contextTabs() below decides which are shown. */
   { id: 'tableDesign', label: 'Table Design', contextual: { set: 'table', tone: 1, keytip: 'JT' }, groups: [
     { label: 'Properties', items: [big('x:tableName', 'Table name', 'tags'), big('x:tableRange', 'Resize table', 'grid')] },
-    { label: 'Tools', items: [big('x:dedupe', 'Remove duplicates', 'dedupe'), big('x:tableToRange', 'Convert to range', 'cols')] },
+    { label: 'Tools', items: [big('x:tableDedupe', 'Remove duplicates', 'dedupe'), big('x:tableToRange', 'Convert to range', 'cols')] },
     { label: 'Table style options', items: [[[txt('x:tableFilterButtons', 'Filter button', 'filter', null, { pressable: true })]]] },
   ] },
   { id: 'chartTools', label: 'Chart', contextual: { set: 'chart', tone: 2, keytip: 'JC' }, groups: [
