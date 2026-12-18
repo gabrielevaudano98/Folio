@@ -441,7 +441,7 @@ Mermaid, Canvas, Visio `.vsdx`, Excalidraw). Quick Access: Undo/Redo (`b:undo` M
 | Home | Editing | Select all, Edit label Enter, Delete (`b-ctx`), Find shape (sidebar search, existing) |
 | Insert | Shapes | Stencil gallery from `LIBRARY`: General, Flowchart, UML, BPMN, Entity relation, Architecture, Containers, with search; Custom shape `b:custom-shape`; cloud vendor stencils (AWS/Azure/GCP) **not yet** |
 | Insert | Media | Image `b:image`; Icons (`board-icons.js`, exposure to verify) |
-| Insert | From text | Import Mermaid, D2, Graphviz, CSV, SQL, Terraform state, draw.io, BPMN, Visio, Excalidraw: parsers exist (`FORMAT_READERS`, `importDiagram`) but only by drag and drop; an Import menu is **new** wiring. PlantUML is separate: `plantumlToMermaid` (`board-plantuml.js`) runs only when a board is created from Mermaid/PlantUML (`board-mermaid.js`); the Import menu must call the converter, show its report and merge through the Mermaid path (supported subset only; activity, mind map and Gantt stay unsupported) |
+| Insert | From text | Import Mermaid, D2, Graphviz, CSV, SQL, Terraform state, draw.io, BPMN, Visio, Excalidraw: parsers exist (`FORMAT_READERS`, `importDiagram`) but only by drag and drop; an Import menu is **new** wiring. PlantUML is separate: `plantumlToMermaid` (`board-plantuml.js`) runs only when a board is created from Mermaid/PlantUML (`board-mermaid.js`); the Import menu must call the converter, show its report and merge through the Mermaid path (supported subset only; activity, mind map and Gantt stay unsupported). Any import must preserve sequence fragments or list each dropped one in the import report (today `mergeOpsFromMermaid` skips the sequence op when the board already has messages) |
 | Insert | Notes | Add note (`b-insp`) |
 | Layout | Auto-layout | Left to right, Top to bottom, Right to left, Bottom to top, ELK, Tree, Org, Radial, Mind map, Circle, Grid, New shapes only, Route connectors (`b:layout` menu, with preview) |
 | Layout | Align | Align left/centre/right/top/middle/bottom, Distribute horizontally/vertically (`b-menu:arrange`) |
@@ -483,6 +483,7 @@ labels/keys from definitions; nothing in this plan blocks on it.
 
 ### Test plan
 
+- **Import** (Board PR): merging a PlantUML/Mermaid sequence into a board that already has messages keeps the fragments or reports each dropped one.
 - **Unit** (`node`): KeyTip assignment uniqueness and reserved letters; collapse step order for synthetic widths; every
   `cmd` resolves in its source; i18n coverage; shortcut agreement with `COMMANDS`; search ranking equality with the
   palette; inventory per editor.
