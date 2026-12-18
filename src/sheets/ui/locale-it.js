@@ -1,6 +1,7 @@
 // Folio Sheets — Italian interface text, keyed by the English text in the code (i18n.js). Names that read the same
 // in both languages (fonts, paper sizes, products) are listed too, so test/i18n-sheets checks find every label here.
 export default {
+  "This name is not allowed for a table.": "Questo nome non è consentito per una tabella.",
   "The table could not be resized here.": "Qui non è possibile ridimensionare la tabella.",
   "This is not a cell range.": "Questo non è un intervallo di celle.",
   "Cell range": "Intervallo di celle",

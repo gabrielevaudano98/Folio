@@ -149,7 +149,8 @@ export function wireRibbon(ribbon, { run, onModeChange, modeKey = MODE_KEY, defa
   ribbon.querySelector('.rb-tablist').addEventListener('click', (e) => { const t = e.target.closest('.rb-tab'); if (t) select(t.dataset.tab); });
   ribbon.querySelector('.rb-tablist').addEventListener('dblclick', (e) => { if (e.target.closest('.rb-tab')) setMode('compact'); });
   ribbon.querySelector('.rb-tablist').addEventListener('keydown', (e) => {
-    const shown = tabs.filter((t) => !t.hidden); const i = shown.findIndex((t) => t.dataset.tab === current);
+    // DOM order: contextual tabs are moved after the core ones
+    const shown = [...ribbon.querySelectorAll('.rb-tab')].filter((t) => !t.hidden); const i = shown.findIndex((t) => t.dataset.tab === current);
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
     if (step) { e.preventDefault(); select(shown[(i + step + shown.length) % shown.length].dataset.tab, { focus: true }); }
     if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); select((e.key === 'Home' ? shown[0] : shown.at(-1)).dataset.tab, { focus: true }); }

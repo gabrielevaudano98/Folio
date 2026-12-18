@@ -65,7 +65,7 @@ export function createCommands(env) {
     const { startRow, endRow, startColumn, endColumn } = r.getRange();
     return (wb()?.getTableList?.() || []).find((t) => t.subUnitId === sheet.getSheetId() && t.range && t.range.startRow <= endRow && t.range.endRow >= startRow && t.range.startColumn <= endColumn && t.range.endColumn >= startColumn) || null;
   }
-  const withTable = (f) => () => { const t = tableAt(); if (!t) return ctx.toast(L('Select a cell in a table first.'), { kind: 'error' }); return f(t, ws()); };
+  const withTable = (f) => () => { const t = tableAt(); if (!t) return ctx.toast(L('Select a cell in a table first.'), { kind: 'error' }); const res = f(t, ws()); Promise.resolve(res).finally(() => surface.contextChanged?.()); return res; };
   const withChart = (f) => () => { const k = surface.charts?.selected?.(); if (!k) return ctx.toast(L('Select a chart first.'), { kind: 'error' }); return f(k); };
   const table = {
     undo: () => wb().undo(), redo: () => wb().redo(),
@@ -135,14 +135,14 @@ export function createCommands(env) {
       const name = String(v ?? '').trim(); if (!name || name === t.name) return;
       if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name)) return ctx.toast(L('A table name starts with a letter and has no spaces.'), { kind: 'error' });
       if ((wb().getTableList() || []).some((o) => o.id !== t.id && o.name.toLowerCase() === name.toLowerCase())) return ctx.toast(L('Another table already has this name.'), { kind: 'error' });
-      await sheet.setTableName(t.id, name);
+      if ((await sheet.setTableName(t.id, name)) === false) ctx.toast(L('This name is not allowed for a table.'), { kind: 'error' });
     }),
     'x:tableRange': withTable(async (t, sheet) => {
       const r = t.range; const a1 = sheet.getRange(r.startRow, r.startColumn, r.endRow - r.startRow + 1, r.endColumn - r.startColumn + 1).getA1Notation();
       const v = await ctx.prompt({ title: L('Resize table'), label: L('Cell range'), value: a1, action: L('OK') });
       const text = String(v ?? '').trim(); if (!text || text === a1) return;
-      let g; try { g = sheet.getRange(text).getRange(); } catch { g = null; }
-      if (!g) return ctx.toast(L('This is not a cell range.'), { kind: 'error' });
+      let g; try { g = text.includes('!') ? null : sheet.getRange(text).getRange(); } catch { g = null; }
+      if (!g || ![g.startRow, g.endRow, g.startColumn, g.endColumn].every((n) => Number.isInteger(n) && n >= 0)) return ctx.toast(L('This is not a cell range.'), { kind: 'error' });
       if ((wb().getTableList() || []).some((o) => o.id !== t.id && o.subUnitId === t.subUnitId && o.range.startRow <= g.endRow && o.range.endRow >= g.startRow && o.range.startColumn <= g.endColumn && o.range.endColumn >= g.startColumn)) return ctx.toast(L('These cells are already in a table.'), { kind: 'error' });
       const ok = await sheet.setTableRange(t.id, { startRow: g.startRow, endRow: g.endRow, startColumn: g.startColumn, endColumn: g.endColumn });
       if (ok === false) ctx.toast(L('The table could not be resized here.'), { kind: 'error' });

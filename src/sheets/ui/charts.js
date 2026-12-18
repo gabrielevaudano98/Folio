@@ -74,7 +74,7 @@ export function createCharts({ api, surface, ctx }) {
   function Chart({ data }) {
     const ref = useRef(null);
     useEffect(() => { const k = data?.key; draw(ref.current, k); const ro = new ResizeObserver(() => live.get(k)?.inst?.resize()); ro.observe(ref.current); return () => { ro.disconnect(); live.get(k)?.inst?.dispose(); live.delete(k); }; }, [data?.key]);
-    return createElement('div', { ref, className: 'xs-chart', role: 'img', 'aria-label': data?.label || L('Chart'), onPointerDown: () => data?.key && pick(data.key), onDoubleClick: () => { if (surface.ctx && data?.key) { pick(data.key); surface.contextChanged?.({ activate: 'chartTools' }); openEditor(data.key); } } });
+    return createElement('div', { ref, className: 'xs-chart', role: 'img', tabIndex: 0, 'aria-label': data?.label || L('Chart'), onFocus: () => data?.key && pick(data.key), onKeyDown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && surface.ctx && data?.key) { e.preventDefault(); pick(data.key); surface.contextChanged?.({ activate: 'chartTools' }); openEditor(data.key); } }, onPointerDown: () => data?.key && pick(data.key), onDoubleClick: () => { if (surface.ctx && data?.key) { pick(data.key); surface.contextChanged?.({ activate: 'chartTools' }); openEditor(data.key); } } });
   }
   function openEditor(k) { surface.panels?.open('chart', { key: k }); }
   function ensure() { if (registered) return; api.registerComponent('folio-chart', Chart); registered = true; }

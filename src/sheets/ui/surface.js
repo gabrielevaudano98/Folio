@@ -471,7 +471,7 @@ export function mountSheet(host, ctx) {
     });
   }
   surface.contextChanged = contextChanged;
-  let drawingSub = null;
+  let drawingSub;
   try { drawingSub = U.univer.__getInjector().get(ISheetDrawingService).focus$.subscribe((list) => { pictureFocused = (list || []).length > 0; contextChanged(); }); } catch { /* no drawing service */ }
 
   /* the Number format list shows the active cell in each format, as Excel does */
