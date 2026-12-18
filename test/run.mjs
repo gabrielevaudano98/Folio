@@ -151,6 +151,7 @@ const RAW = [
   ['test/comments-ui.test.mjs', 'ui'],
   ['test/a11y-ui.test.mjs', 'ui'],
   ['test/shell-narrow-ui.test.mjs', 'ui'],
+  ['test/find-keys-ui.test.mjs', 'ui'],
   ['test/toast-stack-ui.test.mjs', 'ui'],
   ['test/board-narrow-ui.test.mjs', 'ui'],
   ['test/help-ui.test.mjs', 'ui'],
