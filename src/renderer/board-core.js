@@ -221,7 +221,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   // free shapes are then shifted so the fixed ones sit where they already are)
   const lay = (list, ox, oy, fixed = null) => {
     const eng = ENGINES[engine]?.nests ? ENGINES[engine] : ENGINES.dagre;
-    const anchors = fixed ? new Map(fixed.map((n) => [n.id, { cx: n.x + n.w / 2, cy: n.y + n.h / 2 }])) : null;
+    const anchors = fixed ? new Map(fixed.map((n) => [n.id, { cx: n.x + n.w / 2, cy: n.y + (n.h + (LABEL_BELOW.has(n.shape) && !CONTAINERS.includes(n.shape) ? below(n) : 0)) / 2 }])) : null;
     // #516: a label drawn under its shape is part of the shape for the layout, so a group around it holds the label too
     const withLabel = (n) => (LABEL_BELOW.has(n.shape) && !CONTAINERS.includes(n.shape) ? { ...n, h: n.h + below(n) } : n);
     const pos = eng.layout({ nodes: (fixed ? [...list, ...fixed] : list).map(withLabel), edges: model.edges }, { dir, parentOf, dirOf, anchors });
