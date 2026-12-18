@@ -246,7 +246,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-vsdx.js` | core | Visio (.vsdx, a zip of XML parts) in and out of board-md: shapes with their kind, glued connectors with arrows and dashes; first page only. |
 | `board-bpmn.js` | core | BPMN 2.0 XML (.bpmn) in and out of board-md: tasks, events, gateways, data objects, lanes, sequence and message flows, diagram bounds. |
 | `board-terraform.js` | core | Terraform state (terraform.tfstate JSON) into a board import: a shape per resource tagged with its type, a connector per dependency. |
-| `board-autoshape.js` | core | Autoshape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`). |
+| `board-autoshape.js` | core | Ink to shape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`), or the line or arrow an open one looks like (`fitArrow`, `arrowPath`). |
+| `board-ink.js` | core | Draw tools on pen strokes: lasso hit test, area eraser (cuts a stroke into the pieces left), scaling a path. Pure; the canvas applies them through the `draw`, `erase` and `update_drawing` ops. |
 | `board-icons.js` | core | Board icon packs: line glyphs by name (data, so packs can be added), drawn by kind `icon` or data `icon`. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
 | `board-diagram-core.js` | core | Mermaid, PlantUML and Excalidraw boards: the kind of a `.board.md` from its first block, the block's source, new-file text, and the Excalidraw scene's read and write. |

@@ -2172,6 +2172,24 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(penPaths('M0 0 L10 0 M100,0 l5,0'), [[[0, 0], [10, 0]], [[100, 0], [105, 0]]], 'spaces or commas, and a move starts a new subpath');
     assert.deepEqual(penPaths('M0,0 L3-4 l-.5.5'), [[[0, 0], [3, -4], [2.5, -3.5]]], 'a sign or a leading dot separates coordinates');
     ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
+    { // #517: draw tools (pure parts): lasso, area eraser, scaling, arrows
+      const K = await import('../src/renderer/board-ink.js'), AS = await import('../src/renderer/board-autoshape.js');
+      const line = { id: 'l', kind: 'pen', x: 0, y: 0, src: 'M0,0 l100,0', style: {}, locked: false }, far = { id: 'f', kind: 'pen', x: 500, y: 500, src: 'M0,0 l10,0', style: {}, locked: false }, lk = { ...line, id: 'k', locked: true };
+      assert.deepEqual(K.lassoIds([line, far, lk], [[-10, -10], [120, -10], [120, 10], [-10, 10]]), ['l'], 'the lasso takes the unlocked strokes inside it');
+      const cut = K.eraseArea(line, [[50, -10], [50, 10]], 6);
+      assert.equal(cut.length, 2, 'a trail across a stroke leaves two pieces'); assert.ok(cut[0].x === 0 && cut[1].x > 50);
+      assert.equal(K.eraseArea(line, [[50, 100], [50, 120]], 6), null, 'a trail that misses it changes nothing');
+      assert.deepEqual(K.eraseArea(line, [[-5, 0], [105, 0]], 6), [], 'a trail along the whole stroke leaves nothing');
+      assert.equal(K.scaleSrc('M0,0 c10,0 20,5.5 30,10 s-4,2 5,5', 2), 'M0,0 c20,0 40,11 60,20 s-8,4 10,10');
+      assert.equal(AS.fitArrow([[0, 0], [100, 2], [200, 0]]).kind, 'line');
+      const arrow = AS.fitArrow([[0, 0], [60, 2], [120, 0], [102, -12], [120, 0], [102, 12]]);
+      assert.equal(arrow.kind, 'arrow'); assert.deepEqual(arrow.to, [120, 0]);
+      const ap = AS.arrowPath(arrow); assert.match(ap.src, /^M0,0 l120,0 M[-\d]+,[-\d]+ L120,0 L[-\d]+,[-\d]+$/, ap.src);
+      assert.equal(AS.fitArrow([[0, 0], [50, 50], [0, 100], [50, 150]]), null, 'a zigzag is not an arrow');
+      const m = applyOps(boardModel(parseBoardDoc('```board\na: rect\n```\n')), [{ op: 'draw', kind: 'pen', ...ap }]).model;
+      assert.ok(writeBoardDoc(parseBoardDoc('```board\na: rect\n```\n'), m).includes(`"${ap.src}"`), 'an arrow is an ordinary pen stroke of two parts');
+      ok('board draw tools: lasso, area eraser, scaling and arrow recognition work on ordinary pen strokes (no new syntax)');
+    }
     { // #530: the canvas pen writes a simplified curve (c, then s), readable ids; old `l` strokes open unchanged
       const { penCurveFromTrace, penPoints, drawingBox } = await import('../src/renderer/board-core.js');
       const trace = Array.from({ length: 300 }, (_, i) => { const a = i / 299 * Math.PI * 1.5; return [100 + 120 * Math.cos(a) + (i % 2) * 0.3, 200 + 120 * Math.sin(a)]; }); // a long jittery arc

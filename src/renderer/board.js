@@ -9,6 +9,8 @@ import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pag
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, LIMITS, restoreOp, textHunk, revertHunk } from './board-ops.js';
 import { diffBoards } from './board-diff.js';
+import { fitShape, fitArrow, arrowPath, drawingPoints } from './board-autoshape.js';
+import { lassoIds, eraseArea, scaleSrc } from './board-ink.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, cleanStyle, countBadge, statusBadge, votesBadge, labelText, edgeParts, tooltipOf, fillPlaceholders, labelPlain } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
@@ -32,6 +34,7 @@ const NS = 'http://www.w3.org/2000/svg';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const GRID = 10;
 const snap = (v) => Math.round(v / GRID) * GRID;
+const INK_COLORS = ['', 'gray', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink']; // '' is the interface ink; the others are the content colour tokens (--content-*)
 const FILLS = ['', '#ffffff', '#f2f2f2', '#e3e3e3', '#cfcfcf', '#a8a8a8', '#6e6e6e', '#3a3a3a', '#1c1c1c'];
 const STROKES = ['', '#1c1c1c', '#5c5c5c', '#9a9a9a', '#d0d0d0', '#ffffff'];
 const MARKER_NAMES = { arrow: tl('board', 'Arrow'), open: tl('board', 'Open arrow'), triangle: tl('board', 'Hollow triangle'), diamond: tl('board', 'Filled diamond'), diamondOpen: tl('board', 'Hollow diamond'), circle: tl('board', 'Circle'), one: tl('board', 'One'), onlyOne: tl('board', 'Only one'), zeroOne: tl('board', 'Zero or one'), many: tl('board', 'Many'), oneMany: tl('board', 'One or many'), zeroMany: tl('board', 'Zero or many') };
@@ -62,6 +65,8 @@ const emptyModel = () => ({ mode: 'split', settings: {}, nodes: [], edges: [], r
 
 export function mountBoard(host, ctx) {
   const { icons } = ctx;
+  let inkReady = false; // the pen gallery exists (set once its buttons are wired)
+  const inkName = { '': tr('board.ink-color-ink'), gray: tr('board.ink-color-gray'), red: tr('board.ink-color-red'), orange: tr('board.ink-color-orange'), yellow: tr('board.ink-color-yellow'), green: tr('board.ink-color-green'), blue: tr('board.ink-color-blue'), purple: tr('board.ink-color-purple'), pink: tr('board.ink-color-pink') };
   const uid = `bd${++boards}`; // ids for aria-activedescendant and aria-describedby, unique per board surface
   host.innerHTML = `
     <div class="sf-toolbar" role="toolbar" aria-label="${tr('board.board')}">
@@ -71,8 +76,16 @@ export function mountBoard(host, ctx) {
       <button class="btn" type="button" data-b="layout" aria-haspopup="menu">${tr('board.auto-layout')}</button>
       <button class="btn" type="button" data-b="arrange" aria-haspopup="menu">${tr('board.arrange')}</button>
       <button class="btn" type="button" data-b="pen" aria-pressed="false" data-tip="${tr('board.pen-tip')}">${tr('board.pen')}</button>
+      <div class="bd-presets" data-b="presets" role="group" aria-label="${tr('board.pens')}">${[0, 1, 2].map((i) => `<button class="btn bd-preset" type="button" data-preset="${i}" aria-pressed="false" aria-label="${tr('board.pen-preset', { n: i + 1 })}" data-tip="${tr('board.pen-preset-tip')}"><span class="bd-preset-dot"></span></button>`).join('')}</div>
       <button class="btn" type="button" data-b="highlighter" aria-pressed="false" data-tip="${tr('board.highlighter-tip')}">${tr('board.highlighter')}</button>
       <button class="btn" type="button" data-b="eraser" aria-pressed="false" data-tip="${tr('board.eraser-tip')}">${tr('board.eraser')}</button>
+      <button class="btn" type="button" data-b="eraser-area" aria-pressed="false" data-tip="${tr('board.eraser-area-tip')}">${tr('board.eraser-area')}</button>
+      <button class="btn" type="button" data-b="lasso" aria-pressed="false" data-tip="${tr('board.lasso-tip')}">${tr('board.lasso')}</button>
+      <div class="bd-ink-colors" data-b="ink-colors" role="group" aria-label="${tr('board.ink-color')}">${INK_COLORS.map((c) => `<button type="button" class="bd-sw bd-ink-sw" data-ink-color="${c}" aria-pressed="false" aria-label="${inkName[c]}" style="background:var(${c ? '--content-' + c : '--color-ink'})"></button>`).join('')}</div>
+      <label class="bd-ink-range" data-b="ink-width-box"><span>${tr('board.ink-width')}</span><input type="range" data-b="ink-width" min="1" max="24" step="1" value="2"></label>
+      <label class="bd-ink-range" data-b="ink-opacity-box"><span>${tr('board.ink-opacity')}</span><input type="range" data-b="ink-opacity" min="10" max="100" step="5" value="100"></label>
+      <button class="btn" type="button" data-b="ink-smaller" data-tip="${tr('board.ink-smaller-tip')}">${tr('board.ink-smaller')}</button>
+      <button class="btn" type="button" data-b="ink-bigger" data-tip="${tr('board.ink-bigger-tip')}">${tr('board.ink-bigger')}</button>
       <button class="btn" type="button" data-b="autoshape" data-tip="${tr('board.autoshape-tip')}">${tr('board.autoshape')}</button>
       <button class="btn" type="button" data-b="image">${tr('board.image')}</button>
       <div class="sf-sep"></div>
@@ -433,7 +446,7 @@ export function mountBoard(host, ctx) {
     priorLines = [];
     edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
     drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
-    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); drawRanking(drawn); if (presenting != null) showStep(presenting, false);
+    applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); if (inkReady) inkUi(); drawRanking(drawn); if (presenting != null) showStep(presenting, false);
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
     const ad = domId([...sel][0]);
     if (ad && host.querySelector('#' + ad)) canvas.setAttribute('aria-activedescendant', ad); else canvas.removeAttribute('aria-activedescendant');
@@ -485,8 +498,8 @@ export function mountBoard(host, ctx) {
   ribbonTabs(host.querySelector('.sf-toolbar'), { key: 'board', label: tr('ribbon.tabs'), tabs: ['home', 'insert', 'draw', 'view'], assign: {
     home: ['[data-b="layout"]', '[data-b="arrange"]'],
     insert: ['[data-b="autoshape"]', '[data-b="image"]'],
-    draw: ['[data-b="pen"]', '[data-b="highlighter"]', '[data-b="eraser"]'],
-    view: ['[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
+    draw: ['[data-b="pen"]', '[data-b="presets"]', '[data-b="highlighter"]', '[data-b="eraser"]', '[data-b="eraser-area"]', '[data-b="lasso"]', '[data-b="ink-colors"]', '[data-b="ink-width-box"]', '[data-b="ink-opacity-box"]', '[data-b="ink-smaller"]', '[data-b="ink-bigger"]', '[data-b="autoshape"]'],
+    view: ['[data-b="present"]', '[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
   } });
   function drawSketch() { svg.classList.toggle('b-sketch', sketchOn); host.querySelector('[data-b="sketch"]').setAttribute('aria-pressed', String(sketchOn)); }
   drawSketch();
@@ -805,10 +818,38 @@ export function mountBoard(host, ctx) {
   /* ---------- pointer interactions ---------- */
   let drag = null, spaceDown = false, penOn = false, ink = 'pen'; // ink: what the freehand tool does: pen, highlighter (wide, see-through) or eraser (takes whole strokes)
   const HIGHLIGHT = { stroke: '#9a9a9a', width: 14, opacity: 0.45 };
+  // the pen gallery: three presets (a content colour token or '' for the ink, and a width) and the highlighter's look; a per-viewer choice kept in localStorage, never written to the file
+  const INK_KEY = 'folio.board.ink';
+  let lassoOn = false, areaOn = false, inkSet = (() => { const d = { presets: [{ color: '', width: 2 }, { color: 'blue', width: 4 }, { color: 'red', width: 8 }], active: 0, hl: { color: '', width: 14, opacity: 0.45 } }; try { const j = JSON.parse(localStorage.getItem(INK_KEY) || 'null'); if (j && Array.isArray(j.presets) && j.presets.length === 3) return { ...d, ...j }; } catch { /* unset or unreadable */ } return d; })();
+  const saveInk = () => { try { localStorage.setItem(INK_KEY, JSON.stringify(inkSet)); } catch { /* storage unavailable */ } };
+  /** a colour token's value as the hex a stroke keeps in the file (the file cannot hold a token) */
+  const hexOf = new Map(); // a token's computed value (it follows the theme) → its hex
+  const tokenHex = (c) => {
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--content-' + c).trim() || '#000000';
+    if (!hexOf.has(v)) { const g = document.createElement('canvas').getContext('2d'); g.canvas.width = g.canvas.height = 1; g.fillStyle = v; g.fillRect(0, 0, 1, 1); hexOf.set(v, '#' + [...g.getImageData(0, 0, 1, 1).data].slice(0, 3).map((x) => x.toString(16).padStart(2, '0')).join('')); }
+    return hexOf.get(v);
+  };
+  const inkTool = () => (ink === 'highlighter' ? inkSet.hl : inkSet.presets[inkSet.active]);
+  /** the style the next stroke gets: nothing for the default pen (so the file stays plain), else its colour, width and opacity */
+  function inkStyle() {
+    const t = inkTool(), st = {};
+    if (ink === 'highlighter') return { stroke: t.color ? tokenHex(t.color) : HIGHLIGHT.stroke, width: t.width, opacity: t.opacity };
+    if (t.color) st.stroke = tokenHex(t.color);
+    if (t.width !== 2) st.width = t.width;
+    return st;
+  }
+  const selStrokes = () => [...sel].filter((x) => x.startsWith('d:')).map(drawingOf).filter((d) => d?.kind === 'pen' && !d.locked);
   const capture = (ev) => { try { svg.setPointerCapture(ev.pointerId); } catch { /* a synthetic or ended pointer */ } };
   // the eraser: a pen stroke the pointer passes close to (not a locked one) is marked, and goes with one erase when the pointer is released
   function eraseAt(mx, my) {
     if (activeView != null) return; // a named view draws no drawings, so it erases none
+    if (drag.area) { // the area eraser: the trail is kept and shown, the strokes are cut when the pointer is released
+      drag.trail.push([mx, my]);
+      let tmp = overG.querySelector('.bd-tmp-pen');
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); tmp.setAttribute('style', `--b-stroke:var(--color-muted);--b-sw:${16 / view.k};opacity:0.3`); overG.appendChild(tmp); }
+      tmp.setAttribute('d', 'M' + drag.trail.map((q) => q.join(',')).join(' L'));
+      return;
+    }
     const last = drag.last || [mx, my]; drag.last = [mx, my];
     const steps = Math.max(1, Math.ceil(Math.hypot(mx - last[0], my - last[1]) / (4 / view.k))); // the pointer's path between two samples, not only the samples
     for (const d of model.drawings) {
@@ -822,12 +863,52 @@ export function mountBoard(host, ctx) {
     }
   }
   // Esc or switching tools in the middle of a stroke or an erase drops that gesture
-  function cancelInk() { if (drag && (drag.type === 'erase' || drag.type === 'pen')) { overG.querySelector('.bd-tmp-pen')?.remove(); host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); drag = null; } }
+  function cancelInk() { if (drag && (drag.type === 'erase' || drag.type === 'pen' || drag.type === 'lasso')) { overG.querySelector('.bd-tmp-pen')?.remove(); overG.querySelector('.bd-lasso')?.remove(); host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); drag = null; } }
   function setPen(on, mode = 'pen') {
-    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (penOn) ink = mode;
-    canvas.classList.toggle('is-pen', penOn);
+    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (penOn) { ink = mode; lassoOn = false; }
+    canvas.classList.toggle('is-pen', penOn || lassoOn);
     for (const m of ['pen', 'highlighter', 'eraser']) host.querySelector(`[data-b="${m}"]`).setAttribute('aria-pressed', String(penOn && ink === m));
     if (penOn || was) say(tr(penOn ? `board.${ink}-on` : `board.${ink}-off`));
+    inkUi();
+  }
+  function setLasso(on) {
+    if (on) setPen(false);
+    cancelInk(); lassoOn = on && !doc.readOnly; canvas.classList.toggle('is-pen', lassoOn);
+    host.querySelector('[data-b="lasso"]').setAttribute('aria-pressed', String(lassoOn));
+    say(tr(lassoOn ? 'board.lasso-on' : 'board.lasso-off')); inkUi();
+  }
+  /** what the colour, width and opacity controls show and change: the selected strokes when no pen is on, else the pen in hand */
+  function inkUi() {
+    const strokes = penOn ? [] : selStrokes(), on = strokes.length > 0, t = inkTool();
+    const cur = on ? { color: null, width: Number(cleanStyle(strokes[0].style).width) || 2, opacity: Number(cleanStyle(strokes[0].style).opacity) || 1, stroke: cleanStyle(strokes[0].style).stroke || '' } : { ...t, opacity: t.opacity ?? 1 };
+    host.querySelectorAll('[data-preset]').forEach((b) => {
+      const p = inkSet.presets[Number(b.dataset.preset)], dot = b.firstElementChild;
+      dot.style.background = `var(${p.color ? '--content-' + p.color : '--color-ink'})`; dot.style.setProperty('--w', Math.min(14, Math.max(4, p.width)) + 'px');
+      b.setAttribute('aria-pressed', String(penOn && ink === 'pen' && inkSet.active === Number(b.dataset.preset)));
+    });
+    host.querySelectorAll('[data-ink-color]').forEach((b) => b.setAttribute('aria-pressed', String(on ? (b.dataset.inkColor ? cur.stroke === tokenHex(b.dataset.inkColor) : cur.stroke === '') : cur.color === b.dataset.inkColor)));
+    host.querySelector('[data-b="ink-width"]').value = String(cur.width);
+    host.querySelector('[data-b="ink-opacity"]').value = String(Math.round(cur.opacity * 100));
+    host.querySelector('[data-b="ink-opacity-box"]').hidden = !(on || ink === 'highlighter');
+    for (const b of ['ink-smaller', 'ink-bigger']) host.querySelector(`[data-b="${b}"]`).disabled = !selStrokes().length;
+  }
+  /** a colour, width or opacity chosen: it goes to the selected strokes (one undo step) when no pen is on, else to the pen in hand */
+  function setInk({ color, width, opacity }) {
+    const strokes = penOn ? [] : selStrokes();
+    if (strokes.length) {
+      if (doc.readOnly) return ctx.toast(tr('board.read-only-toast'));
+      const style = {}; if (color !== undefined) style.stroke = color ? tokenHex(color) : ''; if (width !== undefined) style.width = width; if (opacity !== undefined) style.opacity = opacity >= 1 ? '' : opacity;
+      run(strokes.map((d) => ({ op: 'update_drawing', id: d.id, style })));
+    } else {
+      const t = inkTool(); if (color !== undefined) t.color = color; if (width !== undefined) t.width = width; if (opacity !== undefined && ink === 'highlighter') t.opacity = opacity;
+      saveInk();
+    }
+    inkUi();
+  }
+  function scaleSelection(k) {
+    const ds = selStrokes(); if (!ds.length) return ctx.toast(tr('board.ink-pick'));
+    const bs = ds.map(drawingBox), cx = (Math.min(...bs.map((b) => b.x)) + Math.max(...bs.map((b) => b.x + b.w))) / 2, cy = (Math.min(...bs.map((b) => b.y)) + Math.max(...bs.map((b) => b.y + b.h))) / 2;
+    run(ds.map((d) => ({ op: 'update_drawing', id: d.id, x: Math.round(cx + (d.x - cx) * k), y: Math.round(cy + (d.y - cy) * k), src: scaleSrc(d.src, k) })));
   }
   /** a picture file → saved next to the note (assets): its path and its size, at most 480 wide; null when it could not be saved */
   async function savePicture(file) {
@@ -904,7 +985,8 @@ export function mountBoard(host, ctx) {
     }
     if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
     if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
-    if (penOn && !doc.readOnly && ev.button === 0) { drag = ink === 'eraser' ? { type: 'erase', ids: new Set(), mx, my } : { type: 'pen', ink, pts: [[mx, my]] }; if (ink === 'eraser') eraseAt(mx, my); capture(ev); return; }
+    if (lassoOn && !doc.readOnly && ev.button === 0 && activeView == null) { drag = { type: 'lasso', pts: [[mx, my]] }; capture(ev); return; }
+    if (penOn && !doc.readOnly && ev.button === 0) { drag = ink === 'eraser' ? { type: 'erase', ids: new Set(), mx, my, area: areaOn, trail: [[mx, my]] } : { type: 'pen', ink, style: inkStyle(), pts: [[mx, my]] }; if (ink === 'eraser') eraseAt(mx, my); capture(ev); return; }
     // the selected connector's own line: dragging it makes a bend point where it was taken (a plain click only selects)
     const he = t.classList.contains('b-edge-hit') ? t.closest('.b-edge[data-e]') : null;
     if (he && ev.button === 0 && !ev.shiftKey && sel.size === 1 && sel.has('e:' + he.dataset.e)) {
@@ -915,7 +997,8 @@ export function mountBoard(host, ctx) {
     if (dg) {
       const id = 'd:' + dg.dataset.d, d = model.drawings.find((x) => x.id === dg.dataset.d);
       if (ev.shiftKey) sel.has(id) ? sel.delete(id) : sel.add(id); else if (!sel.has(id)) sel = new Set([id]);
-      drag = d && !d.locked && !doc.readOnly ? { type: 'dmove', d, x: d.x, y: d.y, mx, my, moved: false } : null;
+      const group = [...sel].filter((x) => x.startsWith('d:')).map(drawingOf).filter((g) => g && !g.locked).map((g) => [g, g.x, g.y]); // the whole selection moves together
+      drag = d && !d.locked && !doc.readOnly && group.length ? { type: 'dmove', d, group, mx, my, moved: false } : null;
       if (drag) capture(ev);
       render(); return;
     }
@@ -974,14 +1057,20 @@ export function mountBoard(host, ctx) {
     if (drag.type === 'pen') {
       drag.pts.push([mx, my]);
       let tmp = overG.querySelector('.bd-tmp-pen');
-      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); if (drag.ink === 'highlighter') tmp.setAttribute('style', `--b-stroke:${HIGHLIGHT.stroke};--b-sw:${HIGHLIGHT.width};opacity:${HIGHLIGHT.opacity}`); overG.appendChild(tmp); }
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); const st = drag.style; if (st.stroke || st.width || st.opacity) tmp.setAttribute('style', [st.stroke && `--b-stroke:${st.stroke}`, st.width && `--b-sw:${st.width}`, st.opacity && `opacity:${st.opacity}`].filter(Boolean).join(';')); overG.appendChild(tmp); }
       tmp.setAttribute('d', 'M' + drag.pts.map((p) => p.join(',')).join(' L'));
+    }
+    if (drag.type === 'lasso') {
+      drag.pts.push([mx, my]);
+      let tmp = overG.querySelector('.bd-lasso');
+      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'bd-lasso'); overG.appendChild(tmp); }
+      tmp.setAttribute('d', 'M' + drag.pts.map((q) => q.join(',')).join(' L') + 'Z'); tmp.style.strokeWidth = String(1.5 / view.k);
     }
     if (drag.type === 'erase') eraseAt(mx, my);
     if (drag.type === 'dmove') {
       const dx = snap(mx - drag.mx), dy = snap(my - drag.my);
       if (dx || dy) drag.moved = true;
-      drag.d.x = drag.x + dx; drag.d.y = drag.y + dy; render();
+      for (const [g, gx, gy] of drag.group) { g.x = gx + dx; g.y = gy + dy; } render();
     }
     if (drag.type === 'wp') {
       if (!drag.moved && Math.hypot(mx - drag.mx, my - drag.my) < 3 / view.k) return;
@@ -1030,10 +1119,24 @@ export function mountBoard(host, ctx) {
     if (d.type === 'pen') {
       overG.querySelector('.bd-tmp-pen')?.remove();
       const p = d.pts.length > 1 && penCurveFromTrace(d.pts);
-      if (p) run([{ op: 'draw', kind: 'pen', ...p, ...(d.ink === 'highlighter' ? { style: HIGHLIGHT } : {}) }]);
+      if (p) run([{ op: 'draw', kind: 'pen', ...p, ...(Object.keys(d.style).length ? { style: d.style } : {}) }]);
     }
-    if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
-    if (d.type === 'dmove' && d.moved) { const x = d.d.x, y = d.d.y; d.d.x = d.x; d.d.y = d.y; run([{ op: 'update_drawing', id: d.d.id, x, y }]); }
+    if (d.type === 'lasso') {
+      overG.querySelector('.bd-lasso')?.remove();
+      const ids = lassoIds(model.drawings, d.pts);
+      if (ids.length) { sel = new Set(ids.map((id) => 'd:' + id)); setLasso(false); render(); say(tr('board.lasso-n', { n: ids.length })); }
+    }
+    if (d.type === 'erase' && d.area) { // the area eraser cuts every stroke the trail crossed: what is left of each is written again, as one undo step
+      overG.querySelector('.bd-tmp-pen')?.remove();
+      const ops = [];
+      if (activeView == null) for (const x of model.drawings) {
+        if (x.kind !== 'pen' || x.locked) continue;
+        const pieces = eraseArea(x, d.trail, 8 / view.k); if (!pieces) continue;
+        ops.push({ op: 'erase', id: x.id }, ...pieces.map((q) => ({ op: 'draw', kind: 'pen', ...q, ...(Object.keys(x.style || {}).length ? { style: { ...x.style } } : {}) })));
+      }
+      if (ops.length) run(ops);
+    } else if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
+    if (d.type === 'dmove' && d.moved) { const ops = d.group.map(([g, gx, gy]) => { const x = g.x, y = g.y; g.x = gx; g.y = gy; return { op: 'update_drawing', id: g.id, x, y }; }); run(ops); }
     if (d.type === 'label') { const t = d.e.labelAt; d.e.labelAt = d.before; if (d.moved) run([{ op: 'update_connector', id: d.e.key, labelAt: t }]); else render(); }
     if (d.type === 'wp') {
       // through the op layer, so the change is validated and undone like any other
@@ -1068,7 +1171,7 @@ export function mountBoard(host, ctx) {
     if (d.type === 'wp') d.e.via = d.before;
     if (d.type === 'label') d.e.labelAt = d.before;
     if (d.type === 'guide') { guideDrag = null; drawGuides(); }
-    if (d.type === 'dmove') { d.d.x = d.x; d.d.y = d.y; }
+    if (d.type === 'dmove') for (const [g, gx, gy] of d.group) { g.x = gx; g.y = gy; }
     if (d.type === 'move') for (const [n, x, y] of d.start) { n.x = x; n.y = y; }
     if (d.type === 'resize') Object.assign(d.n, { x: d.o.x, y: d.o.y, w: d.o.w, h: d.o.h, sized: d.o.sized });
     overG.querySelectorAll('.bd-tmp, .bd-tmp-pen, .bd-target').forEach((x) => x.remove());
@@ -1175,7 +1278,7 @@ export function mountBoard(host, ctx) {
     if (!m && !e.altKey && e.key === '2') { if (selNodes().length) fitTo(selNodes(), 2); return; }
     if (e.key === '+' || e.key === '=') { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); return; }
     if (e.key === '-') { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); return; }
-    if (e.key === 'Escape') { if (penOn) setPen(false); sel.clear(); render(); return; }
+    if (e.key === 'Escape') { if (penOn) setPen(false); if (lassoOn) setLasso(false); sel.clear(); render(); return; }
     if (m && k === 'a') { e.preventDefault(); selectAll(); return; }
     if (m && k === 'c') { e.preventDefault(); copy(); return; }
     if (doc.readOnly) return;
@@ -1495,13 +1598,28 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
   host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutPreview('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutPreview('TB') }, { label: tr('board.right-to-left'), run: () => layoutPreview('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutPreview('BT') }, { label: tr('board.layout-elk'), run: () => layoutPreview(model.settings?.direction || 'LR', 'elk') }, { label: tr('board.layout-tree'), run: () => layoutPreview('TB', 'tree') }, { label: tr('board.layout-org'), run: () => layoutPreview('TB', 'org') }, { label: tr('board.layout-radial'), run: () => layoutPreview('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutPreview('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutPreview('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutPreview('LR', 'grid') }, '-', { label: tr('board.layout-new-only'), run: () => layoutPreview(model.settings?.direction || 'LR', lastEngine(), { scope: 'auto' }) }, { label: tr('board.layout-route'), run: () => layoutPreview('LR', 'route') }]);
   for (const m of ['pen', 'highlighter', 'eraser']) { const b = host.querySelector(`[data-b="${m}"]`); b.onclick = () => setPen(!(penOn && ink === m), m); b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); }
-  host.querySelector('[data-b="autoshape"]').onclick = () => { // the selected pen strokes become their best-fitting shapes, as one undo step
+  host.querySelector('[data-b="autoshape"]').onclick = () => { // ink to shape: the selected strokes become the shape or the arrow they look like, as one undo step
     if (doc.readOnly) return ctx.toast(tr('board.read-only-toast'));
-    const ops = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d?.kind === 'pen' && !d.locked).map((d) => ({ op: 'autoshape', id: d.id }));
+    const ops = [];
+    for (const d of selStrokes()) {
+      const pts = drawingPoints(d); if (!pts) continue;
+      const f = fitShape(pts) ? null : fitArrow(pts);
+      if (!f) { if (fitShape(pts)) ops.push({ op: 'autoshape', id: d.id }); continue; }
+      ops.push({ op: 'erase', id: d.id }, { op: 'draw', kind: 'pen', ...arrowPath(f), ...(Object.keys(d.style || {}).length ? { style: { ...d.style } } : {}) });
+    }
     if (!ops.length) return ctx.toast(tr('board.autoshape-pick'));
-    const had = new Set(model.nodes.map((n) => n.id));
-    if (run(ops)) { sel = new Set(model.nodes.filter((n) => !had.has(n.id)).map((n) => n.id)); render(); }
+    const hadN = new Set(model.nodes.map((n) => n.id)), hadD = new Map(model.drawings.map((x) => [x.id, x.src])); // an arrow keeps its id when it is redrawn, so a changed path counts as new
+    if (run(ops)) { sel = new Set([...model.nodes.filter((n) => !hadN.has(n.id)).map((n) => n.id), ...model.drawings.filter((x) => hadD.get(x.id) !== x.src).map((x) => 'd:' + x.id)]); render(); }
   };
+  host.querySelectorAll('[data-preset]').forEach((b) => { b.onclick = () => { inkSet.active = Number(b.dataset.preset); saveInk(); setPen(true, 'pen'); }; b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); });
+  host.querySelectorAll('[data-ink-color]').forEach((b) => { b.onclick = () => setInk({ color: b.dataset.inkColor }); });
+  host.querySelector('[data-b="ink-width"]').onchange = (e) => setInk({ width: Number(e.target.value) });
+  host.querySelector('[data-b="ink-opacity"]').onchange = (e) => setInk({ opacity: Number(e.target.value) / 100 });
+  host.querySelector('[data-b="lasso"]').onclick = () => setLasso(!lassoOn);
+  host.querySelector('[data-b="eraser-area"]').onclick = (e) => { areaOn = !areaOn; e.currentTarget.setAttribute('aria-pressed', String(areaOn)); };
+  host.querySelector('[data-b="ink-bigger"]').onclick = () => scaleSelection(1.25);
+  host.querySelector('[data-b="ink-smaller"]').onclick = () => scaleSelection(0.8);
+  inkReady = true; inkUi();
   host.querySelector('[data-b="image"]').onclick = () => {
     if (doc.readOnly) return;
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml,image/avif';

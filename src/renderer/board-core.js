@@ -429,7 +429,7 @@ export function drawingBox(d) {
   return { x: d.x + Math.min(...xs) - sw, y: d.y + Math.min(...ys) - sw, w: Math.max(...xs) - Math.min(...xs) + 2 * sw, h: Math.max(...ys) - Math.min(...ys) + 2 * sw };
 }
 /** Ramer–Douglas–Peucker: the points of a trace that keep it within `tolerance` of the original, as whole numbers */
-function simplifyTrace(points, tolerance) {
+export function simplifyTrace(points, tolerance) {
   const keep = new Array(points.length).fill(false); keep[0] = keep[points.length - 1] = true;
   const rdp = (a, b) => {
     let best = -1, bd = tolerance;
