@@ -35,7 +35,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
 
   let narrowShell = window.innerWidth < 1000; // #540: below 1000 px an automatic show would float over the page text, so it waits for the window to widen
   const visible = () => !pane.hidden;
-  const park = () => { if (narrowShell && autoShown && !pane.hidden && !typing() && !focusDraft) { pane.hidden = true; autoShown = false; } }; // an automatic show waits while someone is typing
+  const park = () => { if (narrowShell && autoShown && !pane.hidden && !typing() && !focusDraft) { pane.hidden = true; autoShown = false; onToggle?.(false); } }; // an automatic show waits while someone is typing
   const locked = () => !!editor.storage.pageLock?.on; // X3: a locked page is read here, never changed
   const mode = () => (!editor.isEditable ? 'view' : editor.storage.suggestMode?.on ? 'suggest' : 'edit');
   const show = (on, persist = true) => { if (persist) autoShown = false; pane.hidden = !on; if (persist) savePref(on ? 'auto' : 'hidden'); if (dock) { const ev = new CustomEvent('review-toggle', { detail: on }); ev.auto = !persist; dock.dispatchEvent(ev); } onToggle?.(on); };
@@ -114,6 +114,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
     </article>`;
   }
   // never rebuild the pane under someone typing a comment or reply: wait until they leave the field
+  pane.addEventListener('focusout', () => setTimeout(park, 0)); // a parked-while-typing pane hides once the field is left
   const typing = () => { const a = document.activeElement; return pane.contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName) && a.type !== 'checkbox'; };
   const soon = () => { clearTimeout(timer); timer = setTimeout(() => (typing() ? soon() : render()), 120); };
   editor.on('transaction', ({ transaction }) => { if (transaction.docChanged) soon(); else if (visible()) { const a = activeIndex(); pane.querySelectorAll('.rv-card').forEach((c) => c.classList.toggle('is-active', +c.dataset.i === a)); } });
@@ -218,7 +219,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
     if (ta && ta.isConnected && !ta.value.trim() && !pane.contains(e.relatedTarget)) setTimeout(() => { if (!ta.isConnected || document.activeElement === ta) return; const x = items[+ta.dataset.edit]; if (x && !x.comments.at(-1).text) dropComment(x, x.comments.length - 1); }, 150);
   });
   // a click on a comment bubble in the text opens its card
-  editor.view.dom.addEventListener('click', (e) => { if (e.target.closest('.critic-comment, .critic-hl')) { if (!visible()) show(true); setTimeout(() => pane.querySelector('.rv-card.is-active')?.focus({ preventScroll: true }), 30); } });
+  editor.view.dom.addEventListener('click', (e) => { if (e.target.closest('.critic-comment, .critic-hl')) { if (!visible() || narrowShell) show(true); setTimeout(() => pane.querySelector('.rv-card.is-active')?.focus({ preventScroll: true }), 30); } });
 
   /* resting on a suggestion in the text offers Accept and Reject right there (Word, Docs) */
   const bar = document.createElement('div'); bar.className = 'rv-hover'; bar.hidden = true; bar.setAttribute('role', 'toolbar'); bar.setAttribute('aria-label', 'Suggestion');

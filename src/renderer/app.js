@@ -506,8 +506,9 @@ function setDockOv(open, { focus = false } = {}) {
 $('#dock-close').addEventListener('click', () => setDockOv(false));
 $('#outline').addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('dock-ov')) { e.preventDefault(); e.stopPropagation(); setDockOv(false); } });
 // #540: Esc also closes the floating panel from the editor, unless something on top (a dialog, a palette, a menu) wants the key
+let slashWasOpen = false; document.addEventListener('keydown', (e) => { slashWasOpen = !!document.querySelector('#slash-list'); }, true); // the editor closes its list before this handler runs
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !app.classList.contains('dock-ov')) return; // the editor marks its own Esc as handled, so defaultPrevented is no signal here
+  if (e.key !== 'Escape' || e.isComposing || slashWasOpen || !app.classList.contains('dock-ov')) return; // the editor marks its own Esc as handled, so defaultPrevented is no signal here
   if (document.querySelector('dialog[open], #palette:not([hidden]), #menu:popover-open, #slash-list')) return;
   if (!e.target.closest?.('.ProseMirror, #pane-editor')) return;
   e.preventDefault(); setDockOv(false);
