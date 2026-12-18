@@ -112,6 +112,7 @@ const kindOf = (chart) => {
   }
 };
 
+const byRowsOf = (spec) => spec.by === 'rows';
 const toRangeSafe = (r) => { try { return r ? toRange(r) : null; } catch { return null; } }; // a name or table reference is not an A1 range
 
 /** the charts of a worksheet as Folio specs; `px(col, row)` gives a cell's pixel position (anchors in cells) */
@@ -137,11 +138,13 @@ function specOfItem(item, sheetName, px) {
     spec.range = `${colName(k0)}${r0 + 1}:${colName(k1)}${r1 + 1}`;
     if (v0.sheet !== sheetName) spec.sheet = v0.sheet;
     // only a chart that Folio would write back as the same series is Folio's: a gap or a reordered series stays in the file untouched
-    const want = seriesRefs(v0.sheet, corners(spec.range), spec.by === 'rows' ? 'rows' : 'columns');
-    const plain = (r) => String(r || '').replace(/\$/g, '');
+    const dataCols = byRowsOf(spec) ? corners(spec.range)[2] - corners(spec.range)[0] : corners(spec.range)[3] - corners(spec.range)[1];
+    const expected = type === 'pie' || type === 'donut' ? 1 : type === 'scatter' ? Math.max(1, dataCols - 1) : dataCols;
+    if (series.length !== expected) return null; // checked before the references are built: a far-off row would build a huge list
+    const want = seriesRefs(v0.sheet, corners(spec.range), byRowsOf(spec) ? 'rows' : 'columns');
+    const same = (a, b) => { const x = stripRef(a), y = stripRef(b); return !!x && !!y && x.sheet === y.sheet && x.range === y.range; };
     const ys = type === 'scatter' ? (want.length > 1 ? want.slice(1) : want) : want;
-    if (series.length !== (type === 'pie' || type === 'donut' ? 1 : ys.length) || series.some((x, i) => plain(val(x)) !== plain(ys[i]?.val) || (type !== 'scatter' && x.cat?.ref && plain(x.cat.ref) !== plain(want[0].cat))
-      || (type === 'scatter' && plain(x.xVal?.ref) !== plain(want[0].val)))) return null;
+    if (series.some((x, i) => !same(val(x), ys[i]?.val) || (type !== 'scatter' && x.cat?.ref && !same(x.cat.ref, want[0].cat)) || (type === 'scatter' && !same(x.xVal?.ref, want[0].val)))) return null;
     const title = space.title?.text ?? space.title?.tx?.paragraphs?.[0]?.runs?.map?.((x) => x.text).join('');
     if (title) spec.title = String(title);
     const horizontal = chart.kind === 'bar' && chart.barDir === 'bar';
