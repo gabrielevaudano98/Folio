@@ -129,7 +129,7 @@ export function createAgent(d) {
         if (!signal?.aborted) d.emit({ type: 'done', usage });
       } catch (e) {
         if (signal?.aborted) { d.emit({ type: 'done', usage, stopped: true }); return; }
-        d.emit({ type: 'error', message: e.message || String(e) });
+        d.emit({ type: 'error', message: e.message || String(e), ...(e.status ? { status: e.status } : {}), ...(e.kind ? { kind: e.kind } : {}) });
       } finally {
         repair(conv); await d.save(conv).catch(() => {});
       }

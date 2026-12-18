@@ -59,7 +59,7 @@ async function* sse(res, signal) {
 async function post(fetchImpl, url, headers, body, signal, secret, seen) {
   let res;
   try { res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal, redirect: 'error' /* a redirect would carry the key's header to another host */ }); }
-  catch (e) { if (signal?.aborted) throw e; throw new ProviderError(`Could not reach the provider: ${e.cause?.code || e.message}`); }
+  catch (e) { if (signal?.aborted) throw e; throw Object.assign(new ProviderError(`Could not reach the provider: ${e.cause?.code || e.message}`), { kind: 'network' }); }
   try { seen?.((name) => res.headers.get(name)); } catch { /* a reader that fails never stops the answer */ }
   if (!res.ok) {
     let detail = ''; try { const j = await res.json(); detail = j?.error?.message || j?.message || ''; } catch { /* not json */ }

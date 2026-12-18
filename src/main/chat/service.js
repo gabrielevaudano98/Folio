@@ -145,7 +145,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     media: (conv, msgs) => media.load(conv.id, msgs, run?.accept || []),
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
-    emit: (ev) => { send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev); if (ev.type === 'done' && (cur?.select?.provider || settings.chat.provider) === 'openrouter') { const id = cur?.id; refreshCredit().then(() => { if (cur?.id === id) send(id, { type: 'limit', limit: limitOf('openrouter') }); }); } }, save: (c) => store.save(c),
+    emit: (ev) => { send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev.type === 'error' ? { ...ev, provider: PROVIDERS[String(run?.key || '').split('/')[0]]?.label || '' } : ev); if (ev.type === 'done' && (cur?.select?.provider || settings.chat.provider) === 'openrouter') { const id = cur?.id; refreshCredit().then(() => { if (cur?.id === id) send(id, { type: 'limit', limit: limitOf('openrouter') }); }); } }, save: (c) => store.save(c),
     allowWrite: () => !!settings.allowWrite, web: webOn, offered, exists, isDir, usageKey: () => run?.key || modelKey(),
   });
 
@@ -291,7 +291,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     run.provider = provider; run.turn = turns.begin(conv.id, index); const turn = run.turn, root = run.root;
     send(conv.id, { type: 'start', title: conv.title, ...(announce ? { text, index } : {}) });
     if (items.length || unresolved.length || skipped.length) send(conv.id, { type: 'context', notes: items.map((i) => ({ path: i.path, how: i.how })), unresolved, skipped, tokens: Math.ceil(context.length / 4) });
-    agent.run(conv, text, { system, signal: ctrl.signal, context, files: refs }).catch((e) => send(conv.id, { type: 'error', message: e.message }))
+    agent.run(conv, text, { system, signal: ctrl.signal, context, files: refs }).catch((e) => send(conv.id, { type: 'error', message: e.message, ...(e.status ? { status: e.status } : {}), ...(e.kind ? { kind: e.kind } : {}), provider: PROVIDERS[String(run?.key || '').split('/')[0]]?.label || '' }))
       .then(async () => { if (root !== settings.workspace) return; let files; try { files = await turn.commit(); } catch (e) { unrecorded.set(conv.id, Math.max(unrecorded.get(conv.id) ?? -1, index)); send(conv.id, { type: 'notice', message: `Folio could not record what this step changed (${e.message}), so it cannot be undone or sent again. Check the notes in version history.` }); return; } if (files.length) send(conv.id, { type: 'changed', index, files }); })
       .finally(() => { dropApprovals(); run = null; send(conv.id, { type: 'idle', title: conv.title }); });
     return { id: conv.id, index };
