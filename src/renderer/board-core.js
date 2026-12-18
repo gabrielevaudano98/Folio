@@ -434,7 +434,7 @@ function simplifyTrace(points, tolerance) {
   const rdp = (a, b) => {
     let best = -1, bd = tolerance;
     const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1);
-    for (let i = a + 1; i < b; i++) { const d = L < 1e-9 ? Math.hypot(points[i][0] - x1, points[i][1] - y1) : Math.abs((x2 - x1) * (y1 - points[i][1]) - (x1 - points[i][0]) * (y2 - y1)) / L; if (d > bd) { bd = d; best = i; } } // a loop closing on its start: distance from that point
+    for (let i = a + 1; i < b; i++) { const u = L < 1e-9 ? 0 : Math.max(0, Math.min(1, ((points[i][0] - x1) * (x2 - x1) + (points[i][1] - y1) * (y2 - y1)) / (L * L))), d = L < 1e-9 ? Math.hypot(points[i][0] - x1, points[i][1] - y1) : Math.hypot(points[i][0] - (x1 + (x2 - x1) * u), points[i][1] - (y1 + (y2 - y1) * u)); if (d > bd) { bd = d; best = i; } } // the distance is to the segment (a reversal past an end counts), or to the start point for a loop that closes on it
     if (best >= 0) { keep[best] = true; rdp(a, best); rdp(best, b); }
   };
   if (points.length > 2) rdp(0, points.length - 1);
@@ -460,8 +460,10 @@ export function penCurveFromTrace(points, tolerance = 0.6) {
   if (!points.length) return null;
   const r = penCurveOf(points, tolerance);
   if (r.src.length <= PEN_MAX) return r;
-  for (let t = tolerance * 2; t < 64; t *= 2) { const c = penCurveOf(points, t); if (c.src.length <= PEN_MAX) return c; } // a very long stroke: coarser, so it still fits the file
-  return penFromTrace(points, 8);
+  for (let t = Math.max(tolerance, 0.3) * 2; t < 64; t *= 2) { const c = penCurveOf(points, t); if (c.src.length <= PEN_MAX) return c; } // a very long stroke: coarser, so it still fits the file
+  let pts = points, line = penFromTrace(pts, 8);
+  while (line.src.length > PEN_MAX && pts.length > 2) { pts = pts.filter((_, i) => i % 2 === 0 || i === pts.length - 1); line = penFromTrace(pts, 8); } // last resort: fewer samples until it fits
+  return line;
 }
 const PEN_MAX = 19000; // the ops refuse a pen path over 20000 characters
 function penCurveOf(points, tolerance) {
