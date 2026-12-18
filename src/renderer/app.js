@@ -3278,7 +3278,7 @@ function toast(text, { kind = 'info', action, key = null, sticky = false } = {})
 }
 function toastPump() {
   const box = $('#toasts');
-  while (toastWaiting.length && [...box.children].filter((n) => !n.classList.contains('leaving')).length < TOAST_MAX) toastShow(toastWaiting.shift());
+  while (toastWaiting.length && [...box.children].filter((n) => !n.classList.contains('leaving') && !n.classList.contains('asset-toast')).length < TOAST_MAX) toastShow(toastWaiting.shift());
 }
 function toastShow(spec) {
   const el = document.createElement('div');
@@ -3294,11 +3294,14 @@ function toastShow(spec) {
     el.querySelector('.icon-btn').onclick = remove;
     clearTimeout(timer); if (duration()) arm(duration());
   };
-  el.__replace = (next) => { Object.assign(spec, next); fill(); };
   const pause = () => { if (!timer) return; clearTimeout(timer); timer = null; left = Math.max(1500, left - (Date.now() - started)); };
   const resume = () => { if (duration() && !el.classList.contains('leaving') && !el.matches(':hover') && !el.contains(document.activeElement)) arm(left || duration()); };
   el.addEventListener('pointerenter', pause); el.addEventListener('pointerleave', resume);
   el.addEventListener('focusin', pause); el.addEventListener('focusout', () => setTimeout(resume, 0));
+  el.__replace = (next) => { // a keyed update: new text, same slot; focus and a paused clock stay as they were
+    const idx = [...el.querySelectorAll('button')].indexOf(document.activeElement), held = el.matches(':hover') || idx >= 0;
+    Object.assign(spec, next); fill(); if (held) pause(); if (idx >= 0) el.querySelectorAll('button')[Math.min(idx, el.querySelectorAll('button').length - 1)]?.focus();
+  };
   fill();
   $('#toasts').appendChild(el);
 }
