@@ -19,7 +19,6 @@ const helpers = `window.__bd = {
   mid: (sel) => { const b = document.querySelector('${B} ' + sel).getBBox(); return [b.x + b.width / 2, b.y + b.height / 2]; },
   drag: (sel, to) => { const [x, y] = __bd.mid(sel); __bd.fire('pointerdown', x, y, sel); __bd.fire('pointermove', (x + to[0]) / 2, (y + to[1]) / 2); __bd.fire('pointermove', to[0], to[1]); __bd.fire('pointerup', to[0], to[1]); },
 }; 1`;
-const ck = (k) => `document.querySelector('${B} .bd-canvas').dispatchEvent(new KeyboardEvent('keydown',{key:${lit(k)},bubbles:true,cancelable:true}))`;
 const count = (sel) => `document.querySelectorAll('${B} ${sel}').length`;
 
 

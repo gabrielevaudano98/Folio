@@ -867,7 +867,8 @@ export function mountBoard(host, ctx) {
   // Esc or switching tools in the middle of a stroke or an erase drops that gesture
   function cancelInk() { if (drag && (drag.type === 'erase' || drag.type === 'pen' || drag.type === 'lasso')) { overG.querySelector('.bd-tmp-pen')?.remove(); overG.querySelector('.bd-lasso')?.remove(); host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); drag = null; } }
   function setPen(on, mode = 'pen') {
-    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (penOn) { ink = mode; lassoOn = false; host.querySelector('[data-b="lasso"]').setAttribute('aria-pressed', 'false'); }
+    const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (!penOn || mode !== 'eraser') { areaOn = false; host.querySelector('[data-b="eraser-area"]').setAttribute('aria-pressed', 'false'); } // the area mode belongs to the eraser in hand
+    if (penOn) { ink = mode; lassoOn = false; host.querySelector('[data-b="lasso"]').setAttribute('aria-pressed', 'false'); }
     canvas.classList.toggle('is-pen', penOn || lassoOn);
     for (const m of ['pen', 'highlighter', 'eraser']) host.querySelector(`[data-b="${m}"]`).setAttribute('aria-pressed', String(penOn && ink === m));
     if (penOn || was) say(tr(penOn ? `board.${ink}-on` : `board.${ink}-off`));

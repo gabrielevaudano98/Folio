@@ -33,7 +33,7 @@ const toSegment = (p, a, b) => {
 function densify(pts, step) {
   const out = [];
   for (let i = 0; i < pts.length; i++) {
-    if (i) { const a = pts[i - 1], b = pts[i], n = Math.min(400, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); // at most 400 points a segment: a huge coordinate cannot flood memory
+    if (i) { const a = pts[i - 1], b = pts[i], n = Math.min(5000, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); // at most 5000 points a segment: a huge coordinate cannot flood memory
      for (let k = 1; k < n; k++) out.push([a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]); }
     out.push(pts[i]);
   }
