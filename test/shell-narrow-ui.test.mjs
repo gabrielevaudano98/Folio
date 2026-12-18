@@ -34,6 +34,10 @@ const steps = [
   { js: "document.querySelector('#btn-outline').click(); true", wait: 400 },
   { js: key('Escape'), wait: 300 },
   { js: "getComputedStyle(document.querySelector('#outline')).display", log: true, wait: 100 },
+  // Esc also closes it when focus is in the editor
+  { js: "document.querySelector('#btn-outline').click(); true", wait: 400 },
+  { js: "(() => { const e = document.querySelector('#pane-rich .ProseMirror'); e.focus(); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return true; })()", wait: 300 },
+  { js: "getComputedStyle(document.querySelector('#outline')).display", log: true, wait: 100 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
 const stepsFile = path.join(tmp, 'steps.json'); fs.writeFileSync(stepsFile, JSON.stringify(steps));
@@ -44,15 +48,15 @@ child.on('exit', () => {
   clearTimeout(timer);
   const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nshell in a narrow window'); if (process.env.DEBUG) console.log(JSON.stringify(logs, null, 1));
-  assert.equal(logs.length, 9, out.slice(-1500));
-  const [v1, v2, found, picked, closed0, ov, hidden1, hidden2, errors] = [logs[0], logs[1], logs[2], logs[3], logs[4], logs[5], logs[6], logs[7], logs[8]];
+  assert.equal(logs.length, 10, out.slice(-1500));
+  const [v1, v2, found, picked, closed0, ov, hidden1, hidden2, hidden3, errors] = logs;
   assert.deepEqual(v1, [8, true, true]); assert.deepEqual(v2, [8, true, true]);
   console.log('  ✓ 900x620, 8 tabs: the strip keeps a minimum width and the active tab is inside the window, also after switching');
   assert.equal(found.length, 1); assert(found[0].startsWith('document-number-5')); assert.equal(picked, 'pages/document-number-5.md');
   console.log('  ✓ the open-documents menu lists the tabs, filters them as you type and opens the one picked');
   assert.equal(closed0[0], 'none'); assert.equal(ov[0], 'absolute'); assert(ov[1] && ov[2]);
   console.log('  ✓ the side panel is closed by default and floats over the page without taking its width');
-  assert.equal(hidden1, 'none'); assert.equal(hidden2, 'none');
+  assert.equal(hidden1, 'none'); assert.equal(hidden2, 'none'); assert.equal(hidden3, 'none');
   console.log('  ✓ the panel closes with its × button and with Esc');
   assert.deepEqual(errors, []);
 });
