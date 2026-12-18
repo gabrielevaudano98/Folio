@@ -24,7 +24,10 @@ export async function computedValues(h, text) {
           // one column and one row are read, not the rectangle: a tall sheet costs the same as a short one
           const sh = data.sheets[id], nr = Math.max(1, (sh.rowCount || 1000) - +r), nc = Math.max(1, (sh.columnCount || 26) - +c);
           const sheet = wb.fwb.getSheetByName(name);
-          const down = sheet.getRange(+r, +c, nr, 1).getValues(), right = sheet.getRange(+r, +c, 1, nc).getValues()[0];
+          // the array ends where the next cell of the file starts: read no further than that
+          let nrCut = 1; while (nrCut < nr && !(cells[+r + nrCut]?.[+c] && (cells[+r + nrCut][+c].v != null || cells[+r + nrCut][+c].f))) nrCut++;
+          let ncCut = 1; while (ncCut < nc && !(cells[+r]?.[+c + ncCut] && (cells[+r][+c + ncCut].v != null || cells[+r][+c + ncCut].f))) ncCut++;
+          const down = sheet.getRange(+r, +c, nrCut, 1).getValues(), right = sheet.getRange(+r, +c, 1, ncCut).getValues()[0];
           const own = (dr, dc) => { const x = cells[+r + dr]?.[+c + dc]; return x && (x.v != null || x.f); };
           const filled = (x) => x != null && x !== '';
           let h = 1, w = 1;

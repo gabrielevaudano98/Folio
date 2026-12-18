@@ -173,7 +173,7 @@ the five MCP tools), `test/sheets-components-ui.test.mjs` (4: Settings → data 
   shows every value. Still not possible: funnel and combo charts (xlsx-kit holds one chart kind per plot area; the export
   reports them as skipped), custom and colour filters, Excel's cell checkbox (a checkbox cell becomes a TRUE/FALSE
   drop-down), the dynamic-array metadata itself (`cm`/`metadata.xml`: Excel 365 shows the result as a legacy `{=…}`
-  array until re-entered), pictures.
+  array until re-entered), pictures, the vertical axis title of a scatter chart on import (xlsx-kit reads one value axis).
 - **Formulas run in a Web Worker** (`ui/formula-worker.js`, a second Univer reached through `@univerjs/rpc`). Univer
   refuses to send custom functions to a worker as code, so the window sends their names and the worker asks the window
   for each value (which asks the data engine). Validation and formatting formulas, SUBTOTAL under filters and the

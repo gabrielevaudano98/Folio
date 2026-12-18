@@ -16,7 +16,7 @@ const absRange = (sheet, r0, c0, r1, c1) => `${quote(sheet)}!${abs(r0, c0)}${r0 
 
 /** the two corners of a chart's data, `A1:C5` → [r0, c0, r1, c1] */
 function corners(range) {
-  const g = toRange(String(range || '').replace(/^.*!/, ''));
+  let g = null; try { g = toRange(String(range || '').replace(/^.*!/, '')); } catch { /* text that is not a range ("nope") */ }
   return g ? [g.startRow, g.startColumn, g.endRow, g.endColumn] : null;
 }
 
@@ -136,19 +136,27 @@ function specOfItem(item, sheetName, px) {
     if (type === 'scatter' ? g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn : series.length > 1 ? gl.startRow !== g0.startRow : g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn) { spec.by = 'rows'; r1 = gl.endRow; k1 = g0.endColumn; }
     spec.range = `${colName(k0)}${r0 + 1}:${colName(k1)}${r1 + 1}`;
     if (v0.sheet !== sheetName) spec.sheet = v0.sheet;
+    // only a chart that Folio would write back as the same series is Folio's: a gap or a reordered series stays in the file untouched
+    const want = seriesRefs(v0.sheet, corners(spec.range), spec.by === 'rows' ? 'rows' : 'columns');
+    const plain = (r) => String(r || '').replace(/\$/g, '');
+    const ys = type === 'scatter' ? (want.length > 1 ? want.slice(1) : want) : want;
+    if (series.length !== (type === 'pie' || type === 'donut' ? 1 : ys.length) || series.some((x, i) => plain(val(x)) !== plain(ys[i]?.val) || (type !== 'scatter' && x.cat?.ref && plain(x.cat.ref) !== plain(want[0].cat))
+      || (type === 'scatter' && plain(x.xVal?.ref) !== plain(want[0].val)))) return null;
     const title = space.title?.text ?? space.title?.tx?.paragraphs?.[0]?.runs?.map?.((x) => x.text).join('');
     if (title) spec.title = String(title);
     const horizontal = chart.kind === 'bar' && chart.barDir === 'bar';
     const catT = space.plotArea.catAx?.title?.text, valT = space.plotArea.valAx?.title?.text;
-    if (catT) spec[horizontal ? 'ytitle' : 'xtitle'] = String(catT);
-    if (valT) spec[horizontal ? 'xtitle' : 'ytitle'] = String(valT);
+    // xlsx-kit reads only the first value axis of a scatter chart (its horizontal one): the vertical title stays in the file
+    if (type === 'scatter') { if (valT) spec.xtitle = String(valT); }
+    else if (catT) spec[horizontal ? 'ytitle' : 'xtitle'] = String(catT);
+    if (type !== 'scatter' && valT) spec[horizontal ? 'xtitle' : 'ytitle'] = String(valT);
     if (chart.grouping === 'stacked' || chart.grouping === 'percentStacked') spec.stacked = true;
     if (first.dLbls?.showVal) spec.labels = true;
     const a = item.anchor;
     let at = null;
     if (a.kind === 'absolute') at = { x: a.pos.x / EMU, y: a.pos.y / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU };
     else if (a.kind === 'oneCell') { const p = px(a.from.col, a.from.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU }; }
-    else if (a.kind === 'twoCell') { const p = px(a.from.col, a.from.row), q = px(a.to.col, a.to.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: Math.max(80, q.x + a.to.colOff / EMU - p.x - a.from.colOff / EMU), h: Math.max(60, q.y + a.to.rowOff / EMU - p.y - a.from.rowOff / EMU) }; }
+    else if (a.kind === 'twoCell') { const p = px(a.from.col, a.from.row), q = px(a.to.col, a.to.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: Math.max(1, q.x + a.to.colOff / EMU - p.x - a.from.colOff / EMU), h: Math.max(1, q.y + a.to.rowOff / EMU - p.y - a.from.rowOff / EMU) }; }
     if (at) spec.at = { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(at.w), h: Math.round(at.h) };
     return spec;
   }

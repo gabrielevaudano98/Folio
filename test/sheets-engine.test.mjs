@@ -209,7 +209,7 @@ const rich = fx('sheets/Rich.sheet.md');
     { type: 'line', range: 'A1:C5', by: 'rows', at: { x: 40, y: 400, w: 300, h: 200 } },
     { type: 'pie', title: 'Share', range: 'A1:B5', at: { x: 500, y: 400, w: 300, h: 260 } },
     { type: 'bar', range: 'A1:B5', xtitle: 'Units', at: { x: 40, y: 700, w: 300, h: 200 } },
-    { type: 'scatter', range: 'A1:C5', at: { x: 400, y: 700, w: 300, h: 200 } },
+    { type: 'scatter', range: 'A1:C5', xtitle: 'Units', at: { x: 400, y: 700, w: 300, h: 200 } },
     { type: 'scatter', range: 'A1:D3', by: 'rows', at: { x: 40, y: 1000, w: 300, h: 200 } },
     { type: 'funnel', range: 'A1:B5' },
   ];
