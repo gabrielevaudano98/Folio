@@ -488,6 +488,7 @@ function layoutPanes() {
   const narrow = window.innerWidth < 1000;
   app.classList.toggle('narrow', narrow);
   app.classList.toggle('dock-ov', narrow && dockOvOpen()); $('#btn-outline').setAttribute('aria-pressed', String(narrow ? dockOvOpen() : app.dataset.outline === 'open')); // #507: below 1000 px the side panel floats over the page, and is remembered per document type
+  rich?.review?.()?.setNarrow?.(narrow); // #540: keep the Review pane in step with the shell
   const review = app.dataset.dock === 'review';
   const outline = app.dataset.outline === 'open' && !narrow && !app.classList.contains('focus') ? (review ? 'var(--dock-w-review)' : 'var(--outline-w)') : '0';
   const v = app.dataset.modeView;
@@ -496,13 +497,22 @@ function layoutPanes() {
 }
 window.addEventListener('resize', layoutPanes);
 const dockOvOpen = () => localStorageGet('folio.dock-ov.' + curType()) === '1';
-function setDockOv(open, { focus = false } = {}) {
+function setDockOv(open, { focus = false, keepFocus = false } = {}) {
   localStorageSet('folio.dock-ov.' + curType(), open ? '1' : '0');
+  if (open && app.dataset.dock === 'review') { const rv = rich?.review?.(); if (rv && !rv.open) rv.show(true); } // #540: the pane may have been parked while the window was narrow
   layoutPanes(); rich?.sync?.();
-  if (open && focus) $(`#dock-tab-${app.dataset.dock || 'outline'}`)?.focus(); else if (!open) $('#btn-outline').focus();
+  if (open && focus) $(`#dock-tab-${app.dataset.dock || 'outline'}`)?.focus(); else if (!open && !keepFocus) $('#btn-outline').focus();
 }
 $('#dock-close').addEventListener('click', () => setDockOv(false));
 $('#outline').addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('dock-ov')) { e.preventDefault(); e.stopPropagation(); setDockOv(false); } });
+// #540: Esc also closes the floating panel from the editor, unless something on top (a dialog, a palette, a menu) wants the key
+let slashWasOpen = false; document.addEventListener('keydown', (e) => { slashWasOpen = !!document.querySelector('#slash-list'); }, true); // the editor closes its list before this handler runs
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing || slashWasOpen || !app.classList.contains('dock-ov')) return; // the editor marks its own Esc as handled, so defaultPrevented is no signal here
+  if (document.querySelector('dialog[open], #palette:not([hidden]), #menu:popover-open, #slash-list')) return;
+  if (!e.target.closest?.('.ProseMirror, #pane-editor')) return;
+  e.preventDefault(); e.stopPropagation(); setDockOv(false, { keepFocus: true }); // typing goes on in the editor
+});
 /* the right dock: Outline and Review share one column (Google Docs side panel), never two */
 function setDock(tab, { focus = false } = {}) {
   app.dataset.dock = tab;
