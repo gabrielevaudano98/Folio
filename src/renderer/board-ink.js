@@ -56,7 +56,7 @@ export function eraseArea(d, trail, radius) {
     const flush = () => { if (run.length > 1 && run.some((p) => Math.hypot(p[0] - run[0][0], p[1] - run[0][1]) >= 3)) pieces.push(run); run = []; };
     const dense = densify(sub, 2);
     for (const p of dense) { if (segs.some(([a, b]) => toSegment(p, a, b) <= reach)) { hit = cut = true; flush(); } else run.push(p); }
-    if (!cut) { if (sub.length) pieces.push(penFromTrace(sub, 0)); run = []; } else flush(); // a part the eraser never touched stays whole, however short
+    if (!cut) { if (sub.length) { const raw = penFromTrace(sub, 0); pieces.push(raw.src.length <= 19000 ? raw : sub); } run = []; } else flush(); // a part the eraser never touched stays whole, however short
   }
   if (!hit) return null;
   return pieces.map((run) => (Array.isArray(run) ? penCurveFromTrace(run, 0.6) : run)).filter(Boolean); // an untouched part is written back at its own corners
