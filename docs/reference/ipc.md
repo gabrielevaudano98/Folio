@@ -99,6 +99,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `uninstall` | request | `connections:remove` | `src/main/main.js` |
 | `sheets` | request | `sheets:call` | **missing** |
 | `sheetsImport` | request | `sheets:import` | **missing** |
+| `sheetsCancelExport` | request | `sheets:cancel-export` | **missing** |
 | `sheetsComponents` | request | `sheets:components` | **missing** |
 | `sheetsInstall` | request | `sheets:install` | **missing** |
 | `sheetsUninstall` | request | `sheets:uninstall` | **missing** |

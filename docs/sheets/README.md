@@ -145,7 +145,7 @@ The contracts are in `src/sheets/core/collab.js` and tested with two headless re
 | 4d. Sliced save | Save in ~8 ms slices that give up on an edit; writer and converter as steps; no stack overflow past 120k rows | Done |
 | 4e. Assistant tools and Settings | MCP tools on the running app: `get_sheet_values` with computed values, `run_sheet_query`, `sheet_goal_seek`, `refresh_sheet`, `run_sheet_macro` (`engine/book.js`); Settings → Spreadsheet data components (status, size, what each enables, licence, Download / Cancel / Remove with confirmation, live progress; `renderer/sheets-components.js`, test/sheets-components-ui.test.mjs) | Done |
 | 4f. Stability pass | Random-edit test (750 sequences, save → reopen identical), stress run, CPU profiles. Fixed: every edit re-parsed the whole file for script blocks (200 → 1 ms per edit); the worker's formula results counted as edits (extra save, logged for collaboration, `onEdit` fired); the cell editor's keystrokes and Folio's own chart drawing counted as edits; duplicate or invalid sheet names; Cancel ignored while checking a download; a formula worker that dies is now noticed (heartbeat); tab switches keep recent workbooks loaded (1.5 s → ~50 ms, flat memory) and a fast switch can no longer save text into the wrong tab | Done |
-| 5. Next | Live sync service and presence; AI assistant (area 28); streaming xlsx export over ~200k rows | Planned |
+| 5. Next | Live sync service and presence; AI assistant (area 28) | Planned |
 
 Tests: `test/sheets.test.mjs` (15 checks: round trips, fuzz, shared formulas, 20k rows, save in slices), `test/fql.test.mjs` (11),
 `test/sheets-engine.test.mjs` (27), `test/sheets-i18n.test.mjs`, `test/sheets-ui.test.mjs` (24 checks in Electron, including
@@ -174,6 +174,15 @@ the five MCP tools), `test/sheets-components-ui.test.mjs` (4: Settings → data 
   reports them as skipped), custom and colour filters, Excel's cell checkbox (a checkbox cell becomes a TRUE/FALSE
   drop-down), the dynamic-array metadata itself (`cm`/`metadata.xml`: Excel 365 shows the result as a legacy `{=…}`
   array until re-entered), pictures, the vertical axis title of a scatter chart on import (xlsx-kit reads one value axis).
+- **Export of very large workbooks** (`engine/xlsx-stream.js`). Past 400,000 lines of text (below it the in-memory writer is as fast and keeps every feature), and when the workbook has no
+  original package to write into, Export to Excel asks for the file first and the data engine writes it row by row
+  (xlsx-kit's write-only workbook), reporting progress every 5,000 rows to a toast with a Cancel button; Cancel stops the
+  engine and removes the half-written file. A write-only sheet holds values, formulas, styles, number formats and column
+  widths only: merged cells, validation, conditional formatting, notes, frozen panes, filters, charts, links, defined
+  names, tab colours and hidden sheets are left out, and the toast names the ones the workbook had. Measured
+  (`scripts/sheets-export-bench.mjs`, 3 columns, formulas, 2 CPUs): 600k rows 13.3 s / 2.0 GB in memory against 11.6 s / 1.0 GB
+  streaming; 1M rows 28 s / 3.1 GB (at the engine's heap limit) against 17.7 s / 1.7 GB. What remains in memory is the
+  converted workbook (`toUniver`), not the .xlsx object.
 - **Formulas run in a Web Worker** (`ui/formula-worker.js`, a second Univer reached through `@univerjs/rpc`). Univer
   refuses to send custom functions to a worker as code, so the window sends their names and the worker asks the window
   for each value (which asks the data engine). Validation and formatting formulas, SUBTOTAL under filters and the

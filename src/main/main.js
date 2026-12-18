@@ -356,7 +356,7 @@ h('meeting:assistant-open', async () => ((await meetingAssistant.status()).avail
 // updates from GitHub releases: a check at startup and every six hours (Settings → Updates switches it off)
 const updater = createUpdater({ app, shell, h, getWin: () => win, settings, saveSettings, autoUpdater: electronUpdater.autoUpdater });
 // Folio Sheets' data engine: imports, exports, queries, scripts, Python, what-if (src/sheets/engine/worker.js)
-const sheetsEngine = createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin: () => win, notes, enginePath: path.join(__dirname, 'sheets-engine.cjs'), wasmPath: path.join(__dirname, 'quickjs.wasm') });
+const sheetsEngine = createSheetsEngine({ app, net, utilityProcess, dialog, shell, h, getWin: () => win, notes, enginePath: path.join(__dirname, 'sheets-engine.cjs'), wasmPath: path.join(__dirname, 'quickjs.wasm') });
 h('workspace:choose', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: tl('dlg', 'Open a folder of notes') });
   if (r.canceled || !r.filePaths[0]) return null;
