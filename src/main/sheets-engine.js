@@ -78,17 +78,18 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
   let exporting = null;
   async function exportStream(p, o) {
     if (exporting) throw new Error('Another export is running. Wait for it or cancel it.');
+    exporting = { cancelled: false }; // taken before the dialog opens: a second call cannot slip in while it is shown
     const base = String(o.note || 'Workbook').split('/').pop().replace(/(\.(slides|board|sheet))?\.\w+$/, '');
-    const r = !app.isPackaged && env.FOLIO_EXPORT_DIR ? { filePath: path.join(env.FOLIO_EXPORT_DIR, `${base}.xlsx`) } : await dialog.showSaveDialog(getWin(), { defaultPath: `${base}.xlsx`, filters: [{ name: 'XLSX', extensions: ['xlsx'] }] });
-    if (r.canceled || !r.filePath) return null;
-    const out = await exportPath(r.filePath, 'xlsx');
-    exporting = { cancelled: false };
+    let out = null;
     try {
+      const r = !app.isPackaged && env.FOLIO_EXPORT_DIR ? { filePath: path.join(env.FOLIO_EXPORT_DIR, `${base}.xlsx`) } : await dialog.showSaveDialog(getWin(), { defaultPath: `${base}.xlsx`, filters: [{ name: 'XLSX', extensions: ['xlsx'] }] });
+      if (r.canceled || !r.filePath) return null;
+      out = await exportPath(r.filePath, 'xlsx');
       const res = await call('file.exportXlsxStream', { text: p.text, outPath: out }, { call: o.call ?? null, timeoutMs: 60 * 60_000 });
       if (!env.FOLIO_EXPORT_DIR) shell?.showItemInFolder(out);
       return { path: out, ...res };
     } catch (e) {
-      await fs.rm(out, { force: true });
+      if (out) await fs.rm(out, { force: true });
       if (exporting?.cancelled) return { cancelled: true };
       throw e;
     } finally { exporting = null; }

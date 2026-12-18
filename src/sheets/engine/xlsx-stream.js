@@ -33,17 +33,17 @@ const RESOURCE_LABEL = { SHEET_DATA_VALIDATION_PLUGIN: 'data validation', SHEET_
 const hasData = (v) => v != null && (Array.isArray(v) ? v.length > 0 : typeof v === 'object' ? Object.values(v).some(hasData) : true);
 
 /** what a sheet-md workbook holds that a write-only .xlsx cannot, by name */
-export function droppedBy(text) {
-  const { data } = toUniver(text); const out = new Set();
+export function droppedBy(text, data = toUniver(text).data) {
+  const out = new Set();
   for (const r of data.resources || []) { let v = null; try { v = JSON.parse(r.data); } catch { /* not ours */ } if (RESOURCE_LABEL[r.name] && hasData(v)) out.add(RESOURCE_LABEL[r.name]); }
-  for (const id of data.sheetOrder) { const u = data.sheets[id]; if (u.mergeData?.length) out.add('merged cells'); if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) out.add('frozen panes'); if (u.tabColor) out.add('tab colours'); if (u.hidden) out.add('hidden sheets'); }
+  for (const id of data.sheetOrder) { const u = data.sheets[id]; if (u.mergeData?.length) out.add('merged cells'); if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) out.add('frozen panes'); if (u.tabColor) out.add('tab colours'); if (Object.values(u.rowData || {}).some((o) => o?.h || o?.hd) || Object.values(u.columnData || {}).some((o) => o?.hd)) out.add('hidden or resized rows and columns'); if (u.hidden) out.add('hidden sheets'); }
   for (const b of sheetsOf(readDoc(text))) if (b.meta?.charts?.length) out.add('charts');
   return [...out];
 }
 
 export async function exportXlsxStream(text, outPath, { onProgress = () => {}, cancelled = () => false } = {}) {
   const { data } = toUniver(text);
-  const dropped = new Set(droppedBy(text));
+  const dropped = new Set(droppedBy(text, data));
   let total = 0; for (const id of data.sheetOrder) { let m = 0; for (const r in data.sheets[id].cellData || {}) if (+r + 1 > m) m = +r + 1; total += m; }
   const sink = toFile(outPath);
   const wb = await createWriteOnlyWorkbook(sink);
