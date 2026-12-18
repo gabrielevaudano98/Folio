@@ -1,6 +1,6 @@
 // Folio — board ink tools (pure, no DOM): lasso hit test, area eraser, scaling a stroke. The canvas (board.js) draws the
 // tools; every change goes through the board ops (`draw`, `erase`, `update_drawing`), so nothing new is written in the file.
-import { penPaths, penCurveFromTrace } from './board-core.js';
+import { penPaths, penCurveFromTrace, penFromTrace } from './board-core.js';
 
 /** the points of a pen stroke in board coordinates, one list per subpath (curves are sampled) */
 export const strokePaths = (d) => penPaths(d.src).map((sub) => sub.map(([x, y]) => [d.x + x, d.y + y]));
@@ -56,10 +56,10 @@ export function eraseArea(d, trail, radius) {
     const flush = () => { if (run.length > 1 && run.some((p) => Math.hypot(p[0] - run[0][0], p[1] - run[0][1]) >= 3)) pieces.push(run); run = []; };
     const dense = densify(sub, 2);
     for (const p of dense) { if (segs.some(([a, b]) => toSegment(p, a, b) <= reach)) { hit = cut = true; flush(); } else run.push(p); }
-    if (!cut) { if (sub.length) pieces.push(sub); run = []; } else flush(); // a part the eraser never touched stays whole, however short
+    if (!cut) { if (sub.length) pieces.push(penFromTrace(sub, 0)); run = []; } else flush(); // a part the eraser never touched stays whole, however short
   }
   if (!hit) return null;
-  return pieces.map((run) => penCurveFromTrace(run, 0.6)).filter(Boolean);
+  return pieces.map((run) => (Array.isArray(run) ? penCurveFromTrace(run, 0.6) : run)).filter(Boolean); // an untouched part is written back at its own corners
 }
 
 /** a path scaled by k (every number in it, so relative and absolute steps alike), to one decimal */

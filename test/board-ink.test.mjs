@@ -1,6 +1,5 @@
 // Board draw tools (#517): three pen presets, colour and width, lasso with group move/recolour/resize, the area eraser,
 // ink to shape (rectangles, ellipses, arrows) and Present leaving the Draw tab.
-import { lit } from './lit.mjs';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
