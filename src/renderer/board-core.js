@@ -215,7 +215,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   const free = new Set(need.map((n) => n.id));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const parentOf = containerMap(model.nodes);
-  const below = (n) => { if (!n.label) return 0; const b = labelBox(n); return b.y + b.h - n.h; }; // how far the label reaches under the shape
+  const below = (n) => { if (!n.label || (['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id)) return 0; const b = labelBox(n); return b.y + b.h - n.h; }; // how far the label reaches under the shape
   const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
   // fixed: shapes that stay where they are but take part (an engine that anchors uses their places as hints, and the
   // free shapes are then shifted so the fixed ones sit where they already are)
