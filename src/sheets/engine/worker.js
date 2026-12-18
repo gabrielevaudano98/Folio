@@ -17,6 +17,7 @@ import * as book from './book.js';
 import * as duck from './duck.js';
 import * as python from './python.js';
 import { toUniver } from '../core/convert.js';
+import { computedValues as computed } from './values.js';
 import { run as runFql } from '../core/fql/run.js';
 import { parse as parseFql, inputsOf } from '../core/fql/parse.js';
 
@@ -27,23 +28,7 @@ if (opts.wasm) globalThis.__folioQuickJsWasm = opts.wasm;
 let H = null;
 const headless = async () => (H ||= await (await import('./headless.js')).createHeadless());
 
-/** computed values of every sheet, by sheet name, as { r: { c: value } } (formulas only) */
-async function computedValues(text) {
-  const { data } = toUniver(text);
-  const h = await headless(); const wb = await h.open(data);
-  try {
-    const out = {};
-    for (const id of data.sheetOrder) {
-      const name = data.sheets[id].name; const cells = data.sheets[id].cellData || {};
-      const rows = Object.keys(cells).map(Number); if (!rows.length) continue;
-      let maxR = 0, maxC = 0; for (const r of rows) { if (r > maxR) maxR = r; for (const c in cells[r]) if (+c > maxC) maxC = +c; } // loops: spreads overflow past ~120k rows
-      const vals = wb.fwb.getSheetByName(name).getRange(0, 0, maxR + 1, maxC + 1).getRawValues();
-      out[name] = {};
-      for (const r of rows) for (const c of Object.keys(cells[r])) if (cells[r][c]?.f) (out[name][r] ||= {})[c] = vals[r]?.[c] ?? null;
-    }
-    return { out, data };
-  } finally { h.close(wb); }
-}
+const computedValues = async (text) => computed(await headless(), text);
 async function grids(text) {
   const { data } = toUniver(text);
   const h = await headless(); const wb = await h.open(data);
@@ -84,7 +69,7 @@ const METHODS = {
 
   /* files */
   'file.import': ({ bytes, name }) => importFile(bytes, name),
-  'file.exportXlsx': async ({ text, source }) => { const { out } = await computedValues(text); return exportXlsx(text, { source, values: out }); },
+  'file.exportXlsx': async ({ text, source }) => { const { out, spills } = await computedValues(text); return exportXlsx(text, { source, values: out, spills }); },
   'file.exportCsv': async ({ text, sheet, sep }) => { const g = await grids(text); const grid = g[sheet] || Object.values(g)[0] || []; return exportCsv(grid, { sep }); },
 
   /* FQL: Power Query and Power Pivot */

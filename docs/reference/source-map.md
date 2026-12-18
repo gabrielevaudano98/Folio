@@ -321,6 +321,8 @@ the window.
 | `engine/script.js` | engine | Folio Script in a QuickJS sandbox. |
 | `engine/whatif.js` | engine | Goal seek, data tables, scenarios, Monte Carlo on a headless copy. |
 | `engine/worker.js` | engine | The data engine's entry point and method table (includes `calc.preview`). |
+| `engine/xlsx-chart.js` | engine | Charts to and from .xlsx (column, bar, line, area, pie, donut, scatter, radar). |
+| `engine/values.js` | engine | Computed values of a workbook on a headless Univer, and the ranges dynamic arrays fill (for export). |
 | `engine/xlsx-cf.js` | engine | Conditional formatting to and from .xlsx. |
 | `engine/xlsx-formula.js` | engine | Excel function prefixes (`_xlfn.`) in and out of formulas. |
 | `ui/charts.js` | surface | Charts over the grid (ECharts). |

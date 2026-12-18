@@ -1,0 +1,149 @@
+// Folio Sheets — charts in .xlsx (issue #486). A Folio chart is a spec in the sheet's meta (`charts`: type, range, by,
+// title, stacked, xtitle, ytitle, labels, at); Excel keeps a chart as DrawingML with one reference per series. This
+// module turns one into the other, both ways, through xlsx-kit's chart model (no new dependency).
+//   Written: column, bar, line, area, pie, donut, scatter, radar (title, legend, axis titles, stacked, value labels).
+//   Not written: funnel and combo charts (a Folio combo mixes bars and lines on two axes; xlsx-kit holds one chart
+//   kind per plot area), 3-D, styling. They stay in Folio's file; `skipped` says which.
+import * as C from 'xlsx-kit/chart';
+import * as D from 'xlsx-kit/drawing';
+import { toRange, colName } from '../core/a1.js';
+
+const EMU = 9525; // one pixel
+const KIND_OF = { column: 'col', bar: 'bar', line: 'line', area: 'area', pie: 'pie', donut: 'doughnut', doughnut: 'doughnut', scatter: 'scatter', radar: 'radar' };
+const quote = (name) => (/^[A-Za-z_][A-Za-z0-9_.]*$/.test(name) ? name : `'${String(name).replace(/'/g, "''")}'`);
+const abs = (r, c) => `$${colName(c)}$${r + 1}`;
+const absRange = (sheet, r0, c0, r1, c1) => `${quote(sheet)}!${abs(r0, c0)}${r0 === r1 && c0 === c1 ? '' : ':' + abs(r1, c1)}`;
+
+/** the two corners of a chart's data, `A1:C5` → [r0, c0, r1, c1] */
+function corners(range) {
+  const g = toRange(String(range || '').replace(/^.*!/, ''));
+  return g ? [g.startRow, g.startColumn, g.endRow, g.endColumn] : null;
+}
+
+/** series references for a spec: first row holds the names, first column the categories (the same rule as the grid chart) */
+function seriesRefs(sheet, [r0, c0, r1, c1], by) {
+  const out = [];
+  if (by === 'rows') {
+    const cats = absRange(sheet, r0, c0 + 1, r0, c1);
+    for (let r = r0 + 1; r <= r1; r++) out.push({ name: absRange(sheet, r, c0, r, c0), cat: cats, val: absRange(sheet, r, c0 + 1, r, c1) });
+  } else {
+    const cats = absRange(sheet, r0 + 1, c0, r1, c0);
+    for (let c = c0 + 1; c <= c1; c++) out.push({ name: absRange(sheet, r0, c, r0, c), cat: cats, val: absRange(sheet, r0 + 1, c, r1, c) });
+  }
+  return out;
+}
+
+/** a Folio chart spec → xlsx-kit ChartSpace, or null when Excel's model cannot hold it */
+export function chartToXlsx(spec, sheetName) {
+  const kind = KIND_OF[spec?.type || 'column'];
+  const box = corners(spec?.range);
+  if (!kind || !box) return null;
+  const sheet = spec.sheet || sheetName;
+  const refs = seriesRefs(sheet, box, spec.by === 'rows' ? 'rows' : 'columns');
+  if (!refs.length) return null;
+  const labels = spec.labels === true || spec.labels === 'true';
+  const dLbls = labels ? { showVal: true, showLegendKey: false, showCatName: false, showSerName: false, showPercent: false } : undefined;
+  const bar = (s, i) => ({ ...C.makeBarSeries({ idx: i, val: { ref: s.val }, cat: { ref: s.cat }, tx: { kind: 'ref', ref: s.name } }), ...(dLbls ? { dLbls } : {}) });
+  const axIds = [111111111, 222222222];
+  const stacked = spec.stacked === true || spec.stacked === 'true';
+  let chart;
+  if (kind === 'col' || kind === 'bar') chart = C.makeBarChart({ barDir: kind, grouping: stacked ? 'stacked' : 'clustered', series: refs.map(bar), axIds });
+  else if (kind === 'line') chart = C.makeLineChart({ grouping: 'standard', series: refs.map(bar), axIds });
+  else if (kind === 'area') chart = C.makeAreaChart({ grouping: stacked ? 'stacked' : 'standard', series: refs.map(bar), axIds });
+  else if (kind === 'pie') chart = C.makePieChart({ series: refs.slice(0, 1).map(bar), varyColors: true });
+  else if (kind === 'doughnut') chart = C.makeDoughnutChart({ series: refs.slice(0, 1).map(bar), varyColors: true, holeSize: 55 });
+  else if (kind === 'radar') chart = C.makeRadarChart({ radarStyle: 'marker', series: refs.map(bar), axIds });
+  else { // scatter: the first column is x, the others are y
+    chart = C.makeScatterChart({ scatterStyle: 'lineMarker', axIds, series: refs.map((s, i) => C.makeScatterSeries({ idx: i, tx: { kind: 'ref', ref: s.name }, xVal: { ref: s.cat }, yVal: { ref: s.val } })) });
+  }
+  const round = kind === 'pie' || kind === 'doughnut';
+  const title = (t) => (String(t || '').trim() ? { text: String(t).trim() } : undefined);
+  const horizontal = kind === 'bar';
+  const plotArea = { chart };
+  if (!round) {
+    // on a bar chart the horizontal axis holds the values, as in Folio's own chart
+    const catTitle = title(horizontal ? spec.ytitle : spec.xtitle), valTitle = title(horizontal ? spec.xtitle : spec.ytitle);
+    if (kind === 'scatter') {
+      plotArea.catAx = { axId: axIds[0], crossAx: axIds[1], position: 'b', ...(catTitle ? { title: catTitle } : {}) };
+      plotArea.valAx = { axId: axIds[1], crossAx: axIds[0], position: 'l', majorGridlines: true, ...(valTitle ? { title: valTitle } : {}) };
+    } else {
+      plotArea.catAx = { axId: axIds[0], crossAx: axIds[1], position: horizontal ? 'l' : 'b', ...(catTitle ? { title: catTitle } : {}) };
+      plotArea.valAx = { axId: axIds[1], crossAx: axIds[0], position: horizontal ? 'b' : 'l', majorGridlines: true, ...(valTitle ? { title: valTitle } : {}) };
+    }
+  }
+  return C.makeChartSpace({ plotArea, ...(title(spec.title) ? { title: spec.title } : {}), legend: { position: 'r' } });
+}
+
+/** where a chart sits: Folio's `at` is pixels from the sheet's top-left corner */
+export function anchorFor(spec) {
+  const at = spec.at || { x: 420, y: 40, w: 480, h: 300 };
+  return { kind: 'absolute', pos: { x: Math.round(at.x * EMU), y: Math.round(at.y * EMU) }, ext: { cx: Math.round(at.w * EMU), cy: Math.round(at.h * EMU) } };
+}
+
+/** write a sheet's charts into the worksheet; returns the types that could not be written */
+export function writeCharts(ws, sheetName, specs) {
+  const skipped = [];
+  if (!specs?.length) return skipped;
+  const items = [];
+  for (const spec of specs) {
+    const space = chartToXlsx(spec, sheetName);
+    if (!space) { skipped.push(spec?.type || 'column'); continue; }
+    items.push(D.makeChartDrawingItem(anchorFor(spec), { space }));
+  }
+  if (items.length) ws.drawing = D.makeDrawing([...(ws.drawing?.items || []).filter((i) => i.content.kind !== 'chart'), ...items]);
+  return skipped;
+}
+
+/* ---------- import ---------- */
+const stripRef = (ref) => {
+  const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(String(ref || ''));
+  return m ? { sheet: (m[1] ?? m[2]).replace(/''/g, "'"), range: m[3].replace(/\$/g, '') } : null;
+};
+const kindOf = (chart) => {
+  switch (chart.kind) {
+    case 'bar': return chart.barDir === 'bar' ? 'bar' : 'column';
+    case 'doughnut': return 'donut';
+    case 'line': case 'area': case 'pie': case 'scatter': case 'radar': return chart.kind;
+    default: return null; // bubble, stock, surface, 3-D …: Folio has no such chart
+  }
+};
+
+/** the charts of a worksheet as Folio specs; `px(col, row)` gives a cell's pixel position (anchors in cells) */
+export function readCharts(ws, sheetName, px) {
+  const out = [];
+  for (const item of ws.drawing?.items || []) {
+    if (item.content.kind !== 'chart') continue;
+    const space = item.content.chart.space; if (!space) continue;
+    const chart = space.plotArea?.chart; const type = chart && kindOf(chart); if (!type) continue;
+    const series = chart.series || [];
+    const first = series[0]; if (!first) continue;
+    const val = (s) => s.val?.ref || s.yVal?.ref;
+    const v0 = stripRef(val(first));
+    if (!v0) continue;
+    const g0 = toRange(v0.range), gl = toRange(stripRef(val(series[series.length - 1]))?.range || v0.range);
+    if (!g0 || !gl) continue;
+    const spec = { type };
+    const byRows = series.length > 1 ? gl.startRow !== g0.startRow : g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn;
+    let r0, k0, r1, k1; // the box: names in the first row, categories in the first column
+    if (byRows) { spec.by = 'rows'; r0 = Math.max(0, g0.startRow - 1); k0 = Math.max(0, g0.startColumn - 1); r1 = gl.endRow; k1 = g0.endColumn; }
+    else { r0 = Math.max(0, g0.startRow - 1); k0 = Math.max(0, g0.startColumn - 1); r1 = g0.endRow; k1 = gl.endColumn; }
+    spec.range = `${colName(k0)}${r0 + 1}:${colName(k1)}${r1 + 1}`;
+    if (v0.sheet !== sheetName) spec.sheet = v0.sheet;
+    const title = space.title?.text ?? space.title?.tx?.paragraphs?.[0]?.runs?.map?.((x) => x.text).join('');
+    if (title) spec.title = String(title);
+    const horizontal = chart.kind === 'bar' && chart.barDir === 'bar';
+    const catT = space.plotArea.catAx?.title?.text, valT = space.plotArea.valAx?.title?.text;
+    if (catT) spec[horizontal ? 'ytitle' : 'xtitle'] = String(catT);
+    if (valT) spec[horizontal ? 'xtitle' : 'ytitle'] = String(valT);
+    if (chart.grouping === 'stacked' || chart.grouping === 'percentStacked') spec.stacked = true;
+    if (first.dLbls?.showVal) spec.labels = true;
+    const a = item.anchor;
+    let at = null;
+    if (a.kind === 'absolute') at = { x: a.pos.x / EMU, y: a.pos.y / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU };
+    else if (a.kind === 'oneCell') { const p = px(a.from.col, a.from.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU }; }
+    else if (a.kind === 'twoCell') { const p = px(a.from.col, a.from.row), q = px(a.to.col, a.to.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: Math.max(80, q.x + a.to.colOff / EMU - p.x - a.from.colOff / EMU), h: Math.max(60, q.y + a.to.rowOff / EMU - p.y - a.from.rowOff / EMU) }; }
+    if (at) spec.at = { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(at.w), h: Math.round(at.h) };
+    out.push(spec);
+  }
+  return out;
+}
