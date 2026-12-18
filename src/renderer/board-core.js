@@ -386,24 +386,35 @@ export function applyCollapse(model) {
 /** the points of a pen path (M/L/C/S absolute, m/l/c/s relative; a curve counts by its end point), relative to the stroke's own @x,y */
 export function penPoints(path) { return penPaths(path).flat(); }
 const PEN_ARGS = { C: 3, S: 2 }; // coordinate pairs a curve segment takes: the last is its end point
-/** the same points, one list per subpath (an M starts a new one); coordinates may be separated by a comma or spaces */
+const CURVE_STEPS = 8; // a cubic Bézier is read as this many points (its geometry: box, eraser, autoshape, exports)
+/** the same points, one list per subpath (an M starts a new one); coordinates may be separated by a comma or spaces; a cubic curve is sampled */
 export function penPaths(path) {
   // a scanner with sticky matches (no search, no nested quantifiers), so a hostile string is read in linear time
   const src = String(path), paths = [], NUM = /-?(?:\d+(?:\.\d*)?|\.\d+)/y, SEP = /\s*(?:,\s*)?/y;
-  let cur = null, cmd = 'M', cx = 0, cy = 0, i = 0, k = 0; // k: pairs read so far of the curve segment in hand
+  let cur = null, cmd = 'M', cx = 0, cy = 0, i = 0, ctl = []; // ctl: the control points of the curve segment in hand (absolute)
+  let last2 = null; // the second control point of the previous segment when it was a curve, which `s` reflects
   while (i < src.length) {
     const ch = src[i];
-    if (/[MmLlCcSs]/.test(ch)) { cmd = ch; k = 0; i++; continue; }
+    if (/[MmLlCcSs]/.test(ch)) { cmd = ch; ctl = []; i++; continue; }
     NUM.lastIndex = i; const mx = NUM.exec(src);
     if (!mx) { i++; continue; }
     SEP.lastIndex = i + mx[0].length; const ms = SEP.exec(src), j = SEP.lastIndex;
     NUM.lastIndex = j; const my = ms && NUM.exec(src);
     if (!my) { i += mx[0].length; continue; }
     i = j + my[0].length;
-    const x = Number(mx[0]), y = Number(my[0]), up = cmd.toUpperCase(), n = PEN_ARGS[up];
-    if (n && ++k < n) continue; // a control point: the browser draws the curve, the points are where it passes
-    k = 0;
-    if (cmd === up) { cx = x; cy = y; } else { cx += x; cy += y; } // a relative curve measures all its pairs from the segment start, which cx, cy still are
+    const x = Number(mx[0]), y = Number(my[0]), up = cmd.toUpperCase(), n = PEN_ARGS[up], rel = cmd !== up;
+    if (n) { // a relative curve measures all its pairs from where the segment starts
+      ctl.push(rel ? [cx + x, cy + y] : [x, y]);
+      if (ctl.length < n) continue;
+      const prev = last2; // an `s` right after a curve reflects its second control point, else the current point
+      const [c1, c2, e] = up === 'C' ? ctl : [prev ? [2 * cx - prev[0], 2 * cy - prev[1]] : [cx, cy], ctl[0], ctl[1]];
+      if (!cur) { cur = []; paths.push(cur); }
+      for (let t = 1; t < CURVE_STEPS; t++) { const u = t / CURVE_STEPS, v = 1 - u; cur.push([v * v * v * cx + 3 * v * v * u * c1[0] + 3 * v * u * u * c2[0] + u * u * u * e[0], v * v * v * cy + 3 * v * v * u * c1[1] + 3 * v * u * u * c2[1] + u * u * u * e[1]]); }
+      cur.push([e[0], e[1]]); cx = e[0]; cy = e[1]; ctl = []; last2 = c2;
+      continue;
+    }
+    last2 = null;
+    if (cmd === up) { cx = x; cy = y; } else { cx += x; cy += y; }
     if (up === 'M' || !cur) { cur = []; paths.push(cur); }
     cur.push([cx, cy]);
     if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
@@ -422,8 +433,8 @@ function simplifyTrace(points, tolerance) {
   const keep = new Array(points.length).fill(false); keep[0] = keep[points.length - 1] = true;
   const rdp = (a, b) => {
     let best = -1, bd = tolerance;
-    const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1) || 1;
-    for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - points[i][1]) - (x1 - points[i][0]) * (y2 - y1)) / L; if (d > bd) { bd = d; best = i; } }
+    const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1);
+    for (let i = a + 1; i < b; i++) { const d = L < 1e-9 ? Math.hypot(points[i][0] - x1, points[i][1] - y1) : Math.abs((x2 - x1) * (y1 - points[i][1]) - (x1 - points[i][0]) * (y2 - y1)) / L; if (d > bd) { bd = d; best = i; } } // a loop closing on its start: distance from that point
     if (best >= 0) { keep[best] = true; rdp(a, best); rdp(best, b); }
   };
   if (points.length > 2) rdp(0, points.length - 1);
@@ -447,6 +458,13 @@ export function penFromTrace(points, tolerance = 1.5) {
  */
 export function penCurveFromTrace(points, tolerance = 0.6) {
   if (!points.length) return null;
+  const r = penCurveOf(points, tolerance);
+  if (r.src.length <= PEN_MAX) return r;
+  for (let t = tolerance * 2; t < 64; t *= 2) { const c = penCurveOf(points, t); if (c.src.length <= PEN_MAX) return c; } // a very long stroke: coarser, so it still fits the file
+  return penFromTrace(points, 8);
+}
+const PEN_MAX = 19000; // the ops refuse a pen path over 20000 characters
+function penCurveOf(points, tolerance) {
   const pts = simplifyTrace(points, tolerance).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
   const [ox, oy] = pts[0];
   if (pts.length < 3) return { x: ox, y: oy, src: 'M0,0 l' + (pts.length > 1 ? `${pts[1][0] - ox},${pts[1][1] - oy}` : '0,0') };

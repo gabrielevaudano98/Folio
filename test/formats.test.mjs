@@ -2178,10 +2178,13 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
       const cur = penCurveFromTrace(trace);
       assert.match(cur.src, /^M0,0 c[-\d,]+ [-\d,]+ s[-\d, ]+$/, cur.src);
       assert.ok(cur.src.length < 400, `a long stroke is short: ${cur.src.length} bytes`);
-      const pts = penPoints(cur.src); assert.ok(pts.length > 5 && pts.length < 60, 'the curve parses to its few end points');
+      const pts = penPoints(cur.src); assert.ok(pts.length > 100, 'the curve is read as sampled points, so its box follows it');
+      assert.ok(drawingBox({ kind: 'pen', x: 0, y: 0, src: 'M0,0 C0,1000 100,1000 100,0', style: {} }).h > 700, 'the box covers the bulge');
+      assert.ok(penCurveFromTrace([[0, 0], [30, 0], [30, 30], [0, 30], [0, 0]]).src.length > 12, 'a loop closing on its start is kept');
+      assert.ok(penCurveFromTrace(Array.from({ length: 3000 }, (_, i) => [i, 10 * (i % 2)])).src.length <= 19000, 'a very long stroke still fits');
       assert.deepEqual(penCurveFromTrace([[5, 5], [9, 5]]), { x: 5, y: 5, src: 'M0,0 l4,0' }, 'a short trace stays a line');
-      assert.deepEqual(penPoints('M0,0 c1,1 2,2 10,0 s5,5 10,10'), [[0, 0], [10, 0], [20, 10]], 'relative curves are measured from the segment start');
-      assert.deepEqual(penPoints('M0,0 C1,1 2,2 10,0 S15,5 20,10'), [[0, 0], [10, 0], [20, 10]], 'absolute ones from the origin');
+      const rel = penPoints('M0,0 c1,1 2,2 10,0 s5,5 10,10'), abs = penPoints('M0,0 C1,1 2,2 10,0 S15,5 20,10');
+      assert.deepEqual(rel, abs, 'relative and absolute curves read alike'); assert.deepEqual(rel.at(-1), [20, 10]); assert.deepEqual(rel[8], [10, 0]);
       const d = edit(base, [{ op: 'draw', kind: 'pen', x: cur.x, y: cur.y, src: cur.src }, { op: 'draw', kind: 'pen', x: 0, y: 0, src: 'M0,0 l4,4' }]);
       assert.ok(d.includes(`pen stroke-1 @${cur.x},${cur.y} "${cur.src}"`) && d.includes('pen stroke-2 @0,0'), 'readable unique ids');
       const D = loadBoard(d); assert.equal(writeBoardDoc(D.doc, D.model), d, 'a curved stroke round-trips');
