@@ -207,16 +207,20 @@ export function wireRibbon(ribbon, { run, onModeChange, modeKey = MODE_KEY, defa
        the order given; the others are hidden. `activate` switches to that tab (an object just inserted or double-clicked); a plain
        selection only shows it. When the tab in use goes away the last core tab comes back. The tabs stay in the arrow-key order. */
     setContext(ids = [], { activate = null } = {}) {
+      let lostFocus = false;
       const same = ids.length === ctxIds.length && ids.every((x, i) => x === ctxIds[i]);
       ctxIds = [...ids];
       if (!same) {
         const list = ribbon.querySelector('.rb-tablist');
+        const focused = tabs.find((t) => t === document.activeElement); // hiding or moving a tab drops its focus: give it back
         for (const t of tabs) if (t.classList.contains('rb-tab-ctx')) t.hidden = !ids.includes(t.dataset.tab);
         for (const id of ids) { const t = tabs.find((x) => x.dataset.tab === id); if (t) list.append(t); }
+        if (focused && !focused.hidden) focused.focus({ preventScroll: true });
+        else if (focused) lostFocus = true; // the tab in focus went away: the core tab that takes over gets the focus
       }
       if (activate && ids.includes(activate)) return select(activate);
       const cur = tabs.find((t) => t.dataset.tab === current);
-      if (cur?.classList.contains('rb-tab-ctx') && cur.hidden) select(lastCore);
+      if (cur?.classList.contains('rb-tab-ctx') && cur.hidden) select(lastCore, { focus: lostFocus });
     },
     get context() { return [...ctxIds]; },
     /* show the Table tab while the cursor is in a table, as Word does; leaving the table goes back to Home */
