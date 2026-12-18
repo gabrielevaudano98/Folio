@@ -65,6 +65,15 @@ export function mountSheet(host, ctx) {
     onWorkerFailed: () => { try { localStorage.setItem('folio.sheets.worker', 'off'); } catch { /* private storage */ } ctx.toast(L('Formulas could not be computed in the background. Close and reopen the workbook to compute them here.'), { kind: 'error' }); } });
   const { api } = U;
   const a11y = repairA11y(gridEl);
+  // the grid is a canvas measured once: after a long session, a window or display-density change, a tab that was hidden or a ribbon
+  // that folds, it could keep an old size and draw an empty hatched zone, or paint over the ribbon (#496). Measure it again then.
+  let remeasureFrame = 0;
+  const remeasure = () => { if (remeasureFrame) return; remeasureFrame = requestAnimationFrame(() => { remeasureFrame = 0; if (unitId && !host.hidden && gridEl.offsetWidth > 0) U.remeasure(unitId); }); };
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(remeasure) : null; ro?.observe(gridEl);
+  const onVisible = () => { if (!document.hidden) remeasure(); };
+  let dprQuery = null; const onDpr = () => { remeasure(); watchDpr(); };
+  const watchDpr = () => { dprQuery?.removeEventListener?.('change', onDpr); dprQuery = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`) || null; dprQuery?.addEventListener?.('change', onDpr, { once: true }); };
+  window.addEventListener('focus', remeasure); document.addEventListener('visibilitychange', onVisible); watchDpr();
 
   // a recalculation that takes longer than ~0.4 s (big workbooks: Univer re-reads every formula) says so, so stale totals
   // are not mistaken for a broken sheet; short ones never flash it
@@ -202,6 +211,8 @@ export function mountSheet(host, ctx) {
     },
 
     /* ---------- the grid ---------- */
+    /** measure the grid canvas again (window, ribbon, display or tab changes call it; exposed for tests, #496) */
+    remeasure,
     focusGrid() { gridEl.querySelector('canvas')?.focus?.({ preventScroll: true }); },
     goto: async () => { const v = await ctx.prompt({ title: L('Go to'), label: L('Cell, range or name'), value: surface.range()?.getA1Notation() || 'A1', action: L('Go') }); if (v) gotoRef(v); },
     startEdit(formula) { const r = surface.range(); ws().getRange(r.getRow(), r.getColumn()).setValue(formula.endsWith('(') ? formula + ')' : formula); },
@@ -232,7 +243,7 @@ export function mountSheet(host, ctx) {
   surface.extensions = extensions;
   udfImpl = (name, args) => extensions.callFunction(name, args);
   const cmds = createCommands({ api, commands: U.commands, host, ctx, panels, surface });
-  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview });
+  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(remeasure, 120); } });
   void ribbon;
 
   /* ---------- load and save ---------- */
@@ -303,6 +314,7 @@ export function mountSheet(host, ctx) {
     try {
       useState(st);
       focusMine();
+      remeasure();
       setTimeout(() => drawQuietly(() => { charts.renderAll(); floats.renderAll(); }), 60);
       panels.refresh();
       extensions.shown();
@@ -537,7 +549,7 @@ export function mountSheet(host, ctx) {
     selectAtLine() {},
     setDark(on) { U.setDark(on); charts.refresh(); },
     surface,
-    dispose() { clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); unbindShortcuts(); U.dispose(); },
+    dispose() { ro?.disconnect(); cancelAnimationFrame(remeasureFrame); window.removeEventListener('focus', remeasure); document.removeEventListener('visibilitychange', onVisible); dprQuery?.removeEventListener?.('change', onDpr); clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); unbindShortcuts(); U.dispose(); },
   };
 }
 
