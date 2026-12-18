@@ -23,7 +23,8 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
-const ask = (text) => ({ js: `(()=>{const i=document.querySelector('#chat-input');i.value=${JSON.stringify(text)};document.querySelector('#chat-form').requestSubmit();return 1})()`, wait: 2000 });
+const js = (v) => JSON.stringify(v).replace(/[<>/\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const ask = (text) => ({ js: `(()=>{const i=document.querySelector('#chat-input');i.value=${js(text)};document.querySelector('#chat-form').requestSubmit();return 1})()`, wait: 2000 });
 const card = log("(()=>{const c=[...document.querySelectorAll('.chat-errcard')].pop();return c&&{kind:c.dataset.kind,status:c.dataset.status,title:c.querySelector('.chat-errcard-title').textContent,detail:c.querySelector('.chat-errcard-detail pre').textContent,btns:[...c.querySelectorAll('[data-err]')].map(b=>b.dataset.err),icon:!!c.querySelector('svg'),role:c.getAttribute('role')}})()");
 const switchX = "Math.round(document.querySelector('#mode-switch').getBoundingClientRect().x)";
 const r = await runApp(w, [

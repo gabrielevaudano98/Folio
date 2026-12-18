@@ -69,7 +69,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   jump.addEventListener('click', () => { toBottom(); input.focus(); });
   if (typeof ResizeObserver === 'function') {
     new ResizeObserver(() => { if (pinned) scroll.scrollTop = scroll.scrollHeight; else if (busy) jump.hidden = false; }).observe(log); // markdown, images and cards grow after they are added
-    new ResizeObserver(() => root.style.setProperty('--chat-composer-h', `${$('#chat-form').offsetHeight}px`)).observe($('#chat-form'));
+    new ResizeObserver(() => { root.style.setProperty('--chat-composer-h', `${$('#chat-form').offsetHeight}px`); if (pinned) scroll.scrollTop = scroll.scrollHeight; }).observe($('#chat-form'));
   }
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
   const stick = () => () => { if (pinned) scroll.scrollTop = scroll.scrollHeight; };
@@ -94,7 +94,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!btn) return; const was = btn.innerHTML; btn.dataset.done = 'true'; btn.innerHTML = btn.classList.contains('chat-ai-act') ? esc(tr('chat.copied')) : `${icons.check}<span>${esc(tr('chat.copied'))}</span>`; btn.setAttribute('aria-label', tr('chat.copied'));
     setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; delete btn.dataset.done; if (btn.dataset.label) btn.setAttribute('aria-label', btn.dataset.label); } }, 1500);
   };
-  const plain = (el) => [...el.children].map((c) => { const k = c.cloneNode(true); k.querySelectorAll('.chat-code-copy').forEach((b) => b.remove()); return k.textContent.trim(); }).filter(Boolean).join('\n\n');
+  const plain = (el) => el.innerText.replace(/\n{3,}/g, '\n\n').trim(); // the rendered answer keeps its line breaks, list items and table rows
   function codeCopy(el) {
     el.querySelectorAll('pre').forEach((pre) => {
       if (pre.parentElement?.classList.contains('chat-code')) return;
@@ -308,7 +308,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'error') { flush(); bubble = null; errorCard(ev.message, ev); }
     else if (ev.type === 'limit') paintLimit(ev.limit);
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost, ev.limit); }
-    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost, c.limit); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); if (!pinned) jump.hidden = false; refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost, c.limit); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -358,7 +358,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
-  function setBusy(b) { busy = b; $('#chat-send').hidden = b; $('#chat-stop').hidden = !b; root.dataset.busy = String(b); if (b) turnActions(); }
+  function setBusy(b) { busy = b; if (b) log.querySelectorAll('.chat-errcard').forEach((c) => c.remove()); $('#chat-send').hidden = b; $('#chat-stop').hidden = !b; root.dataset.busy = String(b); if (b) turnActions(); }
 
   /** `again`: { index, text? } resends from the person's message at that position (Retry, or Edit with new text) */
   async function send(text, again) {
@@ -372,9 +372,9 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const submitted = again ? [] : media.slice(); try { const sent = again ? null : { files: await Promise.all(submitted.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
       const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; for (const x of submitted) { const k = media.indexOf(x); if (k >= 0) media.splice(k, 1); if (x.url) URL.revokeObjectURL(x.url); } paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
-      errorCard(e.message, { fromSend: true });
-      if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
-      else { el.remove(); input.value = text; grow(); }
+      if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the card below stands */ } } // the log is redrawn first, so the card is drawn after it
+      errorCard(e.message, again ? {} : { fromSend: true });
+      if (!again) { el.remove(); input.value = text; grow(); } // an Edit or Retry that was refused: the conversation above is as it was
       refresh().then(() => setBusy(!!st?.busy)).catch(() => setBusy(false)).then(turnActions); // the turn may already be running: ask, don't assume; Edit and Retry come back when it is not
     }
   }
