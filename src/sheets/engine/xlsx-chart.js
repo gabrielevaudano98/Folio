@@ -91,8 +91,8 @@ export function writeCharts(ws, sheetName, specs) {
     if (!space) { skipped.push(spec?.type || 'column'); continue; }
     items.push(D.makeChartDrawingItem(anchorFor(spec), { space }));
   }
-  // the charts Folio owns are replaced by its list, even when it is empty (a chart deleted in Folio leaves the file)
-  const keep = (ws.drawing?.items || []).filter((i) => i.content.kind !== 'chart');
+  // the charts Folio imported are replaced by its list, even when it is empty (a chart deleted in Folio leaves the file); the others stay
+  const keep = (ws.drawing?.items || []).filter((i) => !ownsChart(i));
   if (keep.length || items.length) ws.drawing = D.makeDrawing([...keep, ...items]);
   else if (ws.drawing) ws.drawing = undefined;
   return skipped;
@@ -116,20 +116,24 @@ const toRangeSafe = (r) => { try { return r ? toRange(r) : null; } catch { retur
 
 /** the charts of a worksheet as Folio specs; `px(col, row)` gives a cell's pixel position (anchors in cells) */
 export function readCharts(ws, sheetName, px) {
-  const out = [];
-  for (const item of ws.drawing?.items || []) {
-    if (item.content.kind !== 'chart') continue;
-    const space = item.content.chart.space; if (!space) continue;
-    const chart = space.plotArea?.chart; const type = chart && kindOf(chart); if (!type) continue;
+  return (ws.drawing?.items || []).map((item) => specOfItem(item, sheetName, px)).filter(Boolean);
+}
+/** true for a chart Folio imports and so owns: export replaces these and keeps every other chart of the source file */
+export const ownsChart = (item) => !!specOfItem(item, '', () => ({ x: 0, y: 0 }));
+function specOfItem(item, sheetName, px) {
+  {
+    if (item.content.kind !== 'chart') return null;
+    const space = item.content.chart.space; if (!space) return null;
+    const chart = space.plotArea?.chart; const type = chart && kindOf(chart); if (!type) return null;
     const series = chart.series || [];
-    const first = series[0]; if (!first) continue;
+    const first = series[0]; if (!first) return null;
     const val = (s) => s.val?.ref || s.yVal?.ref;
     const v0 = stripRef(type === 'scatter' ? first.xVal?.ref || val(first) : val(first)); // scatter: the range starts at the x column
     const g0 = v0 && toRangeSafe(v0.range), gl = toRangeSafe(stripRef(val(series[series.length - 1]))?.range);
-    if (!g0 || !gl) continue; // series from a defined name or a table: left in the original file, not drawn by Folio
+    if (!g0 || !gl) return null; // series from a defined name or a table: left in the original file, not drawn by Folio
     const spec = { type };
     let r0 = Math.max(0, g0.startRow - 1), k0 = Math.max(0, g0.startColumn - 1), r1 = g0.endRow, k1 = gl.endColumn;
-    if (type !== 'scatter' && (series.length > 1 ? gl.startRow !== g0.startRow : g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn)) { spec.by = 'rows'; r1 = gl.endRow; k1 = g0.endColumn; }
+    if (type === 'scatter' ? g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn : series.length > 1 ? gl.startRow !== g0.startRow : g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn) { spec.by = 'rows'; r1 = gl.endRow; k1 = g0.endColumn; }
     spec.range = `${colName(k0)}${r0 + 1}:${colName(k1)}${r1 + 1}`;
     if (v0.sheet !== sheetName) spec.sheet = v0.sheet;
     const title = space.title?.text ?? space.title?.tx?.paragraphs?.[0]?.runs?.map?.((x) => x.text).join('');
@@ -146,7 +150,6 @@ export function readCharts(ws, sheetName, px) {
     else if (a.kind === 'oneCell') { const p = px(a.from.col, a.from.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU }; }
     else if (a.kind === 'twoCell') { const p = px(a.from.col, a.from.row), q = px(a.to.col, a.to.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: Math.max(80, q.x + a.to.colOff / EMU - p.x - a.from.colOff / EMU), h: Math.max(60, q.y + a.to.rowOff / EMU - p.y - a.from.rowOff / EMU) }; }
     if (at) spec.at = { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(at.w), h: Math.round(at.h) };
-    out.push(spec);
+    return spec;
   }
-  return out;
 }

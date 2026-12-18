@@ -21,13 +21,15 @@ export async function computedValues(h, text) {
         if (DYN.test(cell.f)) {
           // a dynamic array fills the empty cells below and to the right of it: Excel needs that range to show them all
           // the cells the array fills: empty in the file (a style alone does not count), with a result in the engine; read as far as the sheet goes
+          // one column and one row are read, not the rectangle: a tall sheet costs the same as a short one
           const sh = data.sheets[id], nr = Math.max(1, (sh.rowCount || 1000) - +r), nc = Math.max(1, (sh.columnCount || 26) - +c);
-          const blk = wb.fwb.getSheetByName(name).getRange(+r, +c, nr, nc).getValues();
+          const sheet = wb.fwb.getSheetByName(name);
+          const down = sheet.getRange(+r, +c, nr, 1).getValues(), right = sheet.getRange(+r, +c, 1, nc).getValues()[0];
           const own = (dr, dc) => { const x = cells[+r + dr]?.[+c + dc]; return x && (x.v != null || x.f); };
-          const has = (dr, dc) => !own(dr, dc) && blk[dr]?.[dc] != null && blk[dr][dc] !== '';
+          const filled = (x) => x != null && x !== '';
           let h = 1, w = 1;
-          for (let dr = 1; dr < nr && !own(dr, 0); dr++) if (has(dr, 0)) h = dr + 1;
-          for (let dc = 1; dc < nc && !own(0, dc); dc++) if (has(0, dc)) w = dc + 1;
+          for (let dr = 1; dr < nr && !own(dr, 0); dr++) if (filled(down[dr]?.[0])) h = dr + 1;
+          for (let dc = 1; dc < nc && !own(0, dc); dc++) if (filled(right[dc])) w = dc + 1;
           if (h * w > 1) ((spills[name] ||= {})[r] ||= {})[c] = [h, w];
         }
         (out[name][r] ||= {})[c] = v;

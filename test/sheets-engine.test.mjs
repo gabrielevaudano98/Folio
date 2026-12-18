@@ -210,6 +210,7 @@ const rich = fx('sheets/Rich.sheet.md');
     { type: 'pie', title: 'Share', range: 'A1:B5', at: { x: 500, y: 400, w: 300, h: 260 } },
     { type: 'bar', range: 'A1:B5', xtitle: 'Units', at: { x: 40, y: 700, w: 300, h: 200 } },
     { type: 'scatter', range: 'A1:C5', at: { x: 400, y: 700, w: 300, h: 200 } },
+    { type: 'scatter', range: 'A1:D3', by: 'rows', at: { x: 40, y: 1000, w: 300, h: 200 } },
     { type: 'funnel', range: 'A1:B5' },
   ];
   const filter = { range: 'A1:C5', columns: [{ colId: 0, filters: { filters: ['Pen', 'Book'] } }, { colId: 1, filters: { filters: [], blanks: true } }] };
@@ -219,9 +220,9 @@ const rich = fx('sheets/Rich.sheet.md');
   const bytes = await exportXlsx(text, { report });
   assert.deepEqual(report.skipped, ['S: funnel chart']);
   const zip = await JSZipT.loadAsync(bytes);
-  assert.equal(Object.keys(zip.files).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n)).length, 5);
+  assert.equal(Object.keys(zip.files).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n)).length, 6);
   const back = sheetsOfCf(readDocCf((await importFile(bytes, 'S.xlsx')).text))[0].meta;
-  assert.deepEqual(back.charts, charts.slice(0, 5).map((c) => ({ ...c, ...(c.title === undefined ? {} : {}) })));
+  assert.deepEqual(back.charts, charts.slice(0, 6).map((c) => ({ ...c, ...(c.title === undefined ? {} : {}) })));
   assert.deepEqual(back.filter, filter);
   ok('charts (column, line, pie, bar, scatter) and filter criteria go to .xlsx and back; funnel is reported as skipped');
 }
