@@ -56,6 +56,7 @@ export function createCommands(env) {
       const n = (wb()?.getTableList?.()?.length || 0) + 1;
       const ok = await sheet.addTable(`Table${n}`, { startRow, endRow, startColumn, endColumn }, `t-${Date.now().toString(36)}`);
       if (ok === false) ctx.toast(L('The table could not be created here.'), { kind: 'error' });
+      else { surface?.remeasure?.(); setTimeout(() => surface?.remeasure?.(), 150); } // the table adds filters and a style: redraw the canvas (#496)
     } catch (e) { ctx.toast(e.message, { kind: 'error' }); }
   }
   const table = {

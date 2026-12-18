@@ -21,7 +21,7 @@
 /* ---------- surface ---------- */
 .surface.xs { background: var(--color-paper); }
 .xs-main { flex: 1; min-height: 0; display: flex; position: relative; }
-.xs-grid { position: relative; flex: 1; min-width: 0; min-height: 0; }
+.xs-grid { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; } /* the canvas never paints outside its box, over the ribbon (#496) */
 .xs-grid > div { height: 100%; }
 .xs-busy { position: absolute; right: var(--space-md); bottom: var(--space-md); z-index: 5; padding: var(--space-xs) var(--space-md); background: var(--color-chrome); color: var(--color-muted); border: 0.5px solid var(--color-rule); border-radius: var(--radius-xs); font-size: var(--text-xs); pointer-events: none; }
 .xs-no-fbar .univer-formula-box, .xs-no-fbar [class*="formula-bar"] { display: none !important; }
