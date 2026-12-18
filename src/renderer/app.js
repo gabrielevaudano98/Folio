@@ -487,7 +487,7 @@ function layoutPanes() {
   const ws = $('#workspace');
   const narrow = window.innerWidth < 1000;
   app.classList.toggle('narrow', narrow);
-  app.classList.toggle('dock-ov', narrow && dockOvOpen() && app.dataset.outline === 'open'); // #507: below 1000 px the side panel floats over the page, and is remembered per document type
+  app.classList.toggle('dock-ov', narrow && dockOvOpen()); $('#btn-outline').setAttribute('aria-pressed', String(narrow ? dockOvOpen() : app.dataset.outline === 'open')); // #507: below 1000 px the side panel floats over the page, and is remembered per document type
   const review = app.dataset.dock === 'review';
   const outline = app.dataset.outline === 'open' && !narrow && !app.classList.contains('focus') ? (review ? 'var(--dock-w-review)' : 'var(--outline-w)') : '0';
   const v = app.dataset.modeView;
@@ -498,7 +498,6 @@ window.addEventListener('resize', layoutPanes);
 const dockOvOpen = () => localStorageGet('folio.dock-ov.' + curType()) === '1';
 function setDockOv(open, { focus = false } = {}) {
   localStorageSet('folio.dock-ov.' + curType(), open ? '1' : '0');
-  if (open && app.dataset.outline !== 'open') { app.dataset.outline = 'open'; $('#btn-outline').setAttribute('aria-pressed', 'true'); }
   layoutPanes(); rich?.sync?.();
   if (open && focus) $(`#dock-tab-${app.dataset.dock || 'outline'}`)?.focus(); else if (!open) $('#btn-outline').focus();
 }
@@ -518,7 +517,7 @@ function setDock(tab, { focus = false } = {}) {
 $('#dock-review').addEventListener('review-toggle', (e) => {
   if (e.auto && app.dataset.dock === 'info') return; // an automatic show must not pull someone out of Info
   if (e.auto && app.classList.contains('narrow')) return; // an automatic show must not float over the page text
-  if (e.detail !== (app.dataset.dock === 'review')) setDock(e.detail ? 'review' : 'outline');
+  if (e.detail !== (app.dataset.dock === 'review') || (e.detail && app.classList.contains('narrow') && !app.classList.contains('dock-ov'))) setDock(e.detail ? 'review' : 'outline');
 });
 $('#outline .dock-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-dock]'); if (!b) return; const tab = b.dataset.dock;

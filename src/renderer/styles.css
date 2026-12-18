@@ -173,7 +173,7 @@ html[data-platform="darwin"] .app[data-sidebar="closed"] .titlebar { padding-lef
 #btn-tabs, .dock-close { display: none; }
 /* #506: below 1000 px the lower-priority controls give way to the tab strip, and the open-documents menu appears */
 .app.narrow #btn-tabs, .app.narrow .dock-close { display: inline-grid; }
-.app.narrow #mode-switch, .app.narrow .titlebar .nav-btns[aria-label="History"] { display: none; }
+.app.narrow #mode-switch, .app.narrow #nav-history { display: none; }
 .dock-close { margin-left: auto; order: 2; align-self: center; }
 .winctl-space { width: 0; flex-shrink: 0; }
 html[data-platform="win32"] .winctl-space, html[data-platform="linux"] .winctl-space { width: 138px; }
@@ -943,11 +943,10 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .surface-slides.sl-compact .sl-center { grid-template-rows: minmax(0, 1fr) 0; }
 .surface-slides.sl-compact .sl-edit { display: none; }
 .surface-slides.sl-compact .sl-main { grid-template-columns: minmax(0, 1fr); }
-/* #507: in a narrow window the slide list shrinks and the Format dock floats over the stage instead of squeezing it */
+/* #507: in a narrow window the Format dock floats over the stage instead of squeezing it */
 @media (max-width: 1000px) {
-  .sl-main { grid-template-columns: 148px minmax(0, 1fr); }
   .app .surface-slides.sl-docked .sl-stage { margin-right: 0; }
-  .sl-dock { width: min(248px, 60%); box-shadow: 0 0 20px rgb(0 0 0 / 0.12); }
+  .sl-dock { box-shadow: 0 0 20px rgb(0 0 0 / 0.12); }
 }
 .surface-slides.sl-compact .sl-thumbs { display: none; }
 .sl-stage { position: relative; display: grid; place-items: center; min-height: 0; overflow: hidden; }
@@ -1013,7 +1012,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 /* #507: in a narrow window the shape library and the Format panel float over the canvas instead of taking its width */
 @media (max-width: 1000px) {
   .bd-main { grid-template-columns: minmax(0, 1fr); position: relative; }
-  .bd-lib, .bd-inspector { position: absolute; top: 0; bottom: 0; z-index: 5; width: min(220px, 45%); box-shadow: 0 0 20px rgb(0 0 0 / 0.12); }
+  .bd-lib, .bd-inspector { position: absolute; top: 0; bottom: 0; z-index: 5; width: min(196px, 30%); box-shadow: 0 0 20px rgb(0 0 0 / 0.12); }
   .bd-lib { left: 0; }
   .bd-inspector { right: 0; background: var(--color-paper); }
 }
