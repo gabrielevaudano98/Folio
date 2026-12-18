@@ -1170,7 +1170,7 @@ export function mountBoard(host, ctx) {
     if (arrow && !sel.size && !m) { e.preventDefault(); view.x -= arrow[0] * 40; view.y -= arrow[1] * 40; applyView(); drawOverlay(); return; }
     if (k === 'c' && !m && !e.altKey && !doc.readOnly) { e.preventDefault(); return startLink(); }
     if (e.key === ' ') { spaceDown = true; canvas.classList.add('panning'); e.preventDefault(); return; }
-    if (m && k === 'f') { e.preventDefault(); openFind(); return; }
+    if (m && !e.shiftKey && k === 'f') { e.preventDefault(); openFind(); return; }
     if (m && k === '0') { e.preventDefault(); fit(); return; }
     if (!m && !e.altKey && e.key === '0') { const [x, y] = center(); zoomAt(1, x, y); return; }
     if (!m && !e.altKey && e.key === '1') { fit(); return; }
