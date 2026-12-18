@@ -499,7 +499,7 @@ window.addEventListener('resize', layoutPanes);
 const dockOvOpen = () => localStorageGet('folio.dock-ov.' + curType()) === '1';
 function setDockOv(open, { focus = false } = {}) {
   localStorageSet('folio.dock-ov.' + curType(), open ? '1' : '0');
-  if (open && app.dataset.dock === 'review') rich?.review?.()?.show(true); // #540: the pane may have been parked while the window was narrow
+  if (open && app.dataset.dock === 'review') { const rv = rich?.review?.(); if (rv && !rv.open) rv.show(true); } // #540: the pane may have been parked while the window was narrow
   layoutPanes(); rich?.sync?.();
   if (open && focus) $(`#dock-tab-${app.dataset.dock || 'outline'}`)?.focus(); else if (!open) $('#btn-outline').focus();
 }
@@ -509,7 +509,7 @@ $('#outline').addEventListener('keydown', (e) => { if (e.key === 'Escape' && app
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !app.classList.contains('dock-ov')) return; // the editor marks its own Esc as handled, so defaultPrevented is no signal here
   if (document.querySelector('dialog[open], #palette:not([hidden]), #menu:popover-open, #slash-list')) return;
-  if (!e.target.closest?.('.ProseMirror, #pane-rich, #pane-editor')) return;
+  if (!e.target.closest?.('.ProseMirror, #pane-editor')) return;
   e.preventDefault(); setDockOv(false);
 });
 /* the right dock: Outline and Review share one column (Google Docs side panel), never two */

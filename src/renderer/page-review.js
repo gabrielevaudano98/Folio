@@ -35,6 +35,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
 
   let narrowShell = window.innerWidth < 1000; // #540: below 1000 px an automatic show would float over the page text, so it waits for the window to widen
   const visible = () => !pane.hidden;
+  const park = () => { if (narrowShell && autoShown && !pane.hidden && !typing() && !focusDraft) { pane.hidden = true; autoShown = false; } }; // an automatic show waits while someone is typing
   const locked = () => !!editor.storage.pageLock?.on; // X3: a locked page is read here, never changed
   const mode = () => (!editor.isEditable ? 'view' : editor.storage.suggestMode?.on ? 'suggest' : 'edit');
   const show = (on, persist = true) => { if (persist) autoShown = false; pane.hidden = !on; if (persist) savePref(on ? 'auto' : 'hidden'); if (dock) { const ev = new CustomEvent('review-toggle', { detail: on }); ev.auto = !persist; dock.dispatchEvent(ev); } onToggle?.(on); };
@@ -42,6 +43,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
   const activeIndex = () => { const { from, to } = sel(); return items.findIndex((x) => (x.kind === 'thread' ? (from <= x.end && to >= x.from) : from <= x.to && to >= x.from)); };
 
   function render() {
+    park();
     items = docReview(editor.state.doc); pane.classList.toggle('is-locked', locked());
     // resolved threads stay in the file but leave the margin unless asked for (Show resolved)
     const resolved = items.filter((x) => x.kind === 'thread' && x.resolved), threads = items.filter((x) => x.kind === 'thread' && !x.resolved), changes = items.filter((x) => x.kind !== 'thread' && x.kind !== 'hl');
@@ -251,7 +253,7 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
   const api = {
     get open() { return visible(); },
     /* the shell tells the pane when the window is narrow: an automatic show is parked, and comes back when it widens */
-    setNarrow(n) { n = !!n; if (n === narrowShell) return; narrowShell = n; if (n && autoShown && !pane.hidden && !typing() && !focusDraft) { pane.hidden = true; autoShown = false; } else if (!n) soon(); },
+    setNarrow(n) { n = !!n; if (n === narrowShell) return; narrowShell = n; if (n) park(); else soon(); },
     toggle() { show(!visible()); if (visible()) render(); },
     show(on = true) { show(on); if (on) render(); },
     /* Docs: select text and comment; with no selection the word at the cursor is used */

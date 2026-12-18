@@ -1497,7 +1497,7 @@ export function mountBoard(host, ctx) {
     const btn = host.querySelector(`[data-b="${b}"]`), el = host.querySelector(panel);
     const set = (on) => { host.classList.toggle(cls, on); btn.setAttribute('aria-pressed', String(on)); };
     btn.onclick = () => { set(!host.classList.contains(cls)); if (host.classList.contains(cls)) el.querySelector('input, button, [tabindex]')?.focus(); };
-    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && host.classList.contains(cls) && window.matchMedia('(max-width: 1000px)').matches) { e.preventDefault(); e.stopPropagation(); set(false); btn.focus(); } });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Escape' && host.classList.contains(cls) && window.matchMedia('(max-width: 1000px)').matches) { e.preventDefault(); e.stopPropagation(); set(false); (btn.offsetParent ? btn : host.querySelector('.bd-canvas'))?.focus(); } });
   }
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
