@@ -20,10 +20,14 @@ export async function computedValues(h, text) {
         let v = vals[r]?.[c] ?? null;
         if (DYN.test(cell.f)) {
           // a dynamic array fills the empty cells below and to the right of it: Excel needs that range to show them all
-          const sh = data.sheets[id], blk = wb.fwb.getSheetByName(name).getRange(+r, +c, Math.max(1, Math.min(2000, (sh.rowCount || 1000) - +r)), Math.max(1, Math.min(64, (sh.columnCount || 26) - +c))).getValues();
-          let h = 1, w = 1; const empty = (dr, dc) => !cells[+r + dr]?.[+c + dc] && blk[dr]?.[dc] != null && blk[dr][dc] !== '';
-          while (empty(h, 0)) h++;
-          while (empty(0, w)) w++;
+          // the cells the array fills: empty in the file (a style alone does not count), with a result in the engine; read as far as the sheet goes
+          const sh = data.sheets[id], nr = Math.max(1, (sh.rowCount || 1000) - +r), nc = Math.max(1, (sh.columnCount || 26) - +c);
+          const blk = wb.fwb.getSheetByName(name).getRange(+r, +c, nr, nc).getValues();
+          const own = (dr, dc) => { const x = cells[+r + dr]?.[+c + dc]; return x && (x.v != null || x.f); };
+          const has = (dr, dc) => !own(dr, dc) && blk[dr]?.[dc] != null && blk[dr][dc] !== '';
+          let h = 1, w = 1;
+          for (let dr = 1; dr < nr && !own(dr, 0); dr++) if (has(dr, 0)) h = dr + 1;
+          for (let dc = 1; dc < nc && !own(0, dc); dc++) if (has(0, dc)) w = dc + 1;
           if (h * w > 1) ((spills[name] ||= {})[r] ||= {})[c] = [h, w];
         }
         (out[name][r] ||= {})[c] = v;

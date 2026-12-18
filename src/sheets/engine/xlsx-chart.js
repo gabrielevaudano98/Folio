@@ -53,8 +53,10 @@ export function chartToXlsx(spec, sheetName) {
   else if (kind === 'pie') chart = C.makePieChart({ series: refs.slice(0, 1).map(bar), varyColors: true });
   else if (kind === 'doughnut') chart = C.makeDoughnutChart({ series: refs.slice(0, 1).map(bar), varyColors: true, holeSize: 55 });
   else if (kind === 'radar') chart = C.makeRadarChart({ radarStyle: 'marker', series: refs.map(bar), axIds });
-  else { // scatter: the first column is x, the others are y
-    chart = C.makeScatterChart({ scatterStyle: 'lineMarker', axIds, series: refs.map((s, i) => C.makeScatterSeries({ idx: i, tx: { kind: 'ref', ref: s.name }, xVal: { ref: s.cat }, yVal: { ref: s.val } })) });
+  else { // scatter: as Folio draws it, the first value column is x and every later one is y (the first column only labels rows)
+    const xs = refs[0];
+    const ys = refs.slice(1);
+    chart = C.makeScatterChart({ scatterStyle: 'lineMarker', axIds, series: (ys.length ? ys : [xs]).map((s, i) => ({ ...C.makeScatterSeries({ idx: i, tx: { kind: 'ref', ref: s.name }, xVal: { ref: xs.val }, yVal: { ref: s.val } }), ...(dLbls ? { dLbls } : {}) })) });
   }
   const round = kind === 'pie' || kind === 'doughnut';
   const title = (t) => (String(t || '').trim() ? { text: String(t).trim() } : undefined);
@@ -83,14 +85,16 @@ export function anchorFor(spec) {
 /** write a sheet's charts into the worksheet; returns the types that could not be written */
 export function writeCharts(ws, sheetName, specs) {
   const skipped = [];
-  if (!specs?.length) return skipped;
   const items = [];
-  for (const spec of specs) {
+  for (const spec of specs || []) {
     const space = chartToXlsx(spec, sheetName);
     if (!space) { skipped.push(spec?.type || 'column'); continue; }
     items.push(D.makeChartDrawingItem(anchorFor(spec), { space }));
   }
-  if (items.length) ws.drawing = D.makeDrawing([...(ws.drawing?.items || []).filter((i) => i.content.kind !== 'chart'), ...items]);
+  // the charts Folio owns are replaced by its list, even when it is empty (a chart deleted in Folio leaves the file)
+  const keep = (ws.drawing?.items || []).filter((i) => i.content.kind !== 'chart');
+  if (keep.length || items.length) ws.drawing = D.makeDrawing([...keep, ...items]);
+  else if (ws.drawing) ws.drawing = undefined;
   return skipped;
 }
 
@@ -108,6 +112,8 @@ const kindOf = (chart) => {
   }
 };
 
+const toRangeSafe = (r) => { try { return r ? toRange(r) : null; } catch { return null; } }; // a name or table reference is not an A1 range
+
 /** the charts of a worksheet as Folio specs; `px(col, row)` gives a cell's pixel position (anchors in cells) */
 export function readCharts(ws, sheetName, px) {
   const out = [];
@@ -118,15 +124,12 @@ export function readCharts(ws, sheetName, px) {
     const series = chart.series || [];
     const first = series[0]; if (!first) continue;
     const val = (s) => s.val?.ref || s.yVal?.ref;
-    const v0 = stripRef(val(first));
-    if (!v0) continue;
-    const g0 = toRange(v0.range), gl = toRange(stripRef(val(series[series.length - 1]))?.range || v0.range);
-    if (!g0 || !gl) continue;
+    const v0 = stripRef(type === 'scatter' ? first.xVal?.ref || val(first) : val(first)); // scatter: the range starts at the x column
+    const g0 = v0 && toRangeSafe(v0.range), gl = toRangeSafe(stripRef(val(series[series.length - 1]))?.range);
+    if (!g0 || !gl) continue; // series from a defined name or a table: left in the original file, not drawn by Folio
     const spec = { type };
-    const byRows = series.length > 1 ? gl.startRow !== g0.startRow : g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn;
-    let r0, k0, r1, k1; // the box: names in the first row, categories in the first column
-    if (byRows) { spec.by = 'rows'; r0 = Math.max(0, g0.startRow - 1); k0 = Math.max(0, g0.startColumn - 1); r1 = gl.endRow; k1 = g0.endColumn; }
-    else { r0 = Math.max(0, g0.startRow - 1); k0 = Math.max(0, g0.startColumn - 1); r1 = g0.endRow; k1 = gl.endColumn; }
+    let r0 = Math.max(0, g0.startRow - 1), k0 = Math.max(0, g0.startColumn - 1), r1 = g0.endRow, k1 = gl.endColumn;
+    if (type !== 'scatter' && (series.length > 1 ? gl.startRow !== g0.startRow : g0.startRow === g0.endRow && g0.startColumn !== g0.endColumn)) { spec.by = 'rows'; r1 = gl.endRow; k1 = g0.endColumn; }
     spec.range = `${colName(k0)}${r0 + 1}:${colName(k1)}${r1 + 1}`;
     if (v0.sheet !== sheetName) spec.sheet = v0.sheet;
     const title = space.title?.text ?? space.title?.tx?.paragraphs?.[0]?.runs?.map?.((x) => x.text).join('');

@@ -145,7 +145,7 @@ async function snapshotFromXlsx(bytes, name) {
     if (view?.zoomScale && view.zoomScale !== 100) u.zoomRatio = view.zoomScale / 100;
     if (view?.showGridLines === false) u.showGridlines = 0;
     const af = ws.autoFilter?.ref; const afr = af && toRange(String(af));
-    if (afr) flt[u.id] = { ref: afr, filterColumns: (ws.autoFilter.filterColumns || []).filter((x) => x.kind === 'filters' && x.values?.length).map((x) => ({ colId: x.colId, filters: { filters: x.values.map(String), ...(x.blank ? { blanks: true } : {}) } })), cachedFilteredOut: [] };
+    if (afr) flt[u.id] = { ref: afr, filterColumns: (ws.autoFilter.filterColumns || []).filter((x) => x.kind === 'filters' && (x.values?.length || x.blank)).map((x) => ({ colId: x.colId, filters: { filters: x.values.map(String), ...(x.blank ? { blanks: true } : {}) } })), cachedFilteredOut: [] };
     // charts: anchors in cells become pixels with this sheet's column widths and row heights
     const colW = (c) => u.columnData[c]?.w ?? u.defaultColumnWidth, rowH = (r) => u.rowData[r]?.h ?? u.defaultRowHeight;
     const px = (col, row) => { let x = 0, y = 0; for (let c = 0; c < col; c++) x += colW(c); for (let r = 0; r < row; r++) y += rowH(r); return { x, y }; };
@@ -153,7 +153,7 @@ async function snapshotFromXlsx(bytes, name) {
   }
   const names = Object.fromEntries(listDefinedNames(wb).filter((n) => !n.name.startsWith('_xlnm')).map((n, k) => [`name-${k + 1}`, { id: `name-${k + 1}`, name: n.name, formulaOrRefString: '=' + fromExcelFormula(String(n.value).replace(/^=/, '')), localSheetId: 'AllDefaultWorkbook' }]));
   const idOf = Object.fromEntries(snap.sheetOrder.map((id) => [snap.sheets[id].name, id]));
-  for (const list of Object.values(hl)) for (const l of list) l.payload = l.payload.replace(/@@(.*?)@@/, (_, n) => idOf[n] || n);
+  for (const list of Object.values(hl)) for (const l of list) if (l.payload.startsWith('#gid=@@')) l.payload = l.payload.replace(/@@(.*?)@@/, (_, n) => idOf[n] || n);
   snap.resources = [['SHEET_DATA_VALIDATION_PLUGIN', dv], ['SHEET_CONDITIONAL_FORMATTING_PLUGIN', cf], ['SHEET_NOTE_PLUGIN', notes], ['SHEET_DEFINED_NAME_PLUGIN', names], ['SHEET_FILTER_PLUGIN', flt], ['SHEET_HYPER_LINK_PLUGIN', hl]].filter(([, v]) => Object.keys(v).length).map(([n, v]) => ({ name: n, data: JSON.stringify(v) }));
   return snap;
 }
@@ -293,7 +293,7 @@ export async function exportXlsx(text, { source = null, values = null, spills = 
     if (flt?.ref) {
       // the criteria that list values go with the range; Excel hides the other rows when it opens the file only if
       // the rows are hidden too, which Folio's own file already says
-      const filterColumns = (flt.filterColumns || []).filter((x) => Array.isArray(x?.filters?.filters) && x.filters.filters.length).map((x) => W.makeFilterColumn({ colId: x.colId, values: x.filters.filters.map(String), blank: !!x.filters.blanks }));
+      const filterColumns = (flt.filterColumns || []).filter((x) => Array.isArray(x?.filters?.filters) && (x.filters.filters.length || x.filters.blanks)).map((x) => W.makeFilterColumn({ colId: x.colId, values: x.filters.filters.map(String), blank: !!x.filters.blanks }));
       W.setAutoFilter(ws, W.makeAutoFilter({ ref: fromRange(flt.ref), filterColumns }));
     }
     if (source) W.removeAllHyperlinks(ws);

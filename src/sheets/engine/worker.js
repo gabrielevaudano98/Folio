@@ -69,7 +69,7 @@ const METHODS = {
 
   /* files */
   'file.import': ({ bytes, name }) => importFile(bytes, name),
-  'file.exportXlsx': async ({ text, source }) => { const { out, spills } = await computedValues(text); return exportXlsx(text, { source, values: out, spills }); },
+  'file.exportXlsx': async ({ text, source }) => { const { out, spills } = await computedValues(text); const report = {}; const bytes = await exportXlsx(text, { source, values: out, spills, report }); return { bytes, skipped: report.skipped || [] }; },
   'file.exportCsv': async ({ text, sheet, sep }) => { const g = await grids(text); const grid = g[sheet] || Object.values(g)[0] || []; return exportCsv(grid, { sep }); },
 
   /* FQL: Power Query and Power Pivot */

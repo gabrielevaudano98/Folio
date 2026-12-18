@@ -247,6 +247,7 @@ export default {
   "Export to Excel": "Esporta in Excel",
   "Exported into a copy of the original {ext}: macros and parts Folio does not edit are kept.": "Esportato in una copia dell'originale {ext}: macro e parti che Folio non modifica sono conservate.",
   "Exported to Excel.": "Esportato in Excel.",
+  "Exported to Excel. Not written: {list}.": "Esportato in Excel. Non scritti: {list}.",
   "Extensions": "Estensioni",
   "FQL at a glance": "FQL in breve",
   "Fields": "Campi",

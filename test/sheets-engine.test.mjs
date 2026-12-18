@@ -212,7 +212,7 @@ const rich = fx('sheets/Rich.sheet.md');
     { type: 'scatter', range: 'A1:C5', at: { x: 400, y: 700, w: 300, h: 200 } },
     { type: 'funnel', range: 'A1:B5' },
   ];
-  const filter = { range: 'A1:C5', columns: [{ colId: 0, filters: { filters: ['Pen', 'Book'] } }] };
+  const filter = { range: 'A1:C5', columns: [{ colId: 0, filters: { filters: ['Pen', 'Book'] } }, { colId: 1, filters: { filters: [], blanks: true } }] };
   const rows = ['| Item | Q1 | Q2 |', '| --- | --: | --: |', '| Pen | 1 | 2 |', '| Book | 3 | 4 |', '| Ink | 5 | 6 |', '| Pad | 7 | 8 |'].join('\n');
   const text = `## S\n\n${rows}\n\n<!-- sheet: ${JSON.stringify({ charts, filter })} -->\n`;
   const report = {};
