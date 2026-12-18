@@ -2172,6 +2172,24 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(penPaths('M0 0 L10 0 M100,0 l5,0'), [[[0, 0], [10, 0]], [[100, 0], [105, 0]]], 'spaces or commas, and a move starts a new subpath');
     assert.deepEqual(penPaths('M0,0 L3-4 l-.5.5'), [[[0, 0], [3, -4], [2.5, -3.5]]], 'a sign or a leading dot separates coordinates');
     ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
+    { // #530: the canvas pen writes a simplified curve (c, then s), readable ids; old `l` strokes open unchanged
+      const { penCurveFromTrace, penPoints, drawingBox } = await import('../src/renderer/board-core.js');
+      const trace = Array.from({ length: 300 }, (_, i) => { const a = i / 299 * Math.PI * 1.5; return [100 + 120 * Math.cos(a) + (i % 2) * 0.3, 200 + 120 * Math.sin(a)]; }); // a long jittery arc
+      const cur = penCurveFromTrace(trace);
+      assert.match(cur.src, /^M0,0 c[-\d,]+ [-\d,]+ s[-\d, ]+$/, cur.src);
+      assert.ok(cur.src.length < 400, `a long stroke is short: ${cur.src.length} bytes`);
+      const pts = penPoints(cur.src); assert.ok(pts.length > 5 && pts.length < 60, 'the curve parses to its few end points');
+      assert.deepEqual(penCurveFromTrace([[5, 5], [9, 5]]), { x: 5, y: 5, src: 'M0,0 l4,0' }, 'a short trace stays a line');
+      assert.deepEqual(penPoints('M0,0 c1,1 2,2 10,0 s5,5 10,10'), [[0, 0], [10, 0], [20, 10]], 'relative curves are measured from the segment start');
+      assert.deepEqual(penPoints('M0,0 C1,1 2,2 10,0 S15,5 20,10'), [[0, 0], [10, 0], [20, 10]], 'absolute ones from the origin');
+      const d = edit(base, [{ op: 'draw', kind: 'pen', x: cur.x, y: cur.y, src: cur.src }, { op: 'draw', kind: 'pen', x: 0, y: 0, src: 'M0,0 l4,4' }]);
+      assert.ok(d.includes(`pen stroke-1 @${cur.x},${cur.y} "${cur.src}"`) && d.includes('pen stroke-2 @0,0'), 'readable unique ids');
+      const D = loadBoard(d); assert.equal(writeBoardDoc(D.doc, D.model), d, 'a curved stroke round-trips');
+      assert.ok(renderBoardSvg(D.model).includes(`d="${cur.src}"`), 'drawn as the same curve');
+      assert.ok(drawingBox(D.model.drawings[0]).w > 100);
+      const old = edit(base, [{ op: 'draw', kind: 'pen', id: 'pen', x: 1, y: 2, src: 'M0,0 l51,51 51,-38' }]), O = loadBoard(old);
+      assert.equal(writeBoardDoc(O.doc, O.model), old, 'an old polyline opens and is written back unchanged');
+    }
   }
   // #109 sequence fragments, activations and autonumber: lines between the messages, byte for byte; ops; Mermaid in and out
   {
@@ -2293,7 +2311,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(applyOps(r.model, r.inverse).model.drawings, D.model.drawings, 'undo brings the drawing back');
     // what is refused, and what is kept as it is
     for (const bad of [{ src: 'https://x.org/a.png' }, { src: '/etc/a.png' }, { src: '../up.png' }, { src: 'a.exe' }]) assert.throws(() => edit(base, [{ op: 'draw', kind: 'image', x: 0, y: 0, w: 10, h: 10, ...bad }]), /inside the folder/);
-    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', src: 'M0,0 C1,1 2,2 3,3' }]), /M and L/);
+    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', src: 'M0,0 Q1,1 2,2' }]), /C\/c\/S\/s/);
     assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', id: 'a', src: 'M0,0 l1,1' }]), /cannot be used/);
     assert.throws(() => edit(drawn, [{ op: 'add', id: 'p1', kind: 'rect' }]), /names a drawing/);
     const odd = base.replace('-->', 'image x @0,0 "javascript:alert(1)"\n-->');
@@ -2305,7 +2323,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const named = loadBoard('```board\nimage: rect\npen: rect\n```\n\n<!-- board-view\nimage @10,10\npen @200,10\n-->\n').model;
     assert.deepEqual(named.nodes.map((n) => [n.id, n.x]), [['image', 10], ['pen', 200]]);
     // an inline board moves its layout to the view when it gets a drawing
-    assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen pen @0,0 "M0,0 l1,1"\n-->\n/);
+    assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen stroke-1 @0,0 "M0,0 l1,1"\n-->\n/);
     ok('board-md v1: images and pen strokes are view lines; draw, update_drawing and erase round-trip and undo; unsafe pictures and paths are refused or kept unread');
   }
   // #132 review: drawings merge per id; drawing ids stay unique; a locked drawing does not move; lifelines do not land on auto shapes; embeds show bars

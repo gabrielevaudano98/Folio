@@ -383,25 +383,28 @@ export function applyCollapse(model) {
 }
 
 /* ---------- drawings: images and pen strokes (view only) ---------- */
-/** the points of a pen path (M/L absolute, m/l relative), relative to the stroke's own @x,y */
+/** the points of a pen path (M/L/C/S absolute, m/l/c/s relative; a curve counts by its end point), relative to the stroke's own @x,y */
 export function penPoints(path) { return penPaths(path).flat(); }
+const PEN_ARGS = { C: 3, S: 2 }; // coordinate pairs a curve segment takes: the last is its end point
 /** the same points, one list per subpath (an M starts a new one); coordinates may be separated by a comma or spaces */
 export function penPaths(path) {
   // a scanner with sticky matches (no search, no nested quantifiers), so a hostile string is read in linear time
   const src = String(path), paths = [], NUM = /-?(?:\d+(?:\.\d*)?|\.\d+)/y, SEP = /\s*(?:,\s*)?/y;
-  let cur = null, cmd = 'M', cx = 0, cy = 0, i = 0;
+  let cur = null, cmd = 'M', cx = 0, cy = 0, i = 0, k = 0; // k: pairs read so far of the curve segment in hand
   while (i < src.length) {
     const ch = src[i];
-    if (/[MmLl]/.test(ch)) { cmd = ch; i++; continue; }
+    if (/[MmLlCcSs]/.test(ch)) { cmd = ch; k = 0; i++; continue; }
     NUM.lastIndex = i; const mx = NUM.exec(src);
     if (!mx) { i++; continue; }
     SEP.lastIndex = i + mx[0].length; const ms = SEP.exec(src), j = SEP.lastIndex;
     NUM.lastIndex = j; const my = ms && NUM.exec(src);
     if (!my) { i += mx[0].length; continue; }
     i = j + my[0].length;
-    const x = Number(mx[0]), y = Number(my[0]);
-    if (cmd === 'M' || cmd === 'L') { cx = x; cy = y; } else { cx += x; cy += y; }
-    if (cmd === 'M' || cmd === 'm' || !cur) { cur = []; paths.push(cur); }
+    const x = Number(mx[0]), y = Number(my[0]), up = cmd.toUpperCase(), n = PEN_ARGS[up];
+    if (n && ++k < n) continue; // a control point: the browser draws the curve, the points are where it passes
+    k = 0;
+    if (cmd === up) { cx = x; cy = y; } else { cx += x; cy += y; } // a relative curve measures all its pairs from the segment start, which cx, cy still are
+    if (up === 'M' || !cur) { cur = []; paths.push(cur); }
     cur.push([cx, cy]);
     if (cmd === 'M') cmd = 'L'; else if (cmd === 'm') cmd = 'l';
   }
@@ -414,24 +417,47 @@ export function drawingBox(d) {
   const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), sw = Number(d.style?.width) || 2;
   return { x: d.x + Math.min(...xs) - sw, y: d.y + Math.min(...ys) - sw, w: Math.max(...xs) - Math.min(...xs) + 2 * sw, h: Math.max(...ys) - Math.min(...ys) + 2 * sw };
 }
-/** a freehand trace (board coordinates) → a pen drawing's @x,y and compact path: fewer points, whole numbers, relative steps */
-export function penFromTrace(points, tolerance = 1.5) {
-  if (!points.length) return null;
+/** Ramer–Douglas–Peucker: the points of a trace that keep it within `tolerance` of the original, as whole numbers */
+function simplifyTrace(points, tolerance) {
   const keep = new Array(points.length).fill(false); keep[0] = keep[points.length - 1] = true;
-  const rdp = (a, b) => { // Ramer–Douglas–Peucker
+  const rdp = (a, b) => {
     let best = -1, bd = tolerance;
     const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1) || 1;
     for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - points[i][1]) - (x1 - points[i][0]) * (y2 - y1)) / L; if (d > bd) { bd = d; best = i; } }
     if (best >= 0) { keep[best] = true; rdp(a, best); rdp(best, b); }
   };
   if (points.length > 2) rdp(0, points.length - 1);
-  const pts = points.filter((_, i) => keep[i]).map(([x, y]) => [Math.round(x), Math.round(y)]);
+  return points.filter((_, i) => keep[i]).map(([x, y]) => [Math.round(x), Math.round(y)]);
+}
+/** a freehand trace (board coordinates) → a pen drawing's @x,y and compact path: fewer points, whole numbers, relative steps */
+export function penFromTrace(points, tolerance = 1.5) {
+  if (!points.length) return null;
+  const pts = simplifyTrace(points, tolerance);
   const [ox, oy] = pts[0];
   let d = 'M0,0', px = ox, py = oy; const steps = [];
   for (const [x, y] of pts.slice(1)) { if (x === px && y === py) continue; steps.push(`${x - px},${y - py}`); px = x; py = y; }
   if (!steps.length) steps.push('0,0');
   d += ' l' + steps.join(' ');
   return { x: ox, y: oy, src: d };
+}
+/**
+ * The same trace as a smooth curve (the pen of the canvas): simplified with Ramer–Douglas–Peucker, then a Catmull-Rom
+ * spline through the kept points written as cubic Béziers: `c` for the first segment, `s` for the others (Catmull-Rom's
+ * first control point is exactly the reflection of the previous second one), so a later segment costs two pairs.
+ */
+export function penCurveFromTrace(points, tolerance = 0.6) {
+  if (!points.length) return null;
+  const pts = simplifyTrace(points, tolerance).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1]);
+  const [ox, oy] = pts[0];
+  if (pts.length < 3) return { x: ox, y: oy, src: 'M0,0 l' + (pts.length > 1 ? `${pts[1][0] - ox},${pts[1][1] - oy}` : '0,0') };
+  const at = (i) => pts[Math.min(pts.length - 1, Math.max(0, i))], R = Math.round;
+  let d = 'M0,0';
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = at(i - 1), p1 = pts[i], p2 = pts[i + 1], p3 = at(i + 2);
+    const c2 = `${R(p2[0] - (p3[0] - p1[0]) / 6 - p1[0])},${R(p2[1] - (p3[1] - p1[1]) / 6 - p1[1])}`, e = `${p2[0] - p1[0]},${p2[1] - p1[1]}`;
+    d += i === 0 ? ` c${R((p2[0] - p0[0]) / 6)},${R((p2[1] - p0[1]) / 6)} ${c2} ${e}` : `${i === 1 ? ' s' : ' '}${c2} ${e}`;
+  }
+  return { x: ox, y: oy, src: d.replace(/ -/g, '-') }; // a minus sign already separates two numbers
 }
 
 /* ---------- sequence diagrams: connectors between lifelines are messages, in code order, top to bottom ---------- */

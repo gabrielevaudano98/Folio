@@ -4,7 +4,7 @@
 import { t as tr, tl } from './i18n.js';
 import { ribbonTabs } from './ribbon-tabs.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, nearestAlong, applySequence, seqSvg, applyCollapse, drawingBox, penFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, nearestAlong, applySequence, seqSvg, applyCollapse, drawingBox, penCurveFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, LIMITS, restoreOp, textHunk, revertHunk } from './board-ops.js';
@@ -1029,7 +1029,7 @@ export function mountBoard(host, ctx) {
     if (d.type === 'guide') { guideDrag = null; endGuide(d, ev); }
     if (d.type === 'pen') {
       overG.querySelector('.bd-tmp-pen')?.remove();
-      const p = d.pts.length > 1 && penFromTrace(d.pts);
+      const p = d.pts.length > 1 && penCurveFromTrace(d.pts);
       if (p) run([{ op: 'draw', kind: 'pen', ...p, ...(d.ink === 'highlighter' ? { style: HIGHLIGHT } : {}) }]);
     }
     if (d.type === 'erase') { host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); const ids = [...d.ids].filter((id) => model.drawings.some((x) => x.id === id && x.kind === 'pen' && !x.locked)); if (ids.length) run([{ op: 'erase', ids }]); }
