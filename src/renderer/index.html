@@ -80,6 +80,7 @@
           <button class="icon-btn" type="button" id="btn-forward" aria-label="Forward" data-tip="Forward (Alt+→)" data-i18n-attr="aria-label:ui.forward" disabled></button>
         </div>
         <nav class="tabs no-drag" id="tabs" role="tablist" aria-label="Open notes" data-i18n-attr="aria-label:ui.open-notes"></nav>
+        <button class="icon-btn no-drag" type="button" id="btn-tabs" aria-label="Open documents" data-tip="Open documents" data-i18n-attr="aria-label:app.open-documents;data-tip:app.open-documents"></button>
         <div class="titlebar-spacer"></div>
         <div class="nav-btns no-drag" role="group" aria-label="Undo and redo" data-i18n-attr="aria-label:ui.undo-redo">
           <button class="icon-btn" type="button" id="btn-undo" aria-label="Undo" data-tip="Undo (⌘Z)" data-i18n-attr="aria-label:ui.undo;data-tip:ui.undo-cmd" disabled></button>
@@ -116,6 +117,7 @@
         <section class="pane pane-surface" id="pane-surface" aria-label="Visual editor" data-i18n-attr="aria-label:ui.visual-editor"></section>
         <aside class="outline" id="outline" aria-label="Side panel" data-i18n-attr="aria-label:ui.side-panel">
           <div class="dock-tabs" role="tablist" aria-label="Side panel" data-i18n-attr="aria-label:ui.side-panel">
+            <button type="button" class="icon-btn dock-close" id="dock-close" aria-label="Close panel" data-i18n-attr="aria-label:app.close-panel"></button>
             <button type="button" role="tab" id="dock-tab-outline" data-dock="outline" aria-selected="true" aria-controls="dock-outline" data-i18n="ui.outline">Outline</button>
             <button type="button" role="tab" id="dock-tab-review" data-dock="review" aria-selected="false" aria-controls="dock-review"><span data-i18n="ui.review">Review</span><span class="dock-badge" id="dock-badge" hidden></span></button>
             <button type="button" role="tab" id="dock-tab-info" data-dock="info" aria-selected="false" aria-controls="dock-info" data-i18n="ui.info">Info</button>

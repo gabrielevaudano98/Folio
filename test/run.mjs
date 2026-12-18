@@ -149,6 +149,7 @@ const RAW = [
   ['test/review-ui.test.mjs', 'ui'],
   ['test/comments-ui.test.mjs', 'ui'],
   ['test/a11y-ui.test.mjs', 'ui'],
+  ['test/shell-narrow-ui.test.mjs', 'ui'],
   ['test/help-ui.test.mjs', 'ui'],
   ['test/reactions-ui.test.mjs', 'ui'],
   ['test/git-history-ui.test.mjs', 'ui'],

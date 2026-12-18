@@ -319,6 +319,7 @@ function paintStaticIcons() {
   $('#btn-undo').innerHTML = icons.undo; $('#btn-redo').innerHTML = icons.redo;
   $('#btn-outline').innerHTML = icons.outline;
   $('#btn-more').innerHTML = icons.more;
+  $('#btn-tabs').innerHTML = icons.chevronDown; $('#dock-close').innerHTML = icons.close;
   $('#btn-settings').innerHTML = icons.gear;
   $('.workspace-chev').innerHTML = icons.chevronDown;
   $$('.search-glyph').forEach((e) => (e.innerHTML = icons.search));
@@ -484,8 +485,9 @@ async function saveSetting(patch) { S.settings = await folio.setSettings(patch);
 let splitRatio = Number(localStorageGet('folio.split')) || 0.5;
 function layoutPanes() {
   const ws = $('#workspace');
-  const narrow = window.innerWidth < 1100;
+  const narrow = window.innerWidth < 1000;
   app.classList.toggle('narrow', narrow);
+  app.classList.toggle('dock-ov', narrow && dockOvOpen() && app.dataset.outline === 'open'); // #507: below 1000 px the side panel floats over the page, and is remembered per document type
   const review = app.dataset.dock === 'review';
   const outline = app.dataset.outline === 'open' && !narrow && !app.classList.contains('focus') ? (review ? 'var(--dock-w-review)' : 'var(--outline-w)') : '0';
   const v = app.dataset.modeView;
@@ -493,6 +495,15 @@ function layoutPanes() {
   ws.style.setProperty('--cols', v === 'split' ? `minmax(0, ${splitRatio}fr) 1px minmax(0, ${1 - splitRatio}fr) ${outline}` : `minmax(0, 1fr) ${outline}`);
 }
 window.addEventListener('resize', layoutPanes);
+const dockOvOpen = () => localStorageGet('folio.dock-ov.' + curType()) === '1';
+function setDockOv(open, { focus = false } = {}) {
+  localStorageSet('folio.dock-ov.' + curType(), open ? '1' : '0');
+  if (open && app.dataset.outline !== 'open') { app.dataset.outline = 'open'; $('#btn-outline').setAttribute('aria-pressed', 'true'); }
+  layoutPanes(); rich?.sync?.();
+  if (open && focus) $(`#dock-tab-${app.dataset.dock || 'outline'}`)?.focus(); else if (!open) $('#btn-outline').focus();
+}
+$('#dock-close').addEventListener('click', () => setDockOv(false));
+$('#outline').addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('dock-ov')) { e.preventDefault(); e.stopPropagation(); setDockOv(false); } });
 /* the right dock: Outline and Review share one column (Google Docs side panel), never two */
 function setDock(tab, { focus = false } = {}) {
   app.dataset.dock = tab;
@@ -500,11 +511,13 @@ function setDock(tab, { focus = false } = {}) {
   $('#dock-outline').hidden = tab !== 'outline'; $('#dock-review').hidden = tab !== 'review'; $('#dock-info').hidden = tab !== 'info';
   if (tab === 'info') { if (app.dataset.outline !== 'open') { app.dataset.outline = 'open'; $('#btn-outline').setAttribute('aria-pressed', 'true'); } renderInfo(true); }
   if (tab === 'review' && app.dataset.outline !== 'open') { app.dataset.outline = 'open'; $('#btn-outline').setAttribute('aria-pressed', 'true'); }
+  if (app.classList.contains('narrow')) localStorageSet('folio.dock-ov.' + curType(), '1');
   layoutPanes(); rich?.sync?.();
   if (focus) $(`#dock-tab-${tab}`).focus();
 }
 $('#dock-review').addEventListener('review-toggle', (e) => {
   if (e.auto && app.dataset.dock === 'info') return; // an automatic show must not pull someone out of Info
+  if (e.auto && app.classList.contains('narrow')) return; // an automatic show must not float over the page text
   if (e.detail !== (app.dataset.dock === 'review')) setDock(e.detail ? 'review' : 'outline');
 });
 $('#outline .dock-tabs').addEventListener('click', (e) => {
@@ -797,6 +810,7 @@ function renderTabs() {
       <span class="tab-label">${esc(stem(t.path))}</span>
       <span class="tab-close" aria-hidden="true" data-close="${esc(t.path)}">${icons.close}</span></div>`; // a mouse shortcut: from the keyboard a tab closes with Delete or ⌘/Ctrl+W
   }).join('');
+  $('#tabs [aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); // #506: the open document is always in view
 }
 async function closeTab(p = S.active) {
   const t = tabOf(p); if (!t) return;
@@ -2894,8 +2908,8 @@ function openPalette(mode = 'commands', move = null) {
   pal = { mode, items: [], sel: 0, opener: document.activeElement, move };
   const input = $('#palette-input');
   input.value = mode === 'commands' ? '>' : '';
-  input.placeholder = mode === 'move' ? (move.list ? tr('app.move-n-to', { n: move.list.length }) : tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) })) : tr(mode === 'commands' ? 'app.type-a-command' : 'app.go-to-note');
-  $('#palette-hint').textContent = mode === 'move' ? tr('app.move-to-hint') : mode === 'commands' ? 'Delete the > to search notes instead.' : 'Type > for commands.';
+  input.placeholder = mode === 'move' ? (move.list ? tr('app.move-n-to', { n: move.list.length }) : tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) })) : tr(mode === 'commands' ? 'app.type-a-command' : mode === 'tabs' ? 'app.search-open-documents' : 'app.go-to-note');
+  $('#palette-hint').textContent = mode === 'tabs' ? '' : mode === 'move' ? tr('app.move-to-hint') : mode === 'commands' ? 'Delete the > to search notes instead.' : 'Type > for commands.';
   $('#palette').hidden = false;
   $$('#app, .toasts').forEach((e) => (e.inert = true));
   input.focus();
@@ -2904,7 +2918,7 @@ function openPalette(mode = 'commands', move = null) {
 function closePalette() { $('#palette').hidden = true; $$('#app, .toasts').forEach((e) => (e.inert = false)); pal.opener?.focus?.(); }
 function updatePalette() {
   const raw = $('#palette-input').value;
-  const isCmd = pal.mode !== 'move' && raw.startsWith('>');
+  const isCmd = pal.mode !== 'move' && pal.mode !== 'tabs' && raw.startsWith('>');
   const q = isCmd ? raw.slice(1).trim() : raw.trim();
   if (pal.mode === 'move') {
     const list = pal.move.list || [pal.move]; const { p, isDir } = list[0]; const root = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : tr('app.workspace-folder');
@@ -2913,6 +2927,9 @@ function updatePalette() {
       .sort((a, b) => b.f.score - a.f.score).slice(0, 80)
       .map(({ d, label, f }) => ({ html: `${icons.folder}<span class="palette-title">${highlight(label, f.marks)}</span>${d ? '' : `<span class="palette-sub">${esc(tr('app.top-of-the-folder'))}</span>`}`,
         run: () => { if (d) S.expanded.add(d); return pal.move.list ? moveMany(list, d) : movePath(p, (d ? d + '/' : '') + base(p), isDir); } }));
+  } else if (pal.mode === 'tabs') {
+    pal.items = S.tabs.map((t) => ({ t, f: q ? fuzzy(q, stem(t.path)) : { score: 0, marks: [] } })).filter((x) => x.f).sort((a, b) => b.f.score - a.f.score)
+      .map(({ t, f }) => ({ html: `${icons.doc}<span class="palette-title">${highlight(stem(t.path), f.marks.filter(([a]) => a < stem(t.path).length))}</span><span class="palette-sub">${esc(dirOf(t.path))}</span>`, run: () => activate(t.path) }));
   } else if (isCmd) {
     pal.items = COMMANDS.map((c) => ({ c, f: fuzzy(q, c.title) || (c.en && c.en !== c.title ? fuzzy(q, c.en) : null) })).filter((x) => x.f).sort((a, b) => b.f.score - a.f.score)
       .map(({ c, f }) => ({ html: `<span class="palette-title">${highlight(c.title, f.marks)}</span>${c.key ? `<kbd>${esc(keyLabel(c.key))}</kbd>` : ''}`, run: c.run }));
@@ -3104,7 +3121,7 @@ async function exportAs(kind, o = null) {
 
 /* ============ toggles ============ */
 function toggleSidebar() { const open = app.dataset.sidebar !== 'open'; app.dataset.sidebar = open ? 'open' : 'closed'; saveSetting({ sidebar: open }); }
-function toggleOutline() { const open = app.dataset.outline !== 'open'; app.dataset.outline = open ? 'open' : 'closed'; $('#btn-outline').setAttribute('aria-pressed', String(open)); layoutPanes(); saveSetting({ showOutline: open }); rich?.sync?.(); }
+function toggleOutline() { if (app.classList.contains('narrow')) return setDockOv(!app.classList.contains('dock-ov'), { focus: true }); const open = app.dataset.outline !== 'open'; app.dataset.outline = open ? 'open' : 'closed'; $('#btn-outline').setAttribute('aria-pressed', String(open)); layoutPanes(); saveSetting({ showOutline: open }); rich?.sync?.(); }
 function toggleFocus() { app.classList.toggle('focus'); layoutPanes(); rich?.sync?.(); if (app.classList.contains('focus') && app.dataset.modeView === 'split') setView('edit', { persist: false }); }
 function focusSearch() { if (app.dataset.sidebar !== 'open') toggleSidebar(); $('#sidebar-search').focus(); $('#sidebar-search').select(); }
 
@@ -3388,6 +3405,7 @@ function bindChrome() {
     const views = viewsFor(curType()).map(([id]) => id); const i = views.indexOf(app.dataset.modeView);
     const v = views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length]; setView(v); $(`#view-switch [data-view="${v}"]`).focus();
   };
+  $('#btn-tabs').onclick = () => openPalette('tabs');
   $('#btn-more').onclick = (e) => showMenu(e.currentTarget, [
     ...(S.active ? [{ label: tr('app.duplicate'), run: () => duplicatePath(S.active, false) }, { label: tr('app.move-to'), run: () => moveToPicker(S.active, false) },
       { label: tr('app.copy-link'), run: () => copyPageLink(S.active) },
