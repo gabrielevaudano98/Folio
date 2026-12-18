@@ -175,7 +175,7 @@ Measured once per tab per layout step and cached; recomputed on resize (ResizeOb
 steps = for each group sorted by rank (ties: rightmost first), its next smaller layout, round-robin:
         [g5:medium, g4:medium, g5:small, g4:small, g3:medium, ..., g5:popup, g4:popup, ...]
 apply largest layouts; while panelWidth > available and steps left: apply next step
-if still too wide (all popups): trailing groups move into one "More" (…) overflow button at the end
+if still too wide (no permitted step left): trailing groups move into one "More" (…) overflow button at the end
 ```
 
 - A pop-up group shows its **largest** layout in a flyout under its button (today's `.rb-flyout`), Esc closes it and
@@ -284,7 +284,7 @@ Each rule is written to be checked by a test (U = unit test on data/pure functio
 - **R11** Shrinking the window applies layout steps in rank order, right to left on ties, one step at a time; widening reverses them; order of groups and items never changes. (UI at 1600/1200/900/700 px)
 - **R12** A single-item group never becomes a pop-up; the first group of Home never collapses. (U/UI)
 - **R13** A pop-up group opens a flyout with its largest layout; Esc closes it and focuses its button. (UI)
-- **R14** When every group is a pop-up and it still does not fit, the rest goes into one overflow (…) button. (UI at 520 px)
+- **R14** When no permitted layout step is left (R12 groups keep their smallest allowed layout) and it still does not fit, trailing groups go into one overflow (…) button. (UI at 520 px)
 - **R15** Classic, simplified and tabs-only modes use the same definitions; switching mode keeps the selected tab. (UI)
 - **R16** The mode is remembered per editor kind across restarts; the document file is never written by any ribbon action that is not an editing command. (UI)
 - **R17** A document opens on Home (unless the maintainer chooses otherwise, open question 3). (UI)
@@ -294,7 +294,7 @@ Each rule is written to be checked by a test (U = unit test on data/pure functio
 - **R21** KeyTips are unique within a tab level, never start with J/Y/Z for commands, and every visible control has one. (U)
 - **R22** Typing KeyTips selects tab → runs or opens the control; Backspace goes up, Esc goes up then exits to the document; click/blur hides KeyTips. (UI)
 - **R23** Alt+Q (Win/Linux) focuses ribbon search; results include ribbon items of the active editor and `COMMANDS`, show path and shortcut, mark disabled ones; Enter runs; the palette `>` mode returns the same ranking for the same query. (U + UI)
-- **R24** Gallery preview starts after 150 ms of hover/focus, reverts on leave/Esc, never changes document text, undo stack or dirty flag; applying is one undo step. (UI)
+- **R24** A gallery whose preview applies and reverts within 500 ms has live preview; a gallery that cannot meet that budget ships without preview. Where preview exists it starts after 150 ms of hover/focus, reverts on leave/Esc, never changes document text, undo stack or dirty flag; applying is one undo step. (UI)
 - **R25** Only the active panel is in the DOM at open; another panel is built on first selection; KeyTips and search work for unbuilt panels. (UI)
 - **R26** Performance: build ≤ 8 ms, tab switch ≤ 16 ms, fit ≤ 4 ms per frame (median of 5 runs in CI, with a 2× margin to avoid flaky failures). (UI)
 - **R27** Colours, radii, fonts and motion come only from `tokens.css` (chroma 0); no emoji glyphs (the fold `⌃` text glyph is replaced by an icon); motion is off under reduced motion. (U lint on CSS + UI)
@@ -328,10 +328,9 @@ Trailing: Search, Export (split: `sl:export` menu: PPTX, PDF, PNG, GIF, MP4, Web
 | Insert | Tables | Table (`sl-menu:insert/Table`) |
 | Insert | Images | Picture, Photo album, Photo album grid, Screenshot (`sl-menu:insert/…`) |
 | Insert | Illustrations | Shape, Icon, SmartArt, 3D model, Chart from a sheet (`sl-menu:insert/…`) |
-| Insert | Links | Zoom to a slide, Summary zoom, Action button, Link (`sl-menu:insert/…`, `sl-fmt:link`) |
+| Insert | Links and embeds | Zoom to a slide, Summary zoom, Action button, Link, Live value, Embed from another document (`sl-menu:insert/…`, `sl-fmt:link`) |
 | Insert | Text | Text box `sl:box`, WordArt (`sl-fmt:fx`), Slide numbers (`data-sl-paginate`); Header and footer: **partial** (front matter only, picker **new**) |
 | Insert | Symbols, Media | Equation, Code; Video or audio, Screen recording (`sl-menu:insert/…`) |
-| Insert | Embed | Live value, Embed from another document (`sl-menu:insert/…`) |
 | Design | Themes | Theme gallery with live preview (from `data-sl-theme`; gallery **new**) |
 | Design | Customise | Slide size (`data-sl-size`), Deck title (`data-sl-title`), Background (Format pane, existing), Master slide (master insert in `slides.js`, existing) |
 | Design | Designer | Design ideas (`data-sl-design` toggle), Ideas (`data-sl-ideas` toggle) |
@@ -351,8 +350,7 @@ Trailing: Search, Export (split: `sl:export` menu: PPTX, PDF, PNG, GIF, MP4, Web
 
 Contextual tabs (set tone in brackets): **Shape Format** JD when a box/shape is selected (font, fill, line, effects,
 arrange — the format bar `sl-fmtbar` moves here and disappears as a separate bar); **Picture Format** JP (Format pane
-actions: replace, crop, crop to shape, corrections, remove background `slides-matting.js`; compress **not yet** per
-SLIDES-STUDY); **Table** JT (`slides-tables.js`: rows/columns; merged cells and per-cell fill **not yet**); **Ink** JI
+actions: replace, crop, crop to shape, corrections, remove background `slides-matting.js`, compress pictures `data-fa="compress"`); **Table** JT (`slides-tables.js`: rows/columns; merged cells and per-cell fill **not yet**); **Ink** JI
 while the pen is active (`slides-ink.js`: pen, ink to shape; pen width fixed); **Chart** JC (open source sheet; style
 gallery **new**).
 
@@ -443,7 +441,7 @@ Mermaid, Canvas, Visio `.vsdx`, Excalidraw). Quick Access: Undo/Redo (`b:undo` M
 | Home | Editing | Select all, Edit label Enter, Delete (`b-ctx`), Find shape (sidebar search, existing) |
 | Insert | Shapes | Stencil gallery from `LIBRARY`: General, Flowchart, UML, BPMN, Entity relation, Architecture, Containers, with search; Custom shape `b:custom-shape`; cloud vendor stencils (AWS/Azure/GCP) **not yet** |
 | Insert | Media | Image `b:image`; Icons (`board-icons.js`, exposure to verify) |
-| Insert | From text | Import Mermaid, PlantUML, D2, Graphviz, CSV, SQL, Terraform state, draw.io, BPMN, Visio, Excalidraw: parsers exist (`FORMAT_READERS`, `importDiagram`) but only by drag and drop; an Import menu is **new** wiring |
+| Insert | From text | Import Mermaid, D2, Graphviz, CSV, SQL, Terraform state, draw.io, BPMN, Visio, Excalidraw: parsers exist (`FORMAT_READERS`, `importDiagram`) but only by drag and drop; an Import menu is **new** wiring. PlantUML is separate: `plantumlToMermaid` (`board-plantuml.js`) runs only when a board is created from Mermaid/PlantUML (`board-mermaid.js`); the Import menu must call the converter, show its report and merge through the Mermaid path (supported subset only; activity, mind map and Gantt stay unsupported) |
 | Insert | Notes | Add note (`b-insp`) |
 | Layout | Auto-layout | Left to right, Top to bottom, Right to left, Bottom to top, ELK, Tree, Org, Radial, Mind map, Circle, Grid, New shapes only, Route connectors (`b:layout` menu, with preview) |
 | Layout | Align | Align left/centre/right/top/middle/bottom, Distribute horizontally/vertically (`b-menu:arrange`) |
@@ -489,7 +487,7 @@ labels/keys from definitions; nothing in this plan blocks on it.
   `cmd` resolves in its source; i18n coverage; shortcut agreement with `COMMANDS`; search ranking equality with the
   palette; inventory per editor.
 - **UI** (Electron harness): one file `test/ribbon-ui.test.mjs` for the component on a page (tabs, keyboard, modes,
-  collapse at fixed widths, KeyTips, search, contextual Table, preview not dirtying the file, timings) and one short
+  collapse at fixed widths, KeyTips, search, contextual Table, preview not dirtying the file for galleries that have preview, timings) and one short
   step block per editor in its existing UI test (contextual tab appears on selection, a few commands run).
 - **Manual**: Windows Alt behaviour with the hidden title bar; macOS Option KeyTips; screen reader smoke test (NVDA,
   VoiceOver) on one editor.
