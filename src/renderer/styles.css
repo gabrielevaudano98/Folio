@@ -1019,6 +1019,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 }
 @media (min-width: 1001px) { .bd-panel-toggle { display: none; } }
 .surface-board.bd-compact .bd-lib, .surface-board.bd-compact .bd-inspector { display: none; }
+@media (max-width: 1000px) { .surface-board.bd-compact.bd-show-lib .bd-lib { display: block; } .surface-board.bd-compact.bd-show-insp .bd-inspector { display: flex; } } /* an explicit toggle wins over split view */
 .bd-lib { overflow-y: auto; border-right: 0.5px solid var(--color-rule); background: var(--color-paper); padding: var(--space-xs) 0 var(--space-xl); scrollbar-width: thin; }
 .bd-search { margin: 0 var(--space-xs) var(--space-xs); }
 .bd-custom { margin: 0 var(--space-xs) var(--space-xs); width: calc(100% - 2 * var(--space-xs)); }
