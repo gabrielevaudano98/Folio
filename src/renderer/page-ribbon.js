@@ -212,11 +212,13 @@ export function wireRibbon(ribbon, { run, onModeChange, modeKey = MODE_KEY, defa
       ctxIds = [...ids];
       if (!same) {
         const list = ribbon.querySelector('.rb-tablist');
-        const focused = tabs.find((t) => t === document.activeElement); // hiding or moving a tab drops its focus: give it back
+        const ae = document.activeElement; // hiding or moving a tab drops its focus: give it back (also when it sits in a contextual panel that goes)
+        const focused = tabs.find((t) => t === ae);
+        const owner = tabs.find((t) => t.classList.contains('rb-tab-ctx') && ae && ribbon.querySelector(`#rb-panel-${t.dataset.tab}`)?.contains(ae));
         for (const t of tabs) if (t.classList.contains('rb-tab-ctx')) t.hidden = !ids.includes(t.dataset.tab);
         for (const id of ids) { const t = tabs.find((x) => x.dataset.tab === id); if (t) list.append(t); }
         if (focused && !focused.hidden) focused.focus({ preventScroll: true });
-        else if (focused) lostFocus = true; // the tab in focus went away: the core tab that takes over gets the focus
+        else if ((focused || owner)?.hidden) lostFocus = true; // the tab (or its panel) that had the focus went away: the core tab that takes over gets it
       }
       if (activate && ids.includes(activate)) return select(activate);
       const cur = tabs.find((t) => t.dataset.tab === current);

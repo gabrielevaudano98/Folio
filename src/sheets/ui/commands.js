@@ -65,7 +65,7 @@ export function createCommands(env) {
     const { startRow, endRow, startColumn, endColumn } = r.getRange();
     return (wb()?.getTableList?.() || []).find((t) => t.subUnitId === sheet.getSheetId() && t.range && t.range.startRow <= endRow && t.range.endRow >= startRow && t.range.startColumn <= endColumn && t.range.endColumn >= startColumn) || null;
   }
-  const withTable = (f) => () => { const t = tableAt(); if (!t) return ctx.toast(L('Select a cell in a table first.'), { kind: 'error' }); const res = f(t, ws()); Promise.resolve(res).finally(() => surface.contextChanged?.()); return res; };
+  const withTable = (f) => () => { const t = tableAt(); if (!t) return ctx.toast(L('Select a cell in a table first.'), { kind: 'error' }); return Promise.resolve(f(t, ws())).finally(() => surface.contextChanged?.()); };
   const withChart = (f) => () => { const k = surface.charts?.selected?.(); if (!k) return ctx.toast(L('Select a chart first.'), { kind: 'error' }); return f(k); };
   const table = {
     undo: () => wb().undo(), redo: () => wb().redo(),
