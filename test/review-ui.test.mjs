@@ -43,7 +43,7 @@ const steps = [
   { js: "document.querySelector('.rv-card.is-resolved [data-act=delThread]').click(); true", wait: 2500 },
   { js: "[document.querySelectorAll('.rv-card.rv-thread').length, !!document.querySelector('[data-rv=resolved]')]", log: true, wait: 100 },
   // 4. gallery thumbnails
-  { js: "document.querySelector('.ribbon [data-cmd=\"app:template\"]').click(); true", wait: 2500 },
+  { js: "(document.querySelector('.ribbon').dispatchEvent(new CustomEvent('ribbon:build')), document.querySelector('.ribbon [data-cmd=\"app:template\"]')).click(); true", wait: 2500 },
   { js: "(() => { const t = [...document.querySelectorAll('.tg-card .tg-thumb-page')]; return [t.length, t.filter((x) => x.textContent.trim().length > 10).length, Math.round(document.querySelector('.tg-thumb').getBoundingClientRect().height)]; })()", log: true, wait: 100 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];

@@ -4,6 +4,7 @@ import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
 import { chatReady } from './chat-route.js';
+import { groupOf } from './chat-groups.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -12,6 +13,7 @@ const ART_KIND = { note: 'chat.art-note', slides: 'chat.art-slides', board: 'cha
 const ART_STATE = { created: 'chat.art-created', modified: 'chat.art-modified', moved: 'chat.art-moved', waiting: 'chat.art-waiting' };
 const TYPE_ICON = { slides: 'slides', board: 'board', sheet: 'sheet' };
 const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$/i.test(p) ? 'board' : /\.sheet\.md$/i.test(p) ? 'sheet' : /\.(md|markdown|mdx|txt)$/i.test(p) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : 'file';
+const GROUP = { pinned: 'chat.group-pinned', today: 'chat.group-today', yesterday: 'chat.group-yesterday', week: 'chat.group-week', month: 'chat.group-month', older: 'chat.group-older' };
 const NOTE = /\.(md|markdown|mdx|txt)$/i;
 /** a short line for a tool step: "edit note Plan.md", "move note a.md → b.md" */
 export const stepLabel = (name, a = {}) => `${name.replace(/_/g, ' ')}${a.path || a.from || a.query ? ' ' + (a.path || a.from || a.query) : ''}${a.to ? ' → ' + a.to : ''}`;
@@ -35,37 +37,51 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     <div class="chat-notice" id="chat-notice" hidden></div>
     <div class="chat-scroll" id="chat-scroll"><div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-relevant="additions"></div></div>
     <form class="chat-composer" id="chat-form">
-      <div class="chat-chips" id="chat-chips" hidden></div>
-      <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
-      <div class="chat-plus-menu" id="chat-plus-menu" role="menu" hidden>
-        <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
-        <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
-        <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
-        <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
-        <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
+      <div class="chat-box">
+        <div class="chat-chips" id="chat-chips" hidden></div>
+        <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
+        <div class="chat-bar">
+          <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
+          <div class="chat-sel" id="chat-sel"></div>
+          <button class="chat-send" type="submit" id="chat-send" aria-label="${esc(tr('chat.send'))}" data-tip="${esc(tr('chat.send'))}">${icons.arrowUp}</button>
+          <button class="chat-send chat-stop" type="button" id="chat-stop" aria-label="${esc(tr('chat.stop'))}" data-tip="${esc(tr('chat.stop'))}" hidden><span aria-hidden="true"></span></button>
+        </div>
+        <div class="chat-plus-menu" id="chat-plus-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-plus="open">${esc(tr('chat.add-open'))}</button>
+          <button type="button" role="menuitem" data-plus="note">${esc(tr('chat.add-note'))}</button>
+          <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
+          <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
+          <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
+        </div>
       </div>
- <input type="file" id="chat-file" multiple hidden>
-      <textarea id="chat-input" rows="1" placeholder="${esc(tr('chat.placeholder'))}" aria-label="${esc(tr('chat.message'))}" spellcheck="true"></textarea>
-      <button class="btn btn-primary" type="submit" id="chat-send">${esc(tr('chat.send'))}</button>
-      <button class="btn" type="button" id="chat-stop" hidden>${esc(tr('chat.stop'))}</button>
-      <div class="chat-sel" id="chat-sel"></div>
+      <input type="file" id="chat-file" multiple hidden>
       <div class="chat-mention" id="chat-mention" role="listbox" aria-label="${esc(tr('chat.mention-label'))}" hidden></div>
-    </form>`;
+    </form>
+    <button class="chat-jump" type="button" id="chat-jump" hidden>${icons.arrowDown}<span>${esc(tr('chat.to-bottom'))}</span></button>`;
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
   const drafts = new Map(); // conversation id ('' for a new chat) → { text, top }: what was typed and where it was scrolled to
   const chips = [], media = []; let sel = {}; let convInstr = '', chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
   let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
+  let pinned = true; // the person is at the bottom: new text scrolls into view; otherwise a button offers the way down
+  const jump = $('#chat-jump');
+  const toBottom = () => { scroll.scrollTop = scroll.scrollHeight; pinned = true; jump.hidden = true; };
+  scroll.addEventListener('scroll', () => { pinned = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; if (pinned) jump.hidden = true; });
+  jump.addEventListener('click', () => { toBottom(); input.focus(); });
+  if (typeof ResizeObserver === 'function') {
+    new ResizeObserver(() => { if (pinned) scroll.scrollTop = scroll.scrollHeight; else if (busy) jump.hidden = false; }).observe(log); // markdown, images and cards grow after they are added
+    new ResizeObserver(() => { root.style.setProperty('--chat-composer-h', `${$('#chat-form').offsetHeight}px`); if (pinned) scroll.scrollTop = scroll.scrollHeight; }).observe($('#chat-form'));
+  }
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
-  const stick = () => { const near = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 80; return () => { if (near) scroll.scrollTop = scroll.scrollHeight; }; };
+  const stick = () => () => { if (pinned) scroll.scrollTop = scroll.scrollHeight; };
   const add = (html, cls) => { const keep = stick(); const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.appendChild(d); keep(); return d; };
 
   /* ---------- messages ---------- */
   const userBubble = (text, index, files) => { const el = add(esc(text).replace(/\n/g, '<br>') + (files?.length ? `<div class="chat-user-files">${files.map((f) => `<span class="chat-user-file" data-kind="${esc(f.kind)}">${esc(f.name)}</span>`).join('')}</div>` : ''), 'chat-msg chat-user'); if (index != null) el.dataset.index = String(index); el.dataset.text = text; return el; };
   /** Edit (every message of the person) and Retry (the last one), shown only while no answer is running */
   function turnActions() {
-    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove());
+    log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); answerActions();
     if (busy) return;
     const users = [...log.querySelectorAll('.chat-user[data-index]')]; const last = users[users.length - 1];
     for (const u of users) {
@@ -73,6 +89,62 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       row.innerHTML = `<button class="chat-link" type="button" data-edit="${u.dataset.index}">${esc(tr('chat.edit'))}</button>${u === last ? `<button class="chat-link" type="button" data-retry="${u.dataset.index}">${esc(tr('chat.retry'))}</button>` : ''}`;
       u.after(row);
     }
+  }
+  /* ---------- an answer's actions, the code copy buttons, and the error card ---------- */
+  const copy = async (text, btn) => {
+    try { await folio.copy(text); } catch { toast(tr('chat.copy-failed') , { kind: 'error' }); return; }
+    if (!btn) return; const was = btn.innerHTML; btn.dataset.done = 'true'; btn.innerHTML = btn.classList.contains('chat-ai-act') ? esc(tr('chat.copied')) : `${icons.check}<span>${esc(tr('chat.copied'))}</span>`; btn.setAttribute('aria-label', tr('chat.copied'));
+    setTimeout(() => { if (btn.isConnected) { btn.innerHTML = was; delete btn.dataset.done; if (btn.dataset.label) btn.setAttribute('aria-label', btn.dataset.label); } }, 1500);
+  };
+  const plain = (el) => { const hide = [...el.querySelectorAll('.chat-code-copy')]; hide.forEach((b) => (b.hidden = true)); const t = el.innerText.replace(/\n{3,}/g, '\n\n').trim(); hide.forEach((b) => (b.hidden = false)); return t; }; // the rendered answer keeps its line breaks, list items and table rows
+  function codeCopy(el) {
+    el.querySelectorAll('pre').forEach((pre) => {
+      if (pre.parentElement?.classList.contains('chat-code')) return;
+      const wrap = document.createElement('div'); wrap.className = 'chat-code'; pre.replaceWith(wrap); wrap.append(pre);
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'chat-code-copy'; b.dataset.label = tr('chat.copy-code'); b.setAttribute('aria-label', b.dataset.label); b.innerHTML = icons.copy; wrap.append(b);
+    });
+  }
+  /** Copy (Markdown or text), Regenerate (the last answer) and Save as note, under every finished answer; revealed on hover or focus */
+  function answerActions() {
+    log.querySelectorAll('.chat-ai-actions').forEach((e) => e.remove());
+    if (busy) return;
+    const answers = [...log.querySelectorAll('.chat-ai[data-md]')]; const lastUser = [...log.querySelectorAll('.chat-user[data-index]')].pop();
+    for (const a of answers) {
+      const latest = a === answers[answers.length - 1] && !!lastUser && !!(lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
+      const row = document.createElement('div'); row.className = 'chat-ai-actions'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', tr('chat.answer-actions'));
+      const btn = (k, label) => `<button class="chat-link chat-ai-act" type="button" data-ai-act="${k}" data-label="${esc(label)}">${esc(label)}</button>`;
+      row.innerHTML = btn('md', tr('chat.copy-md')) + btn('text', tr('chat.copy-text')) + (latest ? btn('regen', tr('chat.regenerate')) : '') + btn('note', tr('chat.save-note'));
+      a.after(row);
+    }
+  }
+  async function saveAsNote(md) {
+    const first = (md.split('\n').find((l) => l.trim()) || 'Chat').replace(/^[#>*\s-]+/, '').replace(/[\\/:*?"<>|#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Chat';
+    let err;
+    for (let n = 1; n <= 20; n++) { // a name that is taken: the next one
+      try { const p = await folio.create(`${first}${n > 1 ? ' ' + n : ''}.md`, md.endsWith('\n') ? md : md + '\n'); toast(tr('chat.saved-note', { path: p })); openNote(p); return; } catch (e) { err = e; if (!/exist/i.test(e.message)) break; }
+    }
+    toast(err.message, { kind: 'error' });
+  }
+  const PROBLEM = (ev) => /context|too long|too many tokens|maximum.*token|token limit/i.test(ev.message || '') && (!ev.status || ev.status === 400 || ev.status === 413) ? 'context' : ev.kind === 'network' ? 'network' : ev.status === 401 || ev.status === 403 ? 'auth' : ev.status === 429 ? 'rate' : 'generic';
+  /** a failed answer: what happened and who said so, the raw detail folded away, and the way out (Retry, Change model, AI settings) */
+  function errorCard(message, ev = {}) {
+    log.querySelectorAll('.chat-errcard').forEach((c) => c.remove());
+    const kind = PROBLEM({ ...ev, message }), provider = ev.provider || (st ? st.providers?.[chosen().provider]?.label : '') || tr('chat.err-provider'), status = ev.status;
+    const title = kind === 'generic' ? (status ? tr('chat.err-status', { provider, status }) : tr('chat.err-generic')) : tr(`chat.err-${kind}`, { provider, status });
+    const hint = kind === 'generic' ? '' : tr(`chat.err-${kind}-hint`);
+    const el = add(`<span class="chat-errcard-ic" aria-hidden="true">${icons.alert}</span><div class="chat-errcard-body"><p class="chat-errcard-title">${esc(title)}</p>${hint ? `<p class="chat-errcard-hint">${esc(hint)}</p>` : ''}`
+      + `<details class="chat-errcard-detail"><summary>${esc(tr('chat.err-detail'))}</summary><pre>${esc(message)}</pre></details>`
+      + `<div class="chat-errcard-btns"><button class="btn" type="button" data-err="retry">${esc(tr('chat.retry'))}</button><button class="btn" type="button" data-err="model">${esc(tr('chat.err-model'))}</button>${kind === 'auth' ? `<button class="btn" type="button" data-err="settings">${esc(tr('chat.err-settings'))}</button>` : ''}</div></div>`, 'chat-errcard');
+    el.setAttribute('role', 'alert'); el.dataset.kind = kind; if (status) el.dataset.status = String(status); if (ev.fromSend) el.dataset.fromSend = 'true';
+    return el;
+  }
+  function errorAction(act, card) {
+    if (act === 'settings') return openSettings('chat');
+    if (act === 'model') { (selEl.querySelector('[data-sel="model"]:not(:disabled)') || selEl.querySelector('[data-sel]') || input).focus(); return; }
+    if (busy) return;
+    const u = [...log.querySelectorAll('.chat-user[data-index]')].pop(); card.remove();
+    if (card.dataset.fromSend || !u) { input.focus(); if (input.value.trim()) $('#chat-form').requestSubmit(); return; } // the message never left: it is back in the box
+    send(u.dataset.text || '', { index: Number(u.dataset.index) });
   }
   const changedRow = (index, n) => {
     const old = log.querySelector(`.chat-changed[data-turn="${index}"]`);
@@ -158,7 +230,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     m.title = tr('chat.meter-title', { fresh: total.input, read: total.cacheRead, write: total.cacheWrite, output: total.output });
   }
   function assistantBubble() { bubble = add('', 'chat-msg chat-ai prose'); bubbleText = ''; return bubble; }
-  async function paintBubble(el, text) { const r = await md(); el.innerHTML = r(text); el.querySelectorAll('a').forEach((a) => { a.setAttribute('rel', 'noopener'); if (!a.dataset.wikilink) a.setAttribute('tabindex', '0'); }); }
+  async function paintBubble(el, text) { const r = await md(); el.innerHTML = r(text); el.dataset.md = text; codeCopy(el); if (!busy) answerActions(); el.querySelectorAll('a').forEach((a) => { a.setAttribute('rel', 'noopener'); if (!a.dataset.wikilink) a.setAttribute('tabindex', '0'); }); }
   async function flush() { cancelAnimationFrame(raf); raf = 0; const el = bubble, text = bubbleText; if (el) { const keep = stick(); await paintBubble(el, text); keep(); } }
   function stream(delta) {
     if (!bubble) assistantBubble();
@@ -227,7 +299,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
 
   function onEvent(ev) {
     if (ev.type === 'start') {
-      convId = ev.convId; turnSeq++; setBusy(true);
+      convId = ev.convId; turnSeq++; log.querySelectorAll('.chat-errcard').forEach((c) => c.remove()); setBusy(true);
       if (ev.text != null && !log.querySelector(`.chat-user[data-index="${ev.index}"]`)) { log.querySelector('.chat-empty')?.remove(); log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); bubble = null; userBubble(ev.text, ev.index); } // a turn started from outside the composer (Ask AI on a selection) shows its message
       return;
     }
@@ -239,10 +311,10 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (ev.type === 'notice') line(ev.message);
     else if (ev.type === 'context') { flush(); bubble = null; if (ev.notes.length) line(tr('chat.context', { paths: ev.notes.map((n) => n.path).join(', ') }) + (ev.tokens ? ' · ' + tr('chat.context-size', { n: tokens(ev.tokens) }) : '')); if (ev.unresolved.length) line(tr('chat.unresolved', { names: ev.unresolved.join(', ') })); if (ev.skipped?.length) line(tr('chat.skipped', { names: ev.skipped.join(', ') })); }
     else if (ev.type === 'changed') { changes[ev.index] = ev.files.length; changedRow(ev.index, ev.files.length); }
-    else if (ev.type === 'error') { flush(); bubble = null; line(ev.message, 'chat-sys chat-error'); }
+    else if (ev.type === 'error') { flush(); bubble = null; errorCard(ev.message, ev); }
     else if (ev.type === 'limit') paintLimit(ev.limit);
     else if (ev.type === 'done') { flush(); bubble = null; paintMeter(ev.total, ev.cost, ev.limit); }
-    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost, c.limit); }, () => {}); } // a failed step still used tokens
+    else if (ev.type === 'idle') { log.querySelectorAll('.chat-approve').forEach((c) => c.remove()); log.querySelectorAll('.chat-artifact[data-state="waiting"]').forEach((c) => c.remove()); flush(); bubble = null; turnSeq++; setBusy(false); turnActions(); if (!pinned) jump.hidden = false; refresh(); folio.chat.current().then((c) => { if (c && c.id === convId) paintMeter(c.total, c.cost, c.limit); }, () => {}); } // a failed step still used tokens
   }
   folio.chat.onEvent(onEvent);
 
@@ -278,7 +350,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintLayoutBtn() {
     const full = getLayout() === 'full'; const b = $('#chat-layout');
     b.innerHTML = full ? icons.sidebar : icons.focus; const label = tr(full ? 'chat.minimise' : 'chat.expand');
-    b.setAttribute('aria-label', label); b.dataset.tip = label;
+    b.setAttribute('aria-label', label); b.dataset.tip = label; paintSide();
   }
   async function refresh() {
     const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
@@ -288,7 +360,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!convId) paintLimit(st.limit && st.limit.provider === chosen().provider ? st.limit : null);
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
-    if (fresh) setBusy(st.busy); paintLayoutBtn();
+    if (fresh) setBusy(st.busy); paintLayoutBtn(); sideReload();
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
@@ -306,9 +378,9 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const submitted = again ? [] : media.slice(); try { const sent = again ? null : { files: await Promise.all(submitted.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, select: sel };
       const r = again ? await folio.chat.resend(again.index, again.text, { select: sel }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; for (const x of submitted) { const k = media.indexOf(x); if (k >= 0) media.splice(k, 1); if (x.url) URL.revokeObjectURL(x.url); } paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
-      line(e.message, 'chat-sys chat-error');
-      if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the notice above stands */ } } // the cut did not happen: show the conversation as it is
-      else { el.remove(); input.value = text; grow(); }
+      if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the card below stands */ } } // the log is redrawn first, so the card is drawn after it
+      errorCard(e.message, again ? {} : { fromSend: true });
+      if (!again) { el.remove(); input.value = text; grow(); } // an Edit or Retry that was refused: the conversation above is as it was
       refresh().then(() => setBusy(!!st?.busy)).catch(() => setBusy(false)).then(turnActions); // the turn may already be running: ask, don't assume; Edit and Retry come back when it is not
     }
   }
@@ -434,16 +506,14 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /* ---------- the archive: search, pin, rename, archive, delete; loaded in pages ---------- */
   const PAGE = 30;
   const when = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
-  function closeArchive() { const m = document.querySelector('.chat-archive'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
-  $('#chat-history').onclick = () => {
-    if (document.querySelector('.chat-archive')) return closeArchive();
-    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
-    m.innerHTML = `<div class="chat-archive-head"><input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
+  function closeArchive() { const m = document.querySelector('.chat-archive:not(.chat-side-list)'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
+  /** the list of conversations: search, tabs, pages of 30 and the row actions. In the popover (narrow window) and in the sidebar (full screen) alike; `side` adds the day groups. Returns { reload }. */
+  function mountArchive(m, side) {
+    m.innerHTML = `<div class="chat-archive-head">${side ? `<button class="btn chat-side-new" type="button" id="chat-side-new">${icons.plus}<span>${esc(tr('chat.new'))}</span></button>` : ''}<input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
       <div class="chat-archive-tabs" role="tablist"><button type="button" role="tab" data-tab="active" aria-selected="true">${esc(tr('chat.tab-active'))}</button><button type="button" role="tab" data-tab="archived" aria-selected="false">${esc(tr('chat.tab-archived'))}</button></div></div>
       <div class="chat-archive-list" role="list"></div><button class="btn btn-quiet chat-archive-more" type="button" hidden>${esc(tr('chat.load-more'))}</button>`;
-    root.appendChild(m);
     const list = m.querySelector('.chat-archive-list'), more = m.querySelector('.chat-archive-more'), q = m.querySelector('#chat-q');
-    let tab = 'active', offset = 0, gen = 0, timer = 0;
+    let tab = 'active', offset = 0, gen = 0, timer = 0, lastGroup = '';
     const row = (c) => `<div class="chat-archive-row" role="listitem" data-id="${esc(c.id)}" ${c.id === convId ? 'aria-current="true"' : ''}>
         <button type="button" class="chat-archive-open" data-conv="${esc(c.id)}"><span class="chat-archive-title">${c.pinned ? `<span class="chat-archive-pin" aria-label="${esc(tr('chat.pinned'))}">${icons.pin || '★'}</span>` : ''}${esc(c.title || tr('chat.untitled'))}</span>
           <span class="chat-archive-meta">${esc(when(c.updated))}${c.preview ? ' · ' + esc(c.preview) : ''}</span></button>
@@ -452,26 +522,26 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button class="icon-btn" type="button" data-act="archive" aria-label="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}" data-tip="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}">${c.archived ? '↩' : '▤'}</button>
           <button class="icon-btn" type="button" data-act="delete" aria-label="${esc(tr('chat.delete'))}" data-tip="${esc(tr('chat.delete'))}">${icons.close}</button></span></div>`;
     const byId = new Map();
-    async function load(reset) {
-      const my = ++gen; if (reset) { offset = 0; list.innerHTML = ''; byId.clear(); }
-      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: PAGE }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+    async function load(reset, keep = 0) {
+      const my = ++gen; if (reset) { offset = 0; lastGroup = ''; list.innerHTML = ''; byId.clear(); }
+      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: Math.max(PAGE, keep) }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
       if (my !== gen) return; // a newer search or tab is on its way
-      for (const c of r.items) byId.set(c.id, c);
-      list.insertAdjacentHTML('beforeend', r.items.map(row).join(''));
+      const grouped = side && tab === 'active' && !q.value.trim(); let html = '';
+      for (const c of r.items) { byId.set(c.id, c); if (grouped) { const g = groupOf(c); if (g !== lastGroup) { html += `<p class="chat-side-group" role="presentation" data-group="${g}">${esc(tr(GROUP[g]))}</p>`; lastGroup = g; } } html += row(c); }
+      list.insertAdjacentHTML('beforeend', html);
       offset += r.items.length; more.hidden = offset >= r.total;
       if (!r.total) list.innerHTML = `<p class="chat-menu-empty">${esc(tr(q.value.trim() ? 'chat.no-match' : tab === 'archived' ? 'chat.no-archived' : 'chat.no-conversations'))}</p>`;
       m.querySelector('[data-tab=archived]').textContent = `${tr('chat.tab-archived')}${r.archivedCount ? ` (${r.archivedCount})` : ''}`;
     }
-    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
-    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(true), 200); });
     more.onclick = () => load(false);
     m.querySelector('.chat-archive-tabs').onclick = (ev) => { const b = ev.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; m.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); load(true); };
+    m.querySelector('#chat-side-new')?.addEventListener('click', () => $('#chat-new').click());
     m.onclick = async (ev) => {
       const rowEl = ev.target.closest('.chat-archive-row'); if (!rowEl) return; const id = rowEl.dataset.id, c = byId.get(id);
       const act = ev.target.closest('[data-act]')?.dataset.act;
       try {
-        if (!act) { if (ev.target.closest('[data-conv]')) { closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); } return; }
+        if (!act) { if (ev.target.closest('[data-conv]')) { if (!side) closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); if (side) input.focus(); } return; }
         if (act === 'pin') await folio.chat.pin(id, !c.pinned);
         else if (act === 'archive') await folio.chat.archive(id, !c.archived);
         else if (act === 'rename') { const to = await prompt({ title: tr('chat.rename'), label: tr('chat.name'), value: c.title, action: tr('chat.rename') }); if (to == null) return; await folio.chat.rename(id, to); }
@@ -479,9 +549,34 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         await refresh(); await load(true);
       } catch (er) { toast(er.message, { kind: 'error' }); }
     };
+    load(true);
+    return { reload: () => load(true, offset), focus: () => q.focus() };
+  }
+  $('#chat-history').onclick = () => {
+    if (document.querySelector('.chat-archive:not(.chat-side-list)')) return closeArchive();
+    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
+    root.appendChild(m);
+    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
+    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     m.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeArchive(); $('#chat-history').focus(); } });
-    load(true); q.focus();
+    mountArchive(m, false).focus();
   };
+  /* the sidebar: the same list, always there while the chat has the whole window and room for it */
+  let side = null;
+  const wantSide = () => getLayout() === 'full' && window.innerWidth >= 860;
+  function paintSide() {
+    const on = wantSide(); root.dataset.side = String(on); $('#chat-history').hidden = on;
+    if (on) { closeArchive(); if (!side) { const m = document.createElement('nav'); m.className = 'chat-archive chat-side-list'; m.setAttribute('aria-label', tr('chat.conversations')); root.prepend(m); side = { el: m, ...mountArchive(m, true) }; } }
+    else if (side) { if (side.el.contains(document.activeElement)) input.focus(); side.el.remove(); side = null; }
+  }
+  let sideTimer = 0; const sideReload = () => { if (!side) return; clearTimeout(sideTimer); sideTimer = setTimeout(() => side?.reload(), 150); };
+  window.addEventListener('resize', () => { if (wantSide() !== !!side) paintSide(); });
+  const focusSearch = () => { if (side) { side.focus(); return true; } return false; };
+  root.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey; if (!mod || e.altKey) return;
+    if (e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); $('#chat-new').click(); }
+    else if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!focusSearch()) { const pop = document.querySelector('.chat-archive:not(.chat-side-list) #chat-q'); if (pop) pop.focus(); else $('#chat-history').click(); } }
+  });
   root.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-settings]')) openSettings('chat');
@@ -489,6 +584,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (t.closest('[data-idea]')) { input.value = t.closest('[data-idea]').dataset.idea; grow(); input.focus(); }
     else if (t.closest('[data-skip]')) { const b = t.closest('[data-skip]'); b.disabled = true; folio.chat.skip(b.dataset.skip).catch(() => {}); }
     else if (t.closest('[data-edit]')) editInline(t.closest('[data-edit]').dataset.edit);
+    else if (t.closest('[data-err]')) errorAction(t.closest('[data-err]').dataset.err, t.closest('.chat-errcard'));
+    else if (t.closest('.chat-code-copy')) { const b = t.closest('.chat-code-copy'); copy(b.parentElement.querySelector('pre').textContent, b); }
+    else if (t.closest('[data-ai-act]')) {
+      const b = t.closest('[data-ai-act]'), a = b.closest('.chat-ai-actions').previousElementSibling, k = b.dataset.aiAct;
+      if (k === 'md') copy(a.dataset.md, b); else if (k === 'text') copy(plain(a), b); else if (k === 'note') saveAsNote(a.dataset.md);
+      else if (k === 'regen') { const u = [...log.querySelectorAll('.chat-user[data-index]')].pop(); if (u && !busy) send(u.dataset.text || '', { index: Number(u.dataset.index) }); }
+    }
     else if (t.closest('[data-retry]')) { const i = Number(t.closest('[data-retry]').dataset.retry); send(log.querySelector(`.chat-user[data-index="${i}"]`)?.dataset.text || '', { index: i }); }
     else if (t.closest('[data-review-turn]')) toggleReview(t.closest('[data-review-turn]'));
     else if (t.closest('[data-review-act]')) settleChange(t.closest('[data-review-act]'));
@@ -521,7 +623,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 

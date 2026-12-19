@@ -1,5 +1,5 @@
 // Folio Sheets — the ribbon. Excel's tabs and groups (Home, Insert, Page Layout, Formulas, Data, Review, View, Automate),
-// drawn by the shared ribbon component (renderer/page-ribbon.js) in Folio's design system. Pure data: every control
+// drawn by the shared ribbon component (renderer/ribbon.js) in Folio's design system. Pure data: every control
 // carries a command id that commands.js runs, so the full and the one-row layouts stay in step.
 const B = (cmd, label, icon, key, opts = {}) => ({ cmd, label, icon, key, ...opts });
 const big = (cmd, label, icon, key, opts) => ({ ...B(cmd, label, icon, key, opts), big: true });
@@ -80,6 +80,22 @@ export const TABS = [
     { label: 'Extensions', items: [big('x:extensions', 'Hooks and extensions', 'puzzle')] },
     { label: 'Python', items: [big('x:python', 'Python', 'python')] },
   ] },
+  /* Contextual tabs (docs/RIBBON-STUDY.md 3.5): shown after the core tabs while the selection is in their object, with a grey tone per
+     set; `contextual.set` names the set, `tone` its grey step, `keytip` the KeyTip the shared ribbon will use (J is reserved). Only
+     commands Sheets already runs. contextTabs() below decides which are shown. */
+  { id: 'tableDesign', label: 'Table Design', contextual: { set: 'table', tone: 1, keytip: 'JT' }, groups: [
+    { label: 'Properties', items: [big('x:tableName', 'Table name', 'tags'), big('x:tableRange', 'Resize table', 'grid')] },
+    { label: 'Tools', items: [big('x:tableDedupe', 'Remove duplicates', 'dedupe'), big('x:tableToRange', 'Convert to range', 'cols')] },
+    { label: 'Table style options', items: [[[txt('x:tableFilterButtons', 'Filter button', 'filter', null, { pressable: true })]]] },
+  ] },
+  { id: 'chartTools', label: 'Chart', contextual: { set: 'chart', tone: 2, keytip: 'JC' }, groups: [
+    { label: 'Type', items: [big('x:ctx:column', 'Column', 'colChart'), [[B('x:ctx:bar', 'Bar', 'barChart'), B('x:ctx:line', 'Line', 'lineChart')], [B('x:ctx:pie', 'Pie', 'pieChart'), B('x:ctx:area', 'Area', 'areaChart')]]] },
+    { label: 'Data', items: [big('x:chartEdit', 'Edit chart', 'props')] },
+    { label: 'Actions', items: [big('x:chartDelete', 'Delete chart', 'eraser')] },
+  ] },
+  { id: 'pictureTools', label: 'Picture', contextual: { set: 'picture', tone: 3, keytip: 'JP' }, groups: [
+    { label: 'Actions', items: [big('x:pictureDelete', 'Delete picture', 'eraser')] },
+  ] },
 ];
 
 /** the one-row layout */
@@ -99,4 +115,14 @@ export function ribbonLabels() {
   walk(TABS); walk(COMPACT);
   for (const [, l] of NUMBER_FORMATS) out.add(l);
   return [...out];
+}
+
+/** which contextual tabs the selection shows, in tab order: `sel` = { table, chart, picture } (a flag each). Pure, so the rule is testable
+ *  without a window; the shared ribbon (#480) takes the same `when` per tab. */
+export function contextTabs(sel = {}) {
+  const ids = [];
+  if (sel.table) ids.push('tableDesign');
+  if (sel.chart) ids.push('chartTools');
+  if (sel.picture) ids.push('pictureTools');
+  return ids;
 }

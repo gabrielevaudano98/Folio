@@ -50,7 +50,9 @@ import { createPicker } from './capture-picker.js';
 import { MAX_MODEL_BYTES } from './gltf-check.js';
 import { createVideoExport } from './video-export.js';
 import { exportPath } from './export-path.js';
+import { applyNetworkSwitches } from './network-switches.js';
 import { videoSize, videoBitrate, FPS, MAX_CLIP_BYTES, MAX_SLIDES, MAX_NARRATION_BYTES } from '../renderer/slides-video-timeline.js';
+applyNetworkSwitches(app); // #529: no Chromium background traffic (component updater and friends) in a local-first app
 // tests: a fake microphone and camera, granted without a prompt
 if (process.env.FOLIO_FAKE_MEDIA) { app.commandLine.appendSwitch('use-fake-device-for-media-stream'); app.commandLine.appendSwitch('use-fake-ui-for-media-stream'); }
 if (!app.isPackaged && process.env.FOLIO_SOFT_GL) for (const [k, v] of [['ignore-gpu-blocklist'], ['use-angle', 'swiftshader'], ['enable-unsafe-swiftshader']]) app.commandLine.appendSwitch(k, v); // tests: WebGL by software on a machine without a graphics card (the 3D viewer of slides)
@@ -354,7 +356,7 @@ h('meeting:assistant-open', async () => ((await meetingAssistant.status()).avail
 // updates from GitHub releases: a check at startup and every six hours (Settings → Updates switches it off)
 const updater = createUpdater({ app, shell, h, getWin: () => win, settings, saveSettings, autoUpdater: electronUpdater.autoUpdater });
 // Folio Sheets' data engine: imports, exports, queries, scripts, Python, what-if (src/sheets/engine/worker.js)
-const sheetsEngine = createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin: () => win, notes, enginePath: path.join(__dirname, 'sheets-engine.cjs'), wasmPath: path.join(__dirname, 'quickjs.wasm') });
+const sheetsEngine = createSheetsEngine({ app, net, utilityProcess, dialog, shell, h, getWin: () => win, notes, enginePath: path.join(__dirname, 'sheets-engine.cjs'), wasmPath: path.join(__dirname, 'quickjs.wasm') });
 h('workspace:choose', async () => {
   const r = await dialog.showOpenDialog(win, { properties: ['openDirectory', 'createDirectory'], title: tl('dlg', 'Open a folder of notes') });
   if (r.canceled || !r.filePaths[0]) return null;
@@ -1322,7 +1324,14 @@ async function devShot(w) {
       if (s.profile === 'start') { w.webContents.debugger.attach('1.3'); await w.webContents.debugger.sendCommand('Profiler.enable'); await w.webContents.debugger.sendCommand('Profiler.setSamplingInterval', { interval: 200 }); await w.webContents.debugger.sendCommand('Profiler.start'); }
       if (s.profile === 'stop') { const { profile } = await w.webContents.debugger.sendCommand('Profiler.stop'); w.webContents.debugger.detach(); fss.writeFileSync(s.profileOut, JSON.stringify(profile)); console.log('profile', s.profileOut); }
       if (s.tool) { try { const v = await appBackend.call(s.tool.name, s.tool.args, { client: s.tool.client || 'Claude Desktop' }); if (s.log) console.log('js', JSON.stringify(v ?? null)); } catch (e) { console.error('shot tool', e.message); if (s.log) console.log('js', JSON.stringify(`ERR ${e.message}`)); } }
-      await wait(s.wait ?? 700);
+      // `until`: poll a page expression and go on as soon as it is truthy, `wait` being then only the most to wait (tests
+      // that wait on conditions instead of fixed times run as fast as the machine allows and still pass when it is slow)
+      if (s.until) {
+        const end = Date.now() + (s.wait ?? 10000); let ok = false;
+        while (!ok && Date.now() < end) { try { ok = !!(await w.webContents.executeJavaScript(s.until)); } catch { /* page busy or reloading: try again */ } if (!ok) await wait(40); }
+        if (!ok) console.error('[folio-error] shot until timed out:', s.until.slice(0, 160));
+        if (s.settle) await wait(s.settle);
+      } else await wait(s.wait ?? 700);
       if (s.out) { const img = await w.webContents.capturePage(); fss.writeFileSync(s.out, img.toPNG()); console.log('shot', s.out); }
     }
     app.exit(0);

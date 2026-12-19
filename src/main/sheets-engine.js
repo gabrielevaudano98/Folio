@@ -8,12 +8,13 @@ import { readCapped } from './read-capped.js';
 import { createInstaller } from './features/installer.js';
 import { COMPONENTS } from './features/catalog.js';
 import { componentsRoot } from './meeting/service.js';
+import { exportPath } from './export-path.js';
 
 const IMPORT_EXT = ['xlsx', 'xlsm', 'xltx', 'xltm', 'xls', 'xlsb', 'ods', 'csv', 'tsv', 'txt'];
 const IDLE_MS = 60_000;
 const MAX_IMPORT = 200 * 1024 * 1024;
 
-export function createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin, notes, enginePath, wasmPath, env = process.env }) {
+export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h, getWin, notes, enginePath, wasmPath, env = process.env }) {
   const send = (ch, data) => getWin()?.webContents.send(ch, data);
   const root = componentsRoot(app, env);
   const installer = createInstaller({
@@ -28,7 +29,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin
   function start() {
     if (child) return child;
     const opts = { dataDir: path.join(app.getPath('userData'), 'sheets'), duckdbDir: installer.pathOf('duckdb'), pythonDir: installer.pathOf('pyodide'), wasm: wasmPath };
-    child = utilityProcess.fork(enginePath, [], { serviceName: 'Folio sheets engine', stdio: 'pipe', env: { ...env, FOLIO_SHEETS_ENGINE: JSON.stringify(opts) }, execArgv: ['--max-old-space-size=3072'] });
+    const me = child = utilityProcess.fork(enginePath, [], { serviceName: 'Folio sheets engine', stdio: 'pipe', env: { ...env, FOLIO_SHEETS_ENGINE: JSON.stringify(opts) }, execArgv: ['--max-old-space-size=3072'] });
     child.stdout?.on('data', (d) => process.stdout.write(`[sheets-engine] ${d}`));
     child.stderr?.on('data', (d) => process.stderr.write(`[sheets-engine] ${d}`));
     child.on('message', (m) => {
@@ -38,7 +39,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin
       if (m.ok) p.resolve(m.value); else p.reject(Object.assign(new Error(m.error), { line: m.line, at: m.at }));
       arm();
     });
-    child.on('exit', () => { child = null; for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('The data engine stopped. Try again.')); } pending.clear(); });
+    child.on('exit', () => { if (child === me) child = null; for (const [id, p] of pending) if (p.proc === me) { clearTimeout(p.timer); pending.delete(id); p.reject(new Error('The data engine stopped. Try again.')); } });
     return child;
   }
   const arm = () => { clearTimeout(idle); if (!pending.size) idle = setTimeout(() => { child?.kill(); child = null; }, IDLE_MS); };
@@ -48,7 +49,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin
     const id = ++seq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error('The data engine took too long and was stopped.')); child?.kill(); child = null; }, timeoutMs);
-      pending.set(id, { resolve, reject, timer, call: callId });
+      pending.set(id, { resolve, reject, timer, call: callId, proc: c });
       c.postMessage({ id, method, payload });
     });
   }
@@ -61,16 +62,43 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, h, getWin
   // relative to the open note: "data/x.csv" next to "Reports/Sales.sheet.md" is "Reports/data/x.csv"
   const relTo = (noteRel, p) => (p.startsWith('/') ? p.slice(1) : path.posix.normalize(path.posix.join(path.posix.dirname(noteRel || ''), p)));
 
-  const ALLOWED = new Set(['ping', 'file.exportXlsx', 'file.exportCsv', 'fql.inputs', 'fql.run', 'sql.run', 'script.describe', 'script.run', 'script.call', 'python.run', 'crypto.hash', 'crypto.check', 'crypto.encrypt', 'crypto.decrypt', 'crypto.sign', 'crypto.verify', 'whatif.goalSeek', 'whatif.dataTable', 'whatif.scenarios', 'whatif.simulate', 'calc.grids', 'calc.preview', 'book.values', 'book.refresh', 'book.macro']);
+  const ALLOWED = new Set(['ping', 'file.exportXlsx', 'file.exportXlsxStream', 'file.exportCsv', 'fql.inputs', 'fql.run', 'sql.run', 'script.describe', 'script.run', 'script.call', 'python.run', 'crypto.hash', 'crypto.check', 'crypto.encrypt', 'crypto.decrypt', 'crypto.sign', 'crypto.verify', 'whatif.goalSeek', 'whatif.dataTable', 'whatif.scenarios', 'whatif.simulate', 'calc.grids', 'calc.preview', 'book.values', 'book.refresh', 'book.macro']);
   /** a call for a note: the window and the MCP tools send workspace paths relative to the note, the engine gets
    *  absolute ones, each checked to stay inside the workspace */
   async function callFor(method, payload = {}, o = {}) {
     if (!ALLOWED.has(method)) throw new Error(`Unknown engine method ${method}`);
     const p = { ...payload };
     if (Array.isArray(p.files)) { const map = {}; for (const f of p.files) Object.assign(map, { [f]: resolveAll([relTo(o.note, f)])[relTo(o.note, f)] }); p.files = map; }
+    if (method === 'file.exportXlsxStream') return exportStream(p, o);
     if (method === 'file.exportXlsx' && p.source) { const abs = notes.resolve(relTo(o.note, p.source), { allowAsset: true }); p.source = new Uint8Array(await fs.readFile(abs)); }
     return call(method, p, { call: o.call ?? null, timeoutMs: method === 'script.call' ? 10_000 : undefined });
   }
+  /** a workbook too big to build in memory: the person picks the file first, the engine writes into it row by row,
+   *  progress goes to the window, and Cancel stops the engine and removes the half-written file */
+  let exporting = null;
+  async function exportStream(p, o) {
+    if (exporting) throw new Error('Another export is running. Wait for it or cancel it.');
+    exporting = { cancelled: false }; // taken before the dialog opens: a second call cannot slip in while it is shown
+    const base = String(o.note || 'Workbook').split('/').pop().replace(/(\.(slides|board|sheet))?\.\w+$/, '');
+    let out = null;
+    try {
+      const r = !app.isPackaged && env.FOLIO_EXPORT_DIR ? { filePath: path.join(env.FOLIO_EXPORT_DIR, `${base}.xlsx`) } : await dialog.showSaveDialog(getWin(), { defaultPath: `${base}.xlsx`, filters: [{ name: 'XLSX', extensions: ['xlsx'] }] });
+      if (r.canceled || !r.filePath) return null;
+      const target = await exportPath(r.filePath, 'xlsx');
+      if (exporting.cancelled) return { cancelled: true }; // Cancel came while the path was checked
+      out = `${target}.part`; // written beside the destination and moved over it only when complete: a failed export never costs the old file
+      const res = await call('file.exportXlsxStream', { text: p.text, outPath: out }, { call: o.call ?? null, timeoutMs: 60 * 60_000 });
+      await fs.rename(out, target); out = null;
+      out = target;
+      if (!env.FOLIO_EXPORT_DIR) shell?.showItemInFolder(out);
+      return { path: out, ...res };
+    } catch (e) {
+      if (out && out.endsWith('.part')) await fs.rm(out, { force: true });
+      if (exporting?.cancelled) return { cancelled: true };
+      throw e;
+    } finally { exporting = null; }
+  }
+  h('sheets:cancel-export', () => { if (!exporting) return false; exporting.cancelled = true; child?.kill(); child = null; return true; });
   h('sheets:call', (method, payload = {}, o = {}) => callFor(method, payload, o));
 
   /** pick a spreadsheet file and convert it; the original package comes back too when export should write into it */

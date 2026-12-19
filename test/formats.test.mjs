@@ -2172,6 +2172,49 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(penPaths('M0 0 L10 0 M100,0 l5,0'), [[[0, 0], [10, 0]], [[100, 0], [105, 0]]], 'spaces or commas, and a move starts a new subpath');
     assert.deepEqual(penPaths('M0,0 L3-4 l-.5.5'), [[[0, 0], [3, -4], [2.5, -3.5]]], 'a sign or a leading dot separates coordinates');
     ok('board-md v1: a highlighter stroke (pen with stroke, width and opacity) round-trips and erases');
+    { // #517: draw tools (pure parts): lasso, area eraser, scaling, arrows
+      const K = await import('../src/renderer/board-ink.js'), AS = await import('../src/renderer/board-autoshape.js');
+      const line = { id: 'l', kind: 'pen', x: 0, y: 0, src: 'M0,0 l100,0', style: {}, locked: false }, far = { id: 'f', kind: 'pen', x: 500, y: 500, src: 'M0,0 l10,0', style: {}, locked: false }, lk = { ...line, id: 'k', locked: true };
+      assert.deepEqual(K.lassoIds([line, far, lk], [[-10, -10], [120, -10], [120, 10], [-10, 10]]), ['l'], 'the lasso takes the unlocked strokes inside it');
+      const cut = K.eraseArea(line, [[50, -10], [50, 10]], 6);
+      assert.equal(cut.length, 2, 'a trail across a stroke leaves two pieces'); assert.ok(cut[0].x === 0 && cut[1].x > 50);
+      assert.equal(K.eraseArea(line, [[50, 100], [50, 120]], 6), null, 'a trail that misses it changes nothing');
+      assert.deepEqual(K.eraseArea(line, [[-5, 0], [105, 0]], 6), [], 'a trail along the whole stroke leaves nothing');
+      assert.equal(K.eraseArea({ ...line, src: 'M0,0 l100,0 M200,0 l2,0' }, [[50, -10], [50, 10]], 6).length, 3, 'an untouched short part is kept');
+      assert.equal(K.scaleSrc('M0,0 l80.8.8', 1.25), 'M0,0 l101 1', 'numbers stay apart');
+      assert.equal(K.scaleSrc('M0,0 c10,0 20,5.5 30,10 s-4,2 5,5', 2), 'M0,0 c20,0 40,11 60,20 s-8,4 10,10');
+      assert.equal(AS.fitArrow([[0, 0], [100, 2], [200, 0]]).kind, 'line');
+      const arrow = AS.fitArrow([[0, 0], [60, 2], [120, 0], [102, -12], [120, 0], [102, 12]]);
+      assert.equal(arrow.kind, 'arrow'); assert.deepEqual(arrow.to, [120, 0]);
+      const ap = AS.arrowPath(arrow); assert.match(ap.src, /^M0,0 l120,0 M[-\d]+,[-\d]+ L120,0 L[-\d]+,[-\d]+$/, ap.src);
+      assert.equal(AS.fitArrow([[0, 0], [50, 50], [0, 100], [50, 150]]), null, 'a zigzag is not an arrow');
+      const m = applyOps(boardModel(parseBoardDoc('```board\na: rect\n```\n')), [{ op: 'draw', kind: 'pen', ...ap }]).model;
+      assert.ok(writeBoardDoc(parseBoardDoc('```board\na: rect\n```\n'), m).includes(`"${ap.src}"`), 'an arrow is an ordinary pen stroke of two parts');
+      ok('board draw tools: lasso, area eraser, scaling and arrow recognition work on ordinary pen strokes (no new syntax)');
+    }
+    { // #530: the canvas pen writes a simplified curve (c, then s), readable ids; old `l` strokes open unchanged
+      const { penCurveFromTrace, penPoints, drawingBox } = await import('../src/renderer/board-core.js');
+      const trace = Array.from({ length: 300 }, (_, i) => { const a = i / 299 * Math.PI * 1.5; return [100 + 120 * Math.cos(a) + (i % 2) * 0.3, 200 + 120 * Math.sin(a)]; }); // a long jittery arc
+      const cur = penCurveFromTrace(trace);
+      assert.match(cur.src, /^M0,0 c[-\d,]+ [-\d,]+ s[-\d, ]+$/, cur.src);
+      assert.ok(cur.src.length < 400, `a long stroke is short: ${cur.src.length} bytes`);
+      const pts = penPoints(cur.src); assert.ok(pts.length > 100, 'the curve is read as sampled points, so its box follows it');
+      assert.ok(drawingBox({ kind: 'pen', x: 0, y: 0, src: 'M0,0 C0,1000 100,1000 100,0', style: {} }).h > 700, 'the box covers the bulge');
+      assert.ok(penCurveFromTrace([[0, 0], [30, 0], [30, 30], [0, 30], [0, 0]]).src.length > 12, 'a loop closing on its start is kept');
+      assert.ok(penPoints(penCurveFromTrace([[0, 0], [20, 0], [10, 0]]).src).some((p) => p[0] >= 19.9), 'a reversal past an end is kept');
+      { const sq = [[0, 0]]; for (let k = 0; k < 750; k++) sq.push([1000, 0], [1000, 1000], [0, 1000], [0, 0]); assert.ok(penCurveFromTrace(sq).src.length <= 19000, 'even a hostile stroke fits'); }
+      assert.ok(penCurveFromTrace(Array.from({ length: 3000 }, (_, i) => [i, 10 * (i % 2)])).src.length <= 19000, 'a very long stroke still fits');
+      assert.deepEqual(penCurveFromTrace([[5, 5], [9, 5]]), { x: 5, y: 5, src: 'M0,0 l4,0' }, 'a short trace stays a line');
+      const rel = penPoints('M0,0 c1,1 2,2 10,0 s5,5 10,10'), abs = penPoints('M0,0 C1,1 2,2 10,0 S15,5 20,10');
+      assert.deepEqual(rel, abs, 'relative and absolute curves read alike'); assert.deepEqual(rel.at(-1), [20, 10]); assert.deepEqual(rel[8], [10, 0]);
+      const d = edit(base, [{ op: 'draw', kind: 'pen', x: cur.x, y: cur.y, src: cur.src }, { op: 'draw', kind: 'pen', x: 0, y: 0, src: 'M0,0 l4,4' }]);
+      assert.ok(d.includes(`pen stroke-1 @${cur.x},${cur.y} "${cur.src}"`) && d.includes('pen stroke-2 @0,0'), 'readable unique ids');
+      const D = loadBoard(d); assert.equal(writeBoardDoc(D.doc, D.model), d, 'a curved stroke round-trips');
+      assert.ok(renderBoardSvg(D.model).includes(`d="${cur.src}"`), 'drawn as the same curve');
+      assert.ok(drawingBox(D.model.drawings[0]).w > 100);
+      const old = edit(base, [{ op: 'draw', kind: 'pen', id: 'pen', x: 1, y: 2, src: 'M0,0 l51,51 51,-38' }]), O = loadBoard(old);
+      assert.equal(writeBoardDoc(O.doc, O.model), old, 'an old polyline opens and is written back unchanged');
+    }
   }
   // #109 sequence fragments, activations and autonumber: lines between the messages, byte for byte; ops; Mermaid in and out
   {
@@ -2293,7 +2336,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     assert.deepEqual(applyOps(r.model, r.inverse).model.drawings, D.model.drawings, 'undo brings the drawing back');
     // what is refused, and what is kept as it is
     for (const bad of [{ src: 'https://x.org/a.png' }, { src: '/etc/a.png' }, { src: '../up.png' }, { src: 'a.exe' }]) assert.throws(() => edit(base, [{ op: 'draw', kind: 'image', x: 0, y: 0, w: 10, h: 10, ...bad }]), /inside the folder/);
-    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', src: 'M0,0 C1,1 2,2 3,3' }]), /M and L/);
+    assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', src: 'M0,0 Q1,1 2,2' }]), /C\/c\/S\/s/);
     assert.throws(() => edit(base, [{ op: 'draw', kind: 'pen', id: 'a', src: 'M0,0 l1,1' }]), /cannot be used/);
     assert.throws(() => edit(drawn, [{ op: 'add', id: 'p1', kind: 'rect' }]), /names a drawing/);
     const odd = base.replace('-->', 'image x @0,0 "javascript:alert(1)"\n-->');
@@ -2305,7 +2348,7 @@ assert.equal(gfmTable([['a\\|b', 'c\\']], []).split('\n')[0], '| a\\\\\\|b | c\\
     const named = loadBoard('```board\nimage: rect\npen: rect\n```\n\n<!-- board-view\nimage @10,10\npen @200,10\n-->\n').model;
     assert.deepEqual(named.nodes.map((n) => [n.id, n.x]), [['image', 10], ['pen', 200]]);
     // an inline board moves its layout to the view when it gets a drawing
-    assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen pen @0,0 "M0,0 l1,1"\n-->\n/);
+    assert.match(edit('```board\na: rect @0,0\n```\n', [{ op: 'draw', kind: 'pen', src: 'M0,0 l1,1' }]), /```board\na: rect\n```\n\n<!-- board-view\na @0,0\npen stroke-1 @0,0 "M0,0 l1,1"\n-->\n/);
     ok('board-md v1: images and pen strokes are view lines; draw, update_drawing and erase round-trip and undo; unsafe pictures and paths are refused or kept unread');
   }
   // #132 review: drawings merge per id; drawing ids stay unique; a locked drawing does not move; lifelines do not land on auto shapes; embeds show bars

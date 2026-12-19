@@ -7,14 +7,15 @@
 // read and write ranges, call the data engine, keep Folio's own settings (charts, slicers, print, protection…),
 // replay script operations, and the hooks an extension can attach to.
 import { bindShortcuts } from './shortcuts.js';
-import { buildRibbon, wireRibbon, setComboValue } from '../../renderer/page-ribbon.js';
+import { buildRibbon, wireRibbon, setComboValue } from '../../renderer/ribbon.js';
 import { toUniver, fromUniver, fromUniverAsync, folioMeta } from '../core/convert.js';
 import { replayOps } from '../core/replay.js';
 import { setFence, readDoc } from '../core/sheetmd.js';
 import { splitRef, toRange, addr, quoteSheet, parseAddr, fromRange } from '../core/a1.js';
 import { startUniver } from './univer.js';
 import { createCommands } from './commands.js';
-import { TABS, COMPACT, NUMBER_FORMATS } from './ribbon.js';
+import { TABS, COMPACT, NUMBER_FORMATS, contextTabs } from './ribbon.js';
+import { ISheetDrawingService } from '@univerjs/sheets-drawing';
 import { numfmt, IUniverInstanceService, IResourceManagerService, IUndoRedoService, UniverInstanceType } from '@univerjs/core';
 import { icons as xsIcons } from './icons.js';
 import { L } from './i18n.js';
@@ -65,6 +66,18 @@ export function mountSheet(host, ctx) {
     onWorkerFailed: () => { try { localStorage.setItem('folio.sheets.worker', 'off'); } catch { /* private storage */ } ctx.toast(L('Formulas could not be computed in the background. Close and reopen the workbook to compute them here.'), { kind: 'error' }); } });
   const { api } = U;
   const a11y = repairA11y(gridEl);
+  // the grid is a canvas measured once: after a long session, a window or display-density change, a tab that was hidden or a ribbon
+  // that folds, it could keep an old size and draw an empty hatched zone, or paint over the ribbon (#496). Measure it again then.
+  let remeasureFrame = 0;
+  let dprPending = false;
+  const remeasure = ({ dpr = false } = {}) => { if (dpr === true) dprPending = true; if (remeasureFrame) return; remeasureFrame = requestAnimationFrame(() => { remeasureFrame = 0; const d = dprPending; dprPending = false; if (unitId && !host.hidden && gridEl.offsetWidth > 0) U.remeasure(unitId, { dpr: d }); }); };
+  remeasure.now = () => U.remeasure(unitId);
+  const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => remeasure()) : null; ro?.observe(gridEl);
+  const onFocus = () => remeasure();
+  const onVisible = () => { if (!document.hidden) remeasure(); };
+  let dprQuery = null; const onDpr = () => { remeasure({ dpr: true }); watchDpr(); };
+  const watchDpr = () => { dprQuery?.removeEventListener?.('change', onDpr); dprQuery = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`) || null; dprQuery?.addEventListener?.('change', onDpr, { once: true }); };
+  window.addEventListener('focus', onFocus); document.addEventListener('visibilitychange', onVisible); watchDpr();
 
   // a recalculation that takes longer than ~0.4 s (big workbooks: Univer re-reads every formula) says so, so stale totals
   // are not mistaken for a broken sheet; short ones never flash it
@@ -202,6 +215,8 @@ export function mountSheet(host, ctx) {
     },
 
     /* ---------- the grid ---------- */
+    /** measure the grid canvas again (window, ribbon, display or tab changes call it; exposed for tests, #496) */
+    remeasure,
     focusGrid() { gridEl.querySelector('canvas')?.focus?.({ preventScroll: true }); },
     goto: async () => { const v = await ctx.prompt({ title: L('Go to'), label: L('Cell, range or name'), value: surface.range()?.getA1Notation() || 'A1', action: L('Go') }); if (v) gotoRef(v); },
     startEdit(formula) { const r = surface.range(); ws().getRange(r.getRow(), r.getColumn()).setValue(formula.endsWith('(') ? formula + ')' : formula); },
@@ -232,7 +247,7 @@ export function mountSheet(host, ctx) {
   surface.extensions = extensions;
   udfImpl = (name, args) => extensions.callFunction(name, args);
   const cmds = createCommands({ api, commands: U.commands, host, ctx, panels, surface });
-  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview });
+  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); }, onPanelBuilt: () => setTimeout(() => { syncRibbon(); try { press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false); } catch { /* no workbook yet */ } }, 0), focusDocument: () => surface.focusGrid() });
   void ribbon;
 
   /* ---------- load and save ---------- */
@@ -303,10 +318,11 @@ export function mountSheet(host, ctx) {
     try {
       useState(st);
       focusMine();
+      remeasure();
       setTimeout(() => drawQuietly(() => { charts.renderAll(); floats.renderAll(); }), 60);
       panels.refresh();
       extensions.shown();
-      setTimeout(syncRibbon, 0);
+      setTimeout(syncRibbon, 0); contextChanged();
     } finally { setTimeout(() => { loading = false; }, 0); }
   }
   /** the app shows a document: the kept workbook when it is unchanged, otherwise a fresh load */
@@ -438,7 +454,25 @@ export function mountSheet(host, ctx) {
     charts.refreshSoon();
     extensions.edited(c);
   });
-  api.addEvent?.(api.Event.SelectionChanged, () => { syncRibbon(); extensions.selected(); panels.selectionChanged(); });
+  api.addEvent?.(api.Event.SelectionChanged, () => { charts.deselect(); syncRibbon(); extensions.selected(); panels.selectionChanged(); contextChanged(); });
+
+  /* contextual tabs (ribbon.js contextTabs, docs/RIBBON-STUDY.md 3.5): Table Design while the selection is in a table, Chart while a
+     chart is picked, Picture while a picture is focused. Batched to one frame; `activate` switches to the tab (a table just made,
+     a chart double-clicked); a plain selection only shows it, and the last core tab returns when the context ends. */
+  let pictureFocused = false, ctxFrame = 0, ctxActivate = null;
+  function contextChanged(o = {}) {
+    if (o.activate) ctxActivate = o.activate;
+    if (ctxFrame) return;
+    ctxFrame = requestAnimationFrame(() => {
+      ctxFrame = 0; const activate = ctxActivate; ctxActivate = null;
+      let table = false; try { table = !!cmds.tableAt(); } catch { /* no workbook yet */ }
+      ribbon.setContext(contextTabs({ table, chart: !!charts.selected(), picture: pictureFocused }), { activate });
+      press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false);
+    });
+  }
+  surface.contextChanged = contextChanged;
+  let drawingSub;
+  try { drawingSub = U.univer.__getInjector().get(ISheetDrawingService).focus$.subscribe((list) => { pictureFocused = (list || []).length > 0; contextChanged(); }); } catch { /* no drawing service */ }
 
   /* the Number format list shows the active cell in each format, as Excel does */
   function numberPreview(cmd, id) {
@@ -450,10 +484,10 @@ export function mountSheet(host, ctx) {
   }
 
   /* ---------- ribbon state follows the selection ---------- */
+  const press = (cmd, on) => ribbonEl.querySelectorAll(`[data-cmd="${cmd}"][aria-pressed]`).forEach((b) => b.setAttribute('aria-pressed', String(!!on)));
   function syncRibbon() {
     const r = surface.range(); if (!r) return;
     const st = r.getCellStyleData?.() || {};
-    const press = (cmd, on) => ribbonEl.querySelectorAll(`[data-cmd="${cmd}"][aria-pressed]`).forEach((b) => b.setAttribute('aria-pressed', String(!!on)));
     press('x:bold', st.bl); press('x:italic', st.it); press('x:underline', st.ul?.s); press('x:strike', st.st?.s); press('x:wrap', st.tb === 3);
     press('x:left', st.ht === 1); press('x:center', st.ht === 2); press('x:right', st.ht === 3);
     press('x:vtop', st.vt === 1); press('x:vmiddle', st.vt === 2); press('x:vbottom', st.vt === 3);
@@ -537,7 +571,7 @@ export function mountSheet(host, ctx) {
     selectAtLine() {},
     setDark(on) { U.setDark(on); charts.refresh(); },
     surface,
-    dispose() { clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); unbindShortcuts(); U.dispose(); },
+    dispose() { ro?.disconnect(); cancelAnimationFrame(remeasureFrame); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onVisible); dprQuery?.removeEventListener?.('change', onDpr); clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); unbindShortcuts(); U.dispose(); },
   };
 }
 

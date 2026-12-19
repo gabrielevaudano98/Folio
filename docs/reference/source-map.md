@@ -48,6 +48,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `capture-picker.js` | main | The capture picker, owned by main: a small modal window with its own preload and one local page; main sends it the sources (never the picker itself), and returns the choice to the `capture:pick` handler in `main.js`, which saves the screenshot (in the folder that was open when the picker opened) or arms the one-shot recording grant. IPC `cappick:*` only from that page. |
 | `capture-picker-preload.cjs` | bridge | The picker page's only door: `window.folioPicker` (`init`, `list`, `choose`, `cancel`, `onTheme`). |
 | `export-path.js` | core | Where an export may be written: only the save-dialog path, only with the export's own file type (a missing extension is added unless that file exists; any other is refused). Used by every export handler. |
+| `network-switches.js` | core | Chromium switches set before the app is ready so a local-first app opens no background connection (component updater, background networking, domain reliability). Spell-check dictionary downloads are left alone. |
 | `read-capped.js` | core | Reads a file through one handle and refuses it once more than a limit is read (PowerPoint and template imports, Folio Sheets imports in main and in the data engine). |
 | `video-export.js` | core (injected Electron) | Slides → Export → Video: starts the hidden video window, hands it the deck, takes a snapshot of that window when asked, writes the pieces it streams into a hidden temporary file next to the target (exclusive, bounded chunks, deleted on cancel or failure) and returns its path. Only that page's `video:*` IPC is accepted; a session of its own, no network, an idle watchdog and cancel. The frames are drawn and encoded in the window's process, not here. |
 | `video-preload.cjs` | bridge | The video window's only door: `window.folioVideo` (`job`, `capture`, `progress`, `write`, `done`, `fail`). |
@@ -140,6 +141,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `styles.css` | styles | The shell's and the page editor's styles, built only on tokens. |
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
 | `chat-route.js` | core | Whether chat mode is set up (a model and a way to answer) and where "Ask AI" goes: the chat agent, or the queue for an outside assistant. |
+| `chat-groups.js` | core | Which day group of the chat sidebar a conversation belongs to: pinned, today, yesterday, last 7 days, last 30 days, older. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
 | `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |
@@ -164,7 +166,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `page-blocks.js` | surface | Notion-style block handle, `+`, block menu, block keyboard commands. |
 | `page-table.js` | core + surface | GFM tables: grips, insert/move/sort, paste from spreadsheets, "Open as sheet". |
 | `page-ui.js` | surface | Callout menus and fold, collapsible headings, live TOC, breadcrumb, page break. |
-| `page-ribbon.js` | surface | The page ribbon: compact one-row layout and full Word-style tabs. |
+| `page-ribbon.js` | data | The Pages ribbon definitions (tabs, groups, one-row layout); drawn by `ribbon.js`. |
+| `ribbon.js` | surface | The shared ribbon component (#480): builds and wires tabs, lazy panels, layout steps and overflow, three display modes, keyboard model, contextual tabs, combos. |
 | `inserts.js` | data + logic | Everything you can insert, in one registry read by the `/` menu, `@` menu and palette. |
 | `page-mentions.js` | core | What the `[[`, `@`, `#` and `:` pickers offer (pages, people, dates, tags, emoji). |
 | `page-props.js` | core | YAML front matter as typed properties; edits rewrite only that property's lines. |
@@ -229,6 +232,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-fonts.js` | core | Embed the deck's own TrueType/WOFF font files in an exported .pptx (EOT parts), after checking the font's embedding permissions. |
 | `slides-compress.js` | surface helper | Compress a slide picture into a smaller copy (never the original) and the artistic-effect presets. |
 | `slides-painter.js` | core | Format painter and animation painter: which attributes are copied, and the animation list after painting. |
+| `slides-ribbon.js` | ui | The Slides ribbon (#481): tab and group data for the shared ribbon, and the bridge that runs each command on the hidden engine toolbar. |
 | `slides-capture.js` | surface helper | The screen recorder (MediaRecorder, WebM) with its Stop bar, loaded on first use; the picker is main's (`capture-picker.js`). |
 | `slides-model-core.js` | core | The camera of a 3D model object (`orbit=az,el,dist`): read, write and convert to a camera position; names. No three.js. |
 | `slides-model-ui.js` | surface helper | Puts the 3D viewer over a drawn model object (Reset view, orbit mode with Use this view) and falls back to the poster picture when 3D cannot run. |
@@ -249,7 +253,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `board-vsdx.js` | core | Visio (.vsdx, a zip of XML parts) in and out of board-md: shapes with their kind, glued connectors with arrows and dashes; first page only. |
 | `board-bpmn.js` | core | BPMN 2.0 XML (.bpmn) in and out of board-md: tasks, events, gateways, data objects, lanes, sequence and message flows, diagram bounds. |
 | `board-terraform.js` | core | Terraform state (terraform.tfstate JSON) into a board import: a shape per resource tagged with its type, a connector per dependency. |
-| `board-autoshape.js` | core | Autoshape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`). |
+| `board-autoshape.js` | core | Ink to shape: the rect, ellipse, diamond or triangle that best fits a closed rough pen stroke (`fitShape`), or the line or arrow an open one looks like (`fitArrow`, `arrowPath`). |
+| `board-ink.js` | core | Draw tools on pen strokes: lasso hit test, area eraser (cuts a stroke into the pieces left), scaling a path. Pure; the canvas applies them through the `draw`, `erase` and `update_drawing` ops. |
 | `board-icons.js` | core | Board icon packs: line glyphs by name (data, so packs can be added), drawn by kind `icon` or data `icon`. |
 | `board-interop.js` | core | draw.io (.drawio, compressed pages, .drawio.svg) and Excalidraw in and out of board-md, a small linear XML reader, pen paths as points. |
 | `board-diagram-core.js` | core | Mermaid, PlantUML and Excalidraw boards: the kind of a `.board.md` from its first block, the block's source, new-file text, and the Excalidraw scene's read and write. |
@@ -322,6 +327,9 @@ the window.
 | `engine/script.js` | engine | Folio Script in a QuickJS sandbox. |
 | `engine/whatif.js` | engine | Goal seek, data tables, scenarios, Monte Carlo on a headless copy. |
 | `engine/worker.js` | engine | The data engine's entry point and method table (includes `calc.preview`). |
+| `engine/xlsx-stream.js` | engine | Streaming .xlsx export for workbooks past ~400k rows (row by row to a file, progress, cancel). |
+| `engine/xlsx-chart.js` | engine | Charts to and from .xlsx (column, bar, line, area, pie, donut, scatter, radar). |
+| `engine/values.js` | engine | Computed values of a workbook on a headless Univer, and the ranges dynamic arrays fill (for export). |
 | `engine/xlsx-cf.js` | engine | Conditional formatting to and from .xlsx. |
 | `engine/xlsx-formula.js` | engine | Excel function prefixes (`_xlfn.`) in and out of formulas. |
 | `ui/charts.js` | surface | Charts over the grid (ECharts). |

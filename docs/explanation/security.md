@@ -15,3 +15,7 @@ The full policy and its known limits are in [`SECURITY.md`](../../SECURITY.md). 
 - **Downloaded components are pinned** by address and SHA-256 ([ADR 0005](../adr/0005-optional-components-are-downloaded.md)).
 - **Updates come from this repository's GitHub releases** and are checked against the SHA-512 in the release's `latest.yml`; nothing is checked until the person asks or turns on automatic checks in Settings, and no update payload downloads without a click ([updates](updates.md)). Unsigned macOS builds cannot install updates, only announce them.
 - **Electron fuses** disable `NODE_OPTIONS`, inspector flags and, on macOS and Linux, run-as-node.
+
+## Background network traffic
+
+Folio is local-first: at rest it should open no connection of its own. Chromium's component updater (`redirector.gvt1.com`), background networking and domain-reliability beacons are switched off before the app is ready (`src/main/network-switches.js`). Left on purpose: spell-check dictionary downloads, which Windows and Linux fetch from Google hosts when the spell-check setting is on. App updates come only from GitHub Releases, and only when the user enables them. A check of the packaged app on Windows and macOS (which hosts it contacts at rest) is still to be done by a person.

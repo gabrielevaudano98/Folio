@@ -320,6 +320,7 @@ function paintStaticIcons() {
   $('#btn-undo').innerHTML = icons.undo; $('#btn-redo').innerHTML = icons.redo;
   $('#btn-outline').innerHTML = icons.outline;
   $('#btn-more').innerHTML = icons.more;
+  $('#btn-tabs').innerHTML = icons.chevronDown; $('#dock-close').innerHTML = icons.close;
   $('#btn-settings').innerHTML = icons.gear;
   $('.workspace-chev').innerHTML = icons.chevronDown;
   $$('.search-glyph').forEach((e) => (e.innerHTML = icons.search));
@@ -475,6 +476,7 @@ function renderRemoteNotice() {
   const scroll = $('#pane-rich .rich-scroll'); if (!scroll) return;
   const anchor = scroll.closest('.rich-main') || scroll;
   if (bar.nextElementSibling !== anchor) anchor.parentElement.insertBefore(bar, anchor);
+  renderPageHead(); // keeps the header above the notice
   bar.querySelector('span').textContent = tr('app.remote-images-blocked', { n: remoteBlockedCount });
   bar.querySelector('button').textContent = tr('app.load-remote-images');
 }
@@ -484,8 +486,10 @@ async function saveSetting(patch) { S.settings = await folio.setSettings(patch);
 let splitRatio = Number(localStorageGet('folio.split')) || 0.5;
 function layoutPanes() {
   const ws = $('#workspace');
-  const narrow = window.innerWidth < 1100;
+  const narrow = window.innerWidth < 1000;
   app.classList.toggle('narrow', narrow);
+  app.classList.toggle('dock-ov', narrow && dockOvOpen()); $('#btn-outline').setAttribute('aria-pressed', String(narrow ? dockOvOpen() : app.dataset.outline === 'open')); // #507: below 1000 px the side panel floats over the page, and is remembered per document type
+  rich?.review?.()?.setNarrow?.(narrow); // #540: keep the Review pane in step with the shell
   const review = app.dataset.dock === 'review';
   const outline = app.dataset.outline === 'open' && !narrow && !app.classList.contains('focus') ? (review ? 'var(--dock-w-review)' : 'var(--outline-w)') : '0';
   const v = app.dataset.modeView;
@@ -493,6 +497,23 @@ function layoutPanes() {
   ws.style.setProperty('--cols', v === 'split' ? `minmax(0, ${splitRatio}fr) 1px minmax(0, ${1 - splitRatio}fr) ${outline}` : `minmax(0, 1fr) ${outline}`);
 }
 window.addEventListener('resize', layoutPanes);
+const dockOvOpen = () => localStorageGet('folio.dock-ov.' + curType()) === '1';
+function setDockOv(open, { focus = false, keepFocus = false } = {}) {
+  localStorageSet('folio.dock-ov.' + curType(), open ? '1' : '0');
+  if (open && app.dataset.dock === 'review') { const rv = rich?.review?.(); if (rv && !rv.open) rv.show(true); } // #540: the pane may have been parked while the window was narrow
+  layoutPanes(); rich?.sync?.();
+  if (open && focus) $(`#dock-tab-${app.dataset.dock || 'outline'}`)?.focus(); else if (!open && !keepFocus) $('#btn-outline').focus();
+}
+$('#dock-close').addEventListener('click', () => setDockOv(false));
+$('#outline').addEventListener('keydown', (e) => { if (e.key === 'Escape' && app.classList.contains('dock-ov')) { e.preventDefault(); e.stopPropagation(); setDockOv(false); } });
+// #540: Esc also closes the floating panel from the editor, unless something on top (a dialog, a palette, a menu) wants the key
+let slashWasOpen = false; document.addEventListener('keydown', (e) => { slashWasOpen = !!document.querySelector('#slash-list'); }, true); // the editor closes its list before this handler runs
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.isComposing || slashWasOpen || !app.classList.contains('dock-ov')) return; // the editor marks its own Esc as handled, so defaultPrevented is no signal here
+  if (document.querySelector('dialog[open], #palette:not([hidden]), #menu:popover-open, #slash-list')) return;
+  if (!e.target.closest?.('.ProseMirror, #pane-editor')) return;
+  e.preventDefault(); e.stopPropagation(); setDockOv(false, { keepFocus: true }); // typing goes on in the editor
+});
 /* the right dock: Outline and Review share one column (Google Docs side panel), never two */
 function setDock(tab, { focus = false } = {}) {
   app.dataset.dock = tab;
@@ -500,12 +521,14 @@ function setDock(tab, { focus = false } = {}) {
   $('#dock-outline').hidden = tab !== 'outline'; $('#dock-review').hidden = tab !== 'review'; $('#dock-info').hidden = tab !== 'info';
   if (tab === 'info') { if (app.dataset.outline !== 'open') { app.dataset.outline = 'open'; $('#btn-outline').setAttribute('aria-pressed', 'true'); } renderInfo(true); }
   if (tab === 'review' && app.dataset.outline !== 'open') { app.dataset.outline = 'open'; $('#btn-outline').setAttribute('aria-pressed', 'true'); }
+  if (app.classList.contains('narrow')) localStorageSet('folio.dock-ov.' + curType(), '1');
   layoutPanes(); rich?.sync?.();
   if (focus) $(`#dock-tab-${tab}`).focus();
 }
 $('#dock-review').addEventListener('review-toggle', (e) => {
   if (e.auto && app.dataset.dock === 'info') return; // an automatic show must not pull someone out of Info
-  if (e.detail !== (app.dataset.dock === 'review')) setDock(e.detail ? 'review' : 'outline');
+  if (e.auto && app.classList.contains('narrow')) return; // an automatic show must not float over the page text
+  if (e.detail !== (app.dataset.dock === 'review') || (e.detail && app.classList.contains('narrow') && !app.classList.contains('dock-ov'))) setDock(e.detail ? 'review' : 'outline');
 });
 $('#outline .dock-tabs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-dock]'); if (!b) return; const tab = b.dataset.dock;
@@ -797,6 +820,7 @@ function renderTabs() {
       <span class="tab-label">${esc(stem(t.path))}</span>
       <span class="tab-close" aria-hidden="true" data-close="${esc(t.path)}">${icons.close}</span></div>`; // a mouse shortcut: from the keyboard a tab closes with Delete or ⌘/Ctrl+W
   }).join('');
+  $('#tabs [aria-selected="true"]')?.scrollIntoView({ inline: 'nearest', block: 'nearest' }); // #506: the open document is always in view
 }
 async function closeTab(p = S.active) {
   const t = tabOf(p); if (!t) return;
@@ -1246,12 +1270,14 @@ function renderPageHead() {
   let head = $('#page-head');
   if (!head) {
     head = document.createElement('nav'); head.id = 'page-head'; head.className = 'page-head'; head.setAttribute('aria-label', tr('app.page-location'));
-    const sc = host.querySelector('.rich-scroll'); if (!sc) return; sc.parentElement.insertBefore(head, sc);
+    host.append(head); // placed below, with the anchor
     head.addEventListener('click', (e) => {
       const c = e.target.closest('[data-crumb-dir]'); if (c) return revealFolder(c.dataset.crumbDir);
       if (e.target.closest('.page-star')) toggleFav(S.active);
     });
   }
+  /* above the editor column: with the review pane mounted the scroller sits in a row (.rich-main), and the header must not become a side column */
+  const sc = host.querySelector('.rich-scroll'); if (sc) { let anchor = sc.closest('.rich-main') || sc; const note = $('#remote-edit-bar'); if (note && note.parentElement === anchor.parentElement) anchor = note; /* header, then the remote-images notice, then the editor */ if (head.nextElementSibling !== anchor) anchor.parentElement.insertBefore(head, anchor); }
   const p = S.active; const show = !!p && docType(p) === 'md';
   head.hidden = !show; if (!show) { head.replaceChildren(); return; }
   const dirs = dirOf(p) ? dirOf(p).split('/') : [];
@@ -1727,6 +1753,10 @@ function updateStart() {
     <button type="button" class="start-card start-more" data-start="import">${icons.upload || icons.plus || ''}<span class="start-name">${tr('app.import')}</span><span class="start-sub">${tr('app.word-or-html')}</span></button></div>`;
 }
 function renderStatus() {
+  renderStatusInner();
+  for (const id of ['#st-path', '#st-words', '#st-time', '#st-cursor']) { const el = $(id); if (el) el.hidden = !el.textContent.trim(); } // #513: an empty item is not an 8x0 stop (and an empty button has no name)
+}
+function renderStatusInner() {
   renderPageHead();
   updateStart();
   if (app.dataset.dock === 'info') infoSoon();
@@ -2901,8 +2931,8 @@ function openPalette(mode = 'commands', move = null) {
   pal = { mode, items: [], sel: 0, opener: document.activeElement, move };
   const input = $('#palette-input');
   input.value = mode === 'commands' ? '>' : '';
-  input.placeholder = mode === 'move' ? (move.list ? tr('app.move-n-to', { n: move.list.length }) : tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) })) : tr(mode === 'commands' ? 'app.type-a-command' : 'app.go-to-note');
-  $('#palette-hint').textContent = mode === 'move' ? tr('app.move-to-hint') : mode === 'commands' ? 'Delete the > to search notes instead.' : 'Type > for commands.';
+  input.placeholder = mode === 'move' ? (move.list ? tr('app.move-n-to', { n: move.list.length }) : tr('app.move-name-to', { name: move.isDir ? base(move.p) : stem(move.p) })) : tr(mode === 'commands' ? 'app.type-a-command' : mode === 'tabs' ? 'app.search-open-documents' : 'app.go-to-note');
+  $('#palette-hint').textContent = mode === 'tabs' ? '' : mode === 'move' ? tr('app.move-to-hint') : mode === 'commands' ? 'Delete the > to search notes instead.' : 'Type > for commands.';
   $('#palette').hidden = false;
   $$('#app, .toasts').forEach((e) => (e.inert = true));
   input.focus();
@@ -2911,7 +2941,7 @@ function openPalette(mode = 'commands', move = null) {
 function closePalette() { $('#palette').hidden = true; $$('#app, .toasts').forEach((e) => (e.inert = false)); pal.opener?.focus?.(); }
 function updatePalette() {
   const raw = $('#palette-input').value;
-  const isCmd = pal.mode !== 'move' && raw.startsWith('>');
+  const isCmd = pal.mode !== 'move' && pal.mode !== 'tabs' && raw.startsWith('>');
   const q = isCmd ? raw.slice(1).trim() : raw.trim();
   if (pal.mode === 'move') {
     const list = pal.move.list || [pal.move]; const { p, isDir } = list[0]; const root = S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : tr('app.workspace-folder');
@@ -2920,6 +2950,9 @@ function updatePalette() {
       .sort((a, b) => b.f.score - a.f.score).slice(0, 80)
       .map(({ d, label, f }) => ({ html: `${icons.folder}<span class="palette-title">${highlight(label, f.marks)}</span>${d ? '' : `<span class="palette-sub">${esc(tr('app.top-of-the-folder'))}</span>`}`,
         run: () => { if (d) S.expanded.add(d); return pal.move.list ? moveMany(list, d) : movePath(p, (d ? d + '/' : '') + base(p), isDir); } }));
+  } else if (pal.mode === 'tabs') {
+    pal.items = S.tabs.map((t) => ({ t, f: q ? fuzzy(q, stem(t.path)) : { score: 0, marks: [] } })).filter((x) => x.f).sort((a, b) => b.f.score - a.f.score)
+      .map(({ t, f }) => ({ html: `${icons.doc}<span class="palette-title">${highlight(stem(t.path), f.marks.filter(([a]) => a < stem(t.path).length))}</span><span class="palette-sub">${esc(dirOf(t.path))}</span>`, run: () => activate(t.path) }));
   } else if (isCmd) {
     pal.items = COMMANDS.map((c) => ({ c, f: fuzzy(q, c.title) || (c.en && c.en !== c.title ? fuzzy(q, c.en) : null) })).filter((x) => x.f).sort((a, b) => b.f.score - a.f.score)
       .map(({ c, f }) => ({ html: `<span class="palette-title">${highlight(c.title, f.marks)}</span>${c.key ? `<kbd>${esc(keyLabel(c.key))}</kbd>` : ''}`, run: c.run }));
@@ -3111,7 +3144,7 @@ async function exportAs(kind, o = null) {
 
 /* ============ toggles ============ */
 function toggleSidebar() { const open = app.dataset.sidebar !== 'open'; app.dataset.sidebar = open ? 'open' : 'closed'; saveSetting({ sidebar: open }); }
-function toggleOutline() { const open = app.dataset.outline !== 'open'; app.dataset.outline = open ? 'open' : 'closed'; $('#btn-outline').setAttribute('aria-pressed', String(open)); layoutPanes(); saveSetting({ showOutline: open }); rich?.sync?.(); }
+function toggleOutline() { if (app.classList.contains('narrow')) return setDockOv(!app.classList.contains('dock-ov'), { focus: true }); const open = app.dataset.outline !== 'open'; app.dataset.outline = open ? 'open' : 'closed'; $('#btn-outline').setAttribute('aria-pressed', String(open)); layoutPanes(); saveSetting({ showOutline: open }); rich?.sync?.(); }
 function toggleFocus() { app.classList.toggle('focus'); layoutPanes(); rich?.sync?.(); if (app.classList.contains('focus') && app.dataset.modeView === 'split') setView('edit', { persist: false }); }
 function focusSearch() { if (app.dataset.sidebar !== 'open') toggleSidebar(); $('#sidebar-search').focus(); $('#sidebar-search').select(); }
 
@@ -3162,10 +3195,11 @@ const missingWarned = new Set();
 async function checkAssets(t, { rerender = false } = {}) {
   const r = await folio.assetsHeal(t.path, t.text);
   if (r.restored?.length) { toast(tr('app.restored-length-files-this-page-uses-f', { n: r.restored.length })); if (rerender && t.path === S.active && t.text === t.saved) activate(t.path); }
-  const fresh = (r.missing || []).filter((m) => !missingWarned.has(m));
+  const fresh = (r.missing || []).filter((m) => !missingWarned.has(t.path + '|' + m)); // per document: the same file missing from two pages is told twice
   if (fresh.length) {
-    fresh.forEach((m) => missingWarned.add(m));
-    toast(fresh.length === 1 ? tr('app.asset-missing-one', { name: assetName(fresh[0]) }) : tr('app.asset-missing-many', { n: fresh.length }), { kind: 'error', action: [tr('app.details'), openAssets] });
+    fresh.forEach((m) => missingWarned.add(t.path + '|' + m));
+    const all = r.missing; // one toast per document, whatever number of files is gone (the key keeps a second check from stacking another)
+    toast(all.length === 1 ? tr('app.asset-missing-one', { name: assetName(all[0]) }) : tr('app.asset-missing-many', { n: all.length }), { kind: 'error', action: [tr('app.details'), openAssets], key: 'assets-missing:' + t.path });
   }
 }
 function assetsAfterSave(t, before, after) {
@@ -3200,7 +3234,7 @@ async function askAssetRemoval() {
     <div class="asset-toast-actions"><button class="btn btn-quiet" type="button" data-keep>${tr('app.keep')}</button><button class="btn" type="button" data-remove>${tr('app.remove')}</button></div></div>
     <button class="icon-btn" type="button" aria-label="${tr('app.dismiss')}">${icons.close}</button>`;
   $('#toasts').appendChild(el);
-  const close = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 280); assetCard = null; };
+  const close = () => { el.classList.add('leaving'); setTimeout(() => { el.remove(); toastPump(); }, 280); assetCard = null; };
   el.querySelector('.icon-btn').onclick = () => { clear(); close(); };
   el.querySelector('[data-keep]').onclick = () => { if (el.querySelector('[data-always]').checked) saveSetting({ assetRemoval: 'keep' }); clear(); close(); };
   el.querySelector('[data-remove]').onclick = async () => {
@@ -3243,18 +3277,47 @@ async function openAssets() {
   render(); d.showModal();
 }
 window.addEventListener('focus', () => { const t = activeTab(); if (t && ASSET_HINT.test(t.text)) checkAssets(t, { rerender: true }).catch(() => {}); });
-function toast(text, { kind = 'info', action } = {}) {
-  const el = document.createElement('div');
+/* Toasts (#508): at most TOAST_MAX on screen, the rest wait in a queue; a `key` replaces the toast already showing (or waiting) with that key;
+   non-blocking errors go away after 7 s; `sticky` errors (the ones that need an answer, like a failed save) stay; hovering or focusing pauses the clock */
+var TOAST_MAX = 2, TOAST_ERROR_MS = 7000, toastWaiting = [];
+function toast(text, { kind = 'info', action, key = null, sticky = false } = {}) {
   (window.__folioToasts ||= []).push(text); // tests read what was said
-  el.className = 'toast'; el.dataset.kind = kind; el.setAttribute('role', kind === 'error' ? 'alert' : 'status');
-  el.innerHTML = `<p>${esc(text)}</p>${action ? `<button class="btn btn-quiet" type="button">${esc(action[0])}</button>` : ''}<button class="icon-btn" type="button" aria-label="${tr('app.dismiss')}">${icons.close}</button>`;
+  const spec = { text, kind, action, key, sticky: sticky || (kind === 'error' && !!action && action[0] === tr('app.retry')) };
+  if (key) {
+    const live = [...$('#toasts').children].find((n) => n.dataset.key === key && !n.classList.contains('leaving'));
+    if (live) { live.__replace(spec); return; }
+    const w = toastWaiting.findIndex((x) => x.key === key); if (w >= 0) { toastWaiting[w] = spec; return; }
+  }
+  toastWaiting.push(spec); toastPump();
+}
+function toastPump() {
+  const box = $('#toasts');
+  while (toastWaiting.length && [...box.children].filter((n) => !n.classList.contains('leaving')).length < TOAST_MAX) toastShow(toastWaiting.shift());
+}
+function toastShow(spec) {
+  const el = document.createElement('div');
+  el.className = 'toast'; if (spec.key) el.dataset.key = spec.key;
+  let timer = null, left = 0, started = 0;
+  const remove = () => { clearTimeout(timer); if (el.classList.contains('leaving')) return; el.classList.add('leaving'); setTimeout(() => { el.remove(); toastPump(); }, 280); };
+  const arm = (ms) => { clearTimeout(timer); left = ms; started = Date.now(); timer = setTimeout(remove, ms); };
+  const duration = () => (spec.kind === 'error' ? (spec.sticky ? 0 : TOAST_ERROR_MS) : 5000);
+  const fill = () => {
+    el.dataset.kind = spec.kind; el.setAttribute('role', spec.kind === 'error' ? 'alert' : 'status');
+    el.innerHTML = `<p>${esc(spec.text)}</p>${spec.action ? `<button class="btn btn-quiet" type="button">${esc(spec.action[0])}</button>` : ''}<button class="icon-btn" type="button" aria-label="${tr('app.dismiss')}">${icons.close}</button>`;
+    if (spec.action) el.querySelector('.btn').onclick = () => { remove(); spec.action[1](); };
+    el.querySelector('.icon-btn').onclick = remove;
+    clearTimeout(timer); if (duration()) arm(duration());
+  };
+  const pause = () => { if (!timer) return; clearTimeout(timer); timer = null; left = Math.max(1500, left - (Date.now() - started)); };
+  const resume = () => { if (duration() && !el.classList.contains('leaving') && !el.matches(':hover') && !el.contains(document.activeElement)) arm(left || duration()); };
+  el.addEventListener('pointerenter', pause); el.addEventListener('pointerleave', resume);
+  el.addEventListener('focusin', pause); el.addEventListener('focusout', () => setTimeout(resume, 0));
+  el.__replace = (next) => { // a keyed update: new text, same slot; focus and a paused clock stay as they were
+    const idx = [...el.querySelectorAll('button')].indexOf(document.activeElement), held = el.matches(':hover') || idx >= 0;
+    Object.assign(spec, next); fill(); if (held) pause(); if (idx >= 0) el.querySelectorAll('button')[Math.min(idx, el.querySelectorAll('button').length - 1)]?.focus();
+  };
+  fill();
   $('#toasts').appendChild(el);
-  const remove = () => { el.classList.add('leaving'); setTimeout(() => el.remove(), 280); };
-  if (action) el.querySelector('.btn').onclick = () => { remove(); action[1](); };
-  el.querySelector('.icon-btn').onclick = remove;
-  let timer = kind === 'error' ? null : setTimeout(remove, 5000);
-  el.addEventListener('pointerenter', () => clearTimeout(timer));
-  el.addEventListener('pointerleave', () => { if (kind !== 'error') timer = setTimeout(remove, 2500); });
 }
 function prompt({ title, label, value = '', hint = '', action = 'OK', allowEmpty = false, validate = true, check = null }) {
   return new Promise((resolve) => {
@@ -3395,6 +3458,7 @@ function bindChrome() {
     const views = viewsFor(curType()).map(([id]) => id); const i = views.indexOf(app.dataset.modeView);
     const v = views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length]; setView(v); $(`#view-switch [data-view="${v}"]`).focus();
   };
+  $('#btn-tabs').onclick = () => openPalette('tabs');
   $('#btn-more').onclick = (e) => showMenu(e.currentTarget, [
     ...(S.active ? [{ label: tr('app.duplicate'), run: () => duplicatePath(S.active, false) }, { label: tr('app.move-to'), run: () => moveToPicker(S.active, false) },
       { label: tr('app.copy-link'), run: () => copyPageLink(S.active) },
@@ -3705,6 +3769,7 @@ function bindIpc() {
   folio.onBeforeClose(async () => { try { await globalThis.folioRecording?.finish(); } catch { return folio.closeCancel?.(); } /* the recording could not be saved: the window stays open (its error is shown); closing again goes on */ if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
 }
 
+window.__folioToast = (...a) => toast(...a); // tests drive the toast queue
 window.__folioErrors = [];
 /** tests and automation: run a command by id, as the menu would */
 window.__folioRun = (id) => (id === 'palette' ? openPalette('commands') : COMMANDS.find((x) => x.id === id)?.run()); // the palette is opened by the menu, not a command

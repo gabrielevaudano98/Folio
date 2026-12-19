@@ -15,31 +15,31 @@ fs.mkdirSync(path.join(pages, 'Taken')); fs.writeFileSync(path.join(pages, 'Take
 fs.writeFileSync(path.join(pages, 'g.md'), '# G\n\nOne[^a]\n\nTwo[^b]\n\nThree[^b]\n\n[^a]: Note A.\n\n[^b]: Note B.\n');
 fs.writeFileSync(path.join(pages, 'f.md'), '# Notes\n\nMoved claim[^1] and shared[^2].\n\nStays here[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
 const P = "document.querySelector('.rich-prose')";
-const hover = (sel, n) => `(() => { const a = ${P}.querySelectorAll(':scope > ${sel}')[${n}]; const r = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 })); return true; })()`;
-const turn = "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"page\"]'); const t = b.textContent; b.click(); return t; })()";
+// hover a block, wait until its handle stands beside it, then open the block menu and pick an action, all in one script:
+// the handle is placed on an animation frame a busy machine can delay, and a mousemove Chromium sends for the real
+// pointer between two steps could move it to another block (then the menu acted on the wrong one)
+const act = (sel, n, what) => `(async () => { const a = ${P}.querySelectorAll(':scope > ${sel}')[${n}]; const bar = (a.closest('.rich-page') || document).querySelector('.block-handle'); let ok = false; for (let i = 0; i < 60 && !ok; i++) { const r = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 })); await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); const b = bar && bar.getBoundingClientRect(); ok = !!bar && !bar.hidden && Math.abs(b.top - r.top) < Math.max(24, r.height / 2); if (!ok) await new Promise((d) => setTimeout(d, 50)); } if (!ok) return 'no handle beside the block'; bar.querySelector('.block-grip').click(); const b = document.querySelector('[data-act="${what}"]'); if (!b) return null; const t = b.textContent; b.click(); return t; })()`;
 const steps = [
   { size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-dir=\"pages\"]').click()", wait: 500 },
   { js: "document.querySelector('[data-file=\"pages/a.md\"]').click()", wait: 900 },
   { js: "document.querySelector('#view-switch [data-view=\"edit\"]').click()", wait: 1200 },
-  { js: hover('p', 0), wait: 200 }, { js: turn, log: true, wait: 1500 },
-  { js: hover('h2', 0), wait: 200 }, { js: turn, log: true, wait: 1500 },
-  { js: hover('p', 2), wait: 200 }, { js: turn, log: true, wait: 1500 },
+  { js: act('p', 0, 'page'), log: true, wait: 1500 },
+  { js: act('h2', 0, 'page'), log: true, wait: 1500 },
+  { js: act('p', 2, 'page'), log: true, wait: 1500 },
   { js: '[...document.querySelectorAll(".rich-prose > *")].map((e) => e.textContent)', log: true, wait: 800 },
   // Shift-click a page link: the page opens in a peek panel beside this one; Escape closes it
   { js: "(() => { const c = document.querySelector('.rich-chip.rich-wikilink'); c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, shiftKey: true, button: 0 })); return 1; })()", wait: 900 },
   { js: "(() => { const p = document.querySelector('#peek'); const r = [p && !p.hidden, p?.querySelector('.peek-title').textContent, p?.querySelector('.peek-body').textContent.includes('Alpha line'), document.activeElement === p]; p.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); r.push(p.hidden); return r; })()", log: true, wait: 300 },
   // Turn into synced block: the block moves to its own page and ![[it]] shows it here
-  { js: hover('p', 3), wait: 200 },
-  { js: "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"synced\"]'); const t = b.textContent; b.click(); return t; })()", log: true, wait: 1800 },
+  { js: act('p', 3, 'synced'), log: true, wait: 1800 },
   { js: "document.querySelector('[data-file=\"pages/f.md\"]').click()", wait: 1200 },
-  { js: hover('p', 0), wait: 200 }, { js: turn, log: true, wait: 1800 },
+  { js: act('p', 0, 'page'), log: true, wait: 1800 },
   // one page per block: Esc selects the block, Shift+↓ adds the next, the block menu offers one page per block
   { js: "document.querySelector('[data-file=\"pages/g.md\"]').click()", wait: 1200 },
   { js: `(() => { const p = ${P}; p.focus(); const el = p.querySelectorAll(':scope > p')[0]; const r = document.createRange(); r.selectNodeContents(el); r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); return 1; })()`, wait: 150 },
   { js: `${P}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); ${P}.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true, cancelable: true })); 1`, wait: 300 },
-  { js: hover('p', 0), wait: 200 },
-  { js: "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"pages\"]'); if (!b) return null; const t = b.textContent; b.click(); return t; })()", log: true, wait: 2000 },
+  { js: act('p', 0, 'pages'), log: true, wait: 2000 },
   { js: "[...document.querySelectorAll('#tree [data-sub]')].map((r) => [r.dataset.file, r.dataset.sub, r.getAttribute('aria-expanded'), r.nextElementSibling.querySelectorAll('[data-file]').length]).concat(document.querySelector('#tree [data-dir=\"pages/a\"]') ? [['folder row shown']] : [])", log: true, wait: 100 },
   // renaming a page with sub-pages renames their folder too
   { js: "document.querySelector('[data-file=\"pages/f.md\"]').click(); 1", wait: 1200 },

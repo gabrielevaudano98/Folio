@@ -77,19 +77,16 @@
     <main class="main" id="main">
       <header class="titlebar drag" id="titlebar">
         <button class="icon-btn no-drag" type="button" id="btn-sidebar" aria-label="Toggle sidebar" data-tip="Sidebar (⌘\)" data-i18n-attr="aria-label:ui.toggle-sidebar;data-tip:ui.sidebar-cmd"></button>
-        <div class="nav-btns no-drag" role="group" aria-label="History" data-i18n-attr="aria-label:ui.history">
+        <div class="nav-btns no-drag" id="nav-history" role="group" aria-label="History" data-i18n-attr="aria-label:ui.history">
           <button class="icon-btn" type="button" id="btn-back" aria-label="Back" data-tip="Back (Alt+←)" data-i18n-attr="aria-label:ui.back" disabled></button>
           <button class="icon-btn" type="button" id="btn-forward" aria-label="Forward" data-tip="Forward (Alt+→)" data-i18n-attr="aria-label:ui.forward" disabled></button>
         </div>
         <nav class="tabs no-drag" id="tabs" role="tablist" aria-label="Open notes" data-i18n-attr="aria-label:ui.open-notes"></nav>
+        <button class="icon-btn no-drag" type="button" id="btn-tabs" aria-label="Open documents" data-tip="Open documents" data-i18n-attr="aria-label:app.open-documents;data-tip:app.open-documents"></button>
         <div class="titlebar-spacer"></div>
         <div class="nav-btns no-drag" role="group" aria-label="Undo and redo" data-i18n-attr="aria-label:ui.undo-redo">
           <button class="icon-btn" type="button" id="btn-undo" aria-label="Undo" data-tip="Undo (⌘Z)" data-i18n-attr="aria-label:ui.undo;data-tip:ui.undo-cmd" disabled></button>
           <button class="icon-btn" type="button" id="btn-redo" aria-label="Redo" data-tip="Redo (⌘⇧Z)" data-i18n-attr="aria-label:ui.redo;data-tip:ui.redo-cmd" disabled></button>
-        </div>
-        <div class="segmented no-drag" role="radiogroup" aria-label="Mode" id="mode-switch" data-i18n-attr="aria-label:chat.mode">
-          <button type="button" role="radio" data-set-mode="work" aria-checked="true" data-i18n="chat.mode-work">Work</button>
-          <button type="button" role="radio" data-set-mode="chat" aria-checked="false" data-i18n="chat.mode-chat">Chat</button>
         </div>
         <div class="segmented no-drag" role="radiogroup" aria-label="View" id="view-switch" data-i18n-attr="aria-label:ui.view">
           <button type="button" role="radio" data-view="edit" aria-checked="false" aria-label="Write" data-tip="Write (⌘1)" data-i18n-attr="aria-label:ui.write;data-tip:ui.write-cmd1"></button>
@@ -98,6 +95,10 @@
         </div>
         <button class="icon-btn no-drag" type="button" id="btn-outline" aria-label="Toggle outline" data-tip="Outline (⌘⇧O)" data-i18n-attr="aria-label:ui.toggle-outline;data-tip:ui.outline-cmdshifto"></button>
         <button class="icon-btn no-drag" type="button" id="btn-more" aria-label="More actions" aria-haspopup="menu" data-tip="More" data-i18n-attr="aria-label:ui.more-actions;data-tip:ui.more"></button>
+        <div class="segmented no-drag" role="radiogroup" aria-label="Mode" id="mode-switch" data-i18n-attr="aria-label:chat.mode">
+          <button type="button" role="radio" data-set-mode="work" aria-checked="true" data-i18n="chat.mode-work">Work</button>
+          <button type="button" role="radio" data-set-mode="chat" aria-checked="false" data-i18n="chat.mode-chat">Chat</button>
+        </div>
         <div class="winctl-space"></div>
       </header>
 
@@ -118,6 +119,7 @@
         <section class="pane pane-surface" id="pane-surface" aria-label="Visual editor" data-i18n-attr="aria-label:ui.visual-editor"></section>
         <aside class="outline" id="outline" aria-label="Side panel" data-i18n-attr="aria-label:ui.side-panel">
           <div class="dock-tabs" role="tablist" aria-label="Side panel" data-i18n-attr="aria-label:ui.side-panel">
+            <button type="button" class="icon-btn dock-close" id="dock-close" aria-label="Close panel" data-i18n-attr="aria-label:app.close-panel"></button>
             <button type="button" role="tab" id="dock-tab-outline" data-dock="outline" aria-selected="true" aria-controls="dock-outline" data-i18n="ui.outline">Outline</button>
             <button type="button" role="tab" id="dock-tab-review" data-dock="review" aria-selected="false" aria-controls="dock-review"><span data-i18n="ui.review">Review</span><span class="dock-badge" id="dock-badge" hidden></span></button>
             <button type="button" role="tab" id="dock-tab-info" data-dock="info" aria-selected="false" aria-controls="dock-info" data-i18n="ui.info">Info</button>

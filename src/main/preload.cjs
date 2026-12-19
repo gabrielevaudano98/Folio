@@ -102,6 +102,7 @@ contextBridge.exposeInMainWorld('folio', {
   /* Folio Sheets: the data engine (a separate process) and its optional components */
   sheets: (method, payload, o) => call('sheets:call', method, payload, o),
   sheetsImport: () => call('sheets:import'),
+  sheetsCancelExport: () => call('sheets:cancel-export'),
   sheetsComponents: () => call('sheets:components'),
   sheetsInstall: (id) => call('sheets:install', id),
   sheetsUninstall: (id) => call('sheets:uninstall', id),

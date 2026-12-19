@@ -9,7 +9,7 @@ process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
 const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47602 }));
-const tab = (id) => `document.querySelector('.rb-tabs-bar .rb-tab[data-tab="${id}"]')`;
+const tab = (id) => `document.querySelector('.sl-ribbon .rb-tab[data-tab="${id}"]')`;
 const kinds = "[...document.querySelectorAll('.sl-frame .sl-obj')].map((e) => e.className.split(' ').filter((c) => /^sl-(shape|path|line)$/.test(c))[0]?.slice(3)).filter(Boolean)";
 const steps = [
   { size: [1400, 900], wait: 1200 },

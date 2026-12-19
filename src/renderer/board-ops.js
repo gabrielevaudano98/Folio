@@ -46,6 +46,12 @@ export class BoardOpError extends Error {
 }
 
 /** an id from a label or kind: "Orders API" → orders-api, unique in the model */
+/** the next free readable id of a pen stroke: stroke-1, stroke-2, … */
+function strokeId(model) {
+  const taken = new Set([...model.nodes.map((n) => n.id), ...model.edges.map((e) => e.id).filter(Boolean), ...(model.drawings || []).map((d) => d.id)]);
+  let i = 1; while (taken.has(`stroke-${i}`)) i++;
+  return `stroke-${i}`;
+}
 export function makeId(model, base) {
   let b = String(base || 'shape').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'shape';
   if (!/^[A-Za-z_]/.test(b)) b = 'n-' + b;
@@ -463,13 +469,13 @@ export function applyOps(model, ops, opts = {}) {
         const size = (v, what) => (typeof v !== 'number' || !Number.isFinite(v) ? fail(`${what} is a number`) : clamp(Math.round(v), LIMITS.minW, LIMITS.maxW));
         const checkSrc = (kind, src) => {
           if (kind === 'image' && !IMAGE_SRC_RE.test(String(src || ''))) fail('an image is a picture inside the folder, by relative path (png, jpg, gif, webp, svg or avif)');
-          if (kind === 'pen' && (!PEN_PATH_RE.test(String(src || '')) || String(src).length > 20000)) fail('a pen stroke is a path of M and L/l segments (numbers only), at most 20000 characters');
+          if (kind === 'pen' && (!PEN_PATH_RE.test(String(src || '')) || String(src).length > 20000)) fail('a pen stroke is a path of M, L/l and C/c/S/s segments (numbers only), at most 20000 characters');
           return String(src);
         };
         if (op.op === 'draw') {
           if (!['image', 'pen'].includes(op.kind)) fail('kind is image or pen');
           if (op.id != null && (!ID_RE.test(op.id) || m.nodes.some((n) => n.id === op.id) || m.edges.some((e) => e.id === op.id) || list.some((d) => d.id === op.id))) fail(`the id "${op.id}" cannot be used`);
-          const id = op.id || makeId(m, op.kind);
+          const id = op.id || (op.kind === 'pen' ? strokeId(m) : makeId(m, op.kind));
           const d = { kind: op.kind, id, x: coord(op.x ?? 0), y: coord(op.y ?? 0), w: null, h: null, src: checkSrc(op.kind, op.src), style: dstyle(op.style), locked: !!op.locked };
           if (op.kind === 'image') { d.w = size(op.w, 'w'); d.h = size(op.h, 'h'); }
           list.push(d); created.push(id);
@@ -504,7 +510,7 @@ export function applyOps(model, ops, opts = {}) {
         if (!ID_RE.test(id) || m.nodes.some((n) => n.id === id) || m.edges.some((e) => e.id === id) || (id !== d.id && m.drawings.some((x) => x.id === id))) fail(`the id "${id}" cannot be used`);
         touchN(id);
         const n = { id, kind: shape, shape, label: id, parent: null, tags: [], data: {}, body: [], x: coord(fit.x), y: coord(fit.y), w: size(fit.w), h: size(fit.h), sized: true, auto: false, style: {}, locked: false, codeStyle: {}, codePos: null, codeSize: null, src: { code: null, view: null } };
-        n.style = attrs({ stroke: d.style?.stroke, width: d.style?.width }, {}, 'style'); // each only when the stroke has it (null drops a key)
+        n.style = attrs({ stroke: d.style?.stroke, width: d.style?.width, opacity: d.style?.opacity }, {}, 'style'); // each only when the stroke has it (null drops a key)
         m.drawings = m.drawings.filter((x) => x !== d); m.nodes.push(n); created.push(id);
         break;
       }

@@ -6,6 +6,7 @@ import path from 'node:path';
 import * as XLSX from 'xlsx';
 import { Window } from 'happy-dom';
 import { importFile, exportXlsx, exportCsv } from '../src/sheets/engine/io.js';
+import JSZipT from 'jszip';
 import { readDoc as readDocCf, sheetsOf as sheetsOfCf } from '../src/sheets/core/sheetmd.js';
 import { runScript, callFunction, describe, scriptWorkbook } from '../src/sheets/engine/script.js';
 import * as crypto from '../src/sheets/engine/crypto.js';
@@ -200,6 +201,81 @@ const rich = fx('sheets/Rich.sheet.md');
   const want = cf.filter((x) => !(x.rule.subType === 'average' && x.rule.operator === 'equal'));
   assert.deepEqual(back.map(({ range, rule }) => ({ range, rule })), want);
   ok(`conditional formatting: ${want.length} kinds of rule (values, text, dates, average, top/bottom, duplicates, formula, colour scale, data bar, icons) go to .xlsx and back`);
+}
+{
+  // charts and filter criteria go to .xlsx as Excel charts / filter columns and come back as the same specs (#486)
+  const charts = [
+    { type: 'column', title: 'Sales', range: 'A1:C5', stacked: true, xtitle: 'Item', ytitle: 'Units', labels: true, at: { x: 420, y: 40, w: 480, h: 300 } },
+    { type: 'line', range: 'A1:C5', by: 'rows', at: { x: 40, y: 400, w: 300, h: 200 } },
+    { type: 'pie', title: 'Share', range: 'A1:B5', at: { x: 500, y: 400, w: 300, h: 260 } },
+    { type: 'bar', range: 'A1:B5', xtitle: 'Units', at: { x: 40, y: 700, w: 300, h: 200 } },
+    { type: 'scatter', range: 'A1:C5', xtitle: 'Units', at: { x: 400, y: 700, w: 300, h: 200 } },
+    { type: 'scatter', range: 'A1:D3', by: 'rows', at: { x: 40, y: 1000, w: 300, h: 200 } },
+    { type: 'funnel', range: 'A1:B5' },
+  ];
+  const filter = { range: 'A1:C5', columns: [{ colId: 0, filters: { filters: ['Pen', 'Book'] } }, { colId: 1, filters: { filters: [], blanks: true } }] };
+  const rows = ['| Item | Q1 | Q2 |', '| --- | --: | --: |', '| Pen | 1 | 2 |', '| Book | 3 | 4 |', '| Ink | 5 | 6 |', '| Pad | 7 | 8 |'].join('\n');
+  const text = `## S\n\n${rows}\n\n<!-- sheet: ${JSON.stringify({ charts, filter })} -->\n`;
+  const report = {};
+  const bytes = await exportXlsx(text, { report });
+  assert.deepEqual(report.skipped, ['S: funnel chart']);
+  const zip = await JSZipT.loadAsync(bytes);
+  assert.equal(Object.keys(zip.files).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n)).length, 6);
+  const back = sheetsOfCf(readDocCf((await importFile(bytes, 'S.xlsx')).text))[0].meta;
+  assert.deepEqual(back.charts, charts.slice(0, 6).map((c) => ({ ...c, ...(c.title === undefined ? {} : {}) })));
+  assert.deepEqual(back.filter, filter);
+  ok('charts (column, line, pie, bar, scatter) and filter criteria go to .xlsx and back; funnel is reported as skipped');
+}
+{
+  // dynamic arrays leave as array formulas over the cells they fill; checkbox cells become TRUE/FALSE lists; links go both ways (#486)
+  const { computedValues } = await import('../src/sheets/engine/values.js');
+  const rows = ['| N | Big | Out |', '| --: | --: | --- |', '| 1 | 10 | =FILTER(A2:A5,B2:B5>10) |', '| 2 | 20 | |', '| 3 | 30 | |', '| 4 | 5 | |'].join('\n');
+  const meta = { validation: [{ range: 'B2:B5', type: 'checkbox' }] };
+  const text = `## S\n\n${rows}\n\n<!-- sheet: ${JSON.stringify(meta)} -->\n`;
+  const h = await createHeadless();
+  const { out, spills } = await computedValues(h, text); h.dispose?.();
+  assert.deepEqual(spills.S[1][2], [2, 1]);
+  const bytes = await exportXlsx(text, { values: out, spills });
+  const xml = await (await JSZipT.loadAsync(bytes)).file('xl/worksheets/sheet1.xml').async('string');
+  assert(/<f t="array" ref="C2:C3">/.test(xml.replace(/_xlfn\._xlws\./, '')), xml.slice(xml.indexOf('<f')));
+  assert(/type="list"/.test(xml) && /TRUE,FALSE/.test(xml));
+  ok('dynamic arrays are written as array formulas over their cells; checkbox validation as a TRUE/FALSE list');
+}
+{
+  // hyperlinks (web and to a cell of another sheet) survive import → export → import
+  const { createWorkbook: cw, addWorksheet: aw } = await import('xlsx-kit/workbook'); const WS = await import('xlsx-kit/worksheet'); const { workbookToBytes: wtb } = await import('xlsx-kit/io');
+  const wb0 = cw(); const a = aw(wb0, 'Start'); aw(wb0, 'Data');
+  WS.setCell(a, 1, 1, 'Site'); WS.setCell(a, 2, 1, 'Go');
+  WS.setHyperlink(a, 'A1', { target: 'https://example.com/x' }); WS.setHyperlink(a, 'A2', { location: 'Data!B3' });
+  const first = await importFile(new Uint8Array(await wtb(wb0)), 'L.xlsx');
+  const again = await exportXlsx(first.text);
+  const wb1 = (await import('xlsx-kit/io')); const { fromBuffer: fb } = await import('xlsx-kit/node');
+  const ws1 = (await wb1.loadWorkbook(fb(Buffer.from(again)))).sheets[0].sheet;
+  assert.deepEqual(WS.listHyperlinks(ws1).map((l) => [l.ref, l.target || l.location]), [['A1', 'https://example.com/x'], ['A2', 'Data!B3']]);
+  ok('hyperlinks to the web and to another sheet round-trip through .xlsx');
+}
+{
+  // streaming export (#487): rows go to the file as they are made; it reads back like the in-memory export, reports progress,
+  // names what a write-only sheet cannot hold, and a cancel leaves no half-written file
+  const { exportXlsxStream, droppedBy } = await import('../src/sheets/engine/xlsx-stream.js');
+  const fs = await import('node:fs'), os = await import('node:os'), pth = await import('node:path');
+  const dir = fs.mkdtempSync(pth.join(os.tmpdir(), 'folio-stream-')), file = pth.join(dir, 'big.xlsx');
+  const rows = ['| N | Twice | Name |', '| --: | --: | --- |']; for (let i = 2; i <= 12001; i++) rows.push(`| ${i} | =A${i}*2 | n${i} |`);
+  const text = `## Big\n\n${rows.join('\n')}\n\n<!-- sheet: ${JSON.stringify({ cols: { B: { bold: true }, C: { width: 200 } }, merges: ['E1:F1'], validation: [{ range: 'A2:A9', type: 'whole', operator: 'greaterThan', formula1: '0' }] })} -->\n`;
+  const seen = [];
+  const res = await exportXlsxStream(text, file, { onProgress: (p) => seen.push(p) });
+  assert(seen.length >= 2 && seen.at(-1).rows === seen.at(-1).total && seen.at(-1).total >= 12001);
+  assert.deepEqual([...res.dropped].sort(), ['data validation', 'merged cells']);
+  assert.deepEqual([...droppedBy(text)].sort(), ['data validation', 'merged cells']);
+  const back = (await importFile(fs.readFileSync(file), 'big.xlsx')).text;
+  assert(back.includes('| 12001 | =A12001*2 | n12001 |') && back.includes('| 2     | =A2*2 '), back.slice(0, 300));
+  const colB = back.match(/"B":\{[^}]*\}/)?.[0] || ''; assert(/bold/.test(colB), colB);
+  let calls = 0;
+  const gone = pth.join(dir, 'cancel.xlsx');
+  await assert.rejects(exportXlsxStream(text, gone, { cancelled: () => ++calls > 1 }), /cancelled/);
+  assert(!fs.existsSync(gone));
+  fs.rmSync(dir, { recursive: true, force: true });
+  ok('streaming export: 12,000 rows written row by row, progress, what is left out is named, cancel removes the file');
 }
 {
   // past ~120k rows an argument spread (Math.max(...rows)) overflows the stack: export and import go through loops

@@ -5,7 +5,7 @@ import { tuneFormulaCache } from '../core/formula-cache.js';
 import { enableIncrementalRecalc } from '../core/formula-incremental.js';
 import { Univer, LocaleType, mergeLocales, UniverInstanceType, ICommandService, IContextService } from '@univerjs/core';
 import { defaultTheme } from '@univerjs/themes';
-import { UniverRenderEnginePlugin } from '@univerjs/engine-render';
+import { UniverRenderEnginePlugin, IRenderManagerService } from '@univerjs/engine-render';
 import { UniverFormulaEnginePlugin } from '@univerjs/engine-formula';
 import { UniverUIPlugin } from '@univerjs/ui';
 import { UniverDocsPlugin } from '@univerjs/docs';
@@ -195,6 +195,15 @@ export function startUniver(container, { lang = 'en', dark = false, worker: useW
     /** how the worker's recalculations went: { fast, full, why } (core/formula-incremental.js), null without a worker */
     workerStats() { if (!port) return Promise.resolve(null); const id = ++reqId; return new Promise((res) => { pending.set(id, res); port.postMessage({ op: 'stats', id }); setTimeout(() => res(null), 3000); }); },
     registerWorkerFunctions(names) { if (!port || !names.length) return Promise.resolve(); const id = ++reqId; return new Promise((res) => { pending.set(id, res); port.postMessage({ op: 'register', id, names }); setTimeout(res, 3000); }); },
+    /** measure the canvas again and redraw it: a canvas sized while hidden, or left behind by a window, ribbon or display change, draws an empty hatched zone (#496) */
+    remeasure(unitId, { dpr = false } = {}) {
+      try {
+        const r = univer.__getInjector().get(IRenderManagerService).getRenderUnitById(unitId);
+        if (!r) return false;
+        if (dpr) r.engine.dprChange?.();
+        r.engine.resize(); r.mainComponent?.makeDirty?.(true); r.scene?.makeDirty?.(true); return true;
+      } catch { return false; }
+    },
     open(data) { return univer.createUnit(UniverInstanceType.UNIVER_SHEET, data); },
     close(unitId) { api.disposeUnit?.(unitId); },
     setDark(on) { api.toggleDarkMode?.(on); univer.setTheme?.(folioTheme(on)); },

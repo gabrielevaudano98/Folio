@@ -1,6 +1,6 @@
 // Folio — autoshape: the library shape that best fits a rough, closed pen stroke (pure, no DOM).
 // fitShape(points) → { kind, x, y, w, h } or null (an open stroke, a tiny one, or nothing fits well enough).
-import { penPaths } from './board-core.js';
+import { penPaths, simplifyTrace } from './board-core.js';
 
 export const AUTOSHAPE_KINDS = ['rect', 'ellipse', 'diamond', 'triangle'];
 const MAX_ERROR = 0.12; // mean distance to the outline, as a share of the stroke's diagonal
@@ -51,3 +51,39 @@ export function fitShape(points) {
 
 /** the points of a pen drawing in board coordinates; a stroke of several subpaths (lifted pen) is not one outline, so null */
 export const drawingPoints = (d) => { const p = penPaths(d.src); return p.length === 1 ? p[0].map(([px, py]) => [d.x + px, d.y + py]) : null; };
+
+/**
+ * An open stroke that looks like a straight line or an arrow (a shaft, then one or two short strokes back from its tip)
+ * → { kind: 'line' | 'arrow', from, to } in the same coordinates, or null. A closed stroke is a shape for fitShape instead.
+ */
+export function fitArrow(points) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const len = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let total = 0; for (let i = 1; i < points.length; i++) total += len(points[i - 1], points[i]);
+  if (total < 30) return null;
+  const q = simplifyTrace(points, Math.max(3, total * 0.03)); // the corners of the stroke
+  if (q.length === 2) return { kind: 'line', from: q[0], to: q[1] };
+  if (q.length < 3 || q.length > 5) return null;
+  const shaft = len(q[0], q[1]);
+  if (shaft < total * 0.5 || shaft < 24) return null;
+  const tip = q[1], ux = (tip[0] - q[0][0]) / shaft, uy = (tip[1] - q[0][1]) / shaft;
+  for (let i = 2; i < q.length; i++) { // each later point is a wing end (or the tip again) near the tip, folded back along the shaft
+    const w = q[i], d = len(tip, w); if (d < 1) continue;
+    const back = ((w[0] - tip[0]) * -ux + (w[1] - tip[1]) * -uy) / d; // cosine of the angle to the reversed shaft
+    if (d > shaft * 0.45 || back < 0.25) return null;
+  }
+  return { kind: 'arrow', from: q[0], to: tip };
+}
+
+/** a clean pen path (relative to `from`) for a line or an arrow with a two-stroke head: { x, y, src } */
+export function arrowPath({ kind, from, to }) {
+  const dx = to[0] - from[0], dy = to[1] - from[1], L = Math.hypot(dx, dy) || 1;
+  let d = `M0,0 l${dx},${dy}`;
+  if (kind === 'arrow') {
+    const h = Math.max(8, Math.min(24, L * 0.2)), a = (28 * Math.PI) / 180, ux = -dx / L, uy = -dy / L, R = Math.round;
+    const wing = (s) => [R(dx + h * (ux * Math.cos(a) - s * uy * Math.sin(a))), R(dy + h * (s * ux * Math.sin(a) + uy * Math.cos(a)))];
+    const [a1, a2] = [wing(1), wing(-1)];
+    d += ` M${a1[0]},${a1[1]} L${dx},${dy} L${a2[0]},${a2[1]}`;
+  }
+  return { x: from[0], y: from[1], src: d };
+}

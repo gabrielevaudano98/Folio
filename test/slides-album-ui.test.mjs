@@ -9,7 +9,7 @@ const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.cpSync(new URL('./fixture', import.meta.url), ws, { recursive: true }); fs.mkdirSync(ud);
 fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47601 }));
 const pic = path.join(ws, 'assets', 'cover.png'); fs.copyFileSync(pic, path.join(tmp, 'one.png')); fs.copyFileSync(pic, path.join(tmp, 'two.png'));
-const tab = (id) => `document.querySelector('.rb-tabs-bar .rb-tab[data-tab="${id}"]')`;
+const tab = (id) => `document.querySelector('.sl-ribbon .rb-tab[data-tab="${id}"]')`;
 const slides = "document.querySelectorAll('.sl-thumb').length";
 const lines = "[...document.querySelectorAll('.cm-line')].map((l) => l.textContent).filter((t) => t.startsWith(':::') && /link=/.test(t))";
 const steps = [

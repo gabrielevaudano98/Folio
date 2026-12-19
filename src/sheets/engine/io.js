@@ -19,6 +19,8 @@ import { BORDER } from '../core/style.js';
 import { writeConditionalFormatting, readConditionalFormatting } from './xlsx-cf.js';
 import { toExcelFormula, fromExcelFormula } from './xlsx-formula.js';
 import { setSheetState } from 'xlsx-kit/workbook';
+import { readDoc, sheetsOf } from '../core/sheetmd.js';
+import { writeCharts, readCharts } from './xlsx-chart.js';
 
 /** a tab colour as Excel's opaque ARGB, or null */
 const tabArgb = (c) => (/^#?[0-9a-f]{6}$/i.test(String(c || '')) ? 'FF' + String(c).replace('#', '').toUpperCase() : null);
@@ -98,7 +100,7 @@ const excelDate = (d) => d.getTime() / 864e5 + 25569;
 async function snapshotFromXlsx(bytes, name) {
   const wb = await loadWorkbook(fromBuffer(Buffer.from(bytes)));
   const snap = emptySnapshot(name); styleIds.clear();
-  const dv = {}, notes = {}, cf = {}, flt = {};
+  const dv = {}, notes = {}, cf = {}, flt = {}, hl = {};
   for (const ref of wb.sheets) {
     if (ref.kind !== 'worksheet') continue;
     const ws = ref.sheet, u = addSheet(snap, ws.title);
@@ -127,6 +129,13 @@ async function snapshotFromXlsx(bytes, name) {
       ranges: (x.sqref?.ranges || []).map((g) => ({ startRow: g.minRow - 1, endRow: g.maxRow - 1, startColumn: g.minCol - 1, endColumn: g.maxCol - 1, rangeType: 0 })),
     })).filter((x) => x.ranges.length);
     if (rules.length) dv[u.id] = rules;
+    const links = W.listHyperlinks(ws).map((l, k) => {
+      const q = parseAddr(l.ref); if (!q) return null;
+      let payload = l.target || '';
+      if (!payload && l.location) { const m = /^(?:'((?:[^']|'')+)'|([^!']+))!(.+)$/.exec(l.location); payload = m ? `#gid=@@${(m[1] ?? m[2]).replace(/''/g, "'")}@@&range=${m[3].replace(/\$/g, '')}` : `#gid=@@${u.name}@@&range=${l.location}`; }
+      return payload ? { id: `link-${u.id}-${k}`, row: q[0], column: q[1], payload, ...(l.display ? { display: l.display } : {}) } : null;
+    }).filter(Boolean);
+    if (links.length) hl[u.id] = links;
     const cfRules = readConditionalFormatting(wb, ws, u.id); if (cfRules.length) cf[u.id] = cfRules;
     for (const n of W.listComments(ws)) { const q = parseAddr(n.ref); if (q) ((notes[u.id] ||= {})[q[0]] ||= {})[q[1]] = { id: `note-${n.ref}`, row: q[0], col: q[1], width: 160, height: 72, note: n.text }; }
     u.rowCount = Math.max(1000, maxR + 100); u.columnCount = Math.max(26, maxC + 10);
@@ -136,10 +145,16 @@ async function snapshotFromXlsx(bytes, name) {
     if (view?.zoomScale && view.zoomScale !== 100) u.zoomRatio = view.zoomScale / 100;
     if (view?.showGridLines === false) u.showGridlines = 0;
     const af = ws.autoFilter?.ref; const afr = af && toRange(String(af));
-    if (afr) flt[u.id] = { ref: afr, filterColumns: [], cachedFilteredOut: [] };
+    if (afr) flt[u.id] = { ref: afr, filterColumns: (ws.autoFilter.filterColumns || []).filter((x) => x.kind === 'filters' && (x.values?.length || x.blank)).map((x) => ({ colId: x.colId, filters: { filters: x.values.map(String), ...(x.blank ? { blanks: true } : {}) } })), cachedFilteredOut: [] };
+    // charts: anchors in cells become pixels with this sheet's column widths and row heights
+    const colW = (c) => u.columnData[c]?.w ?? u.defaultColumnWidth, rowH = (r) => u.rowData[r]?.h ?? u.defaultRowHeight;
+    const px = (col, row) => { let x = 0, y = 0; for (let c = 0; c < col; c++) x += colW(c); for (let r = 0; r < row; r++) y += rowH(r); return { x, y }; };
+    const charts = readCharts(ws, ws.title, px); if (charts.length) (snap.__meta ||= {})[u.id] = { charts };
   }
   const names = Object.fromEntries(listDefinedNames(wb).filter((n) => !n.name.startsWith('_xlnm')).map((n, k) => [`name-${k + 1}`, { id: `name-${k + 1}`, name: n.name, formulaOrRefString: '=' + fromExcelFormula(String(n.value).replace(/^=/, '')), localSheetId: 'AllDefaultWorkbook' }]));
-  snap.resources = [['SHEET_DATA_VALIDATION_PLUGIN', dv], ['SHEET_CONDITIONAL_FORMATTING_PLUGIN', cf], ['SHEET_NOTE_PLUGIN', notes], ['SHEET_DEFINED_NAME_PLUGIN', names], ['SHEET_FILTER_PLUGIN', flt]].filter(([, v]) => Object.keys(v).length).map(([n, v]) => ({ name: n, data: JSON.stringify(v) }));
+  const idOf = Object.fromEntries(snap.sheetOrder.map((id) => [snap.sheets[id].name, id]));
+  for (const list of Object.values(hl)) for (const l of list) if (l.payload.startsWith('#gid=@@')) l.payload = l.payload.replace(/@@(.*?)@@/, (_, n) => idOf[n] || n);
+  snap.resources = [['SHEET_DATA_VALIDATION_PLUGIN', dv], ['SHEET_CONDITIONAL_FORMATTING_PLUGIN', cf], ['SHEET_NOTE_PLUGIN', notes], ['SHEET_DEFINED_NAME_PLUGIN', names], ['SHEET_FILTER_PLUGIN', flt], ['SHEET_HYPER_LINK_PLUGIN', hl]].filter(([, v]) => Object.keys(v).length).map(([n, v]) => ({ name: n, data: JSON.stringify(v) }));
   return snap;
 }
 
@@ -200,15 +215,17 @@ export async function importFile(bytes, fileName) {
   const vba = ooxml && hasVba(bytes);
   const intro = `# ${title}\n\nImported from ${fileName}${vba ? '. The macros (VBA) are kept with the file and written back when you export as .xlsm' : ''}.\n`;
   const loaded = toUniver(intro);
-  const text = fromUniver(snap, loaded);
+  const text = fromUniver(snap, loaded, snap.__meta ? { sheetMeta: snap.__meta } : undefined);
   return { text, sheets: snap.sheetOrder.map((id) => snap.sheets[id].name), vba, keepSource: ooxml };
 }
 
 /* ---------- export ---------- */
 /** sheet-md text (+ optional original package and computed values) → .xlsx / .xlsm bytes */
-export async function exportXlsx(text, { source = null, values = null } = {}) {
+export async function exportXlsx(text, { source = null, values = null, spills = null, report = null } = {}) {
   const { data } = toUniver(text);
   const wb = source ? await loadWorkbook(fromBuffer(Buffer.from(source))) : createWorkbook();
+  const skipped = [];
+  const docSheets = sheetsOf(readDoc(text)); const metaOf = (name) => docSheets.find((b) => b.name === name)?.meta;
   const res = Object.fromEntries((data.resources || []).map((r) => { try { return [r.name, JSON.parse(r.data)]; } catch { return [r.name, null]; } }));
   for (const id of data.sheetOrder) {
     const u = data.sheets[id];
@@ -239,7 +256,11 @@ export async function exportXlsx(text, { source = null, values = null } = {}) {
         const st = colSt[c] || rowSt[r] ? { ...(colSt[c] || {}), ...(rowSt[r] || {}), ...(styleOf(cell0.s) || {}) } : styleOf(cell0.s);
         const R = r + 1, C = c + 1;
         let v = null;
-        if (cell0.f) { const cv = computed?.[r]?.[c]; v = { kind: 'formula', formula: toExcelFormula(cell0.f), t: 'normal', ...(cv != null && typeof cv !== 'object' ? { cachedValue: cv } : {}) }; }
+        if (cell0.f) {
+          const val = computed?.[r]?.[c], sp = spills?.[u.name]?.[r]?.[c];
+          // a dynamic array is written as an array formula over the cells it fills: Excel shows every value, not the first
+          v = { kind: 'formula', formula: toExcelFormula(cell0.f), t: sp ? 'array' : 'normal', ...(sp ? { ref: `${addr(r, c)}:${addr(r + sp[0] - 1, c + sp[1] - 1)}` } : {}), ...(val != null && typeof val !== 'object' ? { cachedValue: val } : {}) };
+        }
         else if (cell0.v != null) v = cell0.t === 3 ? !!Number(cell0.v) : cell0.t === 2 ? Number(cell0.v) : String(cell0.v);
         const x = W.setCell(ws, R, C, v);
         if (!st || !Object.keys(st).length) continue;
@@ -254,7 +275,9 @@ export async function exportXlsx(text, { source = null, values = null } = {}) {
     for (const [c, o] of Object.entries(u.columnData || {})) { if (o?.w) W.setColumnWidth(ws, Number(c) + 1, Math.max(1, Math.round((o.w - 5) / PX_PER_CHAR * 100) / 100)); if (o?.hd) W.hideColumn?.(ws, Number(c) + 1); }
     for (const [r, o] of Object.entries(u.rowData || {})) { if (o?.h) W.setRowHeight(ws, Number(r) + 1, Math.round(o.h / PT_TO_PX * 100) / 100); if (o?.hd) W.hideRow?.(ws, Number(r) + 1); }
     if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) W.setFreezePanes(ws, addr(u.freeze.ySplit || 0, u.freeze.xSplit || 0));
-    for (const rule of res.SHEET_DATA_VALIDATION_PLUGIN?.[id] || []) {
+    for (let rule of res.SHEET_DATA_VALIDATION_PLUGIN?.[id] || []) {
+      // Excel's cell checkbox has no place in the .xlsx format Folio writes: a checkbox cell becomes a TRUE/FALSE drop-down
+      if (rule.type === 'checkbox') rule = { ...rule, type: 'list', formula1: 'TRUE,FALSE', formula2: undefined, operator: undefined };
       if (!['list', 'whole', 'decimal', 'date', 'time', 'textLength', 'custom'].includes(rule.type)) continue;
       try {
         W.addDataValidation(ws, W.makeDataValidation({ type: rule.type, sqref: (rule.ranges || []).map(fromRange).join(' '), ...(rule.operator ? { operator: rule.operator } : {}), formula1: rule.type === 'list' && !/^=/.test(rule.formula1 || '') ? `"${rule.formula1}"` : toExcelFormula(rule.formula1 || ''), ...(rule.formula2 ? { formula2: toExcelFormula(rule.formula2) } : {}), allowBlank: rule.allowBlank !== false }));
@@ -267,7 +290,22 @@ export async function exportXlsx(text, { source = null, values = null } = {}) {
     if (u.zoomRatio && u.zoomRatio !== 1) { try { W.setSheetZoom(ws, Math.round(u.zoomRatio * 100)); } catch { /* outside 10–400% */ } }
     if (u.showGridlines === 0) { if (!ws.views[0]) W.setFreezePanes(ws, undefined); (ws.views[0] ||= W.makeSheetView()).showGridLines = false; }
     const flt = res.SHEET_FILTER_PLUGIN?.[id];
-    if (flt?.ref) W.setAutoFilter(ws, W.makeAutoFilter({ ref: fromRange(flt.ref) }));
+    if (flt?.ref) {
+      // the criteria that list values go with the range; Excel hides the other rows when it opens the file only if
+      // the rows are hidden too, which Folio's own file already says
+      const filterColumns = (flt.filterColumns || []).filter((x) => Array.isArray(x?.filters?.filters) && (x.filters.filters.length || x.filters.blanks)).map((x) => W.makeFilterColumn({ colId: x.colId, values: x.filters.filters.map(String), blank: !!x.filters.blanks }));
+      W.setAutoFilter(ws, W.makeAutoFilter({ ref: fromRange(flt.ref), filterColumns }));
+    }
+    if (source) W.removeAllHyperlinks(ws);
+    for (const l of res.SHEET_HYPER_LINK_PLUGIN?.[id] || []) {
+      const pl = String(l.payload || ''), ref = addr(l.row, l.column);
+      try {
+        const m = /^#gid=([^&]+)&range=(.+)$/.exec(pl);
+        if (m) { const to = data.sheets[m[1]]?.name; if (to) W.setHyperlink(ws, ref, { location: `${/^[A-Za-z_][\w.]*$/.test(to) ? to : `'${to.replace(/'/g, "''")}'`}!${m[2]}`, ...(l.display ? { display: l.display } : {}) }); }
+        else if (pl) W.setHyperlink(ws, ref, { target: pl, ...(l.display ? { display: l.display } : {}) });
+      } catch { /* a link Excel cannot hold is left out */ }
+    }
+    for (const kind of writeCharts(ws, u.name, metaOf(u.name)?.charts)) skipped.push(`${u.name}: ${kind} chart`);
   }
   // hidden sheets last: Excel needs one visible sheet, and setSheetState refuses to hide the last one
   for (const id of data.sheetOrder) { const u = data.sheets[id]; if (u.hidden) { try { setSheetState(wb, u.name, 'hidden'); } catch { /* the only visible sheet stays visible */ } } }
@@ -279,6 +317,7 @@ export async function exportXlsx(text, { source = null, values = null } = {}) {
   // Excel recomputes every formula when it opens the file: the saved results are Folio's, and xlsx-kit can only save
   // an error result (#DIV/0!) as text
   wb.calcProperties = { ...(wb.calcProperties || {}), fullCalcOnLoad: true };
+  if (report) report.skipped = skipped;
   return new Uint8Array(await workbookToBytes(wb));
 }
 
