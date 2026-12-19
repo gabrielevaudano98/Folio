@@ -120,9 +120,10 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   controls.addEventListener('start', () => { controls.autoRotate = false; moved = true; });
   controls.addEventListener('change', () => { if (!ticking) wake(); });
   controls.addEventListener('end', () => onChange?.(api.getOrbit()));
-  const ro = new ResizeObserver(size); ro.observe(el);
-  // when a slide is removed without a resize, a slow check frees it
-  const gc = setInterval(() => { if (!el.isConnected) api.dispose(); }, 2000);
+  // a removed slide is freed by events, not a timer: its parent changes, or it is cut loose with an ancestor and its size drops to 0
+  const gone = () => { if (!el.isConnected) api.dispose(); };
+  const ro = new ResizeObserver(() => { if (el.isConnected) size(); else api.dispose(); }); ro.observe(el);
+  const gc = new MutationObserver(gone); if (el.parentNode) gc.observe(el.parentNode, { childList: true });
   const api = {
     get moved() { return moved; },
     /** the view now, as written in `orbit=` */
@@ -139,7 +140,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
       renderer.setPixelRatio(prev[0]); renderer.setSize(prev[1], prev[2], false); camera.aspect = prev[1] / prev[2]; camera.updateProjectionMatrix(); draw();
       return p;
     },
-    dispose() { if (dead) return; dead = true; mq?.removeEventListener?.('change', calm); motionObs?.disconnect(); cancelAnimationFrame(raf); clearInterval(gc); ro.disconnect(); controls.dispose(); canvas.remove(); disposeScene(scene, renderer, env); },
+    dispose() { if (dead) return; dead = true; mq?.removeEventListener?.('change', calm); motionObs?.disconnect(); cancelAnimationFrame(raf); gc.disconnect(); ro.disconnect(); controls.dispose(); canvas.remove(); disposeScene(scene, renderer, env); },
   };
   size(); if (spin) wake();
   return api;
