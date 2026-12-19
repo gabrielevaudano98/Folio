@@ -15,6 +15,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | File | Kind | Responsibility |
 |---|---|---|
 | `boot.js` | entry | One binary, two jobs: starts the app (`main.js`), or the stdio MCP bridge when run with `--mcp-stdio`. |
+| `dev-shot.js` | dev | Unpackaged only (`FOLIO_SHOT`): the scripted steps, clicks, keys and screenshots of the UI tests. Built as `dist/dev-shot.mjs` and left out of the installers. |
 | `main.js` | composition root (~800 lines) | Settings (`settings.json`, batched atomic writes), window and its lockdown, workspace and file watcher (chokidar), every IPC handler (`h()`), renderer round-trips for app-only MCP tools, the MCP HTTP server on 127.0.0.1, one-click connection to AI apps, native menu, lifecycle and crash recovery. |
 | `updater.js` | core (injected Electron) | Update checks and installs from GitHub releases through electron-updater: which builds can install, the state machine, the `update:*` handlers. See [updates](../explanation/updates.md). |
 | `preload.cjs` | bridge | The window's only door to the system: exposes `window.folio` (requests and events). See [IPC](ipc.md). |

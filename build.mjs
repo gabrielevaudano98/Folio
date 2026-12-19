@@ -21,6 +21,7 @@ const common = { alias: { jquery: './src/sheets/core/jquery-lite.cjs' }, bundle:
 const banner = { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" };
 await Promise.all([
   esbuild.build({ ...common, entryPoints: ['src/main/boot.js'], outfile: 'dist/main.mjs', platform: 'node', format: 'esm', target: 'node22', external: ['electron', 'fsevents'], banner, loader: { '.md': 'text' } }),
+  esbuild.build({ ...common, entryPoints: ['src/main/dev-shot.js'], outfile: 'dist/dev-shot.mjs', platform: 'node', format: 'esm', target: 'node22', external: ['electron'] }),
   esbuild.build({ ...common, entryPoints: ['src/main/meeting/asr-worker.js'], outfile: 'dist/meeting-asr.cjs', platform: 'node', format: 'cjs', target: 'node22' }),
   esbuild.build({ ...common, entryPoints: ['src/sheets/engine/worker.js'], outfile: 'dist/sheets-engine.cjs', platform: 'node', format: 'cjs', target: 'node22', loader: { '.md': 'text' }, define: { 'import.meta.url': '__importMetaUrl' }, banner: { js: "const __importMetaUrl = require('node:url').pathToFileURL(__filename).href;" } }),
   esbuild.build({ ...common, entryPoints: ['src/main/matting-worker.js'], outfile: 'dist/matting-worker.cjs', platform: 'node', format: 'cjs', target: 'node22' }),
