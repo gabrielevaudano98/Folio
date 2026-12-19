@@ -255,6 +255,29 @@ const rich = fx('sheets/Rich.sheet.md');
   ok('hyperlinks to the web and to another sheet round-trip through .xlsx');
 }
 {
+  // streaming export (#487): rows go to the file as they are made; it reads back like the in-memory export, reports progress,
+  // names what a write-only sheet cannot hold, and a cancel leaves no half-written file
+  const { exportXlsxStream, droppedBy } = await import('../src/sheets/engine/xlsx-stream.js');
+  const fs = await import('node:fs'), os = await import('node:os'), pth = await import('node:path');
+  const dir = fs.mkdtempSync(pth.join(os.tmpdir(), 'folio-stream-')), file = pth.join(dir, 'big.xlsx');
+  const rows = ['| N | Twice | Name |', '| --: | --: | --- |']; for (let i = 2; i <= 12001; i++) rows.push(`| ${i} | =A${i}*2 | n${i} |`);
+  const text = `## Big\n\n${rows.join('\n')}\n\n<!-- sheet: ${JSON.stringify({ cols: { B: { bold: true }, C: { width: 200 } }, merges: ['E1:F1'], validation: [{ range: 'A2:A9', type: 'whole', operator: 'greaterThan', formula1: '0' }] })} -->\n`;
+  const seen = [];
+  const res = await exportXlsxStream(text, file, { onProgress: (p) => seen.push(p) });
+  assert(seen.length >= 2 && seen.at(-1).rows === seen.at(-1).total && seen.at(-1).total >= 12001);
+  assert.deepEqual([...res.dropped].sort(), ['data validation', 'merged cells']);
+  assert.deepEqual([...droppedBy(text)].sort(), ['data validation', 'merged cells']);
+  const back = (await importFile(fs.readFileSync(file), 'big.xlsx')).text;
+  assert(back.includes('| 12001 | =A12001*2 | n12001 |') && back.includes('| 2     | =A2*2 '), back.slice(0, 300));
+  const colB = back.match(/"B":\{[^}]*\}/)?.[0] || ''; assert(/bold/.test(colB), colB);
+  let calls = 0;
+  const gone = pth.join(dir, 'cancel.xlsx');
+  await assert.rejects(exportXlsxStream(text, gone, { cancelled: () => ++calls > 1 }), /cancelled/);
+  assert(!fs.existsSync(gone));
+  fs.rmSync(dir, { recursive: true, force: true });
+  ok('streaming export: 12,000 rows written row by row, progress, what is left out is named, cancel removes the file');
+}
+{
   // past ~120k rows an argument spread (Math.max(...rows)) overflows the stack: export and import go through loops
   const rows = ['| N | Twice |', '| --: | --: |']; for (let i = 2; i <= 130001; i++) rows.push(`| ${i} | =A${i}*2 |`);
   const bytes = await exportXlsx(`## Big\n\n${rows.join('\n')}\n\n<!-- sheet: {"cols":{"B":{"bold":true}}} -->\n`);

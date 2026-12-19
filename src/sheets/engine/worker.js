@@ -9,6 +9,7 @@
 import fs from 'node:fs/promises';
 import { readCapped } from '../../main/read-capped.js';
 import path from 'node:path';
+import { exportXlsxStream } from './xlsx-stream.js';
 import { importFile, exportXlsx, exportCsv, readXlsxGrid } from './io.js';
 import { runScript, callFunction, describe, scriptWorkbook } from './script.js';
 import * as crypto from './crypto.js';
@@ -70,6 +71,8 @@ const METHODS = {
   /* files */
   'file.import': ({ bytes, name }) => importFile(bytes, name),
   'file.exportXlsx': async ({ text, source }) => { const { out, spills } = await computedValues(text); const report = {}; const bytes = await exportXlsx(text, { source, values: out, spills, report }); return { bytes, skipped: report.skipped || [] }; },
+  // very large workbooks: rows go to the file as they are made (progress every 5,000 rows); Cancel kills this process
+  'file.exportXlsxStream': async ({ text, outPath }, progress) => exportXlsxStream(text, outPath, { onProgress: (p) => progress(p) }),
   'file.exportCsv': async ({ text, sheet, sep }) => { const g = await grids(text); const grid = g[sheet] || Object.values(g)[0] || []; return exportCsv(grid, { sep }); },
 
   /* FQL: Power Query and Power Pivot */

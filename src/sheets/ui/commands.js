@@ -304,8 +304,25 @@ export function createCommands(env) {
     ctx.toast(L('{name} imported: {n} sheets.', { name: r.name, n: r.sheets.length }) + (r.vba ? ' ' + L('Its macros are kept for export to .xlsm.') : ''));
     ctx.openFile?.(made.path);
   }
+  /** rows in a sheet-md text: table lines, counted without splitting a text that can be tens of MB */
+  const lineCount = (t) => { let n = 0, i = -1; while ((i = t.indexOf('\n', i + 1)) >= 0) n++; return n; };
+  /** past this many lines the workbook is written to the file row by row by the data engine (engine/xlsx-stream.js) */
+  const STREAM_LINES = 400_000;
+  async function exportXlsxBig(text) {
+    const key = 'sheets-export';
+    const cancel = () => globalThis.folio?.sheetsCancelExport?.();
+    const say = (rows, total) => ctx.toast(L('Exporting to Excel: {rows} of {total} rows.', { rows: rows.toLocaleString(), total: total.toLocaleString() }), { key, action: [L('Cancel'), cancel] });
+    try {
+      say(0, lineCount(text));
+      const r = await surface.call('file.exportXlsxStream', { text }, { onProgress: (p) => { if (p?.total) say(p.rows, p.total); } });
+      if (!r) { ctx.toast(L('Export cancelled.'), { key }); return; }
+      if (r.cancelled) { ctx.toast(L('Export cancelled.'), { key }); return; }
+      ctx.toast(r.dropped?.length ? L('Exported to Excel in streaming mode. Not written at this size: {list}.', { list: r.dropped.join(', ') }) : L('Exported to Excel.'), { key });
+    } catch (e) { ctx.toast(e.message, { kind: 'error', key }); }
+  }
   async function exportXlsx() {
     const text = surface.saveNow(); const source = surface.workbook().source || null;
+    if (!source && lineCount(text) > STREAM_LINES) return exportXlsxBig(text);
     const ext = source && /\.xlsm$/i.test(source) ? 'xlsm' : 'xlsx';
     try {
       const { bytes, skipped } = await surface.call('file.exportXlsx', { text, source });
