@@ -1122,12 +1122,13 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
   function flushEmit() { if (!emitTimer) return; clearTimeout(emitTimer); emitTimer = 0; onChange?.(api.getMarkdown()); }
 
   host.querySelector('.rich-unlock').addEventListener('click', () => onUnlock?.());
-  const LOCK_OK = /^(find|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note))$/;
+  const LOCK_OK = /^(find|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note)|cmd:(history|page-info|mode-edit|mode-split|mode-preview|toggle-sidebar|export-(docx|pdf|html|md)))$/;
   const run = (id, btn) => {
     if (!id) return false;
     if (editor.storage.pageLock?.on && !LOCK_OK.test(id)) return false; // a locked page changes through no command
     if (id.startsWith('ins:')) return api.insert(id.slice(4));
     if (id.startsWith('app:')) { const r = onCommand?.(id.slice(4)); setTimeout(syncToolbar, 50); return r; }
+    if (id.startsWith('cmd:')) { const r = onCommand?.(id); setTimeout(syncToolbar, 50); return r; } // a palette command of the app (app.js: COMMANDS)
     if (id.startsWith('style:')) return setStyle(id.slice(6));
     if (id.startsWith('width:')) return setWidth(id.slice(6));
     const c = editor.chain().focus();

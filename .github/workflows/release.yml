@@ -31,8 +31,8 @@ jobs:
     secrets: inherit
 
   # macOS on its own: GitHub sometimes has no macOS runner free and cancels the job after about 15 minutes in the queue.
-  # The release then goes out with Windows and Linux, publish-mac adds the macOS files when this job succeeds, and
-  # release-retry.yml re-runs this job (and publish-mac after it) when it was cancelled.
+  # release-retry.yml re-runs this job (and publish after it) when it was cancelled. The release waits for it: GitHub's
+  # immutable releases (on since 1.8.3) refuse new files once a release is published, so every file goes up before it.
   build-mac:
     needs: test
     uses: ./.github/workflows/package.yml
@@ -40,18 +40,20 @@ jobs:
     secrets: inherit
 
   publish:
-    needs: build
+    needs: [build, build-mac]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - id: v
         run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      # Windows and Linux only: the macOS files are added by publish-mac, which may run later.
+      # All three platforms: a published release is immutable, so nothing can be added to it later.
       - uses: actions/download-artifact@v8
         with: { name: folio-Windows, path: dist-all }
       - uses: actions/download-artifact@v8
         with: { name: folio-Linux, path: dist-all }
+      - uses: actions/download-artifact@v8
+        with: { name: folio-macOS, path: dist-all }
       - run: ls -la dist-all
       - name: Publish the GitHub release
         env:
@@ -77,36 +79,11 @@ jobs:
             find dist-all -maxdepth 1 -type f ! -name 'latest*.yml' -print0 | xargs -0 gh release upload "v$VERSION" --clobber --repo "$GITHUB_REPOSITORY"
             gh release upload "v$VERSION" dist-all/latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "v$VERSION" dist-all/* --repo "$GITHUB_REPOSITORY" \
+            # Draft first, every file, then publish: an immutable release accepts no file after it is published.
+            gh release create "v$VERSION" --draft --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" --title "Folio $VERSION (pre-alpha)" --prerelease \
               --notes-file notes.md --generate-notes
+            find dist-all -maxdepth 1 -type f ! -name 'latest*.yml' -print0 | xargs -0 gh release upload "v$VERSION" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "v$VERSION" dist-all/latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "v$VERSION" --draft=false --repo "$GITHUB_REPOSITORY"
           fi
-
-  # Adds the macOS files to the release this commit published (or to any release when run by hand), and never to a
-  # release that already has them or that an earlier commit published. A re-run of build-mac re-runs this job too.
-  publish-mac:
-    needs: [build-mac, publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-      - id: v
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v8
-        with: { name: folio-macOS, path: dist-mac }
-      - name: Upload the macOS files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ steps.v.outputs.version }}
-        run: |
-          ls -la dist-mac
-          info=$(gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" --json targetCommitish,assets --jq '"\(.targetCommitish) \([.assets[].name | select(. == "latest-mac.yml")] | length)"')
-          read -r target finished <<< "$info"
-          # latest-mac.yml goes up last, so it marks a finished macOS upload; a partial one is completed by a re-run.
-          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && { [ "$target" != "$GITHUB_SHA" ] || [ "$finished" != "0" ]; }; then
-            echo "Release v$VERSION was not published by this commit or already has its macOS files; leaving it unchanged."
-            exit 0
-          fi
-          # The update manifest goes last, so an updater never reads a latest-mac.yml whose files are not there yet.
-          find dist-mac -maxdepth 1 -type f ! -name 'latest*.yml' -print0 | xargs -0 gh release upload "v$VERSION" --clobber --repo "$GITHUB_REPOSITORY"
-          gh release upload "v$VERSION" dist-mac/latest*.yml --clobber --repo "$GITHUB_REPOSITORY"
