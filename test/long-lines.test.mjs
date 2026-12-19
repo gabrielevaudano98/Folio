@@ -1,8 +1,8 @@
 // Ratchet (#560): lines over 300 characters make diffs and reviews unreadable. The count per file may only go down.
 // A file not listed in test/long-lines-baseline.json must have none. After shortening lines, refresh the baseline with
 // FOLIO_WRITE_BASELINE=1 node test/long-lines.test.mjs
-import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict';
-const root = new URL('..', import.meta.url).pathname, MAX = 300;
+import fs from 'node:fs'; import path from 'node:path'; import assert from 'node:assert/strict'; import { fileURLToPath } from 'node:url';
+const root = fileURLToPath(new URL('..', import.meta.url)), MAX = 300;
 const baseFile = path.join(root, 'test/long-lines-baseline.json');
 const counts = {};
 (function walk(dir) {
@@ -10,7 +10,7 @@ const counts = {};
     const rel = dir + '/' + e.name;
     if (e.isDirectory()) walk(rel);
     else if (/\.(m?js|css)$/.test(e.name)) {
-      const n = fs.readFileSync(path.join(root, rel), 'utf8').split('\n').filter((l) => l.length > MAX).length;
+      const n = fs.readFileSync(path.join(root, rel), 'utf8').split(/\r?\n/).filter((l) => l.length > MAX).length;
       if (n) counts[rel] = n;
     }
   }
