@@ -220,6 +220,8 @@ export default {
   'chat.tools-count': 'Strumenti attivi: {on} su {all}',
   'chat.tool-writes': 'modifica file',
   'chat.tool-internet': 'internet',
+  'chat.branch': 'Dirama da qui',
+  'chat.branched': 'Nuova conversazione creata da qui.',
   'chat.project-h': 'Progetto',
   'chat.chip-project': 'Progetto: {name}',
   'app.copy-link': 'Copia link',

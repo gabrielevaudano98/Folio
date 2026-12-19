@@ -110,6 +110,11 @@ export function createAttachments(chatDir) {
       }
       return out;
     },
+    /** copies the files a branch of a conversation still refers to, under the same ids; one that cannot be read is left out (its message says it is no longer there) */
+    async copy(from, to, refs) {
+      if (!refs.length) return; const src = await where(from); const dir = await where(to); await fs.mkdir(dir, { recursive: true, mode: 0o700 }); await where(to);
+      for (const f of refs) { const id = String(f.id).replace(/[^a-f0-9-]/g, ''); try { await fs.writeFile(path.join(dir, id), await readOwn(path.join(src, id), f.kind), { mode: 0o600, flag: 'wx' }); } catch { /* not copied */ } }
+    },
     remove: async (conv) => { const dir = await where(conv); await fs.rm(dir, { recursive: true, force: true }); },
   };
 }
