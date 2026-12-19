@@ -710,6 +710,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .rb-panel[data-ctx-tone="3"] { box-shadow: inset 0 2px 0 var(--rb-ctx-tone-3); }
 .rb-tab[hidden] { display: none; }
 .rb-tabs .rb-mode { margin-bottom: 2px; flex-shrink: 0; }
+.rb-tabs .rb-search { margin-bottom: 2px; flex-shrink: 0; gap: var(--space-2xs); font-size: var(--text-xs); color: var(--color-muted); }
 .rb-tabs .rb-tab { flex-shrink: 0; white-space: nowrap; }
 .rb-tabs .rb-tablist { min-width: 0; overflow-x: auto; scrollbar-width: none; }
 /* tabbed toolbar of Slides and Board (#422): one tab's controls at a time; undo, export and present stay on every tab */

@@ -2967,6 +2967,7 @@ function openQuickSearch(from) {
   quickOpenAt[from] = now; openSearch();
 }
 let pal = { mode: 'commands', items: [], sel: 0, opener: null };
+document.addEventListener('folio:command-search', () => openPalette('commands')); // the ribbon's search-commands button
 function openPalette(mode = 'commands', move = null) {
   pal = { mode, items: [], sel: 0, opener: document.activeElement, move };
   const input = $('#palette-input');

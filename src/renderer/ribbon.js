@@ -68,7 +68,7 @@ export function buildRibbon({ icons, keyLabel = (k) => k, styleOptions, tabs: TA
   return `<div class="ribbon" role="toolbar" aria-label="${tr('rib.formatting')}" data-mode="compact">
     <div class="rb-compact">${compact}<span class="rb-spacer"></span><div class="rb-group">${trailing ?? button(B('find', 'Find and replace', 'find', 'Mod+F'))}${modeBtn('full')}</div></div>
     <div class="rb-full">
-      <div class="rb-tabs"><div class="rb-quick" role="group" aria-label="${tr('rib.quick-access')}">${button(B('undo', 'Undo', 'undo', 'Mod+Z'))}${button(B('redo', 'Redo', 'redo', 'Mod+Shift+Z'))}</div><div class="rb-tablist" role="tablist" aria-label="${tr('rib.ribbon-tabs')}">${tabs}</div><span class="rb-spacer"></span>${modeBtn('compact')}</div>
+      <div class="rb-tabs"><div class="rb-quick" role="group" aria-label="${tr('rib.quick-access')}">${button(B('undo', 'Undo', 'undo', 'Mod+Z'))}${button(B('redo', 'Redo', 'redo', 'Mod+Shift+Z'))}</div><div class="rb-tablist" role="tablist" aria-label="${tr('rib.ribbon-tabs')}">${tabs}</div><span class="rb-spacer"></span><button type="button" class="rb rb-search" data-cmd="commandSearch" aria-label="${tr('rib.search-commands')}">${ic('search')}<span>${tr('rib.search-commands')}</span></button>${modeBtn('compact')}</div>
       <div class="rb-panels">${panels}</div>
     </div>
   </div>`;
@@ -181,6 +181,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
   ribbon.addEventListener('mousedown', (e) => { if (e.target.closest('.rb, .rb-style-tile') && !e.target.closest('select')) e.preventDefault(); });
   ribbon.addEventListener('click', (e) => {
     const b = e.target.closest('[data-cmd]');
+    if (b?.dataset.cmd === 'commandSearch') return document.dispatchEvent(new CustomEvent('folio:command-search')); // the command palette, from the ribbon
     if (b?.dataset.cmd === 'ribbonMode') return setMode(mode === 'tabs' ? prevDocked : mode === 'full' ? 'compact' : 'full');
     const tile = e.target.closest('.rb-style-tile');
     if (tile) return act('style:' + tile.dataset.style, tile);

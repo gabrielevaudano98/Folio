@@ -44,6 +44,8 @@ const steps = [
   { js: "document.querySelector('[data-file=\"Onboarding.md\"]').click();1", wait: 2200 },
   { js: "const r = [...document.querySelectorAll('.ribbon')].find((x) => x.offsetParent); r.dispatchEvent(new Event('ribbon:build')); r.querySelector('.rb-panel [data-cmd=\"cmd:mode-split\"]').click(); 1", wait: 600 },
   { js: "document.querySelector('#app').dataset.modeView", log: true, wait: 100 },
+  { js: "document.querySelector('.ribbon .rb-search').click(); 1", wait: 400 },
+  { js: "!document.querySelector('#palette').hidden", log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -75,6 +77,8 @@ child.on('close', () => {
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
   assert.equal(logs[12], 'split');
+  assert.equal(logs[13], true);
+  console.log('  ✓ the ribbon\'s Search commands button opens the command palette');
   console.log('  ✓ Pages: a cmd: ribbon button runs the palette command (View > Split)');
   console.log('  ✓ the board: Home has Auto-layout, Draw has the pen, the ink sliders and the eraser; a ribbon button drives the pen');
 });
