@@ -797,16 +797,41 @@ async function renderTools(el, { folio }) {
   const sum = el.querySelector('#cs-tools-sum'), paint = () => { sum.textContent = tr('chat.tools-count', { on: st.tools.length - off.size, all: st.tools.length }); };
   paint();
   el.querySelector('#cs-tools-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); for (const r of el.querySelectorAll('.chat-tool')) r.hidden = !!q && !r.textContent.toLowerCase().includes(q); };
-  el.addEventListener('change', async (e) => {
+  el.onchange = async (e) => {
     const b = e.target.closest('[data-tool]'); if (!b) return;
     if (b.checked) off.delete(b.dataset.tool); else off.add(b.dataset.tool);
     try { await folio.chat.config({ toolsOff: [...off] }); paint(); } catch { b.checked = !b.checked; if (b.checked) off.delete(b.dataset.tool); else off.add(b.dataset.tool); }
-  });
+  };
+}
+
+/** Settings → AI → Remote servers (#504 phase 7): MCP servers on the internet (https only); nothing starts on this computer */
+async function renderServers(el, { folio, confirm, changed }) {
+  const list = await folio.chat.mcp();
+  const say = (m, bad) => { const s = el.querySelector('#cs-mcp-status'); s.textContent = m; s.dataset.bad = String(!!bad); };
+  const rows = list.map((s) => `<div class="row chat-server" data-id="${esc(s.id)}"><div class="row-main"><span class="row-title">${esc(s.name)}</span><span class="row-sub">${esc(s.url)} · ${esc(!s.enabled ? tr('chat.mcp-off') : s.connected ? tr('chat.mcp-connected', { n: s.tools }) : s.error || tr('chat.mcp-connecting'))}</span></div>
+    <label class="chat-server-on"><input type="checkbox" data-mcp-on aria-label="${esc(tr('chat.mcp-on-for', { name: s.name }))}" ${s.enabled ? 'checked' : ''}> ${esc(tr('chat.mcp-on'))}</label>${s.enabled && !s.connected ? `<button class="btn" type="button" data-mcp-retry>${esc(tr('chat.mcp-retry'))}</button>` : ''}
+    <button class="icon-btn" type="button" data-mcp-del aria-label="${esc(tr('chat.mcp-remove', { name: s.name }))}" data-tip="${esc(tr('chat.mcp-remove', { name: s.name }))}">${icons.trash}</button></div>`).join('');
+  el.innerHTML = `<h3>${esc(tr('chat.mcp-h'))}</h3><p class="group-note">${esc(tr('chat.mcp-note'))}</p><div class="rows">${rows}
+    <div class="row"><div class="row-main"><label class="row-title" for="cs-mcp-url">${esc(tr('chat.mcp-add-h'))}</label><span class="row-sub" id="cs-mcp-status" role="status" aria-live="polite"></span></div>
+      <input class="input" id="cs-mcp-name" placeholder="${esc(tr('chat.mcp-name'))}" aria-label="${esc(tr('chat.mcp-name'))}" autocomplete="off" style="width:9rem"><input class="input" id="cs-mcp-url" placeholder="https://…" autocomplete="off" spellcheck="false" style="width:14rem">
+      <button class="btn" type="button" id="cs-mcp-add">${esc(tr('chat.mcp-add'))}</button></div></div>`;
+  const run = async (fn, again) => { try { await fn(); await changed(); if (again) el.querySelector(again)?.focus(); } catch (e) { say(e.message, true); } }; // the list is drawn again: focus returns to the same control
+  el.querySelector('#cs-mcp-add').onclick = () => run(async () => {
+    const url = el.querySelector('#cs-mcp-url').value.trim(), name = el.querySelector('#cs-mcp-name').value.trim(); let host = url;
+    try { host = new URL(url).hostname; } catch { /* the main process says what is wrong */ }
+    if (!(await confirm({ title: tr('chat.mcp-confirm-title', { host }), body: tr('chat.mcp-confirm-body'), action: tr('chat.mcp-add') }))) return;
+    await folio.chat.mcpAdd({ name, url });
+  }, '#cs-mcp-url');
+  el.onclick = (e) => { const row = e.target.closest('.chat-server'); if (!row) return; const id = row.dataset.id;
+    if (e.target.closest('[data-mcp-retry]')) run(() => folio.chat.mcpRefresh(id), `[data-id="${id}"] [data-mcp-retry]`); else if (e.target.closest('[data-mcp-del]')) run(() => folio.chat.mcpRemove(id), '#cs-mcp-url'); };
+  el.onchange = (e) => { const b = e.target.closest('[data-mcp-on]'); if (b) { const id = b.closest('.chat-server').dataset.id; run(() => folio.chat.mcpToggle(id, b.checked), `[data-id="${id}"] [data-mcp-on]`); } };
 }
 
 export async function renderSettings(host, { folio, toast, confirm }) {
-  const el = document.createElement('div'), toolsEl = document.createElement('div'); host.replaceChildren(el, toolsEl);
-  renderTools(toolsEl, { folio }).catch(() => {});
+  const el = document.createElement('div'), serversEl = document.createElement('div'), toolsEl = document.createElement('div'); host.replaceChildren(el, serversEl, toolsEl);
+  const tools = () => renderTools(toolsEl, { folio }).catch(() => {});
+  const servers = () => renderServers(serversEl, { folio, confirm, changed: async () => { await servers(); await tools(); } }).catch(() => {});
+  servers().then(tools); // the list first: asking for it connects the servers, so the tools below are there
   const load = async () => {
     const st = await folio.chat.state(); const c = st.config; const p = c.provider; const prov = st.providers[p]; const key = st.keys[p];
     if (prov.local) return renderLocal(el, { folio, st, confirm, reload: load });

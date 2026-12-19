@@ -86,7 +86,7 @@ export function createAgent(d) {
           for (const c of r.toolCalls) {
             const res = (text, isError = false) => ({ id: c.id, name: c.name, text: clip(text), isError });
             const base = { type: 'tool', id: c.id, name: c.name, args: c.args, line: describe(c.name, c.args) };
-            const tool = byName.get(c.name);
+            const tool = byName.get(c.name) || d.extra?.(c.name); // extra: tools that come and go, those of remote servers
             if (signal?.aborted) { d.emit({ ...base, status: 'denied', detail: 'Stopped' }); results.push(res('Stopped by the person.', true)); continue; } // a queued step must not keep a live Skip button
             if (skipped.has(c.id)) { d.emit({ ...base, status: 'denied', detail: 'Skipped' }); results.push(res(SKIPPED, true)); continue; }
             if (planCall && c !== planCall) { d.emit({ ...base, status: 'denied', detail: 'Waiting for the plan' }); results.push(res('Not run: a plan was proposed in the same turn. Wait for the answer, then call the tools for the approved steps in your next turn.', true)); continue; }
@@ -103,7 +103,7 @@ export function createAgent(d) {
               const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${picked.length < steps.length ? ` Not approved, so leave alone: ${steps.map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`)).filter(Boolean).join('; ')}.` : ''} Do only the approved steps.`;
               d.emit({ ...base, status: 'done', detail: `${picked.length} of ${steps.length} steps approved` }); results.push(res(out)); continue;
             }
-            const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites, mode: conv.select?.mode, web: !!d.web?.(), webGranted: !!conv.grants?.web });
+            const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites, mode: conv.select?.mode, web: !!d.web?.(), webGranted: !!conv.grants?.web, grants: conv.grants });
             if (verdict.decision === 'deny') { d.emit({ ...base, status: 'denied', detail: verdict.reason }); results.push(res(`Not allowed: ${verdict.reason}`, true)); continue; }
             if (verdict.decision === 'ask') {
               d.emit({ ...base, status: 'waiting', detail: verdict.reason });
