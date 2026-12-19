@@ -2949,8 +2949,8 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-pick-body { overflow: auto; display: flex; flex-direction: column; gap: var(--space-3xs); min-height: 0; }
 .chat-pick-h { margin: var(--space-xs) var(--space-xs) 0; font-size: var(--text-xs); color: var(--color-faint); }
 .chat-pick-models { max-height: 11rem; overflow: auto; }
-.chat-pick-body [role="menuitemradio"] { display: flex; align-items: center; gap: var(--space-xs); width: 100%; text-align: left; border: 0; background: none; padding: 6px var(--space-xs); border-radius: var(--radius-sm); color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer; }
-.chat-pick-body [role="menuitemradio"]:hover, .chat-pick-body [role="menuitemradio"]:focus-visible { background: var(--color-hover); }
+.chat-pick-body [role="radiogroup"]:not(.chat-pick-seg) [role="radio"] { display: flex; align-items: center; gap: var(--space-xs); width: 100%; text-align: left; border: 0; background: none; padding: 6px var(--space-xs); border-radius: var(--radius-sm); color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.chat-pick-body [role="radiogroup"]:not(.chat-pick-seg) [role="radio"]:hover, .chat-pick-body [role="radiogroup"]:not(.chat-pick-seg) [role="radio"]:focus-visible { background: var(--color-hover); }
 .chat-pick-check { display: inline-flex; flex: none; width: 1em; height: 1em; }
 .chat-pick-check svg { width: 100%; height: 100%; }
 .chat-pick-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2959,3 +2959,4 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-pick-seg button[aria-checked="true"] { background: var(--color-paper); color: var(--color-ink); box-shadow: var(--shadow-pop); }
 .chat-pick-seg button:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }
 .chat-bar .chat-sel { overflow: visible; }
+.app[data-chat-layout="dock"] .chat-pick-menu { width: calc(var(--chat-dock-w) - 2 * var(--space-md)); }
