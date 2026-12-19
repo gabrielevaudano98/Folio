@@ -230,6 +230,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-fonts.js` | core | Embed the deck's own TrueType/WOFF font files in an exported .pptx (EOT parts), after checking the font's embedding permissions. |
 | `slides-compress.js` | surface helper | Compress a slide picture into a smaller copy (never the original) and the artistic-effect presets. |
 | `slides-painter.js` | core | Format painter and animation painter: which attributes are copied, and the animation list after painting. |
+| `slides-ribbon.js` | ui | The Slides ribbon (#481): tab and group data for the shared ribbon, and the bridge that runs each command on the hidden engine toolbar. |
 | `slides-capture.js` | surface helper | The screen recorder (MediaRecorder, WebM) with its Stop bar, loaded on first use; the picker is main's (`capture-picker.js`). |
 | `slides-model-core.js` | core | The camera of a 3D model object (`orbit=az,el,dist`): read, write and convert to a camera position; names. No three.js. |
 | `slides-model-ui.js` | surface helper | Puts the 3D viewer over a drawn model object (Reset view, orbit mode with Use this view) and falls back to the poster picture when 3D cannot run. |
