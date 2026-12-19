@@ -2900,3 +2900,9 @@ html[data-platform="win32"] .settings-bar, html[data-platform="linux"] .settings
 #st-save:empty, #st-time:empty, #st-cursor:empty { display: none; }
 /* #516: the "In code" block takes the room left in the Format panel (at least 160 px), with a handle, and scrolls once */
 .bd-inspector .bd-cheat { flex: none; height: clamp(160px, 30vh, 360px); min-height: 160px; resize: vertical; overflow: auto; }
+
+/* #516: "Open code" shows the syntax sheet over the whole window */
+dialog.bd-code-full { width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; padding: var(--space-md); border: 0; background: var(--color-paper); color: var(--color-ink); box-sizing: border-box; }
+dialog.bd-code-full[open] { display: flex; flex-direction: column; gap: var(--space-sm); }
+.bd-code-bar { display: flex; align-items: center; justify-content: space-between; }
+dialog.bd-code-full .bd-cheat { flex: 1; min-height: 0; overflow: auto; font-size: var(--text-ui); resize: none; }

@@ -1748,7 +1748,7 @@ export function mountBoard(host, ctx) {
         ${doc.mode === 'inline' && !doc.readOnly ? `<h3 class="bd-ins-h">${tr('board.layout-in-code')}</h3><p class="bd-ins-note">${tr('board.separate-layout-help')}</p><div class="bd-ins-row"><button class="btn" type="button" data-ins="separate">${tr('board.separate-layout')}</button></div>` : ''}
         <div class="field"><label for="${uid}-bstatus">${tr('board.board-status')}</label>${statusSelect(model.settings?.status, 'data-board-status', `${uid}-bstatus`)}</div>
         ${notesHtml(null)}
-        <h3 class="bd-ins-h" id="${uid}-code">${tr('board.in-code')}</h3>
+        <div class="bd-ins-row"><h3 class="bd-ins-h" id="${uid}-code">${tr('board.in-code')}</h3><button class="btn" type="button" data-ins="open-code">${tr('board.open-code')}</button></div>
         <pre class="bd-cheat" tabindex="0" role="region" aria-labelledby="${uid}-code">api: component "Orders API"
 db: cylinder "Orders DB" in backend
 a -> b "next"
@@ -1834,6 +1834,15 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   const selEdges = () => [...sel].filter((s) => s.startsWith('e:')).map((s) => edge(s.slice(2))).filter(Boolean);
   const setStyle = (k, v) => { for (const n of selNodes()) { n.style = { ...n.style }; if (v) n.style[k] = v; else delete n.style[k]; if (k === 'line') delete n.style.dashed; } commit(); };
   inspector.addEventListener('click', (e) => {
+    if (e.target.closest('[data-ins="open-code"]')) { // #516: the syntax cheat sheet, full screen
+      const src = inspector.querySelector('.bd-cheat'); if (!src) return;
+      const d = document.createElement('dialog'); d.className = 'bd-code-full'; d.setAttribute('aria-label', tr('board.in-code'));
+      d.innerHTML = `<div class="bd-code-bar"><h3 class="bd-ins-h">${tr('board.in-code')}</h3><button class="btn" type="button" data-close>${tr('board.close-code')}</button></div><pre class="bd-cheat" tabindex="0"></pre>`;
+      d.querySelector('pre').textContent = src.textContent;
+      d.addEventListener('close', () => d.remove()); d.querySelector('[data-close]').onclick = () => d.close();
+      document.body.append(d); d.showModal(); d.querySelector('pre').focus();
+      return;
+    }
     const note = e.target.closest('[data-note]');
     if (note && note.dataset.note) {
       // a note's anchor is a shape (shown as itself, or as the collapsed container that hides it) or a named connector
