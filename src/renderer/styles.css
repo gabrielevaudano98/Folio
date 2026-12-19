@@ -3007,3 +3007,4 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 #chat-plus-projects { display: flex; flex-direction: column; max-height: min(40vh, 240px); overflow-y: auto; }
 #chat-plus-projects[hidden] { display: none; }
 #chat-plus-projects button[aria-checked="true"] { font-weight: 600; }
+.input.project-instr { height: auto; min-height: 7rem; padding: var(--space-xs) var(--space-sm); resize: vertical; line-height: 1.45; }

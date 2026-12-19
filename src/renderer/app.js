@@ -1950,13 +1950,17 @@ async function projectSettings(p) {
     d.innerHTML = `<form method="dialog" class="prompt-form">
       <div class="sheet-head"><div><h2 id="prompt-title">${esc(tr('app.project-settings'))}</h2></div></div>
       <div class="sheet-body"><div class="field"><label for="proj-name">${esc(tr('app.name'))}</label>
-        <input class="input" id="proj-name" type="text" autocomplete="off" maxlength="120" value="${esc(cur.name)}" required></div>
+        <input class="input" id="proj-name" type="text" autocomplete="off" maxlength="120" value="${esc(cur.name)}" required aria-describedby="proj-name-help"><span class="field-help" id="proj-name-help"></span></div>
         <div class="field" style="margin-top:var(--space-md)"><label for="proj-instr">${esc(tr('app.project-instructions'))}</label>
-        <textarea class="input" id="proj-instr" rows="6" maxlength="20000" aria-describedby="proj-help">${esc(cur.instructions)}</textarea>
+        <textarea class="input project-instr" id="proj-instr" rows="6" maxlength="20000" aria-describedby="proj-help">${esc(cur.instructions)}</textarea>
         <span class="field-help" id="proj-help">${esc(tr('app.project-instructions-hint'))}</span></div></div>
       <div class="sheet-foot"><button class="btn" type="button" data-cancel>${tr('app.cancel')}</button><button class="btn btn-primary" type="submit">${esc(tr('app.save'))}</button></div></form>`;
     const done = (v) => { d.close(); resolve(v); };
-    d.querySelector('form').onsubmit = (e) => { e.preventDefault(); done({ name: $('#proj-name', d).value.trim(), instructions: $('#proj-instr', d).value }); };
+    d.querySelector('form').onsubmit = (e) => {
+      e.preventDefault(); const name = $('#proj-name', d).value.trim();
+      if (!name) { const help = $('#proj-name-help', d); help.textContent = tr('app.bad-name'); help.dataset.error = 'true'; $('#proj-name', d).setAttribute('aria-invalid', 'true'); $('#proj-name', d).focus(); return; }
+      done({ name, instructions: $('#proj-instr', d).value });
+    };
     d.querySelector('[data-cancel]').onclick = () => done(null);
     d.oncancel = () => resolve(null);
     d.showModal(); $('#proj-name', d).select();
