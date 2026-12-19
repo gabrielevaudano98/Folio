@@ -27,7 +27,7 @@ export function createHome(root, host) {
     <div class="home-bar"><div class="home-tabs" role="tablist" aria-label="${esc(tr('home.title'))}" id="home-tabs"></div><span class="rb-spacer"></span>
       <label class="home-sel"><span class="visually-hidden">${esc(tr('home.group-by'))}</span><select class="rb-select" id="home-group">${['none', 'folder', 'date', 'type'].map((g) => `<option value="${g}">${esc(tr(`home.group-${g}`))}</option>`).join('')}</select></label>
       <label class="home-sel"><span class="visually-hidden">${esc(tr('home.sort'))}</span><select class="rb-select" id="home-sort"><option value="date">${esc(tr('home.sort-date'))}</option><option value="name">${esc(tr('home.sort-name'))}</option></select></label>
-      <div class="home-seg" role="group" aria-label="${esc(tr('home.view'))}"><button type="button" class="icon-btn" data-view="list" aria-label="${esc(tr('home.list'))}" data-tip="${esc(tr('home.list'))}">${host.icons.listBullet}</button><button type="button" class="icon-btn" data-view="grid" aria-label="${esc(tr('home.grid'))}" data-tip="${esc(tr('home.grid'))}">${host.icons.grid}</button></div></div>
+      <div class="home-seg" role="group" aria-label="${esc(tr('home.view'))}"><button type="button" class="icon-btn" data-layout="list" aria-label="${esc(tr('home.list'))}" data-tip="${esc(tr('home.list'))}">${host.icons.listBullet}</button><button type="button" class="icon-btn" data-layout="grid" aria-label="${esc(tr('home.grid'))}" data-tip="${esc(tr('home.grid'))}">${host.icons.grid}</button></div></div>
     <div class="home-chips" id="home-chips" role="group" aria-label="${esc(tr('home.kind'))}"></div>
     <p class="visually-hidden" id="home-status" role="status"></p><div class="home-results" id="home-results"></div></div>`;
   const $ = (s) => root.querySelector(s);
@@ -44,11 +44,11 @@ export function createHome(root, host) {
   }
   function paintTabs() {
     $('#home-tabs').innerHTML = ['recent', 'favs', 'all'].map((t) => `<button type="button" role="tab" class="home-tab" data-tab="${t}" aria-selected="${prefs.tab === t}" tabindex="${prefs.tab === t ? 0 : -1}">${esc(tr(`home.tab-${t}`))}</button>`).join('');
-    root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === prefs.view)));
+    root.querySelectorAll('[data-layout]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.layout === prefs.view)));
     $('#home-group').value = prefs.group; $('#home-sort').value = prefs.sort;
   }
   /* a repaint rebuilds buttons: keep the keyboard on the control the person just used */
-  const keep = (fn) => { const a = document.activeElement; const d = a && root.contains(a) ? a.dataset : {}; const sel = d.tab ? `[data-tab="${d.tab}"]` : d.kind ? `[data-kind="${d.kind}"]` : d.view ? `[data-view="${d.view}"]` : d.fav ? `[data-fav="${CSS.escape(d.fav)}"]` : ''; fn(); if (sel) root.querySelector(sel)?.focus(); };
+  const keep = (fn) => { const a = document.activeElement; const d = a && root.contains(a) ? a.dataset : {}; const sel = d.tab ? `[data-tab="${d.tab}"]` : d.kind ? `[data-kind="${d.kind}"]` : d.layout ? `[data-layout="${d.layout}"]` : d.fav ? `[data-fav="${CSS.escape(d.fav)}"]` : ''; fn(); if (sel) root.querySelector(sel)?.focus(); };
   function paint() {
     const args = { items, recents: host.recents(), favs: host.favs(), tab: prefs.tab, query, sort: prefs.sort };
     const counts = kindCounts(args); // a chosen kind stays chosen even when a search leaves it empty, so clearing the search brings its files back
@@ -80,7 +80,7 @@ export function createHome(root, host) {
     if (d.tpl != null) { api.close(); return host.useTemplate(root.__tpl[+d.tpl]); }
     if ('gallery' in d) { api.close(); return host.gallery(); }
     if (d.tab) { prefs.tab = d.tab; save(); return keep(() => { paintTabs(); paint(); }); }
-    if (d.view) { prefs.view = d.view; save(); return keep(() => { paintTabs(); paint(); }); }
+    if (d.layout) { prefs.view = d.layout; save(); return keep(() => { paintTabs(); paint(); }); }
     if (d.kind) { kind = d.kind; return keep(paint); }
   });
   $('#home-tabs').addEventListener('keydown', (e) => { // arrows move between the tabs, as a tablist does

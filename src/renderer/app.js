@@ -162,12 +162,12 @@ let editor, rich, writerUI, richAdapter, codeAdapter;
 const isRich = () => app.dataset.modeView === 'edit';
 
 /* Home at start when no file is open: settings.homeAtStart (default on); scripted test runs only when a test sets it to true */
-const startHome = (init) => { const v = S.settings.homeAtStart; if (S.workspace && (init.scripted ? v === true : v !== false)) home.open(); };
+const startHome = () => { const v = S.settings.homeAtStart; if (S.workspace && (S.scripted ? v === true : v !== false)) home.open(); };
 async function boot() {
   const init = await folio.init();
   { const before = locale(); setLocale(init.settings.language); if (locale() !== before) { location.reload(); return; } } // menus and tables are built at load: start again in the new language
   localizeCommands();
-  S.platform = init.platform; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.weekStart = init.settings.weekStart || 'auto'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version; S.defaults = init.defaults || {};
+  S.platform = init.platform; S.scripted = !!init.scripted; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.weekStart = init.settings.weekStart || 'auto'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version; S.defaults = init.defaults || {};
   folio.userName().then((n) => { S.userName = n || ''; }).catch(() => {});
   document.documentElement.dataset.platform = init.platform;
   if (init.platform === 'darwin') document.documentElement.classList.add('vibrant');
@@ -606,8 +606,8 @@ async function loadWorkspace(dir, { restore = false } = {}) {
   if (restore && S.settings.openTabs?.length) {
     for (const p of S.settings.openTabs) await openFile(p, { background: true }).catch(() => {});
     const last = S.settings.lastFile && S.tabs.find((t) => t.path === S.settings.lastFile) ? S.settings.lastFile : S.tabs[0]?.path;
-    if (last) activate(last); else { showNoNote(); startHome(init); }
-  } else if (!S.tabs.length) { showNoNote(); startHome(init); }
+    if (last) activate(last); else { showNoNote(); startHome(); }
+  } else if (!S.tabs.length) { showNoNote(); startHome(); }
 }
 /* page icons in the sidebar: front matter `icon:` read in the background after the tree, kept up to date when a page is saved */
 const pageIcons = new Map(); let iconGen = 0;
