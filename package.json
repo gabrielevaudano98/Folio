@@ -1,6 +1,6 @@
 {
   "name": "folio",
-  "version": "1.8.4",
+  "version": "1.8.5",
   "description": "A Markdown editor your AI assistants can read and edit through MCP.",
   "main": "dist/main.mjs",
   "bin": {
