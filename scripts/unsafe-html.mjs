@@ -4,7 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as acorn from 'acorn';
 
-const ESC_FNS = new Set(['esc', 'escAttr', 'tr', 'tl', 't', 'L', 'Number', 'parseInt', 'parseFloat', 'encodeURIComponent', 'ic', 'keyLabel', 'fmtSize', 'num', 'n', 'stem', 'basename']);
+const ESC_FNS = new Set(['esc', 'Number', 'parseInt', 'parseFloat', 'encodeURIComponent', 'keyLabel', 'fmtSize', 'num', 'n']);
+// Text helpers: only as safe as their arguments (the {name} values of tr() are inserted raw).
+const TEXT_FNS = new Set(['tr', 'tl', 't', 'L', 'ic']);
 const NUMERIC_NAMES = /^(i|j|k|n|idx|index|ix|count|step|steps|w|h|x|y|z|tk|uid|pageIdx|cur|popAt|sel)$/;
 const NUM_FNS = /^(Math|Number)\./;
 
@@ -36,9 +38,10 @@ export function isSafe(n) {
     case 'CallExpression': {
       const c = n.callee, s = name(c);
       if (ESC_FNS.has(s) || NUM_FNS.test(s) || s === 'CSS.escape') return true;
-      if (c.type === 'MemberExpression' && c.property.name === 'join') return isSafe(c.object);
+      if (TEXT_FNS.has(s)) return n.arguments.every((a) => a.type !== 'SpreadElement' && isSafe(a));
+      if (c.type === 'MemberExpression' && c.property.name === 'join') return isSafe(c.object) && n.arguments.every(isSafe);
       if (c.type === 'MemberExpression' && /^(map|flatMap)$/.test(c.property.name)) { const f = n.arguments[0]; return !!f && /Function/.test(f.type) && returned(f).every(isSafe); }
-      if (c.type === 'MemberExpression' && /^(filter|slice|reverse|sort|concat)$/.test(c.property.name)) return isSafe(c.object);
+      if (c.type === 'MemberExpression' && /^(filter|slice|reverse|sort|concat)$/.test(c.property.name)) return isSafe(c.object) && (c.property.name === 'concat' ? n.arguments.every(isSafe) : true);
       return false;
     }
     default: return false;
@@ -54,7 +57,7 @@ export function unsafeHtml(root = 'src') {
   walkDir(root);
   for (const file of files) {
     const src = fs.readFileSync(file, 'utf8');
-    let ast; try { ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true }); } catch { continue; }
+    let ast; try { ast = acorn.parse(src, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true }); } catch (e) { out.push({ file, expr: `cannot parse: ${e.message}`, line: 1 }); continue; }
     (function walk(n) {
       if (!n || typeof n.type !== 'string') return;
       const rhs = HTML_SINK(n);

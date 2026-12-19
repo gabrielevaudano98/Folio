@@ -7,12 +7,12 @@ import assert from 'node:assert/strict';
 import { unsafeHtml } from '../scripts/unsafe-html.mjs';
 
 const BASELINE = {
-  'src/renderer/app.js': 50,
+  'src/renderer/app.js': 57,
   'src/renderer/board-diagram.js': 1,
-  'src/renderer/board.js': 56,
+  'src/renderer/board.js': 57,
   'src/renderer/capture-picker.js': 1,
   'src/renderer/chat-panel.js': 1,
-  'src/renderer/chat.js': 30,
+  'src/renderer/chat.js': 29,
   'src/renderer/history-view.js': 11,
   'src/renderer/home.js': 7,
   'src/renderer/markdown.js': 2,
