@@ -39,7 +39,7 @@ const r = await runApp(w, [
   ask('e500'), card,
   ask('econtext'), card,
   { js: "document.querySelector('.chat-errcard [data-err=model]').click();1", wait: 200 },
-  log("document.activeElement?.dataset?.sel||'none'"),
+  log("document.activeElement?.id||'none'"),
   { js: `folio.chat.config({openaiBase:'http://127.0.0.1:1/v1'}).then(()=>1)`, wait: 300 },
   ask('enet'), card,
   { js: `folio.chat.config({openaiBase:'http://127.0.0.1:${port}/v1'}).then(()=>1)`, wait: 300 },
@@ -66,7 +66,7 @@ assert.equal(at(3).kind, 'auth'); assert.equal(at(3).status, '401'); assert.matc
 assert.equal(at(4).kind, 'rate'); assert.match(at(4).title, /429/); assert.deepEqual(at(4).btns, ['retry', 'model']);
 assert.equal(at(5).kind, 'generic'); assert.match(at(5).title, /500/); assert.match(at(5).detail, /boom/);
 assert.equal(at(6).kind, 'context');
-assert.equal(at(7), 'model', 'Change model puts focus on the model picker');
+assert.equal(at(7), 'chat-pick-q', 'Change model opens the model picker with its search focused');
 assert.equal(at(8).kind, 'network');
 const l = at(9); assert.ok(l.bottom <= l.composerTop && l.bottom <= l.scrollBottom, 'the last line is fully above the composer'); assert.equal(l.actions, true); assert.match(l.h, /px$/);
 const k = at(10); assert.ok(k.code >= 1, 'a Copy button on the code block'); assert.equal(k.table, 'auto'); assert.ok(Number(k.th) >= 600); assert.equal(k.jump, true, 'scrolled up while something new arrived: the New messages button');

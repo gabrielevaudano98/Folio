@@ -53,8 +53,8 @@ await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const port = server.address().port;
 const w = workspace('chat-models', 47719);
 const send = (t, wait = 2500) => step(`const i=document.querySelector('#chat-input');i.value=${JSON.stringify(t)};document.querySelector('#chat-form').requestSubmit()`, wait);
-const pick = (k, v) => step(`const s=document.querySelector('[data-sel=${k}]');s.value=${JSON.stringify(v)};s.dispatchEvent(new Event('change',{bubbles:true}))`, 200);
-const sels = "[...document.querySelectorAll('#chat-sel select')].map((s)=>[s.dataset.sel,[...s.options].map((o)=>o.value),s.value])";
+const pick = (k, v) => step(`if(document.querySelector('#chat-pick-menu').hidden)document.querySelector('#chat-pick').click();document.querySelector('#chat-pick-menu [data-sel=${k}][data-value="${v}"]').click()`, 200);
+const sels = "(()=>{const m=document.querySelector('#chat-pick-menu');const was=m.hidden;if(was)document.querySelector('#chat-pick').click();const g=(k)=>[...m.querySelectorAll('[data-sel='+k+']')];const out=['provider','model','effort','mode'].filter((k)=>g(k).length).map((k)=>[k,g(k).map((b)=>b.dataset.value),(g(k).find((b)=>b.getAttribute('aria-checked')==='true')||{dataset:{value:''}}).dataset.value]);if(was)document.querySelector('#chat-pick').click();return out})()";
 const r = await runApp(w, [
   { size: [1300, 860], wait: 1200 },
   { js: `folio.chat.config({provider:'openai',model:'gpt-5',openaiBase:'http://127.0.0.1:${port}/v1'}).then(()=>1)`, wait: 300 },
@@ -68,7 +68,7 @@ const r = await runApp(w, [
   log("folio.read('Idea.md').then(()=>'there',()=>'gone')"),
   step("document.querySelector('.chat-approve [data-answer=once]').click()", 2500),
   log("folio.read('Idea.md').then(()=>'there',()=>'gone')"),
-  log(`({mode:document.querySelector('[data-sel=mode]').value,effort:!!document.querySelector('[data-sel=effort]')})`),
+  log(`(()=>{const o=${sels};return {mode:o.find((x)=>x[0]==='mode')[2],effort:o.some((x)=>x[0]==='effort')}})()`),
   step("document.querySelector('#chat-new').click()", 800),
   log(`${sels}`),
   step("document.querySelector('#chat-plus').click()", 200),

@@ -159,3 +159,5 @@
 /* the old toolbar is the engine of the ribbon (#481): present for the code, not for the eye */
 .sl-engine { position: absolute; height: 0; overflow: visible; visibility: hidden; pointer-events: none; }
 .sl-engine > * { visibility: hidden; }
+.bd-engine { position: absolute; height: 0; overflow: visible; visibility: hidden; pointer-events: none; }
+.bd-engine > * { visibility: hidden; }

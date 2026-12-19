@@ -29,3 +29,9 @@ assert.equal((html.match(/<template data-tpl=/g) || []).length, TABS.length);
 assert.ok(/role="tabpanel"[^>]*hidden><\/div><template/.test(html), 'panels start empty');
 assert.ok(/role="toolbar" aria-labelledby="rb-tab-home"/.test(html));
 console.log('  ✓ panels are built from templates on first use, each a tabpanel with a labelled toolbar');
+
+// #482: the Word-style tabs and the page commands that live on them (app commands are `cmd:<id>` of the palette registry)
+assert.deepEqual(TABS.filter((t) => !t.contextual).map((t) => t.id), ['home', 'insert', 'layout', 'references', 'review', 'view']);
+const cmds = new Set(TABS.flatMap((t) => t.groups.flatMap((gr) => (gr.items || []).flat(3).map((b) => b.cmd))));
+for (const c of ['ins:toc', 'footnote', 'cmd:history', 'cmd:ask-ai', 'cmd:write-ai', 'cmd:page-info', 'cmd:lock-page', 'cmd:export-pdf', 'cmd:export-docx', 'cmd:mode-split', 'cmd:toggle-sidebar']) assert.ok(cmds.has(c), `${c} is on the Pages ribbon`);
+console.log('  ✓ Pages has References and the page commands (history, AI, export, modes, lock) on its tabs');

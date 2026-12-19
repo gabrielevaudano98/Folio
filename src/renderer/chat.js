@@ -140,7 +140,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   function errorAction(act, card) {
     if (act === 'settings') return openSettings('chat');
-    if (act === 'model') { (selEl.querySelector('[data-sel="model"]:not(:disabled)') || selEl.querySelector('[data-sel]') || input).focus(); return; }
+    if (act === 'model') { openPick(); return; }
     if (busy) return;
     const u = [...log.querySelectorAll('.chat-user[data-index]')].pop(); card.remove();
     if (card.dataset.fromSend || !u) { input.focus(); if (input.value.trim()) $('#chat-form').requestSubmit(); return; } // the message never left: it is back in the box
@@ -402,22 +402,40 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const effortOk = st.effort.providers.includes(provider) && !(provider === 'openai' && st.config.openaiBase) &&  new RegExp(st.effort.pattern, 'i').test(model);
     return { provider, model, effortOk, effort: effortOk ? sel.effort || '' : '', mode: sel.mode || 'auto' };
   }
-  function paintSel() {
-    if (!st) { selEl.innerHTML = ''; return; }
-    const c = chosen(), opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+  /* one pill with the model; its menu has the search, providers, models, effort and mode (#504, phase 3) */
+  selEl.innerHTML = `<button class="chat-pick" type="button" id="chat-pick" aria-haspopup="dialog" aria-expanded="false"></button><div class="chat-pick-menu" id="chat-pick-menu" role="dialog" aria-label="${esc(tr('chat.sel-model'))}" hidden><input class="input" type="search" id="chat-pick-q" placeholder="${esc(tr('chat.pick-search'))}" aria-label="${esc(tr('chat.pick-search'))}" autocomplete="off" spellcheck="false"><div class="chat-pick-body" id="chat-pick-body"></div></div>`;
+  const pickBtn = $('#chat-pick'), pickMenu = $('#chat-pick-menu'), pickQ = $('#chat-pick-q'), pickBody = $('#chat-pick-body');
+  const closePick = (focus) => { if (pickMenu.hidden) return; pickMenu.hidden = true; pickBtn.setAttribute('aria-expanded', 'false'); if (focus) pickBtn.focus(); };
+  function openPick() { if (!st) return; pickMenu.hidden = false; pickBtn.setAttribute('aria-expanded', 'true'); pickQ.value = ''; paintPick(); pickQ.focus(); }
+  function paintPick() {
+    const c = chosen(), f = pickQ.value.trim().toLowerCase();
     const provs = Object.keys(st.providers).filter((id) => st.usable[id] || id === c.provider);
-    const models = [...new Set([...(st.providers[c.provider].models || []), st.config.models[c.provider], c.model].filter(Boolean))];
-    selEl.innerHTML = `<select data-sel="provider" aria-label="${esc(tr('chat.sel-provider'))}">${provs.map((id) => opt(id, st.providers[id].label + (st.usable[id] ? '' : ' ✕'), id === c.provider)).join('')}</select>`
-      + `<select data-sel="model" aria-label="${esc(tr('chat.sel-model'))}"${models.length ? '' : ' disabled'}>${models.length ? models.map((m) => opt(m, m, m === c.model)).join('') : opt('', tr('chat.no-model'), true)}</select>`
-      + (c.effortOk ? `<select data-sel="effort" aria-label="${esc(tr('chat.sel-effort'))}">${opt('', tr('chat.effort-auto'), !c.effort)}${[['low', tr('chat.effort-low')], ['medium', tr('chat.effort-medium')], ['high', tr('chat.effort-high')]].map(([e, label]) => opt(e, label, c.effort === e)).join('')}</select>` : '')
-      + `<select data-sel="mode" aria-label="${esc(tr('chat.sel-mode'))}" title="${esc(tr(c.mode === 'manual' ? 'chat.mode-manual-tip' : 'chat.mode-auto-tip'))}">${opt('auto', tr('chat.mode-auto'), c.mode === 'auto')}${opt('manual', tr('chat.mode-manual'), c.mode === 'manual')}</select>`;
-    $('#chat-model').textContent = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
+    const models = [...new Set([...(st.providers[c.provider].models || []), st.config.models[c.provider], c.model].filter(Boolean))].filter((m) => !f || m.toLowerCase().includes(f));
+    const item = (attr, value, label, on) => `<button type="button" role="radio" aria-checked="${on}" ${attr}="${esc(value)}" data-sel="${attr.slice(5)}" data-value="${esc(value)}"><span class="chat-pick-check" aria-hidden="true">${on ? icons.check : ''}</span><span class="chat-pick-label">${esc(label)}</span></button>`;
+    const seg = (k, name, opts) => `<div class="chat-pick-seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, label, on, tip]) => `<button type="button" role="radio" aria-checked="${on}" data-sel="${k}" data-value="${esc(v)}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</button>`).join('')}</div>`;
+    pickBody.innerHTML = (provs.length ? `<p class="chat-pick-h">${esc(tr('chat.sel-provider'))}</p><div role="radiogroup" aria-label="${esc(tr('chat.sel-provider'))}">${provs.map((id) => item('data-provider', id, st.providers[id].label + (st.usable[id] ? '' : ' ✕'), id === c.provider)).join('')}</div>` : '')
+      + `<p class="chat-pick-h">${esc(tr('chat.sel-model'))}</p><div class="chat-pick-models" role="radiogroup" aria-label="${esc(tr('chat.sel-model'))}">${models.length ? models.map((m) => item('data-model', m, m, m === c.model)).join('') : `<p class="chat-menu-empty">${esc(tr(f ? 'chat.pick-none' : 'chat.no-model'))}</p>`}</div>`
+      + (c.effortOk ? `<p class="chat-pick-h">${esc(tr('chat.sel-effort'))}</p>${seg('effort', tr('chat.sel-effort'), [['', tr('chat.eff-default'), !c.effort], ['low', tr('chat.eff-low'), c.effort === 'low'], ['medium', tr('chat.eff-medium'), c.effort === 'medium'], ['high', tr('chat.eff-high'), c.effort === 'high']])}` : '')
+      + `<p class="chat-pick-h">${esc(tr('chat.sel-mode'))}</p>${seg('mode', tr('chat.sel-mode'), [['auto', tr('chat.mode-auto'), c.mode === 'auto', tr('chat.mode-auto-tip')], ['manual', tr('chat.mode-manual'), c.mode === 'manual', tr('chat.mode-manual-tip')]])}`;
+  }
+  function paintSel() {
+    if (!st) { pickBtn.textContent = ''; pickBtn.disabled = true; return; }
+    const c = chosen(); pickBtn.disabled = false;
+    const label = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
+    pickBtn.innerHTML = `<span class="chat-pick-name">${esc(c.model || tr('chat.no-model'))}</span>${c.mode === 'manual' ? `<span class="chat-pick-tag">${esc(tr('chat.mode-manual'))}</span>` : ''}<span class="chat-pick-caret" aria-hidden="true">${icons.chevronDown}</span>`;
+    pickBtn.setAttribute('aria-label', `${tr('chat.sel-model')}: ${label}`); pickBtn.dataset.tip = label;
+    $('#chat-model').textContent = label;
+    if (!pickMenu.hidden) paintPick();
     if (shownLimit && shownLimit.provider !== c.provider) paintLimit(null); // a limit belongs to the provider that reported it
   }
-  selEl.addEventListener('change', (e) => {
-    const k = e.target.dataset.sel; if (!k) return;
-    if (k === 'provider') sel = { ...sel, provider: e.target.value, model: '', effort: '' }; else sel = { ...sel, [k]: e.target.value };
-    paintSel(); selEl.querySelector(`[data-sel="${k}"]`)?.focus(); input.disabled = !ready();
+  pickBtn.addEventListener('click', () => (pickMenu.hidden ? openPick() : closePick(true)));
+  pickQ.addEventListener('input', paintPick);
+  selEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePick(true); } });
+  document.addEventListener('pointerdown', (e) => { if (!pickMenu.hidden && !selEl.contains(e.target)) closePick(); }, true);
+  pickMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sel]'); if (!b) return; const k = b.dataset.sel, v = b.dataset.value;
+    if (k === 'provider') sel = { ...sel, provider: v, model: '', effort: '' }; else sel = { ...sel, [k]: v };
+    paintSel(); input.disabled = !ready(); if (k === 'model') closePick(true); else pickBody.querySelector(`[data-sel="${k}"][data-value="${CSS.escape(v)}"]`)?.focus();
   });
 
   /* ---------- context chips and the + menu ---------- */
