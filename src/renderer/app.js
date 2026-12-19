@@ -1941,6 +1941,33 @@ async function toggleProject(p, isProj) {
     await refreshTree();
   } catch (e) { toast(e.message, { kind: 'error' }); }
 }
+/** the project's name and standing instructions, saved in its .folio/project.json */
+async function projectSettings(p) {
+  let cur; try { cur = await folio.projectGet(p); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+  if (!cur) return;
+  const d = $('#sheet-prompt');
+  const saved = await new Promise((resolve) => {
+    d.innerHTML = `<form method="dialog" class="prompt-form">
+      <div class="sheet-head"><div><h2 id="prompt-title">${esc(tr('app.project-settings'))}</h2></div></div>
+      <div class="sheet-body"><div class="field"><label for="proj-name">${esc(tr('app.name'))}</label>
+        <input class="input" id="proj-name" type="text" autocomplete="off" maxlength="120" value="${esc(cur.name)}" required aria-describedby="proj-name-help"><span class="field-help" id="proj-name-help"></span></div>
+        <div class="field" style="margin-top:var(--space-md)"><label for="proj-instr">${esc(tr('app.project-instructions'))}</label>
+        <textarea class="input project-instr" id="proj-instr" rows="6" maxlength="20000" aria-describedby="proj-help">${esc(cur.instructions)}</textarea>
+        <span class="field-help" id="proj-help">${esc(tr('app.project-instructions-hint'))}</span></div></div>
+      <div class="sheet-foot"><button class="btn" type="button" data-cancel>${tr('app.cancel')}</button><button class="btn btn-primary" type="submit">${esc(tr('app.save'))}</button></div></form>`;
+    const done = (v) => { d.close(); resolve(v); };
+    d.querySelector('form').onsubmit = (e) => {
+      e.preventDefault(); const name = $('#proj-name', d).value.trim();
+      if (!name) { const help = $('#proj-name-help', d); help.textContent = tr('app.bad-name'); help.dataset.error = 'true'; $('#proj-name', d).setAttribute('aria-invalid', 'true'); $('#proj-name', d).focus(); return; }
+      done({ name, instructions: $('#proj-instr', d).value });
+    };
+    d.querySelector('[data-cancel]').onclick = () => done(null);
+    d.oncancel = () => resolve(null);
+    d.showModal(); $('#proj-name', d).select();
+  });
+  if (!saved || !saved.name) return;
+  try { await folio.projectUpdate(p, saved); toast(tr('app.project-saved')); } catch (e) { toast(e.message, { kind: 'error' }); }
+}
 async function newFolder(parent = '') {
   const name = await prompt({ title: tr('app.new-folder-2'), label: tr('app.name'), value: '', action: tr('app.create') });
   if (!name) return;
@@ -3528,6 +3555,7 @@ function bindChrome() {
       { label: tr('app.new-note-here'), run: () => newNote(p) }, { label: tr('app.new-folder-here'), run: () => newFolder(p) }, '-',
       { label: tr('app.duplicate'), run: () => duplicatePath(p, true) },
       { label: tr('app.move-to'), run: () => moveToPicker(p, true) }, '-',
+      ...(d.querySelector('.glyph.is-project') ? [{ label: tr('app.project-settings'), run: () => projectSettings(p) }] : []),
       { label: tr(d.querySelector('.glyph.is-project') ? 'app.project-unconvert' : 'app.project-convert'), run: () => toggleProject(p, !!d.querySelector('.glyph.is-project')) },
       { label: tr('app.rename'), run: () => renamePath(p, true) },
       { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
