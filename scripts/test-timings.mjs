@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const gh = (...args) => execFileSync('gh', ['api', ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-const repo = JSON.parse(execFileSync('gh', ['repo', 'view', '--json', 'nameWithOwner'], { encoding: 'utf8' })).nameWithOwner;
+const repo = process.env.GITHUB_REPOSITORY || execFileSync('git', ['remote', 'get-url', 'origin'], { encoding: 'utf8' }).trim().replace(/^.*github\.com[:/]/, '').replace(/\.git$/, '');
 const run = process.argv[2] || gh(`repos/${repo}/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=1`, '--jq', '.workflow_runs[0].id').trim();
 const jobs = JSON.parse(gh(`repos/${repo}/actions/runs/${run}/jobs?per_page=100`)).jobs.filter((j) => /Shard/.test(j.name));
 if (!jobs.length) throw new Error(`run ${run} has no test shards`);
