@@ -88,7 +88,8 @@ export function runBridge(engine, cmd, value, anchor) {
   if (b.menu && anchor) { // the old code anchors its menu to the clicked element: lay that element over the ribbon button
     const r = anchor.getBoundingClientRect(); const was = el.style.cssText;
     el.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0;padding:0`;
-    el.click(); el.style.cssText = was; return true;
+    el.click(); setTimeout(() => { el.style.cssText = was; }, 400); // some handlers read the anchor after an await
+    return true;
   }
   el.click(); return true;
 }
