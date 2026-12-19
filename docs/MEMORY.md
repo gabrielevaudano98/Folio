@@ -372,3 +372,4 @@ the PR description what you changed and what is left.
 - 2026-12-19: #526 Sheets charts: Chart tab 'Move right of data', charts hiding data get a dashed outline (charts.coversData/moveRight).
 - 2026-12-19: #580 Board Layout tab (Align, Direction, Order) in board-ribbon.js; cmds align:/lay:/z: in board.js.
 - 2026-12-19: #580 Board Review tab: 'Check board' (board-lint boardIssues, selects the first problem).
+- 2026-12-19: #520 target sizes: status bar buttons min 24px, fold arrows get a larger hit area (styles.css end); test/target-size.test.mjs.
