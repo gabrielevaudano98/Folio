@@ -500,7 +500,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const dictation = createDictation({
     api: folio.captions,
     onText: (text) => { const v = input.value; input.value = v + (v && !/\s$/.test(v) ? ' ' : '') + text; input.dispatchEvent(new Event('input', { bubbles: true })); input.setSelectionRange(input.value.length, input.value.length); },
-    onPhase: (p) => { micBtn.setAttribute('aria-pressed', String(p === 'on')); micBtn.dataset.phase = p; const l = tr(p === 'on' ? 'chat.dictate-stop' : 'chat.dictate'); micBtn.setAttribute('aria-label', l); micBtn.dataset.tip = l; },
+    onPhase: (p) => { micBtn.setAttribute('aria-pressed', String(p !== 'off')); micBtn.setAttribute('aria-busy', String(p === 'starting')); micBtn.dataset.phase = p; const l = tr(p !== 'off' ? 'chat.dictate-stop' : 'chat.dictate'); micBtn.setAttribute('aria-label', l); micBtn.dataset.tip = l; },
     onNotice: (n) => {
       if (n.kind === 'not-installed') toast(tr('chat.dictate-not-installed', { size: `${Math.round((n.bytes || 0) / 2 ** 20)} MB` }), { action: [tr('captions.open-settings'), () => openSettings('features')] });
       else toast(n.kind === 'unsupported' ? tr('chat.dictate-unsupported') : n.kind === 'meeting' ? tr('chat.dictate-meeting') : n.kind === 'mic' ? tr('chat.dictate-mic', { err: n.err }) : (n.text || tr('chat.dictate-error')), { kind: 'error' });
