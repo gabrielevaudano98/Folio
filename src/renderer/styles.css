@@ -2935,3 +2935,28 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-side-group { margin: var(--space-sm) 0 var(--space-3xs); padding: 0 var(--space-sm); font-size: var(--text-xs); color: var(--color-faint); }
 .chat-side-list .chat-archive-acts { gap: var(--space-3xs); }
 @media (prefers-reduced-motion: no-preference) { .chat-archive.chat-side-list { transition: none; } }
+
+/* the model pill and its menu (#504, phase 3) */
+.chat-sel { position: relative; }
+.chat-pick { display: inline-flex; align-items: center; gap: var(--space-2xs); max-width: 100%; min-width: 0; padding: 4px var(--space-sm); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.chat-pick:hover:not(:disabled), .chat-pick[aria-expanded="true"] { background: var(--color-hover); color: var(--color-ink); }
+.chat-pick-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pick-tag { flex: none; padding: 0 var(--space-xs); border-radius: var(--radius-pill); background: var(--color-press); color: var(--color-ink); font-size: var(--text-xs); }
+.chat-pick-caret { display: inline-flex; flex: none; width: 1em; height: 1em; }
+.chat-pick-caret svg { width: 100%; height: 100%; }
+.chat-pick-menu { position: absolute; left: 0; bottom: calc(100% + var(--space-2xs)); z-index: var(--z-raised); display: flex; flex-direction: column; gap: var(--space-xs); width: min(20rem, 86vw); max-height: min(28rem, 60vh); padding: var(--space-xs); background: var(--color-paper); border: 1px solid var(--color-rule-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-pop); }
+.chat-pick-menu[hidden] { display: none; }
+.chat-pick-body { overflow: auto; display: flex; flex-direction: column; gap: var(--space-3xs); min-height: 0; }
+.chat-pick-h { margin: var(--space-xs) var(--space-xs) 0; font-size: var(--text-xs); color: var(--color-faint); }
+.chat-pick-models { max-height: 11rem; overflow: auto; }
+.chat-pick-body [role="radiogroup"]:not(.chat-pick-seg) [role="radio"] { display: flex; align-items: center; gap: var(--space-xs); width: 100%; text-align: left; border: 0; background: none; padding: 6px var(--space-xs); border-radius: var(--radius-sm); color: inherit; font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.chat-pick-body [role="radiogroup"]:not(.chat-pick-seg) [role="radio"]:hover, .chat-pick-body [role="radiogroup"]:not(.chat-pick-seg) [role="radio"]:focus-visible { background: var(--color-hover); }
+.chat-pick-check { display: inline-flex; flex: none; width: 1em; height: 1em; }
+.chat-pick-check svg { width: 100%; height: 100%; }
+.chat-pick-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-pick-seg { display: flex; gap: var(--space-3xs); padding: var(--space-3xs); border-radius: var(--radius-pill); background: var(--color-hover); }
+.chat-pick-seg button { flex: 1; border: 0; background: transparent; padding: 4px var(--space-xs); border-radius: var(--radius-pill); color: var(--color-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.chat-pick-seg button[aria-checked="true"] { background: var(--color-paper); color: var(--color-ink); box-shadow: var(--shadow-pop); }
+.chat-pick-seg button:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }
+.chat-bar .chat-sel { overflow: visible; }
+.app[data-chat-layout="dock"] .chat-pick-menu { width: calc(var(--chat-dock-w) - 2 * var(--space-md)); }
