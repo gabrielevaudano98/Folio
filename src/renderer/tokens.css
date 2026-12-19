@@ -97,7 +97,7 @@
   --dur-micro: 120ms; --dur-short: 220ms; --dur-long: 420ms;
 
   /* z */
-  --z-raised: 10; --z-dropdown: 100; --z-sticky: 200; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
+  --z-raised: 10; --z-layer: 20; --z-float: 30; --z-overlay: 40; --z-hover: 60; --z-top: 2000; --z-dropdown: 100; --z-sticky: 200; --z-modal: 400; --z-toast: 500; --z-tooltip: 600;
   /* syntax, scrims and small shadows */
   --syn-keyword: oklch(18% 0 0);
   --syn-string: oklch(46% 0 0);

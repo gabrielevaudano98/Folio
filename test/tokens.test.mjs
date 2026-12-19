@@ -13,3 +13,17 @@ console.log('\ntokens\n  ✓ --content-* colours appear only in rules that style
 // The ribbon must never fade while typing (the / menu or a field in the page used to hide it).
 assert.ok(!/\.is-typing[^{},]*\.ribbon(?![\w-])/.test(css), 'the ribbon must stay visible while typing');
 console.log('  ✓ the ribbon is not hidden while typing');
+
+// Type sizes and large z-indexes come from tokens.css (text resizes with the system; layers have one scale).
+// Exceptions: slide content (`.slide …`, the author's pixels) and local stacking inside a component (z-index 1 to 9).
+const FILES = ['styles.css', 'home.css'];
+const loose = [];
+for (const f of FILES) {
+  const src = fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    const sels = m[1].split(',').map((x) => x.trim()).filter((x) => !/^\.slide(?![\w-])/.test(x));
+    if (sels.length && (/font-size:\s*[\d.]+px/.test(m[2]) || /z-index:\s*-?\d{2,}/.test(m[2]))) loose.push(f + ': ' + sels.join(', ').replace(/\s+/g, ' '));
+  }
+}
+assert.deepEqual(loose, [], 'literal px font-size or z-index (use --text-* / --z-* tokens):\n' + loose.join('\n'));
+console.log('  ✓ font sizes and z-indexes use the tokens');

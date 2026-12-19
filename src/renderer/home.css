@@ -1,5 +1,5 @@
 /* Home: the full-window file view. Tokens only; grey palette; focus rings; motion respects prefers-reduced-motion. */
-.home { position: fixed; inset: 0; z-index: 40; overflow: auto; background: var(--color-paper); color: var(--color-ink); }
+.home { position: fixed; inset: 0; z-index: var(--z-overlay); overflow: auto; background: var(--color-paper); color: var(--color-ink); }
 .home[hidden] { display: none; }
 .home-inner { max-width: 1080px; margin: 0 auto; padding: var(--space-xl) var(--space-xl) var(--space-3xl); display: flex; flex-direction: column; gap: var(--space-lg); }
 html[data-platform="darwin"] .home-inner { padding-top: calc(var(--space-xl) + 28px); }
