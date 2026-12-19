@@ -52,6 +52,7 @@ import stylesCss from './styles.css';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 import { esc } from '../shared/escape.js';
+import { events } from './events.js';
 const base = (p) => p.split('/').pop();
 const stem = (p) => base(p).replace(/(\.(slides|board|sheet))?\.(md|markdown|mdx|txt)$/i, '');
 
@@ -1149,10 +1150,9 @@ async function openRef(path, part = '') {
   else if (type === 'board') curSurface()?.gotoNode?.(part);
   else { const h = headings(activeTab().text).find((x) => x.text.replace(/[*_`]/g, '').toLowerCase() === part.toLowerCase()); if (h) editor.scrollToLine(h.line, { select: true }); }
 }
-document.addEventListener('click', (e) => {
-  const el = e.target.closest('.ref-value[data-path], .ref-embed[data-path]');
-  if (el && (e.ctrlKey || e.metaKey || el.classList.contains('ref-embed') && e.target.closest('.ref-embed-head'))) { e.preventDefault(); e.stopPropagation(); openRef(el.dataset.path, el.dataset.part); }
-}, true);
+events.on('click', '.ref-value[data-path], .ref-embed[data-path]', (e, el) => {
+  if ((e.ctrlKey || e.metaKey || el.classList.contains('ref-embed') && e.target.closest('.ref-embed-head'))) { e.preventDefault(); e.stopPropagation(); openRef(el.dataset.path, el.dataset.part); }
+}, { capture: true });
 function readRelative(src, from = S.active) { if (src.startsWith('/')) return folio.read(normalize(src.slice(1))); const d = dirOf(from || ''); return folio.read(normalize(d ? `${d}/${src}` : src)); }
 function normalize(p) {
   const out = [];
@@ -1640,8 +1640,8 @@ $('#outline-list').addEventListener('contextmenu', (e) => {
     '-',
     { label: tr('app.copy-link-to-this-section'), run: () => copyRef(S.active, part, 'link') }, { label: tr('app.copy-embed-reference'), run: () => copyRef(S.active, part, 'embed') }], { x: e.clientX, y: e.clientY });
 });
-document.addEventListener('click', (e) => {
-  const a = e.target.closest('[data-bl]'); if (!a) return; e.preventDefault();
+events.on('click', '[data-bl]', (e, a) => {
+  e.preventDefault();
   openFile(a.dataset.bl, { line: Number(a.dataset.blLine) });
 });
 /* sections from the outline: drag a heading to move it with everything under it; promote and demote (Word) */
@@ -2587,14 +2587,12 @@ async function initUpdates() {
     S.update = u; paintUpdates();
     if (u.phase === 'available' && told !== u.version) { told = u.version; toast(tr('upd.available', { version: u.version || '' }), { action: [tr('upd.see'), () => openSettings('updates')] }); }
   });
-  document.addEventListener('click', async (e) => {
-    const b = e.target.closest('[data-update]'); if (!b) return;
+  events.on('click', '[data-update]', async (e, b) => {
     const k = b.dataset.update;
     try { if (k === 'check') await folio.update.check(); else if (k === 'download') await folio.update.download(); else if (k === 'install') { if (await saveAllOrAsk()) await folio.update.install(); } else if (k === 'open') await folio.update.openRelease(); }
     catch (er) { toast(er.message, { kind: 'error' }); }
   });
-  document.addEventListener('change', async (e) => {
-    if (!e.target.matches('[data-update-auto]')) return;
+  events.on('change', '[data-update-auto]', async (e) => {
     S.settings.autoUpdate = await folio.update.setAuto(e.target.checked);
   });
 }
@@ -3449,8 +3447,8 @@ function bindTooltips() {
     }, delay);
   };
   const hide = () => { clearTimeout(tipTimer); tip.hidden = true; };
-  document.addEventListener('pointerover', (e) => { const el = e.target.closest('[data-tip]'); if (el) show(el, 850); });
-  document.addEventListener('pointerout', (e) => { if (e.target.closest('[data-tip]')) hide(); });
+  events.on('pointerover', '[data-tip]', (e, el) => show(el, 850));
+  events.on('pointerout', '[data-tip]', () => hide());
   document.addEventListener('focusin', (e) => { const el = e.target.closest('[data-tip]'); if (el && el.matches(':focus-visible')) show(el, 0); else hide(); });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
   document.addEventListener('pointerdown', hide);
@@ -3678,7 +3676,7 @@ function bindChrome() {
   });
 
   // empty states
-  document.addEventListener('click', (e) => {
+  events.on('click', null, (e) => {
     const b = e.target.closest('[data-act]');
     if (b) { const act = b.dataset.act; if (act === 'choose') chooseFolder(); if (act === 'new') newNote(); if (act === 'ai') openAiSheet(); if (act === 'quick-open') openSearch(); if (act === 'new-sheet' || act === 'new-slides' || act === 'new-board') newNote('', act.slice(4)); }
     const o = e.target.closest('[data-open-file]'); if (o) openFile(o.dataset.openFile);
@@ -3698,7 +3696,7 @@ function bindChrome() {
   $('#ai-banner-close').onclick = () => dismissAi();
 
   // sheets: close buttons, settings, ai actions
-  document.addEventListener('click', async (e) => {
+  events.on('click', null, async (e) => {
     const close = e.target.closest('[data-close-sheet]'); if (close && !(reviewBusy && close.closest('#sheet-diff'))) close.closest('dialog').close();
     const url = e.target.closest('[data-open-url]'); if (url) folio.openExternal(url.dataset.openUrl);
     if (e.target.closest('[data-open-ai]')) openAiSheet(); // the AI sheet opens over Settings

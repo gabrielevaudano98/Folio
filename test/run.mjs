@@ -76,6 +76,7 @@ const RAW = [
   ['scripts/docs-reference.mjs', '--check'],
   ['test/docs-map.test.mjs'],
   ['test/atomic.test.mjs'],
+  ['test/events.test.mjs'],
   ['test/export-path.test.mjs'],
   ['test/network-switches.test.mjs'],
   ['test/tokens.test.mjs'],
