@@ -1,5 +1,6 @@
 // Folio — chat mode surface: the conversation, approval cards, the composer and the Settings → AI group.
 // Loaded on first use. All thinking happens in the main process (src/main/chat); this file only draws and sends.
+import { createDictation } from './chat-dictation.js';
 import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
@@ -45,6 +46,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
           <div class="chat-sel" id="chat-sel"></div>
           <div class="chat-limit" id="chat-limit" role="status" hidden></div>
+          <button class="icon-btn chat-mic" type="button" id="chat-mic" aria-pressed="false" aria-label="${esc(tr('chat.dictate'))}" data-tip="${esc(tr('chat.dictate'))}">${icons.mic}</button>
           <button class="chat-send" type="submit" id="chat-send" aria-label="${esc(tr('chat.send'))}" data-tip="${esc(tr('chat.send'))}">${icons.arrowUp}</button>
           <button class="chat-send chat-stop" type="button" id="chat-stop" aria-label="${esc(tr('chat.stop'))}" data-tip="${esc(tr('chat.stop'))}" hidden><span aria-hidden="true"></span></button>
         </div>
@@ -493,6 +495,18 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     }
     if (!e.dataTransfer?.files?.length) return; e.preventDefault(); addFiles([...e.dataTransfer.files]); });
   input.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
+  /* ---------- dictation: spoken words land in the message box; sending stays the person's own act, so a spoken request runs through the same tools and approvals as a typed one ---------- */
+  const micBtn = $('#chat-mic');
+  const dictation = createDictation({
+    api: folio.captions,
+    onText: (text) => { const v = input.value; input.value = v + (v && !/\s$/.test(v) ? ' ' : '') + text; input.dispatchEvent(new Event('input', { bubbles: true })); input.setSelectionRange(input.value.length, input.value.length); },
+    onPhase: (p) => { micBtn.setAttribute('aria-pressed', String(p === 'on')); micBtn.dataset.phase = p; const l = tr(p === 'on' ? 'chat.dictate-stop' : 'chat.dictate'); micBtn.setAttribute('aria-label', l); micBtn.dataset.tip = l; },
+    onNotice: (n) => {
+      if (n.kind === 'not-installed') toast(tr('chat.dictate-not-installed', { size: `${Math.round((n.bytes || 0) / 2 ** 20)} MB` }), { action: [tr('captions.open-settings'), () => openSettings('features')] });
+      else toast(n.kind === 'unsupported' ? tr('chat.dictate-unsupported') : n.kind === 'meeting' ? tr('chat.dictate-meeting') : n.kind === 'mic' ? tr('chat.dictate-mic', { err: n.err }) : (n.text || tr('chat.dictate-error')), { kind: 'error' });
+    },
+  });
+  micBtn.addEventListener('click', () => { dictation.toggle(); input.focus(); });
   const closePlus = () => { plusMenu.hidden = true; plus.setAttribute('aria-expanded', 'false'); };
   let webBusy = false, projSeq = 0;
   /** the workspace's projects in the + menu: choosing one binds this conversation to it (its instructions join the prompt) */
@@ -671,7 +685,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); panel.close(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { dictation.stop(); chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); panel.close(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 

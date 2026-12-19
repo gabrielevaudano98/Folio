@@ -36,6 +36,8 @@ const r = await runApp(w, [
   step("document.querySelector('.chat-chip[data-kind=project] .chat-chip-x').click()", 200),
   log(chips),
   send('again'),
+  step("document.querySelector('#chat-mic').click()", 1200),
+  log("({pressed: document.querySelector('#chat-mic').getAttribute('aria-pressed'), toast: /Parakeet/.test(document.body.textContent)})"),
   errors,
 ], {}, 120000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
@@ -47,5 +49,6 @@ assert.match(lasts[0], /<note path="Alpha\/Plan\.md"/, 'and is attached to the m
 assert.match(seen[0], /project "Alpha plan"[^]*Always answer in Latin\./, 'the project instructions reach the model');
 assert.deepEqual(j[3], [], 'the chip is removed with its ×');
 assert.ok(!/Always answer in Latin/.test(seen[1]), 'without the chip the next message has no project instructions');
+assert.equal(j[4].pressed, 'false', 'dictation does not turn on where the speech model cannot run'); assert.ok(j[4].toast, 'and the person is told why');
 console.log('  ✓ project menu, chip, instructions in the prompt, removal');
 console.log('project in a conversation (in the app): all passed');
