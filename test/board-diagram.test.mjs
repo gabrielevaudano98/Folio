@@ -18,16 +18,16 @@ const probe = (expr, wait = 300) => ({ js: `(()=>{try{const v=(()=>{${expr}})();
 const view = "document.querySelector('.diagram-view')";
 const steps = [{ wait: 2500 },
   { js: "document.querySelector('[data-file=\"diagrams\"], .tree-folder')?.click();1", wait: 300 },
-  open('diagrams/Flow.board.md'), { wait: 2500 },
+  open('diagrams/Flow.board.md'), { until: `!!${view}?.querySelector('img')`, settle: 200, wait: 10000 },
   probe(`return [!!${view}?.querySelector('img'), document.querySelector('.diagram-code')?.value.startsWith('flowchart')]`),
   // typing in the text redraws and saves into the file
   { js: "(()=>{const t=document.querySelector('.diagram-code');t.value='flowchart TD\\n  p --> q';t.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 1500 },
   probe(`return !!${view}?.querySelector('img')`),
   { js: "document.querySelector('[data-act=png]').click();1", wait: 1500 },
   { js: "document.querySelector('[data-act=svg]').click();1", wait: 1000 },
-  open('diagrams/Seq.board.md'), { wait: 1500 },
+  open('diagrams/Seq.board.md'), { until: `!!${view}?.querySelector('.diagram-consent button')`, settle: 200, wait: 10000 },
   probe(`return [${view}?.querySelector('.diagram-consent button')?.textContent || null, !!document.querySelector('.diagram-code')?.value.includes('@startuml')]`),
-  open('diagrams/Vis.board.md'), { wait: 2000 },
+  open('diagrams/Vis.board.md'), { until: "!!document.querySelector('.surface-board .bd-main')?.offsetParent", settle: 300, wait: 10000 },
   probe(`return [!!document.querySelector('.surface-board .bd-main'), (document.querySelector('.diagram-surface')?.hidden ?? true), document.querySelector('.surface-board .bd-main')?.offsetParent !== null]`),
   errors,
 ];
