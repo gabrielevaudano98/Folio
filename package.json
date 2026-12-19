@@ -1,6 +1,6 @@
 {
   "name": "folio",
-  "version": "1.8.2",
+  "version": "1.8.3",
   "description": "A Markdown editor your AI assistants can read and edit through MCP.",
   "main": "dist/main.mjs",
   "bin": {
@@ -96,7 +96,7 @@
     "@vscode/markdown-it-katex": "^1.1.2",
     "arquero": "^8.0.3",
     "axe-core": "^4.14.1",
-    "chokidar": "^6.0.0",
+    "chokidar": "^6.0.1",
     "chrono-node": "^2.10.3",
     "codemirror": "^6.0.2",
     "diff": "^9.0.0",

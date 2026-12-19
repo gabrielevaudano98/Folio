@@ -4,6 +4,7 @@
 @import "./tokens.css";
 @import "katex/dist/katex.min.css";
 @import "./slides.css";
+@import "./home.css";
 
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow-x: clip; }
