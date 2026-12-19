@@ -41,6 +41,8 @@ export const BRIDGE = {
   'sl:layout': { select: '[data-sl-layout]' },
   'sl:theme': { select: '[data-sl-theme]' },
   'sl:size': { select: '[data-sl-size]' },
+  'sl:transition': { select: '[data-sl-transition]' },
+  'sl:trans-all': { click: '[data-sl="trans-all"]' },
 };
 
 /** `selects` gives the options of each engine select, read from the DOM once: { 'sl:theme': [[value, label], …] } */
@@ -60,6 +62,10 @@ export const tabs = (selects) => [
     { label: 'Themes', items: [[[B('sl:theme', 'Theme', null, null, { select: selects['sl:theme'], wide: true })]]] },
     { label: 'Customise', items: [[[B('sl:size', 'Slide size', null, null, { select: selects['sl:size'], wide: true })]]] },
     { label: 'Designer', rank: 1, items: [big('sl:design', 'Design', 'sparkles', null, { pressable: true }), big('sl:ideas', 'Ideas', 'bulb', null, { pressable: true })] },
+  ] },
+  { id: 'transitions', label: 'Transitions', groups: [
+    { label: 'Transition to this slide', items: [[[B('sl:transition', 'Transition', null, null, { select: selects['sl:transition'], wide: true })]]] },
+    { label: 'Timing', items: [big('sl:trans-all', 'Apply to all slides', 'check', null, { tip: 'Use this transition on every slide' })] },
   ] },
   { id: 'animations', label: 'Animations', groups: [
     { label: 'Animation', items: [big('sl:anim', 'Animation pane', 'play', null, { pressable: true })] },
