@@ -28,7 +28,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const root = host;
   root.innerHTML = `
     <header class="chat-head">
-      <div class="chat-id"><span class="chat-folder" id="chat-folder"></span><span class="chat-model" id="chat-model"></span><span class="chat-meter" id="chat-meter" hidden></span><span class="chat-meter chat-limit" id="chat-limit" role="status" hidden></span></div>
+      <div class="chat-id"><span class="chat-folder" id="chat-folder"></span><span class="chat-model" id="chat-model"></span><span class="chat-meter" id="chat-meter" hidden></span></div>
       <div class="chat-actions">
         <button class="icon-btn" type="button" id="chat-history" aria-haspopup="menu" aria-label="${esc(tr('chat.conversations'))}" data-tip="${esc(tr('chat.conversations'))}">${icons.more}</button>
         <button class="icon-btn" type="button" id="chat-new" aria-label="${esc(tr('chat.new'))}" data-tip="${esc(tr('chat.new'))}">${icons.plus}</button>
@@ -44,6 +44,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         <div class="chat-bar">
           <button class="icon-btn chat-plus" type="button" id="chat-plus" aria-haspopup="menu" aria-expanded="false" aria-label="${esc(tr('chat.add-context'))}" data-tip="${esc(tr('chat.add-context'))}">${icons.plus}</button>
           <div class="chat-sel" id="chat-sel"></div>
+          <div class="chat-limit" id="chat-limit" role="status" hidden></div>
           <button class="chat-send" type="submit" id="chat-send" aria-label="${esc(tr('chat.send'))}" data-tip="${esc(tr('chat.send'))}">${icons.arrowUp}</button>
           <button class="chat-send chat-stop" type="button" id="chat-stop" aria-label="${esc(tr('chat.stop'))}" data-tip="${esc(tr('chat.stop'))}" hidden><span aria-hidden="true"></span></button>
         </div>
@@ -74,6 +75,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     new ResizeObserver(() => { if (pinned) scroll.scrollTop = scroll.scrollHeight; else if (busy) jump.hidden = false; }).observe(log); // markdown, images and cards grow after they are added
     new ResizeObserver(() => { root.style.setProperty('--chat-composer-h', `${$('#chat-form').offsetHeight}px`); if (pinned) scroll.scrollTop = scroll.scrollHeight; }).observe($('#chat-form'));
   }
+  const flagEmpty = () => { root.dataset.empty = String(!!log.querySelector('.chat-empty')); };
+  if (typeof MutationObserver === 'function') new MutationObserver(flagEmpty).observe(log, { childList: true });
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
   const panel = createArtifactPanel({ folio, host: root, render: md, openNote, toast });
   const wantPanel = () => getLayout() === 'full' && window.innerWidth >= 1100; // beside the conversation when there is room; otherwise the document opens in the editor
@@ -216,10 +219,12 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const RESETS = new Set(['daily', 'weekly', 'monthly']);
   function paintLimit(l) {
     const el = $('#chat-limit'); el.classList.remove('is-low'); clearTimeout(limitTimer); shownLimit = null;
-    if (!l || !l.limit || (l.kind === 'rate' && l.resetAt && l.resetAt <= Date.now())) { el.hidden = true; el.textContent = ''; return; }
+    if (!l || !l.limit || (l.kind === 'rate' && l.resetAt && l.resetAt <= Date.now())) { el.hidden = true; el.textContent = ''; delete el.dataset.used; return; }
     shownLimit = l;
     const num = (n) => (l.id === 'credit' ? (n < 100 ? n.toFixed(2) : String(Math.round(n))) : tokens(n));
-    el.textContent = l.id === 'credit' ? tr('chat.limit-credit', { left: num(l.remaining), limit: num(l.limit) }) : tr('chat.limit-rate', { what: tr(`chat.limit-${l.id}`), left: num(l.remaining), limit: num(l.limit) });
+    const text = l.id === 'credit' ? tr('chat.limit-credit', { left: num(l.remaining), limit: num(l.limit) }) : tr('chat.limit-rate', { what: tr(`chat.limit-${l.id}`), left: num(l.remaining), limit: num(l.limit) });
+    const used = Math.max(0, Math.min(100, Math.round((1 - l.remaining / l.limit) * 100)));
+    el.innerHTML = `<span class="chat-limit-bar" aria-hidden="true"><i style="width:${used}%"></i></span><span class="chat-limit-text"></span>`; el.querySelector('.chat-limit-text').textContent = text; el.dataset.used = String(used);
     const secs = l.resetAt ? Math.max(0, Math.round((l.resetAt - Date.now()) / 1000)) : null;
     el.title = [tr('chat.limit-used', { used: num(Math.max(0, l.limit - l.remaining)) }), secs != null ? tr('chat.limit-reset', { when: secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min` }) : RESETS.has(l.resets) ? tr(`chat.limit-resets-${l.resets}`) : '', l.low ? tr('chat.limit-low') : ''].filter(Boolean).join(' · ');
     el.classList.toggle('is-low', !!l.low); el.hidden = false;
