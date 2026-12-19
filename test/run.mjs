@@ -124,6 +124,8 @@ const RAW = [
   ['test/reminders-ui.test.mjs', 'ui'],
   ['test/reminders-missed-ui.test.mjs', 'ui'],
   ['test/favorites-ui.test.mjs', 'ui'],
+  ['test/home-ui.test.mjs', 'ui'],
+  ['test/home-core.test.mjs'],
   ['test/settings-ui.test.mjs', 'ui'],
   ['test/turn-into-page-ui.test.mjs', 'ui'],
   ['test/nest-ui.test.mjs', 'ui'],
