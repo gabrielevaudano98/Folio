@@ -2010,7 +2010,7 @@ button.prop-key:hover { background: var(--color-hover); color: var(--color-ink);
 .is-suggesting .rich-page { box-shadow: var(--shadow-page, 0 1px 3px rgb(0 0 0 / 0.06)), inset 3px 0 0 var(--color-ink); }
 .review-pane { display: flex; flex-direction: column; width: 100%; flex: 1; background: transparent; font-size: var(--text-sm); min-height: 0; }
 .review-pane[hidden] { display: none; }
-.rv-head { display: flex; align-items: flex-start; justify-content: space-between; padding: var(--space-sm) var(--space-sm) var(--space-2xs); }
+.rv-head { display: flex; flex-wrap: wrap; gap: var(--space-2xs); align-items: flex-start; justify-content: space-between; padding: var(--space-sm) var(--space-sm) var(--space-2xs); }
 .rv-title { display: grid; gap: 2px; } .rv-title > span:first-child { font-weight: var(--weight-bold); }
 .rv-count { font-size: var(--text-xs); color: var(--color-muted); }
 .rv-tools { display: grid; gap: var(--space-2xs); padding: 0 var(--space-sm) var(--space-xs); }
