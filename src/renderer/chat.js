@@ -831,7 +831,7 @@ export async function renderSettings(host, { folio, toast, confirm }) {
   const el = document.createElement('div'), serversEl = document.createElement('div'), toolsEl = document.createElement('div'); host.replaceChildren(el, serversEl, toolsEl);
   const tools = () => renderTools(toolsEl, { folio }).catch(() => {});
   const servers = () => renderServers(serversEl, { folio, confirm, changed: async () => { await servers(); await tools(); } }).catch(() => {});
-  servers(); tools();
+  servers().then(tools); // the list first: asking for it connects the servers, so the tools below are there
   const load = async () => {
     const st = await folio.chat.state(); const c = st.config; const p = c.provider; const prov = st.providers[p]; const key = st.keys[p];
     if (prov.local) return renderLocal(el, { folio, st, confirm, reload: load });

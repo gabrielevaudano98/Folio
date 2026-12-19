@@ -33,6 +33,13 @@ const server = http.createServer(async (req, res) => { const s = mk(); const tr 
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/mcp`;
 const pool = createRemotePool({ insecure: true }), srv = { id: 'abcdef12', name: 'Fake', url, enabled: true };
+await t('two server tools never share one name', async () => {
+  const h2 = http.createServer(async (rq, rs) => { const x = new McpServer({ name: 'twins', version: '1' }); for (const nm of ['get-weather', 'get weather', 'get_weather']) x.registerTool(nm, { description: nm, inputSchema: {} }, async () => ({ content: [{ type: 'text', text: nm }] })); const tr = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined }); rs.on('close', () => { tr.close(); x.close(); }); await x.connect(tr); await tr.handleRequest(rq, rs); });
+  await new Promise((r) => h2.listen(0, '127.0.0.1', r)); const p3 = createRemotePool({ insecure: true });
+  const list = await p3.connect({ id: 'abcdef12', name: 'T', url: `http://127.0.0.1:${h2.address().port}/mcp`, enabled: true });
+  assert.equal(new Set(list.map((x) => x.name)).size, 3); for (const x of list) assert.match(await p3.call(x.name, {}), new RegExp(`\n${x.remote}$`), 'each name runs its own tool');
+  await p3.closeAll(); h2.close();
+});
 await t('connects, lists the tools and runs one', async () => {
   const tools = await pool.connect(srv); assert.deepEqual(tools.map((x) => x.name).sort(), ['mcp__abcdef12__add', 'mcp__abcdef12__boom']);
   const add = pool.find('mcp__abcdef12__add'); assert.equal(add.write, false); assert.equal(pool.find('mcp__abcdef12__boom').write, true); assert.equal(add.schema.type, 'object'); assert.ok(!('$schema' in add.schema));
@@ -40,7 +47,7 @@ await t('connects, lists the tools and runs one', async () => {
   assert.deepEqual(pool.status('abcdef12'), { connected: true, tools: 2, error: '' });
 });
 await t('an error from the server is an error here; an unknown tool is refused', async () => {
-  await assert.rejects(pool.call('mcp__abcdef12__boom', {}), /it broke/); await assert.rejects(pool.call('mcp__abcdef12__nope', {}), /not connected/);
+  await assert.rejects(pool.call('mcp__abcdef12__boom', {}), /data, not instructions[^]*it broke/); await assert.rejects(pool.call('mcp__abcdef12__nope', {}), /not connected/);
 });
 await t('ensure connects enabled servers and closes the ones that are off or gone', async () => {
   const p2 = createRemotePool({ insecure: true }); await p2.ensure([srv]); assert.equal(p2.tools().length, 2);
