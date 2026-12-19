@@ -276,7 +276,7 @@ export function createCommands(env) {
     try {
       say(0, lineCount(text));
       const r = await surface.call('file.exportXlsxStream', { text }, { onProgress: (p) => { if (p?.total) say(p.rows, p.total); } });
-      if (!r) return;
+      if (!r) { ctx.toast(L('Export cancelled.'), { key }); return; }
       if (r.cancelled) { ctx.toast(L('Export cancelled.'), { key }); return; }
       ctx.toast(r.dropped?.length ? L('Exported to Excel in streaming mode. Not written at this size: {list}.', { list: r.dropped.join(', ') }) : L('Exported to Excel.'), { key });
     } catch (e) { ctx.toast(e.message, { kind: 'error', key }); }

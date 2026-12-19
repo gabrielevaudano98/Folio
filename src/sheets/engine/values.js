@@ -2,6 +2,9 @@
 // dynamic array (FILTER, SORT, UNIQUE …) fills, which Excel needs as a range.
 import { toUniver } from '../core/convert.js';
 
+/** formulas that fill cells around them (dynamic arrays) */
+export const DYN = /\b(FILTER|SORT|SORTBY|UNIQUE|SEQUENCE|RANDARRAY|TRANSPOSE|VSTACK|HSTACK|TOCOL|TOROW|TEXTSPLIT|CHOOSECOLS|CHOOSEROWS|TAKE|DROP|EXPAND|WRAPROWS|WRAPCOLS|MAP|BYROW|BYCOL|SCAN|MAKEARRAY)\s*\(/i;
+
 /** computed values of every sheet, by sheet name, as { r: { c: value } } (formulas only) */
 export async function computedValues(h, text) {
   const { data } = toUniver(text);
@@ -14,7 +17,6 @@ export async function computedValues(h, text) {
       let maxR = 0, maxC = 0; for (const r of rows) { if (r > maxR) maxR = r; for (const c in cells[r]) if (+c > maxC) maxC = +c; } // loops: spreads overflow past ~120k rows
       const vals = wb.fwb.getSheetByName(name).getRange(0, 0, maxR + 1, maxC + 1).getRawValues();
       out[name] = {};
-      const DYN = /\b(FILTER|SORT|SORTBY|UNIQUE|SEQUENCE|RANDARRAY|TRANSPOSE|VSTACK|HSTACK|TOCOL|TOROW|TEXTSPLIT|CHOOSECOLS|CHOOSEROWS|TAKE|DROP|EXPAND|WRAPROWS|WRAPCOLS|MAP|BYROW|BYCOL|SCAN|MAKEARRAY)\s*\(/i;
       for (const r of rows) for (const c of Object.keys(cells[r])) {
         const cell = cells[r][c]; if (!cell?.f) continue;
         let v = vals[r]?.[c] ?? null;

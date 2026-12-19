@@ -29,7 +29,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
   function start() {
     if (child) return child;
     const opts = { dataDir: path.join(app.getPath('userData'), 'sheets'), duckdbDir: installer.pathOf('duckdb'), pythonDir: installer.pathOf('pyodide'), wasm: wasmPath };
-    child = utilityProcess.fork(enginePath, [], { serviceName: 'Folio sheets engine', stdio: 'pipe', env: { ...env, FOLIO_SHEETS_ENGINE: JSON.stringify(opts) }, execArgv: ['--max-old-space-size=3072'] });
+    const me = child = utilityProcess.fork(enginePath, [], { serviceName: 'Folio sheets engine', stdio: 'pipe', env: { ...env, FOLIO_SHEETS_ENGINE: JSON.stringify(opts) }, execArgv: ['--max-old-space-size=3072'] });
     child.stdout?.on('data', (d) => process.stdout.write(`[sheets-engine] ${d}`));
     child.stderr?.on('data', (d) => process.stderr.write(`[sheets-engine] ${d}`));
     child.on('message', (m) => {
@@ -39,7 +39,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
       if (m.ok) p.resolve(m.value); else p.reject(Object.assign(new Error(m.error), { line: m.line, at: m.at }));
       arm();
     });
-    child.on('exit', () => { child = null; for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('The data engine stopped. Try again.')); } pending.clear(); });
+    child.on('exit', () => { if (child === me) child = null; else if (child) return; for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('The data engine stopped. Try again.')); } pending.clear(); });
     return child;
   }
   const arm = () => { clearTimeout(idle); if (!pending.size) idle = setTimeout(() => { child?.kill(); child = null; }, IDLE_MS); };
@@ -84,7 +84,9 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
     try {
       const r = !app.isPackaged && env.FOLIO_EXPORT_DIR ? { filePath: path.join(env.FOLIO_EXPORT_DIR, `${base}.xlsx`) } : await dialog.showSaveDialog(getWin(), { defaultPath: `${base}.xlsx`, filters: [{ name: 'XLSX', extensions: ['xlsx'] }] });
       if (r.canceled || !r.filePath) return null;
-      out = await exportPath(r.filePath, 'xlsx');
+      const target = await exportPath(r.filePath, 'xlsx');
+      if (exporting.cancelled) return { cancelled: true }; // Cancel came while the path was checked
+      out = target;
       const res = await call('file.exportXlsxStream', { text: p.text, outPath: out }, { call: o.call ?? null, timeoutMs: 60 * 60_000 });
       if (!env.FOLIO_EXPORT_DIR) shell?.showItemInFolder(out);
       return { path: out, ...res };

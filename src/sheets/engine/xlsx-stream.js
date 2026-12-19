@@ -9,6 +9,7 @@ import { toFile } from 'xlsx-kit/node';
 import fs from 'node:fs/promises';
 import { toUniver } from '../core/convert.js';
 import { readDoc, sheetsOf } from '../core/sheetmd.js';
+import { DYN } from './values.js';
 import { toExcelFormula } from './xlsx-formula.js';
 import { styleToXlsx } from './io.js';
 
@@ -36,7 +37,7 @@ const hasData = (v) => v != null && (Array.isArray(v) ? v.length > 0 : typeof v 
 export function droppedBy(text, data = toUniver(text).data) {
   const out = new Set();
   for (const r of data.resources || []) { let v = null; try { v = JSON.parse(r.data); } catch { /* not ours */ } if (RESOURCE_LABEL[r.name] && hasData(v)) out.add(RESOURCE_LABEL[r.name]); }
-  for (const id of data.sheetOrder) { const u = data.sheets[id]; if (u.mergeData?.length) out.add('merged cells'); if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) out.add('frozen panes'); if (u.tabColor) out.add('tab colours'); if (Object.values(u.rowData || {}).some((o) => o?.h || o?.hd) || Object.values(u.columnData || {}).some((o) => o?.hd)) out.add('hidden or resized rows and columns'); if (u.hidden) out.add('hidden sheets'); }
+  for (const id of data.sheetOrder) { const u = data.sheets[id]; if (u.mergeData?.length) out.add('merged cells'); if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) out.add('frozen panes'); if (u.tabColor) out.add('tab colours'); if ((u.zoomRatio && u.zoomRatio !== 1) || u.showGridlines === 0) out.add('zoom and gridlines'); if (Object.values(u.rowData || {}).some((o) => o?.h || o?.hd) || Object.values(u.columnData || {}).some((o) => o?.hd)) out.add('hidden or resized rows and columns'); if (u.hidden) out.add('hidden sheets'); }
   for (const b of sheetsOf(readDoc(text))) if (b.meta?.charts?.length) out.add('charts');
   return [...out];
 }
@@ -66,6 +67,7 @@ export async function exportXlsxStream(text, outPath, { onProgress = () => {}, c
           for (let c = 0; c <= maxC; c++) {
             const cell = row?.[c]; const col = colSt[c];
             let v = null;
+            if (cell?.f && DYN.test(cell.f)) dropped.add('dynamic array results (only the first value is written)');
             if (cell?.f) v = { kind: 'formula', formula: toExcelFormula(cell.f), t: 'normal' };
             else if (cell?.v != null) v = cell.t === 3 ? !!Number(cell.v) : cell.t === 2 ? Number(cell.v) : String(cell.v);
             const st = col || cell?.s ? { ...(col || {}), ...(styleOf(cell?.s) || {}) } : null;
