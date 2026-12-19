@@ -474,10 +474,14 @@ export function mountSlides(host, ctx) {
     view: ['.sl-views', '[data-sl-format]', '[data-sl-layers]', '[data-sl-grid]', '[data-sl-rulers]'],
   } });
   const fmt = host.querySelector('.sl-fmtbar');
+  let pointerDown = false, fmtLater = false;
+  host.addEventListener('mousedown', () => { pointerDown = true; }, true);
+  window.addEventListener('mouseup', () => { if (!pointerDown) return; pointerDown = false; if (fmtLater) { fmtLater = false; setTimeout(syncFmt, 0); } }, true);
   const isText = (o) => o && (o.kind === 'box' || o.kind === 'shape' || o.kind === 'smartart');
   function syncFmt() {
     const objs = objsNow(); const picked = selected.filter((i) => isText(objs[i]));
-    fmt.classList.toggle('is-idle', !picked.length);
+    // the bar appears or goes away once the pointer is up: moving the stage under a drag in progress would break it
+    if (pointerDown) fmtLater = true; else fmt.classList.toggle('is-idle', !picked.length);
     for (const c of fmt.querySelectorAll('input, select, button')) c.disabled = !picked.length;
     if (!picked.length) return;
     const a = objs[picked[0]].attrs;
