@@ -219,6 +219,7 @@ const RAW = [
   ['test/quickwins-ui.test.mjs', 'ui'],
   ['test/search-ui.test.mjs', 'ui'],
   ['test/search-board-preview.test.mjs', 'ui'],
+  ['test/embed-preview.test.mjs', 'ui'],
   ['test/smoke.test.mjs', 'ui'],
 ];
 // ['file', 'kind'] and ['file', 'argument', 'kind'] both work; every step becomes [file, argument | undefined, kind]

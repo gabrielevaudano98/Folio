@@ -1530,7 +1530,11 @@ async function previewHtml(name) {
   if (!path) return null;
   const kind = docKind(path);
   const title = `<p class="rich-hover-title">${esc(stem(path))}${kind === 'page' ? '' : ` <span>${esc(kind)}</span>`}</p>`;
-  if (kind !== 'page') return title;
+  if (kind !== 'page') { // a sheet range, a slide or a board shows what it holds, not just its name (#501)
+    try { const r = await resolveRef(name.replace(/\|.*$/, ''), refEnv()); if (r.kind === 'slides' && r.size) { const w = 340, k = w / r.size[0]; return `<div class="rich-embed-ref"><span class="ref-slide" style="width:${w}px;height:${Math.round(r.size[1] * k)}px"><span class="sl-scale" style="transform:scale(${k})">${r.html}</span></span></div>`; } // the slide at preview width, as in the Read view
+      if (r.html) return `<div class="rich-embed-ref">${r.html}</div>`; } catch { /* the title below says what it is */ }
+    return title;
+  }
   let text = (await textOf(path)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
   const lines = text.split('\n');
   let from = 0, to = lines.length;
