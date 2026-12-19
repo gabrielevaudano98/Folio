@@ -89,6 +89,7 @@ const RAW = [
   ['test/captions-ui.test.mjs', 'ui'],
   ['test/a11y-canvas.test.mjs', 'ui'],
   ['test/a11y-board-sheet.test.mjs', 'ui'],
+  ['test/layout-bounds.test.mjs', 'ui'],
   ['test/board-draw.test.mjs', 'ui'],
   ['test/board-ink.test.mjs', 'ui'],
   ['test/board-waypoints.test.mjs', 'ui'],
