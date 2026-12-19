@@ -89,7 +89,7 @@ export function createCharts({ api, surface, ctx }) {
     let at = spec.at;
     if (!at) {
       let x = DEFAULT_AT.x;
-      try { let right = 0; const last = ws.getLastColumn(); for (let c = 0; c <= last; c++) right += ws.getColumnWidth(c) || 73; x = Math.max(DEFAULT_AT.x, Math.round(right) + 40); } catch { /* the default stands */ }
+      try { let right = 0; const last = ws.getLastColumn(); for (let c = 0; c <= last; c++) right += ws.getColumnWidth(c) ?? 104; x = Math.max(DEFAULT_AT.x, Math.round(right) + 40); } catch { /* the default stands */ }
       at = { ...DEFAULT_AT, x, y: DEFAULT_AT.y + i * (DEFAULT_AT.h + 20) };
       placed.set(key(sheetId, i), at);
     }
@@ -106,7 +106,7 @@ export function createCharts({ api, surface, ctx }) {
     /** forget the drawn charts; with `fromGrid` also take their boxes off the sheets (the workbook stays open) */
     clear(fromGrid = false) {
       if (fromGrid) for (const [k, id] of doms) { try { surface.wb()?.getSheetBySheetId(k.split(':')[0])?.removeFloatDom(id); } catch { /* already gone */ } }
-      for (const { inst } of live.values()) inst?.dispose(); live.clear(); doms.clear();
+      for (const { inst } of live.values()) inst?.dispose(); live.clear(); doms.clear(); placed.clear();
     },
     refreshSoon() { clearTimeout(this._t); this._t = setTimeout(() => this.refresh(), 120); },
     /** the chart positions people dragged, back into the specs */

@@ -37,7 +37,7 @@ const steps = [
   // sheet (Folio Sheets on Univer): the chart's spec takes combo, secondary axis, titles and value labels; the panel shows the fields
   { js: "document.querySelector('[data-file=\"Budget.sheet.md\"]').click()", wait: 2500 },
   // #502: a chart that was never moved is drawn to the right of the data, not over it
-  { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0], ws = s.ws(); let right = 0; for (let c = 0; c <= ws.getLastColumn(); c++) right += ws.getColumnWidth(c) || 73; const h = s.charts.homeOf(k); return [!!h, h && h.x >= right]; })()`, log: true, wait: 100 },
+  { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0], ws = s.ws(); let right = 0; for (let c = 0; c <= ws.getLastColumn(); c++) right += ws.getColumnWidth(c) ?? 104; const h = s.charts.homeOf(k); return [!!h, h && h.x >= right]; })()`, log: true, wait: 100 },
   { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0]; s.charts.update(k, { type: 'combo', lines: 'Q3, Q4', secondary: true, y2title: 'Share', xtitle: 'Item', labels: true }); s.panels.open('chart', { key: k }); return k; })()`, log: true, wait: 1800 },
   { js: "[...document.querySelectorAll('.xs-field label, .xs-check, .xs-panel label')].map((l) => l.textContent.trim()).join('|')", log: true, wait: 100 },
   { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; s.save(true); return 1; })()`, wait: 800 },
