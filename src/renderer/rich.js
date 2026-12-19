@@ -1122,7 +1122,7 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
   function flushEmit() { if (!emitTimer) return; clearTimeout(emitTimer); emitTimer = 0; onChange?.(api.getMarkdown()); }
 
   host.querySelector('.rich-unlock').addEventListener('click', () => onUnlock?.());
-  const LOCK_OK = /^(find|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note)|cmd:(history|page-info|lock-page|mode-edit|mode-split|mode-preview|toggle-sidebar|export-(docx|pdf|html|md)))$/;
+  const LOCK_OK = /^(find|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note)|cmd:(history|page-info|mode-edit|mode-split|mode-preview|toggle-sidebar|export-(docx|pdf|html|md)))$/;
   const run = (id, btn) => {
     if (!id) return false;
     if (editor.storage.pageLock?.on && !LOCK_OK.test(id)) return false; // a locked page changes through no command
