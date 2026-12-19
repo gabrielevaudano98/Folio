@@ -36,7 +36,7 @@ const clip = (s, n) => (String(s).length > n ? `${String(s).slice(0, n)}… (cut
 const timed = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error(`${what} took too long.`)), ms); })]).finally(() => clearTimeout(t)); };
 
 /** @param {{assertHost?:Function, fetchImpl?:Function, insecure?:boolean}} o  `insecure` is for tests only: it allows http and this computer */
-export function createRemotePool({ assertHost = assertPublicHost, fetchImpl = (...a) => globalThis.fetch(...a), insecure = false } = {}) {
+export function createRemotePool({ assertHost = assertPublicHost, fetchImpl = (...a) => globalThis.fetch(...a), insecure = false, token = async () => null } = {}) {
   const live = new Map(); // id → { client, url, tools: [descriptor] }
   const failed = new Map(); // id → { at, error }
   const guarded = async (input, init = {}) => {
@@ -47,8 +47,11 @@ export function createRemotePool({ assertHost = assertPublicHost, fetchImpl = (.
   async function connect(server) {
     await close(server.id);
     const client = new Client({ name: 'Folio chat', version: '1' }, { capabilities: {} });
+    let secret = null;
     try {
-      await timed(client.connect(new StreamableHTTPClientTransport(new URL(server.url), { fetch: guarded })), REMOTE.connectMs, 'Connecting');
+      secret = await token(server.id).catch(() => null); // kept in the system keychain: sent only to this server's own https address, never shown
+      const requestInit = secret ? { headers: { Authorization: `Bearer ${secret}` } } : undefined;
+      await timed(client.connect(new StreamableHTTPClientTransport(new URL(server.url), { fetch: guarded, requestInit })), REMOTE.connectMs, 'Connecting');
       const { tools } = await timed(client.listTools(), REMOTE.connectMs, 'Listing the tools');
       const used = new Set(); // two server tools never share one name here: a clash gets a short suffix
       const unique = (name) => { let w = wireName(server.id, name); for (let i = 2; used.has(w); i++) w = `${wireName(server.id, name).slice(0, 56)}_${i}`; used.add(w); return w; };
@@ -60,7 +63,7 @@ export function createRemotePool({ assertHost = assertPublicHost, fetchImpl = (.
       live.set(server.id, { client, url: server.url, tools: list }); failed.delete(server.id);
       client.onclose = () => { if (live.get(server.id)?.client === client) live.delete(server.id); }; // a dropped connection is not reported as connected
       return list;
-    } catch (e) { try { await client.close(); } catch { /* not open */ } failed.set(server.id, { at: Date.now(), error: e.message || String(e) }); throw e; }
+    } catch (e) { try { await client.close(); } catch { /* not open */ } failed.set(server.id, { at: Date.now(), error: [401, 403].includes(e?.code) ? (secret ? 'The server did not accept the token.' : 'The server asks for a token. Add one here.') : e.message || String(e) }); throw e; }
   }
   async function close(id) { const l = live.get(id); live.delete(id); if (l) { try { await l.client.close(); } catch { /* gone */ } } }
   return {

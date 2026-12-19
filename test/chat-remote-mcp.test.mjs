@@ -33,6 +33,22 @@ const server = http.createServer(async (req, res) => { const s = mk(); const tr 
 await new Promise((r) => server.listen(0, '127.0.0.1', r));
 const url = `http://127.0.0.1:${server.address().port}/mcp`;
 const pool = createRemotePool({ insecure: true }), srv = { id: 'abcdef12', name: 'Fake', url, enabled: true };
+await t('a token is sent as a bearer header, only when one is held, and a refusal reads plainly', async () => {
+  const seen = []; const h3 = http.createServer(async (rq, rs) => {
+    seen.push(rq.headers.authorization || '');
+    if (rq.headers.authorization !== 'Bearer s3cret-token-value') { rs.writeHead(401, { 'content-type': 'application/json' }); rs.end('{"error":"unauthorized"}'); return; }
+    const x = mk(); const tp = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined }); rs.on('close', () => { tp.close(); x.close(); }); await x.connect(tp);
+    await tp.handleRequest(rq, rs); });
+  await new Promise((r) => h3.listen(0, '127.0.0.1', r));
+  const u3 = `http://127.0.0.1:${h3.address().port}/mcp`, sv = { id: 'abcdef12', name: 'Locked', url: u3, enabled: true };
+  const none = createRemotePool({ insecure: true });
+  await assert.rejects(none.connect(sv)); assert.match(none.status('abcdef12').error, /asks for a token/);
+  const wrong = createRemotePool({ insecure: true, token: async () => 'nope' });
+  await assert.rejects(wrong.connect(sv)); assert.match(wrong.status('abcdef12').error, /did not accept the token/); assert.ok(!wrong.status('abcdef12').error.includes('nope'));
+  const good = createRemotePool({ insecure: true, token: async (id) => (id === 'abcdef12' ? 's3cret-token-value' : null) });
+  const list = await good.connect(sv); assert.ok(list.length >= 2); assert.ok(!JSON.stringify(good.status('abcdef12')).includes('s3cret'));
+  assert.ok(seen.includes('Bearer s3cret-token-value')); assert.ok(seen.includes('')); await good.closeAll(); h3.close();
+});
 await t('two server tools never share one name', async () => {
   const h2 = http.createServer(async (rq, rs) => { const x = new McpServer({ name: 'twins', version: '1' }); for (const nm of ['get-weather', 'get weather', 'get_weather']) x.registerTool(nm, { description: nm, inputSchema: {} }, async () => ({ content: [{ type: 'text', text: nm }] })); const tr = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined }); rs.on('close', () => { tr.close(); x.close(); }); await x.connect(tr); await tr.handleRequest(rq, rs); });
   await new Promise((r) => h2.listen(0, '127.0.0.1', r)); const p3 = createRemotePool({ insecure: true });
