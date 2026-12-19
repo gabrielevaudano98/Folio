@@ -3,7 +3,7 @@
 // Sharding (CI): FOLIO_SHARD=2/12 runs the 2nd of 12 parts. Steps are packed by their measured duration
 // (test/timings.json, longest first onto the least loaded part), so every part takes about the same time.
 // A step missing from test/timings.json gets a default estimate; `node scripts/test-timings.mjs` refreshes the file
-// from a CI run. FOLIO_SHARD unset runs all. FOLIO_LIST=1 prints the steps of the selected shard and exits.
+// from a CI run. FOLIO_SHARD unset runs all. FOLIO_LIST=1 prints the steps of the selected shard and exits (run it under xvfb-run to see the UI steps CI packs).
 //
 // Lanes: FOLIO_JOBS=2 runs two steps at a time. On Linux each step then gets its own network namespace (so two
 // tests can use the same port) and each lane its own Xvfb display; without `unshare` it falls back to one at a time.
