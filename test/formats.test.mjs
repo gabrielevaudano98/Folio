@@ -729,7 +729,7 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
   ok('promote and demote change a heading and its sub-headings together, never past H1 or H6');
   const ids = TABS.flatMap((t) => t.groups.flatMap((g) => (g.items || []).flat(2).map((b) => b.cmd)));
   for (const id of ids.filter((x) => x.startsWith('ins:'))) assert(INSERTS.some((i) => i.id === id.slice(4)), id);
-  assert.deepEqual(TABS.map((t) => t.label), ['Home', 'Insert', 'Layout', 'Review', 'View', 'Table']); assert(TABS.every((t) => t.groups.every((g) => g.label)));
+  assert.deepEqual(TABS.map((t) => t.label), ['Home', 'Insert', 'Layout', 'References', 'Review', 'View', 'Table']); assert(TABS.every((t) => t.groups.every((g) => g.label)));
   const html = buildRibbon({ icons: new Proxy({}, { get: () => '<svg></svg>' }), styleOptions: '' });
   assert(html.includes('data-mode="compact"') && html.includes('role="tablist"') && (html.match(/role="tabpanel"/g) || []).length === 6 && COMPACT.length >= 5);
   ok("the ribbon has Word's tabs with labelled groups, a compact row, and every Insert button is a registry item");
