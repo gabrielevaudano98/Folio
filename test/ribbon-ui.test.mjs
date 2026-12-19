@@ -83,7 +83,6 @@ child.on('close', () => {
   console.log('  ✓ a panel is one Tab stop; Left/Right, Ctrl+Left/Right, Home/End move inside it, Up returns to the tab, Esc to the document');
   const lay = [1200, 900, 700].map(() => j(logs[i++])).map((x) => (x.s ? x : j(x)));
   const level = (c) => 'lmsp'.indexOf(c);
-  const wide = j(logs[i - 3]);
   for (const l of lay) assert.ok(l.fits || l.more, dbg());
   for (let k = 1; k < lay.length; k++) lay[k].s.split('').forEach((c, n) => assert.ok(c === 'o' || lay[k - 1].s[n] === 'o' || level(c) >= level(lay[k - 1].s[n]), `group ${n} grew while narrowing ${dbg()}`));
   // the groups that shrink first are those of lowest rank

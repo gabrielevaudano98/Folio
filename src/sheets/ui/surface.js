@@ -247,7 +247,7 @@ export function mountSheet(host, ctx) {
   surface.extensions = extensions;
   udfImpl = (name, args) => extensions.callFunction(name, args);
   const cmds = createCommands({ api, commands: U.commands, host, ctx, panels, surface });
-  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); }, onPanelBuilt: () => setTimeout(syncRibbon, 0), focusDocument: () => surface.focusGrid() });
+  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); }, onPanelBuilt: () => setTimeout(() => { syncRibbon(); try { press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false); } catch { /* no workbook yet */ } }, 0), focusDocument: () => surface.focusGrid() });
   void ribbon;
 
   /* ---------- load and save ---------- */

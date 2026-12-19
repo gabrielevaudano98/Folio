@@ -103,8 +103,15 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
   const tabEl = (id) => tabs.find((t) => t.dataset.tab === id);
   const panelEl = (id) => ribbon.querySelector(`#rb-panel-${id}`);
   let fly = null, current = 'home', inTable = false, lastCore = 'home', ctxIds = [], mode = 'compact', prevDocked = 'full';
-  const disabled = (el) => el?.getAttribute?.('aria-disabled') === 'true';
-  const act = (cmd, el) => { if (disabled(el)) return; run(cmd, el); if (mode === 'tabs') closeOverlay(); };
+  const states = new Map(); // command -> { disabled, pressed }, applied to panels built after the call
+  const disabled = (el) => (el?.element ?? el)?.getAttribute?.('aria-disabled') === 'true';
+  const act = (cmd, el) => { if (disabled(el) || states.get(cmd)?.disabled) return; run(cmd, el); if (mode === 'tabs') closeOverlay(); };
+  const applyState = (root, cmd, st) => {
+    for (const b of root.querySelectorAll(`[data-cmd="${CSS.escape(cmd)}"]`)) {
+      if ('disabled' in st) b.setAttribute('aria-disabled', String(!!st.disabled));
+      if ('pressed' in st && b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(!!st.pressed));
+    }
+  };
 
   /* ---- lazy panels (R25) and the roving tabindex of a panel (one Tab stop, R8) ---- */
   const rove = new WeakMap();
@@ -114,6 +121,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
     const p = panelEl(id); if (!p || p.dataset.built) return p;
     const tpl = ribbon.querySelector(`template[data-tpl="${id}"]`); if (!tpl) return p;
     p.append(tpl.content.cloneNode(true)); p.dataset.built = '1';
+    for (const [cmd, st] of states) applyState(p, cmd, st);
     resetRove(p); onPanelBuilt?.(id, p);
     return p;
   };
@@ -122,7 +130,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
   /* ---- overlay of the tabs-only mode (R18) ---- */
   const outsideOverlay = (e) => { if (!ribbon.contains(e.target) && !e.target.closest('.rb-flyout, .rb-listbox, .menu')) closeOverlay(); };
   function openOverlay() { if (mode !== 'tabs' || ribbon.classList.contains('is-open')) return; ribbon.classList.add('is-open'); build(current); document.addEventListener('mousedown', outsideOverlay, true); requestAnimationFrame(fit); }
-  function closeOverlay() { ribbon.classList.remove('is-open'); document.removeEventListener('mousedown', outsideOverlay, true); }
+  function closeOverlay() { closeFly(); ribbon.classList.remove('is-open'); document.removeEventListener('mousedown', outsideOverlay, true); }
 
   const select = (id, { focus = false } = {}) => {
     closeFly();
@@ -135,14 +143,20 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
   const setMode = (m, persist = true) => {
     closeFly(); if (!MODES.includes(m)) return;
     mode = m; ribbon.dataset.mode = m; if (m !== 'tabs') { prevDocked = m; closeOverlay(); }
+    syncModeButtons();
     if (persist) saveMode(m, modeKey);
     if (m !== 'compact') build(current);
     onModeChange?.(m); requestAnimationFrame(fit);
   };
+  /* the button in the tab row names what it will do: from tabs only it docks the ribbon again */
+  function syncModeButtons() {
+    const to = mode === 'tabs' ? prevDocked : mode === 'full' ? 'compact' : 'full';
+    for (const b of ribbon.querySelectorAll('.rb-mode')) { b.setAttribute('aria-label', tr(to === 'full' ? 'rib.show-full' : 'rib.show-simple')); b.dataset.tip = tr(to === 'full' ? 'rib.tip-full' : 'rib.tip-simple'); }
+  }
   const stored = () => { try { return localStorage.getItem(lastTabKey(modeKey)); } catch { return null; } };
   const start = RIBBON_DEFAULTS.startTab === 'last' && tabEl(stored()) && !tabEl(stored()).classList.contains('rb-tab-ctx') ? stored() : 'home';
   mode = ribbonMode(modeKey, defaultMode); ribbon.dataset.mode = mode; if (mode !== 'tabs') prevDocked = mode; else prevDocked = defaultMode === 'tabs' ? 'full' : defaultMode;
-  select(start); onModeChange?.(mode);
+  select(start); syncModeButtons(); onModeChange?.(mode);
 
   ribbon.addEventListener('change', (e) => { const sel = e.target.closest('select[data-cmd]'); if (sel) act(sel.dataset.cmd, sel); });
   /* automation hook (tests, KeyTips, search): build every panel now */
@@ -186,7 +200,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
     }
     const all = [...root.querySelectorAll(CTRL)].filter(shown); const i = all.indexOf(t); if (i < 0) return;
     let to = null;
-    if (e.key === 'ArrowUp') { if (root.classList.contains('rb-flyout')) return; e.preventDefault(); return void tabEl(current)?.focus(); }
+    if (e.key === 'ArrowUp') { if (root.classList.contains('rb-flyout') || t.matches('.rb-combo-input')) return; e.preventDefault(); return void tabEl(current)?.focus(); }
     if (e.key === 'Home') to = all[0]; else if (e.key === 'End') to = all.at(-1);
     else if (e.ctrlKey) {
       const gs = [...new Set(all.map((c) => c.closest('.rb-g')))]; const gi = gs.indexOf(t.closest('.rb-g'));
@@ -196,7 +210,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
   };
   const escape = (e) => {
     if (e.key !== 'Escape' || e.defaultPrevented) return;
-    if (!e.target.closest('.rb-panel, .rb-tablist') || e.target.closest('.rb-combo-input[aria-expanded="true"]')) return; // an open list takes Esc itself
+    if (!e.target.closest('.rb-panel, .rb-tablist, .rb-compact, .rb-quick') || e.target.closest('.rb-combo-input[aria-expanded="true"]')) return; // an open list takes Esc itself
     e.preventDefault();
     if (mode === 'tabs' && ribbon.classList.contains('is-open')) { closeOverlay(); tabEl(current)?.focus(); } else focusDocument?.();
   };
@@ -229,14 +243,14 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
     opener.setAttribute('aria-expanded', 'false'); restore(); el.remove();
     document.removeEventListener('mousedown', outsideFly, true);
   }
-  function outsideFly(e) { if (fly && !fly.el.contains(e.target) && !fly.opener.contains(e.target)) closeFly(); }
+  function outsideFly(e) { if (fly && !fly.el.contains(e.target) && !fly.opener.contains(e.target) && !e.target.closest('.rb-listbox')) closeFly(); }
   const openFly = (opener, label, nodes, restore, multi) => {
     const el = document.createElement('div');
     el.className = `rb-flyout${multi ? ' rb-flyout-multi' : ''}`; el.setAttribute('role', 'group'); el.setAttribute('aria-label', label); el.append(...nodes); document.body.append(el);
     const r = opener.getBoundingClientRect(); el.style.top = `${r.bottom + 4}px`; el.style.left = `${Math.max(8, Math.min(r.left, innerWidth - el.offsetWidth - 8))}px`;
     opener.setAttribute('aria-expanded', 'true'); fly = { el, opener, restore };
     el.addEventListener('mousedown', (ev) => { if (ev.target.closest('.rb, .rb-style-tile')) ev.preventDefault(); });
-    el.addEventListener('click', (ev) => { const tile = ev.target.closest('.rb-style-tile'); const b = ev.target.closest('[data-cmd]'); if (!tile && !b) return; if (b?.tagName === 'SELECT' || b?.tagName === 'INPUT' || disabled(b)) return; closeFly(); if (tile) act('style:' + tile.dataset.style, tile); else act(b.dataset.cmd, b); });
+    el.addEventListener('click', (ev) => { const tile = ev.target.closest('.rb-style-tile'); const b = ev.target.closest('[data-cmd]'); if (!tile && !b) return; if (b?.tagName === 'SELECT' || b?.tagName === 'INPUT' || disabled(b)) return; if (tile) act('style:' + tile.dataset.style, tile); else act(b.dataset.cmd, b); closeFly(); }); // run first: a menu anchors on the control while it is still shown
     el.addEventListener('change', (ev) => { const sel = ev.target.closest('select[data-cmd]'); if (sel) act(sel.dataset.cmd, sel); });
     wireCombos(el, { run: act, describe });
     el.addEventListener('keydown', (ev) => { navigate(ev, el); if (ev.defaultPrevented) return; if (ev.key === 'Escape') { ev.preventDefault(); closeFly(); opener.focus(); } });
@@ -263,11 +277,9 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
     setMode, select, fit, build, openOverlay, closeOverlay,
     /* state of a command's controls: `disabled` keeps the control focusable and inert (R9), `pressed` is a toggle's state (R10) */
     setState(cmd, st = {}) {
-      const sel = `[data-cmd="${CSS.escape(cmd)}"]`;
-      for (const b of [...ribbon.querySelectorAll(sel), ...document.querySelectorAll(`.rb-flyout ${sel}`)]) {
-        if ('disabled' in st) b.setAttribute('aria-disabled', String(!!st.disabled));
-        if ('pressed' in st && b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', String(!!st.pressed));
-      }
+      states.set(cmd, { ...states.get(cmd), ...st });
+      applyState(ribbon, cmd, st);
+      for (const f of document.querySelectorAll('.rb-flyout')) applyState(f, cmd, st);
     },
     /* contextual tabs (docs/RIBBON-STUDY.md 3.5): `ids` are the tabs that belong to the selection, shown after the core tabs in
        the order given; the others are hidden. `activate` switches to that tab (an object just inserted or double-clicked); a plain
@@ -368,6 +380,7 @@ function wireCombos(root, { run, describe }) {
     if (active >= 0) { input.setAttribute('aria-activedescendant', `${list.id}-${active}`); list.children[active]?.scrollIntoView({ block: 'nearest' }); } else input.removeAttribute('aria-activedescendant');
   };
   const show = (input, filter = '') => {
+    if (input.getAttribute('aria-disabled') === 'true') return;
     if (open && open.input !== input) commitTyped();
     const all = comboOptions(input);
     const f = filter.trim().toLowerCase();
