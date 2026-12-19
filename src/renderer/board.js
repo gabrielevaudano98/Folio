@@ -2,7 +2,8 @@
 // (board-doc.js) and the line-preserving writer saves only what changed: moving a shape touches its view line, renaming
 // one touches its code line. Undo restores the exact bytes of each gesture.
 import { t as tr, tl } from './i18n.js';
-import { ribbonTabs } from './ribbon-tabs.js';
+import { buildRibbon, wireRibbon } from './ribbon.js';
+import { tabs as boardTabs, COMPACT as BOARD_COMPACT, L as boardL, MOVED, run as runBoardCmd, mirror as boardMirror } from './board-ribbon.js';
 import { loadEngine } from './board-layout.js';
 import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, nearestAlong, applySequence, seqSvg, applyCollapse, drawingBox, penCurveFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
 import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
@@ -497,12 +498,21 @@ export function mountBoard(host, ctx) {
   // hand-drawn look: a per-viewer choice (localStorage), never written to the file; exports follow it
   const SKETCH_KEY = 'folio.board.sketch';
   let sketchOn = (() => { try { return localStorage.getItem(SKETCH_KEY) === 'on'; } catch { return false; } })();
-  ribbonTabs(host.querySelector('.sf-toolbar'), { key: 'board', label: tr('ribbon.tabs'), tabs: ['home', 'insert', 'draw', 'view'], assign: {
-    home: ['[data-b="layout"]', '[data-b="arrange"]'],
-    insert: ['[data-b="autoshape"]', '[data-b="image"]'],
-    draw: ['[data-b="pen"]', '[data-b="presets"]', '[data-b="highlighter"]', '[data-b="eraser"]', '[data-b="eraser-area"]', '[data-b="lasso"]', '[data-b="ink-colors"]', '[data-b="ink-width-box"]', '[data-b="ink-opacity-box"]', '[data-b="ink-smaller"]', '[data-b="ink-bigger"]', '[data-b="autoshape"]'],
-    view: ['[data-b="present"]', '[data-b="zoom-out"]', '[data-b="fit"]', '[data-b="zoom-in"]', '[data-b="panel-lib"]', '[data-b="panel-format"]', '[data-b="minimap"]', '[data-b="rulers"]', '[data-b="legend"]', '[data-b="sketch"]', '[data-b="ranking"]'],
-  } });
+  { // the Board ribbon (#484): the old toolbar stays as the hidden engine, the ribbon runs its controls
+    const engine = host.querySelector('.sf-toolbar'); engine.classList.add('bd-engine'); engine.setAttribute('aria-hidden', 'true');
+    const el = document.createElement('div'); el.className = 'bd-ribbon';
+    el.innerHTML = buildRibbon({ icons, keyLabel: ctx.keyLabel, tabs: boardTabs(), compact: BOARD_COMPACT, label: boardL, trailing: '' });
+    engine.before(el);
+    const root = el.querySelector('.ribbon'); let mirror = null;
+    const moved = MOVED.map((sel) => engine.querySelector(sel)).filter(Boolean);
+    const ribbon = wireRibbon(root, { modeKey: 'folio.ribbon.board', defaultMode: 'full',
+      run: (cmd, b) => { runBoardCmd(engine, cmd, undefined, b); },
+      onPanelBuilt: (id, p) => { mirror?.sync(); if (id === 'draw') p.querySelectorAll('.rb-g')[1]?.querySelector('.rb-g-body')?.append(...moved); },
+      focusDocument: () => host.querySelector('.bd-stage, svg')?.focus?.() });
+    mirror = boardMirror(engine, root, ribbon);
+    ribbon.build('draw'); // the ink presets, colours and sliders live there: reachable in every mode
+    mirror.sync();
+  }
   function drawSketch() { svg.classList.toggle('b-sketch', sketchOn); host.querySelector('[data-b="sketch"]').setAttribute('aria-pressed', String(sketchOn)); }
   drawSketch();
   const RANKING_KEY = 'folio.board.ranking', rankingEl = host.querySelector('.bd-ranking');

@@ -28,7 +28,7 @@ const tf = `[...document.querySelectorAll('${B} .b-drawing path.b-pen')].map((p)
 
 const r = await runApp(w, [{ size: [1400, 900], wait: 1200 },
   open('Tools.board.md'), { js: '1', wait: 1000 }, { js: helpers, wait: 50 },
-  log(`[document.querySelector('${B} [data-b=present]').dataset.rt, document.querySelector('${B} [data-b=pen]').dataset.rt, document.querySelectorAll('${B} [data-preset]').length]`), // 0
+  log(`[(document.querySelector('.bd-ribbon .ribbon').dispatchEvent(new Event('ribbon:build')), document.querySelector('.bd-ribbon .rb-panel [data-cmd="b:present"]')).closest('.rb-panel').dataset.panel, document.querySelector('.bd-ribbon .rb-panel [data-cmd="b:pen"]').closest('.rb-panel').dataset.panel, document.querySelectorAll('${B} [data-preset]').length]`), // 0
   // three pens: the three presets, each its own colour and width
   step(`document.querySelector('${B} [data-preset="0"]').click()`, 100), step(stroke(100), 400),
   step(`document.querySelector('${B} [data-preset="1"]').click()`, 100), step(stroke(200), 400),
