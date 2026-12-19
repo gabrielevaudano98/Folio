@@ -289,7 +289,7 @@ html[data-platform="win32"] .winctl-space, html[data-platform="linux"] .winctl-s
 .editor-host .cm-content { max-width: var(--measure); margin: 0 auto; padding: var(--space-xl) var(--space-lg) 40vh; caret-color: var(--color-accent); user-select: text; cursor: text; }
 .editor-host .cm-line { padding: 0; }
 .editor-host .cm-editor.cm-editor .cm-cursor { border-left: 2px solid var(--color-accent); }
-.editor-host .cm-editor.cm-editor .cm-selectionBackground, .editor-host .cm-editor.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground, .editor-host .cm-editor .cm-content ::selection { background: var(--color-select); }
+.editor-host .cm-editor.cm-editor .cm-selectionBackground, .editor-host .cm-editor.cm-editor.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground { background: var(--color-select); }
 .editor-host .cm-activeLine { background: transparent; }
 .editor-host .cm-gutters { display: none; }
 .editor-host .cm-placeholder { color: var(--color-faint); }
