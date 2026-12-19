@@ -479,8 +479,19 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const fileEl = $('#chat-file');
   fileEl.addEventListener('change', () => { addFiles([...fileEl.files]); fileEl.value = ''; input.focus(); });
   const form = $('#chat-form');
-  form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); });
-  form.addEventListener('drop', (e) => { if (!e.dataTransfer?.files?.length) return; e.preventDefault(); addFiles([...e.dataTransfer.files]); });
+  const NOTE_DRAG = 'application/x-folio-note';
+  form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files') || e.dataTransfer?.types?.includes(NOTE_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; form.classList.add('is-drop'); } });
+  form.addEventListener('dragleave', (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove('is-drop'); });
+  form.addEventListener('drop', (e) => {
+    form.classList.remove('is-drop');
+    const note = e.dataTransfer?.getData(NOTE_DRAG); // a page dragged from the tree becomes a context chip, like one picked with @
+    if (note && !e.dataTransfer.files?.length) {
+      e.preventDefault();
+      if (chips.some((x) => x.path === note)) return;
+      if (chips.length >= 5) { toast(tr('chat.chips-max')); return; }
+      chips.push({ path: note }); paintChips(); input.focus(); return;
+    }
+    if (!e.dataTransfer?.files?.length) return; e.preventDefault(); addFiles([...e.dataTransfer.files]); });
   input.addEventListener('paste', (e) => { const fs = [...(e.clipboardData?.files || [])]; if (fs.length) { e.preventDefault(); addFiles(fs); } });
   const closePlus = () => { plusMenu.hidden = true; plus.setAttribute('aria-expanded', 'false'); };
   let webBusy = false, projSeq = 0;

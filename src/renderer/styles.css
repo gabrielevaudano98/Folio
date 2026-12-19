@@ -3012,3 +3012,4 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-archive-title:has(.chat-archive-proj) { display: flex; align-items: center; min-width: 0; }
 .chat-archive-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chat-archive-proj { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+.chat-form.is-drop, .chat-composer.is-drop { outline: 2px solid var(--color-focus); outline-offset: -2px; }

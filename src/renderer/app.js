@@ -3583,8 +3583,9 @@ function bindChrome() {
   /* a folder row drops into that folder; a note row drops into the folder that holds the note (not the root) */
   // where a drop lands: a folder row, a page with sub-pages (its folder), or the folder (or sub-page parent) of the row under it
   const dropDir = (t) => { const row = t.closest('.tree-row'); if (row?.dataset.sub) return row; if (row?.dataset.file) { const dir = dirOf(row.dataset.file); return dir ? $$('[data-dir], [data-sub]', tree).find((x) => (x.dataset.dir || x.dataset.sub) === dir) || null : null; } return t.closest('[data-dir]'); };
-  tree.addEventListener('dragstart', (e) => { const r = e.target.closest('.tree-row'); dragPath = r?.dataset.file || r?.dataset.dir; e.dataTransfer.effectAllowed = 'move'; });
+  tree.addEventListener('dragstart', (e) => { const r = e.target.closest('.tree-row'); dragPath = r?.dataset.file || r?.dataset.dir; e.dataTransfer.effectAllowed = 'copyMove'; if (r?.dataset.file) e.dataTransfer.setData('application/x-folio-note', r.dataset.file); }); // the chat composer takes a dragged page as an attachment
   tree.addEventListener('dragover', (e) => { const d = dropDir(e.target); if (!dragPath) return; e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')); d?.classList.add('drop-target'); });
+  tree.addEventListener('dragend', () => { dragPath = null; $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')); }); // a drop elsewhere (the chat composer) or a cancelled drag never reaches the tree's drop
   tree.addEventListener('dragleave', (e) => $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')));
   tree.addEventListener('drop', (e) => {
     e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
