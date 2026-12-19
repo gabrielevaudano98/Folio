@@ -530,9 +530,9 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /** the documents this conversation's project has produced, in the + menu: a click opens one */
   let artSeq = 0;
   async function paintArtifacts() {
-    const box = $('#chat-plus-artifacts'), mine = ++artSeq; let list = [];
+    const box = $('#chat-plus-artifacts'), mine = ++artSeq, want = convProject?.path; let list = [];
     if (convProject) try { list = await folio.chat.projectArtifacts(convProject.path); } catch { /* the menu works without it */ }
-    if (mine !== artSeq) return;
+    if (mine !== artSeq || want !== convProject?.path) return; // another project was chosen while this one loaded
     box.hidden = !list.length;
     box.innerHTML = list.length ? `<p class="chat-pick-h">${esc(tr('chat.proj-art-h'))}</p>` + list.map((a) => `<button type="button" role="menuitem" data-plus="art-open" data-path="${esc(a.path)}" title="${esc(a.path)}">${esc(a.name)}</button>`).join('') : '';
   }

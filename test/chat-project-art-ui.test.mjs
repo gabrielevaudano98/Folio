@@ -13,10 +13,10 @@ fs.writeFileSync(`${w.ws}/Alpha/.folio/project.json`, JSON.stringify({ version: 
 fs.writeFileSync(`${w.ws}/Alpha/Made.md`, '# Made\n'); fs.writeFileSync(`${w.ws}/Alpha/Other.md`, '# Other\n');
 fs.mkdirSync(`${w.ws}/.folio/chat`, { recursive: true });
 const call = (id, name, args) => ({ id, name, args });
-const conv = (project, calls) => ({ id: crypto.randomUUID(), title: 'Earlier', created: Date.now(), updated: Date.now(), project, messages: [
-  { role: 'user', text: 'make things' }, { role: 'assistant', text: 'Done.', toolCalls: calls }] });
+const conv = (project, calls, failed = []) => ({ id: crypto.randomUUID(), title: 'Earlier', created: Date.now(), updated: Date.now(), project, messages: [
+  { role: 'user', text: 'make things' }, { role: 'assistant', text: 'Done.', toolCalls: calls }, { role: 'tool', results: failed.map((id) => ({ id, name: 'edit_note', text: 'Skipped', isError: true })) }] });
 for (const c of [
-  conv('Alpha', [call('1', 'create_note', { path: 'Alpha/Made.md', content: '#' }), call('2', 'create_note', { path: 'Alpha/Gone.md', content: '#' }), call('3', 'read_note', { path: 'Alpha/Other.md' })]),
+  conv('Alpha', [call('1', 'create_note', { path: 'Alpha/Made.md', content: '#' }), call('2', 'create_note', { path: 'Alpha/Gone.md', content: '#' }), call('3', 'read_note', { path: 'Alpha/Other.md' }), call('5', 'edit_note', { path: 'Alpha/Other.md', find: 'a', replace: 'b' })], ['5']),
   conv('', [call('4', 'create_note', { path: 'Alpha/Other.md', content: '#' })]),
 ]) fs.writeFileSync(`${w.ws}/.folio/chat/${c.id}.json`, JSON.stringify(c));
 const r = await runApp(w, [

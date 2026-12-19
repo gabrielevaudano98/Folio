@@ -357,13 +357,14 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   /** the documents this project's conversations made or changed that still exist, newest first (#504 phase 5): read from the saved steps, nothing extra is stored */
   h('chat:project-artifacts', async (rel) => {
     if (typeof rel !== 'string' || !rel || !(await projectOf(rel))) return [];
-    const MADE = /^(create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|generate)_/;
+    const MADE = /^(create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|generate|download|restore)_/;
     const mine = (await store.list()).filter((s) => s.project === rel).sort((a, b) => b.updated - a.updated).slice(0, 30), seen = new Set(), out = [];
     for (const s of mine) {
       const c = await store.load(s.id); if (!c) continue;
+      const failed = new Set(c.messages.flatMap((m) => (m.role === 'tool' && Array.isArray(m.results) ? m.results.filter((r) => r.isError).map((r) => r.id) : []))); // a refused, skipped or failed step made nothing
       for (const m of [...c.messages].reverse()) for (const t of [...(m.toolCalls || [])].reverse()) {
         const p = t.name === 'move_note' ? t.args?.to : t.args?.path;
-        if (typeof p !== 'string' || !MADE.test(t.name || '') || t.name === 'create_folder' || !/\.[A-Za-z0-9]+$/.test(p) || seen.has(p)) continue;
+        if (typeof p !== 'string' || !MADE.test(t.name || '') || t.name === 'create_folder' || !/\.[A-Za-z0-9]+$/.test(p) || seen.has(p) || failed.has(t.id)) continue;
         seen.add(p); if (await exists(p)) out.push({ path: p, name: p.split('/').pop(), at: s.updated });
         if (out.length >= 12) return out;
       }
