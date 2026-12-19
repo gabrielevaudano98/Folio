@@ -389,7 +389,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (oldFiles) el.insertAdjacentHTML('beforeend', oldFiles); // Retry and Edit send the files of the message again
     if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
     const submitted = again ? [] : media.slice(); try { const sent = again ? null : { files: await Promise.all(submitted.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, toolsOff: [...convOff], project: convProject ? convProject.path : '', select: sel };
-      const r = again ? await folio.chat.resend(again.index, again.text, { select: sel, project: convProject ? convProject.path : '' }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; for (const x of submitted) { const k = media.indexOf(x); if (k >= 0) media.splice(k, 1); if (x.url) URL.revokeObjectURL(x.url); } paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
+      const r = again ? await folio.chat.resend(again.index, again.text, { select: sel, toolsOff: [...convOff], project: convProject ? convProject.path : '' }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; for (const x of submitted) { const k = media.indexOf(x); if (k >= 0) media.splice(k, 1); if (x.url) URL.revokeObjectURL(x.url); } paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the card below stands */ } } // the log is redrawn first, so the card is drawn after it
       errorCard(e.message, again ? {} : { fromSend: true });
@@ -523,7 +523,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintTools() {
     const list = (st?.tools || []).filter((t) => !(st.config.toolsOff || []).includes(t.name)), box = $('#chat-plus-tools-list'), sum = $('#chat-plus-tools-sum');
     const off = list.filter((t) => convOff.has(t.name)).length;
-    sum.textContent = tr(off ? 'chat.ctools-some' : 'chat.ctools-all', { off });
+    sum.textContent = off ? tr('chat.ctools-some', { n: off }) : tr('chat.ctools-all');
     box.innerHTML = list.map((t) => `<label class="chat-ctool"><input type="checkbox" data-ctool="${esc(t.name)}" ${convOff.has(t.name) ? '' : 'checked'}> <span>${esc(t.title)}</span></label>`).join('');
   }
   /** scheduled tasks in the + menu: a task is started by the person (it is read-only), "due" says it has not run today or this week */
@@ -549,7 +549,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const b = e.target.closest('[data-ctool]'); if (!b) return;
     if (b.checked) convOff.delete(b.dataset.ctool); else convOff.add(b.dataset.ctool);
     const off = [...$('#chat-plus-tools-list').querySelectorAll('[data-ctool]')].filter((x) => !x.checked).length;
-    $('#chat-plus-tools-sum').textContent = tr(off ? 'chat.ctools-some' : 'chat.ctools-all', { off });
+    $('#chat-plus-tools-sum').textContent = off ? tr('chat.ctools-some', { n: off }) : tr('chat.ctools-all');
   });
   plusMenu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
@@ -713,10 +713,10 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       await refresh();
       if (busy) { toast(tr('chat.ask-busy'), { kind: 'error' }); return false; }
       try {
-        const keep = { ...sel }, was = convId; // choices made in the composer and not yet sent
-        if (p.fresh) { await folio.chat.newChat(); await showConversation(null); } else { await showConversation(await folio.chat.current().catch(() => null)); if (convId === was) { sel = keep; paintSel(); } }
+        const keep = { ...sel }, keepOff = [...convOff], was = convId; // choices made in the composer and not yet sent
+        if (p.fresh) { await folio.chat.newChat(); await showConversation(null); } else { await showConversation(await folio.chat.current().catch(() => null)); if (convId === was) { sel = keep; paintSel(); convOff.clear(); for (const n of keepOff) convOff.add(n); } }
         setBusy(true); // the stop button is there while the provider starts and the context is prepared
-        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace, select: p.fresh ? undefined : sel }); // a new conversation starts from the defaults, not from this one's choice
+        await folio.chat.ask({ path: p.path, instruction: p.instruction, selection: p.selection, line: p.line, fresh: !!p.fresh, workspace: p.workspace, select: p.fresh ? undefined : sel, toolsOff: p.fresh ? undefined : keepOff }); // a new conversation starts from the defaults, not from this one's choice
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },

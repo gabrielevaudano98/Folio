@@ -411,7 +411,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     const hit = lockedTarget(settings.lockedPages, settings.workspace, rel); if (hit) throw new Error(`${hit} is locked in Folio. Unlock it from the page menu to let the chat edit it.`);
     const text = askMessage({ path: rel, instruction, selection: typeof p.selection === 'string' ? p.selection : '', line: Number.isInteger(p.line) ? p.line : null });
-    return startTurn(text, { announce: true, fresh: !!p.fresh, select: p.select, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
+    return startTurn(text, { announce: true, fresh: !!p.fresh, select: p.select, toolsOff: Array.isArray(p.toolsOff) ? p.toolsOff : undefined, also: [rel], mentions: askMentionSource({ path: rel, instruction }), before: async () => { if (p.fresh) cur = null; } });
   });
 
   /** puts back every note the given turns changed (the caller has checked that no answer is running, or that it is the resend that reserved the chat) */
@@ -479,7 +479,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
-    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined, project: o && typeof o.project === 'string' ? o.project : undefined });
+    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined, toolsOff: Array.isArray(o?.toolsOff) ? o.toolsOff : undefined, project: o && typeof o.project === 'string' ? o.project : undefined });
   });
   h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */
