@@ -194,6 +194,8 @@ export default {
   'app.project-unconverted': 'Back to a plain folder. Your notes were not touched.',
   'app.project-unconvert-body': 'The project settings (name and instructions) are removed. The notes stay where they are.',
   'app.project-label': 'Project',
+  'chat.project-h': 'Project',
+  'chat.chip-project': 'Project: {name}',
   'app.copy-link': 'Copy link',
   'app.duplicated-what': 'Duplicated as “{what}”.',
   'app.duplicate-not-saved': 'Could not save “{name}”, so nothing was duplicated. Your changes are still open.',

@@ -3004,3 +3004,6 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-limit-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 760px) { .chat-limit-text { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; } }
 .tree-row .glyph.is-project { color: var(--color-ink); }
+#chat-plus-projects { display: flex; flex-direction: column; max-height: min(40vh, 240px); overflow-y: auto; }
+#chat-plus-projects[hidden] { display: none; }
+#chat-plus-projects button[aria-checked="true"] { font-weight: 600; }

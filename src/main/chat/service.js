@@ -15,6 +15,7 @@ import path from 'node:path';
 import { createWeb, makeImage, saveNew } from './web.js';
 import { INSTRUCTIONS_NOTE as FOLIO_MD, MEMORY_NOTE as FOLIO_MEMORY_MD } from './context.js';
 import { buildSystem } from './prompt.js';
+import * as projects from '../projects.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage, askMentionSource, mentionSource } from './context.js';
 import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
@@ -227,7 +228,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
-  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', select: c.select || null, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
+  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', project: await projectView(c.project), select: c.select || null, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
   h('chat:new', async () => { if (run) throw new Error('Wait for the answer to finish, or stop it.'); cur = null; return state(); });
   h('chat:open', async (id) => {
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
@@ -244,6 +245,18 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:delete', async (id) => { if (run && cur?.id === id) throw new Error('Stop the answer first.'); await store.remove(id); if (cur?.id === id) cur = null; return state(); });
 
   const CONV_INSTRUCTIONS = 2000;
+  /** the project a conversation is bound to ({path, name, instructions}), or null when it has none or the folder is no longer a project */
+  async function projectOf(rel) {
+    if (typeof rel !== 'string' || !rel) return null;
+    try { const p = await projects.read(notes.resolve(rel)); return p ? { path: rel, name: p.name, instructions: p.instructions } : null; } catch { return null; }
+  }
+  const projectView = async (rel) => { const p = await projectOf(rel); return p ? { path: p.path, name: p.name } : null; };
+  /** every project folder of the workspace, for the composer's menu */
+  async function projectList() {
+    const found = []; const walk = (nodes) => { for (const n of nodes) if (n.type === 'dir') { if (n.project) found.push(n.path); walk(n.children); } };
+    walk(await notes.tree().catch(() => []));
+    return (await Promise.all(found.slice(0, 200).map(projectView))).filter(Boolean); // the configured name, as the conversation shows it
+  }
   /** the notes attached to a message: the ones named with @, then the ones Folio judges relevant. Reading never throws. */
   async function attachments(text, list) {
     const files = list.map((f) => f.path);
@@ -259,7 +272,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, select, fresh = false, files = [], keep = [] } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, project, select, fresh = false, files = [], keep = [] } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
@@ -276,12 +289,14 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       conv = cur = cur || store.create(); index = conv.messages.length;
       if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
+      if (typeof project === 'string') { if (!project) delete conv.project; else if (await projectOf(project)) conv.project = project; else throw new Error('That folder is not a project. Convert it from the folder menu first.'); } // saved with the conversation
+      const proj = await projectOf(conv.project);
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
       const [open, instr, mem, att] = await Promise.all([askOpenNote().catch(() => null), readOrNull(INSTRUCTIONS_NOTE), readOrNull(MEMORY_NOTE), attachments(mentions, list)]);
       items = att.items; for (const p of also) if (!items.some((i) => i.path === p)) { const t = await readOrNull(p); if (t != null) items.unshift({ path: p, text: t, how: 'mention' }); } // a note named by the app is attached whatever the size of the folder
       unresolved = att.unresolved.filter((n) => !also.includes(n)); skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
-        instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars) + (conv.instructions ? `\n\nFor this conversation only:\n${conv.instructions}` : ''), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
+        instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars) + (proj ? `\n\nThis conversation belongs to the project ${JSON.stringify(proj.name)} (the folder ${JSON.stringify(proj.path)}); prefer its notes.${proj.instructions ? ` Project instructions:\n${proj.instructions.slice(0, CTX.instructionChars)}` : ''}` : '') + (conv.instructions ? `\n\nFor this conversation only:\n${conv.instructions}` : ''), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
         files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
       });
     } catch (e) { run = null; throw e; }
@@ -302,12 +317,13 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (o.openNote === true) { const open = await askOpenNote().catch(() => null); if (open?.path && !out.includes(open.path)) out.push(open.path); }
     return out.slice(0, CTX.mentions);
   }
+  h('chat:projects', () => projectList());
   h('chat:send', async (text, o = {}) => {
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
     o = o && typeof o === 'object' ? o : {};
     const root = settings.workspace, also = await chips(o);
     if (root !== settings.workspace) throw new Error('The folder changed before the chat started, so nothing was sent.');
-    return startTurn(text, { also, files: o.files, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined });
+    return startTurn(text, { also, files: o.files, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined, project: typeof o.project === 'string' ? o.project : undefined });
   });
 
   /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,
@@ -389,7 +405,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
-    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined });
+    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined, project: o && typeof o.project === 'string' ? o.project : undefined });
   });
   h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */

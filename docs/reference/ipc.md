@@ -145,6 +145,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `chat.rename` | request | `chat:rename` | `src/main/chat/service.js` |
 | `chat.pin` | request | `chat:pin` | `src/main/chat/service.js` |
 | `chat.archive` | request | `chat:archive` | `src/main/chat/service.js` |
+| `chat.projects` | request | `chat:projects` | `src/main/chat/service.js` |
 | `chat.send` | request | `chat:send` | `src/main/chat/service.js` |
 | `chat.ask` | request | `chat:ask` | `src/main/chat/service.js` |
 | `chat.resend` | request | `chat:resend` | `src/main/chat/service.js` |

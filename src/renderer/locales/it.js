@@ -190,6 +190,8 @@ export default {
   'app.project-unconverted': 'Di nuovo una cartella semplice. Le note non sono state toccate.',
   'app.project-unconvert-body': 'Le impostazioni del progetto (nome e istruzioni) vengono rimosse. Le note restano dove sono.',
   'app.project-label': 'Progetto',
+  'chat.project-h': 'Progetto',
+  'chat.chip-project': 'Progetto: {name}',
   'app.copy-link': 'Copia link',
   'app.duplicated-what': 'Duplicato come «{what}».',
   'app.duplicate-not-saved': 'Impossibile salvare «{name}», quindi non è stato duplicato nulla. Le modifiche sono ancora aperte.',
