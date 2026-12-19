@@ -369,3 +369,4 @@ the PR description what you changed and what is left.
 - #501: page embeds of sheet ranges, boards and slides show their content (app.js previewHtml uses resolveRef).
 - #525: Board Insert tab has Connector, Text, Note, Data table (board.js ribbon run handles add:<shape> and b:connect).
 - 2026-12-19: #526 Sheets charts: Chart tab 'Move right of data', charts hiding data get a dashed outline (charts.coversData/moveRight).
+- 2026-12-19: #580 Board Layout tab (Align, Direction, Order) in board-ribbon.js; cmds align:/lay:/z: in board.js.
