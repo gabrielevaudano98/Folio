@@ -188,7 +188,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (o.mode !== undefined) { if (o.mode !== 'auto' && o.mode !== 'manual') throw new Error('Unknown mode.'); out.mode = o.mode; }
     return out;
   }
-  const page = async (opts) => pageOf(await store.list(), opts);
+  const page = async (opts) => { // each conversation carries the project's current name (a folder that is no longer a project shows none), and the search finds it
+    const all = await store.list(), names = new Map();
+    for (const c of all) if (c.project && !names.has(c.project)) names.set(c.project, (await projectOf(c.project))?.name || '');
+    return pageOf(all.map((c) => (c.project ? { ...c, projectName: names.get(c.project), text: `${c.text}\n${(names.get(c.project) || '').toLowerCase()}` } : c)), opts);
+  };
   const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan, attach: accepts(id) }])),
     config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
