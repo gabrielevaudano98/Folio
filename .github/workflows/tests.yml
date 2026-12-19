@@ -36,8 +36,17 @@ jobs:
         with:
           path: ~/.cache/electron
           key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      # On a miss (a new lockfile, or the first run of a pull request before main has the cache), install from the npm
+      # download cache rather than the network alone: a cold install of ~1000 packages sometimes dropped a connection.
+      - name: npm download cache
+        if: steps.nm.outputs.cache-hit != 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: npm-${{ runner.os }}-
       - if: steps.nm.outputs.cache-hit != 'true'
-        run: npm ci --no-audit --no-fund
+        run: npm ci --prefer-offline --no-audit --no-fund
       - name: Virtual display and per-test network namespaces
         run: |
           command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
