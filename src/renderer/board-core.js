@@ -867,7 +867,7 @@ export function wrapText(text, width, size = 13, bold = false, measure = charWid
 
 /** how far a label drawn under its shape reaches below the top of the label box: its wrapped lines at their size (#516), at least the box */
 export function labelDrop(n) {
-  const b = labelBox(n), fs = Number(n.style?.size) || 13;
+  const b = labelBox(n), sz = String(n.style?.size ?? ''), fs = /^\d{1,4}(\.\d{1,3})?$/.test(sz) && Number(sz) > 0 ? Number(sz) : 13; // as the renderer reads a size (cleanStyle)
   const lines = wrapText(String(n.label || ''), Math.max(20, b.w), fs, !!n.style?.bold).length;
   return b.y + Math.max(b.h, Math.ceil(lines * fs * 1.3) + 4);
 }

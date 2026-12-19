@@ -1839,6 +1839,7 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       const d = document.createElement('dialog'); d.className = 'bd-code-full'; d.setAttribute('aria-label', tr('board.in-code'));
       d.innerHTML = `<div class="bd-code-bar"><h3 class="bd-ins-h">${tr('board.in-code')}</h3><button class="btn" type="button" data-close>${tr('board.close-code')}</button></div><pre class="bd-cheat" tabindex="0"></pre>`;
       d.querySelector('pre').textContent = src.textContent;
+      d.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') ev.stopPropagation(); }); // closes the dialog only, not focus mode
       d.addEventListener('close', () => d.remove()); d.querySelector('[data-close]').onclick = () => d.close();
       document.body.append(d); d.showModal(); d.querySelector('pre').focus();
       return;
