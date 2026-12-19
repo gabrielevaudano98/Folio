@@ -210,6 +210,12 @@ the five MCP tools), `test/sheets-components-ui.test.mjs` (4: Settings → data 
   done on purpose: patching Univer's internals to reuse dependency trees between recalculations (a stale value
   would be a wrong number). For tables of 50k rows or more the intended route is a query or data model (FQL, DuckDB), whose
   results are values, with formulas on the summaries.
+- **Cold open, measured** (`scripts/sheets-cold-bench.mjs`, headless engine, 2 busy CPUs): 50k rows / 100k formulas open in
+  6.5-10 s with no values and in 3.3-4.9 s when the formula cells carry kept values (`ui/value-cache.js`: Univer then has no
+  empty formula cell to calculate); the first edit after either costs 0.5-0.8 s. A profile of the cold open is 20 % garbage
+  collection and 14 % constructing Univer's formula objects; V8's semi-space size (16 → 64 MB) changed it by under 10 %,
+  so it is not worth a flag. Getting a never-seen workbook under 4 s needs a faster Univer dependency build, which is not
+  something Folio patches (see below); the kept values and the first-screen preview are what make a reopen quick.
 - **Compiled-formula cache** (`core/formula-cache.js`). Why each recalculation read every formula again: Univer keeps the
   parsed form of a formula in an LRU cache of 5,000 entries (2,000 for its lexer trees), keyed by sheet, cell and text.
   A recalculation walks all formulas in order, so above 5,000 formulas each entry is evicted just before it is needed:
