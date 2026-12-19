@@ -27,3 +27,14 @@ for (const f of FILES) {
 }
 assert.deepEqual(loose, [], 'literal px font-size or z-index (use --text-* / --z-* tokens):\n' + loose.join('\n'));
 console.log('  ✓ font sizes and z-indexes use the tokens');
+
+// CodeMirror rules win by specificity, not by !important (a theme or CodeMirror update must stay easy).
+const cmImportant = [];
+for (const f of FILES) {
+  const src = fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (/\.cm-/.test(m[1]) && /!important/.test(m[2])) cmImportant.push(f + ': ' + m[1].trim().replace(/\s+/g, ' '));
+  }
+}
+assert.deepEqual(cmImportant, [], '!important on CodeMirror selectors:\n' + cmImportant.join('\n'));
+console.log('  ✓ CodeMirror styles do not use !important');

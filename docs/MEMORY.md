@@ -371,6 +371,7 @@ the PR description what you changed and what is left.
 - 2026-12-19 (#561): font sizes in `styles.css`/`home.css` use `--text-*` and z-indexes ≥10 use `--z-*` (new `--z-layer/float/overlay/hover/top`); `test/tokens.test.mjs` fails on literal px font-size or two-digit z-index. Exceptions: `.slide …` (author content) and local z-index 1-9. Pixel sizes were rounded to the nearest token (12.5→xs, 15→ui, 22→xl).
 - 2026-12-19: #526 Sheets charts: Chart tab 'Move right of data', charts hiding data get a dashed outline (charts.coversData/moveRight).
 - 2026-12-19: #580 Board Layout tab (Align, Direction, Order) in board-ribbon.js; cmds align:/lay:/z: in board.js.
+- 2026-12-19 (#562): CodeMirror overrides in styles.css win by specificity (`.editor-host .cm-editor.cm-editor …`, doubled class beats CM `&dark`/`&light` rules); tokens.test fails on `!important` in `.cm-*` rules. Needs a visual check light/dark of cursor, selection, search panel, autocomplete, front matter.
 - 2026-12-19: #580 Board Review tab: 'Check board' (board-lint boardIssues, selects the first problem).
 - 2026-12-19: #520 target sizes: status bar buttons min 24px, fold arrows get a larger hit area (styles.css end); test/target-size.test.mjs.
 - 2026-12-19: #528 no empty catch in src/ (each has a reason comment); test/no-silent-catch.test.mjs forbids new ones.
