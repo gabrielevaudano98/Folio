@@ -480,8 +480,10 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   fileEl.addEventListener('change', () => { addFiles([...fileEl.files]); fileEl.value = ''; input.focus(); });
   const form = $('#chat-form');
   const NOTE_DRAG = 'application/x-folio-note';
-  form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files') || e.dataTransfer?.types?.includes(NOTE_DRAG)) e.preventDefault(); });
+  form.addEventListener('dragover', (e) => { if (e.dataTransfer?.types?.includes('Files') || e.dataTransfer?.types?.includes(NOTE_DRAG)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; form.classList.add('is-drop'); } });
+  form.addEventListener('dragleave', (e) => { if (!form.contains(e.relatedTarget)) form.classList.remove('is-drop'); });
   form.addEventListener('drop', (e) => {
+    form.classList.remove('is-drop');
     const note = e.dataTransfer?.getData(NOTE_DRAG); // a page dragged from the tree becomes a context chip, like one picked with @
     if (note && !e.dataTransfer.files?.length) {
       e.preventDefault();
