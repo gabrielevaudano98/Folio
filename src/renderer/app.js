@@ -39,6 +39,7 @@ import { openAppearance, openCoverPicker, mountToc, paintCover } from './page-ap
 import { clean as cleanCm } from './page-critic.js';
 import { createSearchWindow } from './search-window.js';
 import { createRecents } from './recents.js';
+import { createHome } from './home.js';
 import { askRoute, chatReady } from './chat-route.js';
 import { createWriterUI } from './write-ai-ui.js';
 import { richWriter } from './write-ai-rich.js';
@@ -310,7 +311,7 @@ function applyTheme(dark, _accent) {
 }
 
 function paintStaticIcons() {
-  $('#btn-new').innerHTML = icons.compose;
+  $('#btn-new').innerHTML = icons.compose; $('#btn-home').innerHTML = icons.home;
   $('#view-switch [data-view="edit"]').innerHTML = icons.viewWrite;
   $('#view-switch [data-view="split"]').innerHTML = icons.viewSplit;
   $('#view-switch [data-view="preview"]').innerHTML = icons.viewRead;
@@ -580,8 +581,8 @@ async function loadWorkspace(dir, { restore = false } = {}) {
   if (restore && S.settings.openTabs?.length) {
     for (const p of S.settings.openTabs) await openFile(p, { background: true }).catch(() => {});
     const last = S.settings.lastFile && S.tabs.find((t) => t.path === S.settings.lastFile) ? S.settings.lastFile : S.tabs[0]?.path;
-    if (last) activate(last); else showNoNote();
-  } else if (!S.tabs.length) showNoNote();
+    if (last) activate(last); else { showNoNote(); if (S.workspace) home.open(); }
+  } else if (!S.tabs.length) { showNoNote(); if (S.workspace) home.open(); }
 }
 /* page icons in the sidebar: front matter `icon:` read in the background after the tree, kept up to date when a page is saved */
 const pageIcons = new Map(); let iconGen = 0;
@@ -1269,6 +1270,14 @@ function revealFolder(dir) {
 /* recently opened pages: one store for the search window and the sidebar's Recent list (subscribe with recents.onChange) */
 const recents = createRecents({ workspace: () => S.workspace });
 recents.onChange(() => quickSoon()); // opened, renamed, moved or deleted: the sidebar's Recent follows
+/* Home (#495): the full-window file view; the host below is all it knows about the app */
+const home = createHome($('#home'), {
+  icons, typeIcon, workspace: () => (S.workspace ? S.workspace.split(/[\\/]/).filter(Boolean).pop() : ''),
+  files: () => folio.list(), recents: () => recents.times(), favs: favList, toggleFav,
+  open: (p) => openFile(p), newDoc: (k) => newNote('', k), gallery: () => templateGallery('new'),
+  templates: async () => { const all = await templateItems(); const ids = S.settings.templateRecent || []; return ids.map((id) => all.find((t) => t.id === id)).filter(Boolean); },
+  useTemplate: (t) => newPageFromTemplate(t).catch((e) => toast(e.message, { kind: 'error' })),
+});
 function onReminderFired(r) {
   const what = r.title || stem(r.rel);
   toast(tr('app.reminder-toast', { what, when: reminderWhen(r) }), { action: [tr('app.open'), () => openFile(r.rel, { line: r.line })] });
@@ -2730,6 +2739,7 @@ const COMMANDS = [
   { id: 'collapse-toggles', title: 'Collapse all toggles', run: () => toggleAllToggles(false) },
   { id: 'insert-template', title: 'Insert template…', key: 'Mod+Alt+T', run: () => insertTemplateCmd() },
   { id: 'template-button', title: 'Insert template button', run: () => insertTemplateButton() },
+  { id: 'home', title: 'Home: all files', key: 'Mod+Alt+H', run: () => (S.workspace ? home.open() : chooseFolder()) },
   { id: 'daily-note', title: 'Open today’s daily note', key: 'Mod+Alt+D', run: () => (S.workspace ? openDailyNote(todayKey()) : chooseFolder()) },
 
   { id: 'new-folder', title: 'New folder', run: () => newFolder(dirOf(S.active || '')) },
@@ -3333,7 +3343,7 @@ function bindChrome() {
   for (const ev of ['pointerdown', 'keydown', 'focusin']) $('#pane-surface').addEventListener(ev, () => { if (codeAhead) flushSurfaceSoon(); }, true);
   bindTooltips();
   $('#btn-new').onclick = () => newNote();
-  $('#btn-sidebar').onclick = toggleSidebar;
+  $('#btn-sidebar').onclick = toggleSidebar; $('#btn-home').onclick = () => (S.workspace ? home.toggle() : chooseFolder());
   $('#btn-back').onclick = () => navGo(-1); $('#btn-forward').onclick = () => navGo(1);
   $('#btn-undo').onclick = () => editUndo('undo'); $('#btn-redo').onclick = () => editUndo('redo');
   // clicking these must not take the focus away from the editor they act on
