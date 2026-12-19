@@ -281,6 +281,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
       .map((el, i) => ({ id: `${el.dataset.cmd || 'c'}#${i}`, label: el.getAttribute('aria-label') || el.querySelector('span')?.textContent || el.dataset.style || '', el })),
     focusDocument,
   }, { allowMac: RIBBON_DEFAULTS.keytipsMac });
+  setTimeout(() => document.dispatchEvent(new CustomEvent('folio:ribbon-wired')), 0); // the app hides its own Undo/Redo when a ribbon has them (#518)
   return {
     keytips,
     get mode() { return mode; },

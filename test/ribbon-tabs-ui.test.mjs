@@ -17,7 +17,7 @@ const steps = [
   // 0: the tabs of the deck, the selected one
   { js: "JSON.stringify([...document.querySelectorAll('.sl-ribbon .rb-tab')].map((b) => b.dataset.tab + (b.getAttribute('aria-selected') === 'true' ? '*' : '')))", log: true, wait: 100 },
   // 1: Home shows New slide and not the theme; undo is always there
-  { js: `JSON.stringify([${shown('.sl-ribbon [data-cmd="sl:add"]')}, ${shown('.sl-ribbon [data-cmd="sl:theme"]')}, ${shown('.sl-ribbon [data-cmd="undo"]')}])`, log: true, wait: 100 },
+  { js: `JSON.stringify([${shown('.sl-ribbon [data-cmd="sl:add"]')}, ${shown('.sl-ribbon [data-cmd="sl:theme"]')}, ${shown('.sl-ribbon [data-cmd="undo"]')}, ${shown('#btn-undo, #btn-redo')}])`, log: true, wait: 100 },
   // 2: Insert tab: the Insert menu button shows, Arrange does not
   { js: `document.querySelector('.sl-ribbon .rb-tab[data-tab="insert"]').click(); JSON.stringify([${shown('.sl-ribbon [data-cmd="sl:insert"]')}, ${shown('.sl-ribbon [data-cmd="sl:arrange"]')}, ${shown('.sl-ribbon [data-cmd="undo"]')}])`, log: true, wait: 200 },
   // 3: ArrowRight moves to Design and the theme picker shows
@@ -39,7 +39,7 @@ const steps = [
   { js: "window.__tr = [document.querySelector('.sl-ribbon .rb-panel select[data-cmd=\"sl:transition\"]').value, document.querySelector('[data-sl-transition]').value]; 1", wait: 100 },
   // 6..9: the board: Home has Auto-layout, Draw has the pen and the ink sliders
   { js: "document.querySelector('[data-file=\"System.board.md\"]').click();1", wait: 2200 },
-  { js: `JSON.stringify([${shown('.bd-ribbon [data-cmd="b:layout"]')}, ${shown('.bd-ribbon [data-cmd="b:pen"]')}, ${shown('.bd-ribbon [data-cmd="undo"]')}])`, log: true, wait: 100 },
+  { js: `JSON.stringify([${shown('.bd-ribbon [data-cmd="b:layout"]')}, ${shown('.bd-ribbon [data-cmd="b:pen"]')}, ${shown('.bd-ribbon [data-cmd="undo"]')}, ${shown('#btn-undo, #btn-redo')}])`, log: true, wait: 100 },
   { js: `document.querySelector('.bd-ribbon .rb-tab[data-tab="draw"]').click(); JSON.stringify([${shown('.bd-ribbon [data-cmd="b:layout"]')}, ${shown('.bd-ribbon [data-cmd="b:pen"]')}, ${shown('.bd-ribbon [data-b="ink-width"]')}, ${shown('.bd-ribbon [data-cmd="b:eraser"]')}])`, log: true, wait: 200 },
   // 8: a ribbon button drives the engine control (Pen), then the ribbon shows its state (the observer runs after the click)
   { js: "document.querySelector('.bd-ribbon [data-cmd=\"b:pen\"]:not([hidden])').click(); 1", wait: 300 },
@@ -72,7 +72,7 @@ child.on('close', () => {
   const j = (x) => (typeof x === 'string' ? JSON.parse(x) : x);
   assert.deepEqual(j(logs[0]), ['home*', 'insert', 'design', 'transitions', 'animations', 'review', 'present', 'view']);
   console.log('  ✓ the deck ribbon has Home, Insert, Design, Transitions, Animations, Review, Slide Show and View, with Home chosen');
-  assert.deepEqual(j(logs[1]), [true, false, true]);
+  assert.deepEqual(j(logs[1]), [true, false, true, false], 'one Undo/Redo pair: the top bar one is hidden (#518)');
   assert.deepEqual(j(logs[2]), [true, false, true]);
   console.log('  ✓ each tab shows its own commands; undo stays on every tab');
   assert.deepEqual(j(logs[3]), ['design', true, false]);
@@ -84,7 +84,7 @@ child.on('close', () => {
   console.log('  ✓ KeyTips: Alt shows the tab tips, N opens Insert with its control tips, Esc twice hides them');
   assert.equal(logs[8], true);
   console.log('  ✓ a ribbon toggle drives the engine control and shows its state; no control was removed');
-  assert.deepEqual(j(logs[9]), [true, false, true]);
+  assert.deepEqual(j(logs[9]), [true, false, true, false]);
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
   assert.equal(logs[12], 'split');
