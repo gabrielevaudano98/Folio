@@ -217,6 +217,7 @@ export default {
   'chat.ctools-all': 'Strumenti in questa chat: tutti attivi',
   'chat.ctools-some_one': 'Strumenti in questa chat: {n} disattivato',
   'chat.ctools-some_other': 'Strumenti in questa chat: {n} disattivati',
+  'chat.proj-art-h': 'Creati in questo progetto',
   'chat.tools-h': 'Strumenti',
   'chat.tools-note': 'Cosa può usare la chat. Uno strumento spento non viene offerto al modello e viene rifiutato se lo chiede lo stesso.',
   'chat.tools-find': 'Cerca uno strumento',
