@@ -419,7 +419,7 @@ h('fs:page-icons', async (rels) => {
       let fh; try {
         fh = await fs.open(notes.resolve(rel), 'r'); const buf = Buffer.alloc(2048); const { bytesRead } = await fh.read(buf, 0, 2048, 0);
         const icon = pageIconOf(buf.toString('utf8', 0, bytesRead)); if (icon) out[rel] = icon;
-      } catch { /* already gone */ } finally { await fh?.close().catch(() => {}); }
+      } catch { /* file gone or unreadable: no icon, nothing else depends on it */ } finally { await fh?.close().catch(() => {}); }
     }));
   }
   return out;
@@ -1282,7 +1282,7 @@ app.on('before-quit', (e) => { // a recording is saved before the app quits; a n
 app.on('before-quit', (e) => {
   if (!quitAgreed()) return; // the page saves (or asks) first
   if (settingsInFlight) { e.preventDefault(); settingsWrite.finally(() => app.quit()); return; } // let it land first, then flush
-  reminders.leave(); flushSettingsSync(); fss.rmSync(undoRoot(), { recursive: true, force: true }); if (win) win.__forceClose = true; try { const b = JSON.parse(fss.readFileSync(BRIDGE_FILE(), 'utf8')); b.port = null; writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch { /* missing or unreadable: the default stands */ } });
+  reminders.leave(); flushSettingsSync(); fss.rmSync(undoRoot(), { recursive: true, force: true }); if (win) win.__forceClose = true; try { const b = JSON.parse(fss.readFileSync(BRIDGE_FILE(), 'utf8')); b.port = null; writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch { /* bridge file missing or unreadable: left as it is */ } });
 
 /* dev only: scripted steps for the UI tests live in dev-shot.js, a file of its own that the installers do not carry (#559) */
 let shotFailWrites = false; // the dev test runner can make every page write fail, to test what the app does then
