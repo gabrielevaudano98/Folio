@@ -281,6 +281,7 @@ export function mountSlides(host, ctx) {
     thumbs.querySelectorAll('.sl-thumb').forEach((li) => thumbObs.observe(li));
     if (thumbCache.size > 2000) thumbCache.clear();
   }
+  let syncRibbon = () => {}; // set once the ribbon is mounted: the engine controls change without a change event
   function render({ keepEditor = false, keepFrame = false } = {}) {
     // another slide is about to be shown while notes typed for the one shown so far wait for their pause: they are
     // written to that slide first, before the notes field shows the next one (any way of changing slide goes through here)
@@ -318,6 +319,7 @@ export function mountSlides(host, ctx) {
     { const ti = host.querySelector('[data-sl-title]'); const shown = deck.global.title || ''; if (document.activeElement !== ti || ti.value.trim() !== shown) ti.value = shown; } // a focused field keeps what is being typed, but never another deck's title
     host.querySelector('[data-sl-size]').value = SIZES[deck.global.size] ? deck.global.size : '16:9';
     host.querySelector('[data-sl-paginate]').checked = deck.global.paginate === 'true';
+    syncRibbon();
     host.querySelector('.sl-cur-label').innerHTML = s.master ? `Master${s.master !== 'all' ? ` for <b>${esc(s.master)}</b> slides` : ' for <b>all</b> slides'}` : `Slide <b class="sl-cur">${s.number}</b> content`;
     renderLayers(); syncFmt(); checkSync(); renderFormat(); drawVertices(); renderDesign(); renderReview(); renderView(); renderIdeas(); renderAnim();
     if (document.activeElement !== notesEl || notesFor !== cur) { notesEl.value = s.notes; notesFor = cur; } // typing in it is kept, unless another slide or deck is shown
@@ -479,7 +481,8 @@ export function mountSlides(host, ctx) {
       run: (cmd, b) => { const v = b?.tagName === 'SELECT' ? b.value : undefined; runBridge(engine, cmd, v, b); },
       onPanelBuilt: (id, p) => { mirror?.sync(); if (id === 'design') p.querySelector('select[data-cmd="sl:size"]')?.closest('.rb-col')?.append(title); },
       focusDocument: () => host.querySelector('.sl-stage')?.focus() });
-    mirror = mirrorState(engine, root, ribbon);
+    mirror = mirrorState(engine, root, ribbon); syncRibbon = () => mirror.sync();
+    ribbon.build('design'); // the deck title field lives there, so it is reachable in every mode
     root.dataset.surface = 'slides';
   }
   const fmt = host.querySelector('.sl-fmtbar');
@@ -1673,7 +1676,7 @@ export function mountSlides(host, ctx) {
       edit: (fn) => editChunk2(fn),
       applyAll: (t) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'transition', t), list.map((c) => setDirective(c, 'transition', null)))); ctx.toast('Transition applied to every slide.'); },
       preview: async () => { const sec = frame.querySelector('section.slide'); if (!sec) return; const { previewSlide } = await import('./slides-present.js'); await previewSlide(sec, deck.slides[cur], { W: deck.width, H: deck.height }); render({ keepEditor: true }); },
-      close: () => { apane.hidden = true; host.querySelector('[data-sl-anim]').checked = false; dockRoom(); },
+      close: () => { apane.hidden = true; host.querySelector('[data-sl-anim]').checked = false; syncRibbon(); dockRoom(); },
     }); }
     animPane?.render();
     if (deck?.slides[cur]?.animations?.length) { animMod ||= await import('./slides-anim-pane.js'); animMod.badges(frame.querySelector('section.slide'), deck.slides[cur]); }

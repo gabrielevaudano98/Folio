@@ -25,7 +25,7 @@ const steps = [
   // 4: a ribbon toggle runs the engine control and shows its state (View > Grid)
   { js: "document.querySelector('.sl-ribbon .rb-tab[data-tab=\"view\"]').click(); document.querySelector('.sl-ribbon [data-cmd=\"sl:grid\"]').click(); JSON.stringify([document.querySelector('[data-sl-grid]').checked, document.querySelector('.sl-ribbon [data-cmd=\"sl:grid\"]').getAttribute('aria-pressed')])", log: true, wait: 200 },
   // 5: every control is still in the engine toolbar, and the deck title field moved into the ribbon
-  { js: "['add','box','insert','arrange','review','export','present'].every((k) => document.querySelector('.sf-toolbar [data-sl=\"' + k + '\"]')) && !!document.querySelector('[data-sl-title]')", log: true, wait: 100 },
+  { js: "['add','box','insert','arrange','review','export','present'].every((k) => document.querySelector('.sf-toolbar [data-sl=\"' + k + '\"]')) && !!document.querySelector('.sl-ribbon [data-sl-title]')", log: true, wait: 100 },
   // 6..9: the board: Home has Auto-layout, Draw has the pen
   { js: "document.querySelector('[data-file=\"System.board.md\"]').click();1", wait: 2200 },
   { js: `JSON.stringify([${shown('[data-b="layout"]')}, ${shown('[data-b="pen"]')}, ${shown('[data-b="undo"]')}])`, log: true, wait: 100 },

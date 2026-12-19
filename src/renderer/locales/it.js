@@ -2997,7 +2997,7 @@ export default {
   'rib.slide-numbers': 'Numeri diapositiva',
   'rib.slide-size': 'Dimensione diapositiva',
   'rib.slides': 'Diapositive',
-  'rib.sorter': 'Selezione',
+  'rib.sorter': 'Smistamento',
   'rib.start': 'Avvia',
   'rib.text-box': 'Casella di testo',
   'rib.theme': 'Tema',

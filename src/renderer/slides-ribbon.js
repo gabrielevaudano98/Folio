@@ -93,16 +93,23 @@ export function runBridge(engine, cmd, value, anchor) {
   el.click(); return true;
 }
 
-/** Mirrors the engine's state (toggles, selects, painter) onto the ribbon. Returns `{ stop, sync }`; call `sync` after a panel is built (selects). */
+/** Mirrors the engine's state (toggles, selects, painter) onto the ribbon. Returns `{ stop, sync }`: `sync` re-reads
+ *  every control (after a render or a panel build: the engine sets values without a change event). */
 export function mirrorState(engine, root, ribbon) {
-  const stops = [];
-  for (const [cmd, b] of Object.entries(BRIDGE)) {
+  const off = [];
+  const read = (b, el) => (b.toggle ? el.checked : el.getAttribute(b.attr || 'aria-pressed') === 'true');
+  const sync = () => {
+    for (const [cmd, b] of Object.entries(BRIDGE)) {
+      const el = engine.querySelector(b.toggle || b.pressed || b.select); if (!el) continue;
+      if (b.select) for (const t of root.querySelectorAll(`select[data-cmd="${cmd}"]`)) t.value = el.value;
+      else if (b.toggle || b.pressed) ribbon.setState(cmd, { pressed: read(b, el) });
+    }
+  };
+  for (const b of Object.values(BRIDGE)) {
     const el = engine.querySelector(b.toggle || b.pressed || b.select); if (!el) continue;
-    if (b.select) { const push = () => { for (const t of root.querySelectorAll(`select[data-cmd="${cmd}"]`)) t.value = el.value; }; push(); el.addEventListener('change', push); continue; }
-    const read = () => (b.toggle ? el.checked : el.getAttribute(b.attr || 'aria-pressed') === 'true');
-    const push = () => ribbon.setState(cmd, { pressed: read() }); push();
-    if (b.toggle) el.addEventListener('change', push);
-    else { const mo = new MutationObserver(push); mo.observe(el, { attributes: true, attributeFilter: [b.attr || 'aria-pressed'] }); stops.push(() => mo.disconnect()); }
+    if (b.select || b.toggle) { el.addEventListener('change', sync); off.push(() => el.removeEventListener('change', sync)); }
+    else if (b.pressed) { const mo = new MutationObserver(sync); mo.observe(el, { attributes: true, attributeFilter: [b.attr || 'aria-pressed'] }); off.push(() => mo.disconnect()); }
   }
-  return { stop: () => stops.forEach((s) => s()), sync: () => { for (const [cmd, b] of Object.entries(BRIDGE)) if (b.select) { const el = engine.querySelector(b.select); if (el) for (const t of root.querySelectorAll(`select[data-cmd="${cmd}"]`)) t.value = el.value; } } };
+  sync();
+  return { stop: () => off.forEach((f) => f()), sync };
 }
