@@ -147,7 +147,7 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
     syncModeButtons();
     if (persist) saveMode(m, modeKey);
     if (m !== 'compact') build(current);
-    onModeChange?.(m); requestAnimationFrame(fit);
+    onModeChange?.(m); requestAnimationFrame(() => { fit(); document.dispatchEvent(new CustomEvent('folio:ribbon-wired')); }); // the top bar's Undo/Redo follow what the ribbon shows (#518)
   };
   /* the button in the tab row names what it will do: from tabs only it docks the ribbon again */
   function syncModeButtons() {
