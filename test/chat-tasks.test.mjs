@@ -18,6 +18,7 @@ await t('odd content falls back and an empty request is dropped', async () => {
   assert.equal(tasks.cleanTask({ prompt: '   ' }), null); assert.equal(tasks.cleanTask(7), null);
   const l = tasks.normalize({ tasks: [{ prompt: 'x', every: 'hourly', last: 'soon', id: 'no' }, { prompt: '' }, null, { prompt: 'y', id: 'same-same-1' }, { prompt: 'z', id: 'same-same-1' }] });
   assert.equal(l.length, 2); assert.equal(l[0].every, 'daily'); assert.equal(l[0].last, 0);
+  assert.equal(l[0].id, tasks.normalize({ tasks: [{ prompt: 'x', every: 'hourly' }] })[0].id, 'an entry without a usable id keeps the same one on every load');
   fs.writeFileSync(path.join(root, '.folio', 'tasks.json'), '{nope'); assert.deepEqual(await tasks.load(root), []);
 });
 await t('at most 30 tasks are kept', () => assert.equal(tasks.normalize({ tasks: Array.from({ length: 40 }, (_, i) => ({ prompt: `p${i}` })) }).length, tasks.MAX_TASKS));

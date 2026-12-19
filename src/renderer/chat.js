@@ -541,8 +541,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
     if (a === 'web') { if (webBusy) return; webBusy = true; try { await folio.chat.config({ web: !st.config.web }); await refresh(); plus.focus(); toast(tr(st.config.web ? 'chat.web-on' : 'chat.web-off')); } catch (er) { toast(er.message, { kind: 'error' }); } finally { webBusy = false; } return; }
     if (a === 'file') { fileEl.click(); return; }
-    if (a === 'task-run') { await runTask(b.dataset.id); return; }
-    if (a === 'task-del') { try { await folio.chat.taskRemove(b.dataset.id); toast(tr('chat.task-removed')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
+    if (a === 'task-run') { input.focus(); await runTask(b.dataset.id); return; }
+    if (a === 'task-del') { const name = b.closest('.chat-task')?.querySelector('[data-plus=task-run]')?.firstChild?.textContent.trim() || ''; if (!(await confirm({ title: tr('chat.task-remove', { name }), body: tr('chat.task-remove-body'), action: tr('chat.delete'), danger: true }))) return; try { await folio.chat.taskRemove(b.dataset.id); toast(tr('chat.task-removed')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
     if (a === 'task-new') { const t = await prompt({ title: tr(b.dataset.every === 'weekly' ? 'chat.task-new-weekly' : 'chat.task-new-daily'), label: tr('chat.task-label'), value: '', hint: tr('chat.task-hint'), action: tr('chat.save'), validate: false }); if (!t?.trim()) return; try { await folio.chat.taskSave({ prompt: t, every: b.dataset.every }); toast(tr('chat.task-saved')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
     if (a === 'project') { convProject = convProject?.path === b.dataset.path ? null : { path: b.dataset.path, name: b.dataset.name }; paintChips(); input.focus(); return; }
     if (a === 'open') { if (!chips.some((x) => x.open) && chips.length < 5) chips.push({ open: true }); else if (!chips.some((x) => x.open)) toast(tr('chat.chips-max')); paintChips(); input.focus(); }

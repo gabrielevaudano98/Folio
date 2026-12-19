@@ -215,6 +215,7 @@ export default {
   'chat.task-label': 'What should the chat do each time?',
   'chat.task-hint': 'It runs when you start it, only reads your notes, and never uses the internet or changes files.',
   'chat.task-saved': 'Task saved.',
+  'chat.task-remove-body': 'This scheduled task will be removed. Past answers stay in your conversations.',
   'chat.task-removed': 'Task removed.',
   'chat.tasks-due': '{n} scheduled tasks are due. Start them from the + menu.',
   'chat.project-h': 'Project',

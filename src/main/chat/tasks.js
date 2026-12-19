@@ -30,7 +30,8 @@ export function cleanTask(raw) {
 export function normalize(raw) {
   const list = Array.isArray(raw?.tasks) ? raw.tasks : [];
   const seen = new Set(), out = [];
-  for (const t of list) { const c = cleanTask(t); if (c && !seen.has(c.id)) { seen.add(c.id); out.push(c); if (out.length >= MAX_TASKS) break; } }
+  for (const t of list) { let c = cleanTask(t); if (c && !(typeof t?.id === 'string' && /^[a-z0-9-]{8,40}$/.test(t.id))) c = { ...c, id: crypto.createHash('sha1').update(`${c.every}\n${c.prompt}`).digest('hex').slice(0, 20) }; // a stored entry without a usable id keeps the same one on every load
+    if (c && !seen.has(c.id)) { seen.add(c.id); out.push(c); if (out.length >= MAX_TASKS) break; } }
   return out;
 }
 

@@ -211,6 +211,7 @@ export default {
   'chat.task-label': 'Cosa deve fare la chat ogni volta?',
   'chat.task-hint': 'Parte quando la avvii, legge soltanto i tuoi appunti e non usa internet né modifica file.',
   'chat.task-saved': 'Attività salvata.',
+  'chat.task-remove-body': 'Questa attività pianificata verrà rimossa. Le risposte passate restano nelle conversazioni.',
   'chat.task-removed': 'Attività rimossa.',
   'chat.tasks-due': '{n} attività pianificate sono da fare. Avviale dal menu +.',
   'chat.project-h': 'Progetto',
