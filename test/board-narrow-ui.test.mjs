@@ -14,9 +14,15 @@ const r = await runApp(w, [{ size: [900, 620], wait: 1200 }, open('System.board.
   press('.bd-lib'), log(`${disp('.bd-lib')}`), // 2
   step(`document.querySelector('${B} [data-b=panel-format]').click()`, 200), log(`${disp('.bd-inspector')}`), // 3
   step(`document.querySelector('${B} [data-b=panel-format]').click()`, 200), log(`${disp('.bd-inspector')}`), // 4
+  // #516: "Open code" shows the syntax sheet full screen; Esc closes it
+  step(`document.querySelector('${B} [data-b=panel-format]').click()`, 200),
+  step(`document.querySelector('${B} [data-ins=open-code]').click()`, 300),
+  log(`(()=>{const d=document.querySelector('dialog.bd-code-full'),r=d.getBoundingClientRect();return [d.open,r.width===innerWidth,r.height===innerHeight,d.querySelector('pre').textContent.includes('cylinder')]})()`), // 5
+  step(`document.querySelector('dialog.bd-code-full [data-close]').click()`, 200), log(`document.querySelectorAll('dialog.bd-code-full').length`), // 6
   errors]);
-const j = r.js; assert.equal(j.length, 6, r.log.slice(-1200));
-const [a, b, c, d, e, errs] = j; assert.deepEqual(errs, []);
+const j = r.js; assert.equal(j.length, 8, r.log.slice(-1200));
+const [a, b, c, d, e, full, gone, errs] = j; assert.deepEqual(errs, []);
 assert.deepEqual(a, ['none', 'none']); console.log('  ✓ the shape library and the Format panel start closed in a narrow window');
 assert.notEqual(b[0], 'none'); assert.equal(b[1], 'none'); assert.equal(b[2], 'true'); assert.equal(c, 'none'); console.log('  ✓ the Shapes toggle opens the library and Esc closes it');
 assert.notEqual(d, 'none'); assert.equal(e, 'none'); console.log('  ✓ the Format toggle opens and closes the panel');
+assert.deepEqual(full, [true, true, true, true]); assert.equal(gone, 0); console.log('  ✓ Open code shows the syntax sheet full screen and Close removes it');

@@ -3,7 +3,7 @@
 // The exported SVG carries the board's source in <metadata> and a PNG carries it in an iTXt chunk, so either file opens
 // again as the same board.
 import { reanchor } from './board-sequence.js';
-import { CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox, connectionCounts, pointAlong } from './board-core.js';
+import { charWidth, wrapText, CONTAINERS, customSvgSrc, LABEL_BELOW, shapeSvg, labelBox, edgePath, autoLayout, applySequence, seqSvg, applyCollapse, drawingBox, connectionCounts, pointAlong } from './board-core.js';
 import { statusOf, votesOf } from './board-doc.js';
 import { withoutHiddenLayers } from './board-layers.js';
 
@@ -13,25 +13,7 @@ export const PNG_KEY = 'folio-board';
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const r2 = (v) => Math.round(v * 100) / 100;
 
-// average advance of common characters at 1px font size (system sans): good enough to wrap labels the same everywhere
-const NARROW = new Set('iljtfI.,:;\'!|()[] '), WIDE = new Set('mwMW@%&');
-export function charWidth(text, size = 13, bold = false) {
-  let w = 0;
-  for (const ch of String(text)) w += NARROW.has(ch) ? 0.3 : WIDE.has(ch) ? 0.85 : /[A-Z0-9]/.test(ch) ? 0.64 : /[^\x00-\x7f]/.test(ch) ? 0.9 : 0.53;
-  return w * size * (bold ? 1.06 : 1);
-}
-export function wrapText(text, width, size = 13, bold = false, measure = charWidth) {
-  const out = [];
-  for (const para of String(text).split('\n')) {
-    let line = '';
-    for (const word of para.split(/\s+/)) {
-      const t = line ? line + ' ' + word : word;
-      if (measure(t, size, bold) > width && line) { out.push(line); line = word; } else line = t;
-    }
-    out.push(line);
-  }
-  return out;
-}
+export { charWidth, wrapText };
 
 // what a style value may be once it is drawn (in SVG attributes, inline styles and CSS custom properties): anything else
 // is not drawn, so a value from a file or an assistant can never close an attribute or carry markup

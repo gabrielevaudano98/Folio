@@ -47,11 +47,11 @@ const steps = [
   { js: "document.querySelector('#sidebar-search')?.value || ''", log: true, wait: 100 },
   // the tab has no nested control; Delete closes it
   { js: "[document.querySelector('.tab .tab-close')?.getAttribute('aria-hidden'), document.querySelector('.tab [tabindex]:not(.tab)') == null]", log: true, wait: 100 },
-  { js: "document.querySelector('.ribbon [data-cmd=\"app:template\"]').click(); true", wait: 2000 }, audit('light gallery'),
+  { js: "(document.querySelector('.ribbon').dispatchEvent(new CustomEvent('ribbon:build')), document.querySelector('.ribbon [data-cmd=\"app:template\"]')).click(); true", wait: 2000 }, audit('light gallery'),
   { js: "document.querySelector('[data-act=close]').click(); true", wait: 500 },
   { js: "document.documentElement.dataset.mode = 'dark'; true", wait: 500 }, audit('dark write'),
   { js: "document.querySelector('#dock-tab-review').click(); true", wait: 600 }, audit('dark review'),
-  { js: "document.querySelector('.ribbon [data-cmd=\"app:template\"]').click(); true", wait: 2000 }, audit('dark gallery'),
+  { js: "(document.querySelector('.ribbon').dispatchEvent(new CustomEvent('ribbon:build')), document.querySelector('.ribbon [data-cmd=\"app:template\"]')).click(); true", wait: 2000 }, audit('dark gallery'),
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
 const stepsFile = path.join(tmp, 'steps.json'); fs.writeFileSync(stepsFile, JSON.stringify(steps));

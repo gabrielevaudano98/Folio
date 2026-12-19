@@ -18,7 +18,8 @@ const R = "document.querySelector('.surface-sheet.xs:not([hidden]) .ribbon')";
 const state = `(()=>{const r=${R};const t=[...r.querySelectorAll('.rb-tab')];return {ctx:t.filter(x=>x.classList.contains('rb-tab-ctx')&&!x.hidden).map(x=>x.dataset.tab),sel:t.find(x=>x.getAttribute('aria-selected')==='true')?.dataset.tab,tones:t.filter(x=>!x.hidden&&x.dataset.tone).map(x=>x.dataset.tone),order:[...r.querySelectorAll('.rb-tab:not([hidden])')].map(x=>x.dataset.tab).slice(-2),filter:${S}.wb().getTableList().map(x=>x.showAutoFilter),tables:${S}.wb().getTableList().length}})()`;
 const st = (wait = 400) => ({ js: state, log: true, wait });
 const cell = (a) => ({ js: `${S}.ws().getRange('${a}').activate(); 1`, wait: 400 });
-const click = (cmd) => ({ js: `${R}.querySelector('[data-cmd="${cmd}"]').click(); 1`, wait: 900 });
+// panels are built when their tab is first shown: go to the tab that owns the command, run it, and come back
+const click = (cmd) => ({ js: `(() => { const r = ${R}; const prev = r.querySelector('.rb-tab[aria-selected=true]'); let el = r.querySelector('[data-cmd="${cmd}"]'); if (!el) { const t = [...r.querySelectorAll('template[data-tpl]')].find((x) => x.innerHTML.includes('data-cmd="${cmd}"')); r.querySelector('#rb-tab-' + t.dataset.tpl).click(); el = r.querySelector('[data-cmd="${cmd}"]'); } el.click(); if (prev && !prev.classList.contains('rb-tab-ctx')) prev.click(); return 1; })()`, wait: 900 });
 const r = await runApp(w, [{ size: [1300, 900], wait: 1500 }, open('sheets/T.sheet.md'), { wait: 3000 },
   st(),                                              // 0 no table: no contextual tab
   cell('A1'), click('x:asTable'), { wait: 900 }, st(), // 1 a new table opens its tab

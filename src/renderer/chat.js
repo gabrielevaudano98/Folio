@@ -4,6 +4,7 @@ import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
 import { chatReady } from './chat-route.js';
+import { groupOf } from './chat-groups.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -12,6 +13,7 @@ const ART_KIND = { note: 'chat.art-note', slides: 'chat.art-slides', board: 'cha
 const ART_STATE = { created: 'chat.art-created', modified: 'chat.art-modified', moved: 'chat.art-moved', waiting: 'chat.art-waiting' };
 const TYPE_ICON = { slides: 'slides', board: 'board', sheet: 'sheet' };
 const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$/i.test(p) ? 'board' : /\.sheet\.md$/i.test(p) ? 'sheet' : /\.(md|markdown|mdx|txt)$/i.test(p) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : 'file';
+const GROUP = { pinned: 'chat.group-pinned', today: 'chat.group-today', yesterday: 'chat.group-yesterday', week: 'chat.group-week', month: 'chat.group-month', older: 'chat.group-older' };
 const NOTE = /\.(md|markdown|mdx|txt)$/i;
 /** a short line for a tool step: "edit note Plan.md", "move note a.md → b.md" */
 export const stepLabel = (name, a = {}) => `${name.replace(/_/g, ' ')}${a.path || a.from || a.query ? ' ' + (a.path || a.from || a.query) : ''}${a.to ? ' → ' + a.to : ''}`;
@@ -138,7 +140,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   function errorAction(act, card) {
     if (act === 'settings') return openSettings('chat');
-    if (act === 'model') { (selEl.querySelector('[data-sel="model"]:not(:disabled)') || selEl.querySelector('[data-sel]') || input).focus(); return; }
+    if (act === 'model') { openPick(); return; }
     if (busy) return;
     const u = [...log.querySelectorAll('.chat-user[data-index]')].pop(); card.remove();
     if (card.dataset.fromSend || !u) { input.focus(); if (input.value.trim()) $('#chat-form').requestSubmit(); return; } // the message never left: it is back in the box
@@ -348,7 +350,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintLayoutBtn() {
     const full = getLayout() === 'full'; const b = $('#chat-layout');
     b.innerHTML = full ? icons.sidebar : icons.focus; const label = tr(full ? 'chat.minimise' : 'chat.expand');
-    b.setAttribute('aria-label', label); b.dataset.tip = label;
+    b.setAttribute('aria-label', label); b.dataset.tip = label; paintSide();
   }
   async function refresh() {
     const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
@@ -358,7 +360,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!convId) paintLimit(st.limit && st.limit.provider === chosen().provider ? st.limit : null);
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
-    if (fresh) setBusy(st.busy); paintLayoutBtn();
+    if (fresh) setBusy(st.busy); paintLayoutBtn(); sideReload();
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
@@ -400,22 +402,40 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const effortOk = st.effort.providers.includes(provider) && !(provider === 'openai' && st.config.openaiBase) &&  new RegExp(st.effort.pattern, 'i').test(model);
     return { provider, model, effortOk, effort: effortOk ? sel.effort || '' : '', mode: sel.mode || 'auto' };
   }
-  function paintSel() {
-    if (!st) { selEl.innerHTML = ''; return; }
-    const c = chosen(), opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${esc(label)}</option>`;
+  /* one pill with the model; its menu has the search, providers, models, effort and mode (#504, phase 3) */
+  selEl.innerHTML = `<button class="chat-pick" type="button" id="chat-pick" aria-haspopup="dialog" aria-expanded="false"></button><div class="chat-pick-menu" id="chat-pick-menu" role="dialog" aria-label="${esc(tr('chat.sel-model'))}" hidden><input class="input" type="search" id="chat-pick-q" placeholder="${esc(tr('chat.pick-search'))}" aria-label="${esc(tr('chat.pick-search'))}" autocomplete="off" spellcheck="false"><div class="chat-pick-body" id="chat-pick-body"></div></div>`;
+  const pickBtn = $('#chat-pick'), pickMenu = $('#chat-pick-menu'), pickQ = $('#chat-pick-q'), pickBody = $('#chat-pick-body');
+  const closePick = (focus) => { if (pickMenu.hidden) return; pickMenu.hidden = true; pickBtn.setAttribute('aria-expanded', 'false'); if (focus) pickBtn.focus(); };
+  function openPick() { if (!st) return; pickMenu.hidden = false; pickBtn.setAttribute('aria-expanded', 'true'); pickQ.value = ''; paintPick(); pickQ.focus(); }
+  function paintPick() {
+    const c = chosen(), f = pickQ.value.trim().toLowerCase();
     const provs = Object.keys(st.providers).filter((id) => st.usable[id] || id === c.provider);
-    const models = [...new Set([...(st.providers[c.provider].models || []), st.config.models[c.provider], c.model].filter(Boolean))];
-    selEl.innerHTML = `<select data-sel="provider" aria-label="${esc(tr('chat.sel-provider'))}">${provs.map((id) => opt(id, st.providers[id].label + (st.usable[id] ? '' : ' ✕'), id === c.provider)).join('')}</select>`
-      + `<select data-sel="model" aria-label="${esc(tr('chat.sel-model'))}"${models.length ? '' : ' disabled'}>${models.length ? models.map((m) => opt(m, m, m === c.model)).join('') : opt('', tr('chat.no-model'), true)}</select>`
-      + (c.effortOk ? `<select data-sel="effort" aria-label="${esc(tr('chat.sel-effort'))}">${opt('', tr('chat.effort-auto'), !c.effort)}${[['low', tr('chat.effort-low')], ['medium', tr('chat.effort-medium')], ['high', tr('chat.effort-high')]].map(([e, label]) => opt(e, label, c.effort === e)).join('')}</select>` : '')
-      + `<select data-sel="mode" aria-label="${esc(tr('chat.sel-mode'))}" title="${esc(tr(c.mode === 'manual' ? 'chat.mode-manual-tip' : 'chat.mode-auto-tip'))}">${opt('auto', tr('chat.mode-auto'), c.mode === 'auto')}${opt('manual', tr('chat.mode-manual'), c.mode === 'manual')}</select>`;
-    $('#chat-model').textContent = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
+    const models = [...new Set([...(st.providers[c.provider].models || []), st.config.models[c.provider], c.model].filter(Boolean))].filter((m) => !f || m.toLowerCase().includes(f));
+    const item = (attr, value, label, on) => `<button type="button" role="radio" aria-checked="${on}" ${attr}="${esc(value)}" data-sel="${attr.slice(5)}" data-value="${esc(value)}"><span class="chat-pick-check" aria-hidden="true">${on ? icons.check : ''}</span><span class="chat-pick-label">${esc(label)}</span></button>`;
+    const seg = (k, name, opts) => `<div class="chat-pick-seg" role="radiogroup" aria-label="${esc(name)}">${opts.map(([v, label, on, tip]) => `<button type="button" role="radio" aria-checked="${on}" data-sel="${k}" data-value="${esc(v)}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(label)}</button>`).join('')}</div>`;
+    pickBody.innerHTML = (provs.length ? `<p class="chat-pick-h">${esc(tr('chat.sel-provider'))}</p><div role="radiogroup" aria-label="${esc(tr('chat.sel-provider'))}">${provs.map((id) => item('data-provider', id, st.providers[id].label + (st.usable[id] ? '' : ' ✕'), id === c.provider)).join('')}</div>` : '')
+      + `<p class="chat-pick-h">${esc(tr('chat.sel-model'))}</p><div class="chat-pick-models" role="radiogroup" aria-label="${esc(tr('chat.sel-model'))}">${models.length ? models.map((m) => item('data-model', m, m, m === c.model)).join('') : `<p class="chat-menu-empty">${esc(tr(f ? 'chat.pick-none' : 'chat.no-model'))}</p>`}</div>`
+      + (c.effortOk ? `<p class="chat-pick-h">${esc(tr('chat.sel-effort'))}</p>${seg('effort', tr('chat.sel-effort'), [['', tr('chat.eff-default'), !c.effort], ['low', tr('chat.eff-low'), c.effort === 'low'], ['medium', tr('chat.eff-medium'), c.effort === 'medium'], ['high', tr('chat.eff-high'), c.effort === 'high']])}` : '')
+      + `<p class="chat-pick-h">${esc(tr('chat.sel-mode'))}</p>${seg('mode', tr('chat.sel-mode'), [['auto', tr('chat.mode-auto'), c.mode === 'auto', tr('chat.mode-auto-tip')], ['manual', tr('chat.mode-manual'), c.mode === 'manual', tr('chat.mode-manual-tip')]])}`;
+  }
+  function paintSel() {
+    if (!st) { pickBtn.textContent = ''; pickBtn.disabled = true; return; }
+    const c = chosen(); pickBtn.disabled = false;
+    const label = `${st.providers[c.provider].label} · ${c.model || tr('chat.no-model')}`;
+    pickBtn.innerHTML = `<span class="chat-pick-name">${esc(c.model || tr('chat.no-model'))}</span>${c.mode === 'manual' ? `<span class="chat-pick-tag">${esc(tr('chat.mode-manual'))}</span>` : ''}<span class="chat-pick-caret" aria-hidden="true">${icons.chevronDown}</span>`;
+    pickBtn.setAttribute('aria-label', `${tr('chat.sel-model')}: ${label}`); pickBtn.dataset.tip = label;
+    $('#chat-model').textContent = label;
+    if (!pickMenu.hidden) paintPick();
     if (shownLimit && shownLimit.provider !== c.provider) paintLimit(null); // a limit belongs to the provider that reported it
   }
-  selEl.addEventListener('change', (e) => {
-    const k = e.target.dataset.sel; if (!k) return;
-    if (k === 'provider') sel = { ...sel, provider: e.target.value, model: '', effort: '' }; else sel = { ...sel, [k]: e.target.value };
-    paintSel(); selEl.querySelector(`[data-sel="${k}"]`)?.focus(); input.disabled = !ready();
+  pickBtn.addEventListener('click', () => (pickMenu.hidden ? openPick() : closePick(true)));
+  pickQ.addEventListener('input', paintPick);
+  selEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePick(true); } });
+  document.addEventListener('pointerdown', (e) => { if (!pickMenu.hidden && !selEl.contains(e.target)) closePick(); }, true);
+  pickMenu.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-sel]'); if (!b) return; const k = b.dataset.sel, v = b.dataset.value;
+    if (k === 'provider') sel = { ...sel, provider: v, model: '', effort: '' }; else sel = { ...sel, [k]: v };
+    paintSel(); input.disabled = !ready(); if (k === 'model') closePick(true); else pickBody.querySelector(`[data-sel="${k}"][data-value="${CSS.escape(v)}"]`)?.focus();
   });
 
   /* ---------- context chips and the + menu ---------- */
@@ -504,16 +524,14 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /* ---------- the archive: search, pin, rename, archive, delete; loaded in pages ---------- */
   const PAGE = 30;
   const when = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
-  function closeArchive() { const m = document.querySelector('.chat-archive'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
-  $('#chat-history').onclick = () => {
-    if (document.querySelector('.chat-archive')) return closeArchive();
-    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
-    m.innerHTML = `<div class="chat-archive-head"><input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
+  function closeArchive() { const m = document.querySelector('.chat-archive:not(.chat-side-list)'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
+  /** the list of conversations: search, tabs, pages of 30 and the row actions. In the popover (narrow window) and in the sidebar (full screen) alike; `side` adds the day groups. Returns { reload }. */
+  function mountArchive(m, side) {
+    m.innerHTML = `<div class="chat-archive-head">${side ? `<button class="btn chat-side-new" type="button" id="chat-side-new">${icons.plus}<span>${esc(tr('chat.new'))}</span></button>` : ''}<input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
       <div class="chat-archive-tabs" role="tablist"><button type="button" role="tab" data-tab="active" aria-selected="true">${esc(tr('chat.tab-active'))}</button><button type="button" role="tab" data-tab="archived" aria-selected="false">${esc(tr('chat.tab-archived'))}</button></div></div>
       <div class="chat-archive-list" role="list"></div><button class="btn btn-quiet chat-archive-more" type="button" hidden>${esc(tr('chat.load-more'))}</button>`;
-    root.appendChild(m);
     const list = m.querySelector('.chat-archive-list'), more = m.querySelector('.chat-archive-more'), q = m.querySelector('#chat-q');
-    let tab = 'active', offset = 0, gen = 0, timer = 0;
+    let tab = 'active', offset = 0, gen = 0, timer = 0, lastGroup = '';
     const row = (c) => `<div class="chat-archive-row" role="listitem" data-id="${esc(c.id)}" ${c.id === convId ? 'aria-current="true"' : ''}>
         <button type="button" class="chat-archive-open" data-conv="${esc(c.id)}"><span class="chat-archive-title">${c.pinned ? `<span class="chat-archive-pin" aria-label="${esc(tr('chat.pinned'))}">${icons.pin || '★'}</span>` : ''}${esc(c.title || tr('chat.untitled'))}</span>
           <span class="chat-archive-meta">${esc(when(c.updated))}${c.preview ? ' · ' + esc(c.preview) : ''}</span></button>
@@ -522,26 +540,26 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button class="icon-btn" type="button" data-act="archive" aria-label="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}" data-tip="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}">${c.archived ? '↩' : '▤'}</button>
           <button class="icon-btn" type="button" data-act="delete" aria-label="${esc(tr('chat.delete'))}" data-tip="${esc(tr('chat.delete'))}">${icons.close}</button></span></div>`;
     const byId = new Map();
-    async function load(reset) {
-      const my = ++gen; if (reset) { offset = 0; list.innerHTML = ''; byId.clear(); }
-      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: PAGE }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+    async function load(reset, keep = 0) {
+      const my = ++gen; if (reset) { offset = 0; lastGroup = ''; list.innerHTML = ''; byId.clear(); }
+      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: Math.max(PAGE, keep) }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
       if (my !== gen) return; // a newer search or tab is on its way
-      for (const c of r.items) byId.set(c.id, c);
-      list.insertAdjacentHTML('beforeend', r.items.map(row).join(''));
+      const grouped = side && tab === 'active' && !q.value.trim(); let html = '';
+      for (const c of r.items) { byId.set(c.id, c); if (grouped) { const g = groupOf(c); if (g !== lastGroup) { html += `<p class="chat-side-group" role="presentation" data-group="${g}">${esc(tr(GROUP[g]))}</p>`; lastGroup = g; } } html += row(c); }
+      list.insertAdjacentHTML('beforeend', html);
       offset += r.items.length; more.hidden = offset >= r.total;
       if (!r.total) list.innerHTML = `<p class="chat-menu-empty">${esc(tr(q.value.trim() ? 'chat.no-match' : tab === 'archived' ? 'chat.no-archived' : 'chat.no-conversations'))}</p>`;
       m.querySelector('[data-tab=archived]').textContent = `${tr('chat.tab-archived')}${r.archivedCount ? ` (${r.archivedCount})` : ''}`;
     }
-    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
-    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(true), 200); });
     more.onclick = () => load(false);
     m.querySelector('.chat-archive-tabs').onclick = (ev) => { const b = ev.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; m.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); load(true); };
+    m.querySelector('#chat-side-new')?.addEventListener('click', () => $('#chat-new').click());
     m.onclick = async (ev) => {
       const rowEl = ev.target.closest('.chat-archive-row'); if (!rowEl) return; const id = rowEl.dataset.id, c = byId.get(id);
       const act = ev.target.closest('[data-act]')?.dataset.act;
       try {
-        if (!act) { if (ev.target.closest('[data-conv]')) { closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); } return; }
+        if (!act) { if (ev.target.closest('[data-conv]')) { if (!side) closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); if (side) input.focus(); } return; }
         if (act === 'pin') await folio.chat.pin(id, !c.pinned);
         else if (act === 'archive') await folio.chat.archive(id, !c.archived);
         else if (act === 'rename') { const to = await prompt({ title: tr('chat.rename'), label: tr('chat.name'), value: c.title, action: tr('chat.rename') }); if (to == null) return; await folio.chat.rename(id, to); }
@@ -549,9 +567,34 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         await refresh(); await load(true);
       } catch (er) { toast(er.message, { kind: 'error' }); }
     };
+    load(true);
+    return { reload: () => load(true, offset), focus: () => q.focus() };
+  }
+  $('#chat-history').onclick = () => {
+    if (document.querySelector('.chat-archive:not(.chat-side-list)')) return closeArchive();
+    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
+    root.appendChild(m);
+    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
+    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     m.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeArchive(); $('#chat-history').focus(); } });
-    load(true); q.focus();
+    mountArchive(m, false).focus();
   };
+  /* the sidebar: the same list, always there while the chat has the whole window and room for it */
+  let side = null;
+  const wantSide = () => getLayout() === 'full' && window.innerWidth >= 860;
+  function paintSide() {
+    const on = wantSide(); root.dataset.side = String(on); $('#chat-history').hidden = on;
+    if (on) { closeArchive(); if (!side) { const m = document.createElement('nav'); m.className = 'chat-archive chat-side-list'; m.setAttribute('aria-label', tr('chat.conversations')); root.prepend(m); side = { el: m, ...mountArchive(m, true) }; } }
+    else if (side) { if (side.el.contains(document.activeElement)) input.focus(); side.el.remove(); side = null; }
+  }
+  let sideTimer = 0; const sideReload = () => { if (!side) return; clearTimeout(sideTimer); sideTimer = setTimeout(() => side?.reload(), 150); };
+  window.addEventListener('resize', () => { if (wantSide() !== !!side) paintSide(); });
+  const focusSearch = () => { if (side) { side.focus(); return true; } return false; };
+  root.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey; if (!mod || e.altKey) return;
+    if (e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); $('#chat-new').click(); }
+    else if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!focusSearch()) { const pop = document.querySelector('.chat-archive:not(.chat-side-list) #chat-q'); if (pop) pop.focus(); else $('#chat-history').click(); } }
+  });
   root.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-settings]')) openSettings('chat');
@@ -598,7 +641,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 

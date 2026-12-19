@@ -139,6 +139,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `styles.css` | styles | The shell's and the page editor's styles, built only on tokens. |
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
 | `chat-route.js` | core | Whether chat mode is set up (a model and a way to answer) and where "Ask AI" goes: the chat agent, or the queue for an outside assistant. |
+| `chat-groups.js` | core | Which day group of the chat sidebar a conversation belongs to: pinned, today, yesterday, last 7 days, last 30 days, older. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
 | `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |
@@ -163,7 +164,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `page-blocks.js` | surface | Notion-style block handle, `+`, block menu, block keyboard commands. |
 | `page-table.js` | core + surface | GFM tables: grips, insert/move/sort, paste from spreadsheets, "Open as sheet". |
 | `page-ui.js` | surface | Callout menus and fold, collapsible headings, live TOC, breadcrumb, page break. |
-| `page-ribbon.js` | surface | The page ribbon: compact one-row layout and full Word-style tabs. |
+| `page-ribbon.js` | data | The Pages ribbon definitions (tabs, groups, one-row layout); drawn by `ribbon.js`. |
+| `ribbon.js` | surface | The shared ribbon component (#480): builds and wires tabs, lazy panels, layout steps and overflow, three display modes, keyboard model, contextual tabs, combos. |
 | `inserts.js` | data + logic | Everything you can insert, in one registry read by the `/` menu, `@` menu and palette. |
 | `page-mentions.js` | core | What the `[[`, `@`, `#` and `:` pickers offer (pages, people, dates, tags, emoji). |
 | `page-props.js` | core | YAML front matter as typed properties; edits rewrite only that property's lines. |
@@ -228,6 +230,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `slides-fonts.js` | core | Embed the deck's own TrueType/WOFF font files in an exported .pptx (EOT parts), after checking the font's embedding permissions. |
 | `slides-compress.js` | surface helper | Compress a slide picture into a smaller copy (never the original) and the artistic-effect presets. |
 | `slides-painter.js` | core | Format painter and animation painter: which attributes are copied, and the animation list after painting. |
+| `slides-ribbon.js` | ui | The Slides ribbon (#481): tab and group data for the shared ribbon, and the bridge that runs each command on the hidden engine toolbar. |
 | `slides-capture.js` | surface helper | The screen recorder (MediaRecorder, WebM) with its Stop bar, loaded on first use; the picker is main's (`capture-picker.js`). |
 | `slides-model-core.js` | core | The camera of a 3D model object (`orbit=az,el,dist`): read, write and convert to a camera position; names. No three.js. |
 | `slides-model-ui.js` | surface helper | Puts the 3D viewer over a drawn model object (Reset view, orbit mode with Use this view) and falls back to the poster picture when 3D cannot run. |

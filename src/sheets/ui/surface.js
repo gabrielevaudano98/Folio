@@ -7,7 +7,7 @@
 // read and write ranges, call the data engine, keep Folio's own settings (charts, slicers, print, protection…),
 // replay script operations, and the hooks an extension can attach to.
 import { bindShortcuts } from './shortcuts.js';
-import { buildRibbon, wireRibbon, setComboValue } from '../../renderer/page-ribbon.js';
+import { buildRibbon, wireRibbon, setComboValue } from '../../renderer/ribbon.js';
 import { toUniver, fromUniver, fromUniverAsync, folioMeta } from '../core/convert.js';
 import { replayOps } from '../core/replay.js';
 import { setFence, readDoc } from '../core/sheetmd.js';
@@ -247,7 +247,7 @@ export function mountSheet(host, ctx) {
   surface.extensions = extensions;
   udfImpl = (name, args) => extensions.callFunction(name, args);
   const cmds = createCommands({ api, commands: U.commands, host, ctx, panels, surface });
-  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); } });
+  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); }, onPanelBuilt: () => setTimeout(() => { syncRibbon(); try { press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false); } catch { /* no workbook yet */ } }, 0), focusDocument: () => surface.focusGrid() });
   void ribbon;
 
   /* ---------- load and save ---------- */
