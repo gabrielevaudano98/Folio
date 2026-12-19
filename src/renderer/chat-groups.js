@@ -3,5 +3,5 @@
 export const groupOf = (c, now = Date.now()) => {
   if (c.pinned) return 'pinned';
   const d = new Date(now), day = (n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() - n).getTime();
-  return c.updated >= day(0) ? 'today' : c.updated >= day(1) ? 'yesterday' : c.updated >= day(6) ? 'week' : c.updated >= day(29) ? 'month' : 'older';
+  return c.updated >= day(0) ? 'today' : c.updated >= day(1) ? 'yesterday' : c.updated >= day(8) ? 'week' : c.updated >= day(31) ? 'month' : 'older';
 };

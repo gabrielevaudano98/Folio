@@ -521,9 +521,9 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button class="icon-btn" type="button" data-act="archive" aria-label="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}" data-tip="${esc(tr(c.archived ? 'chat.restore' : 'chat.archive'))}">${c.archived ? '↩' : '▤'}</button>
           <button class="icon-btn" type="button" data-act="delete" aria-label="${esc(tr('chat.delete'))}" data-tip="${esc(tr('chat.delete'))}">${icons.close}</button></span></div>`;
     const byId = new Map();
-    async function load(reset) {
+    async function load(reset, keep = 0) {
       const my = ++gen; if (reset) { offset = 0; lastGroup = ''; list.innerHTML = ''; byId.clear(); }
-      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: PAGE }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
+      let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: Math.max(PAGE, keep) }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
       if (my !== gen) return; // a newer search or tab is on its way
       const grouped = side && tab === 'active' && !q.value.trim(); let html = '';
       for (const c of r.items) { byId.set(c.id, c); if (grouped) { const g = groupOf(c); if (g !== lastGroup) { html += `<p class="chat-side-group" role="presentation" data-group="${g}">${esc(tr('chat.group-' + g))}</p>`; lastGroup = g; } } html += row(c); }
@@ -549,7 +549,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       } catch (er) { toast(er.message, { kind: 'error' }); }
     };
     load(true);
-    return { reload: () => load(true), focus: () => q.focus() };
+    return { reload: () => load(true, offset), focus: () => q.focus() };
   }
   $('#chat-history').onclick = () => {
     if (document.querySelector('.chat-archive:not(.chat-side-list)')) return closeArchive();
@@ -574,7 +574,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   root.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey; if (!mod || e.altKey) return;
     if (e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#chat-new').click(); }
-    else if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!focusSearch()) $('#chat-history').click(); }
+    else if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!focusSearch()) { const pop = document.querySelector('.chat-archive:not(.chat-side-list) #chat-q'); if (pop) pop.focus(); else $('#chat-history').click(); } }
   });
   root.addEventListener('click', async (e) => {
     const t = e.target;

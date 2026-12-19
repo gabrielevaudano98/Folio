@@ -53,7 +53,7 @@ await Promise.all([store.patch('conv-0006', { pinned: true }), store.patch('conv
 { const { groupOf } = await import('../src/renderer/chat-groups.js');
   { const now = new Date(2026, 11, 19, 15).getTime(), at = (d, h = 12) => new Date(2026, 11, 19 - d, h).getTime();
     assert.equal(groupOf({ updated: at(0, 1) }, now), 'today'); assert.equal(groupOf({ updated: at(1, 23) }, now), 'yesterday'); assert.equal(groupOf({ updated: at(5) }, now), 'week');
-    assert.equal(groupOf({ updated: at(6) }, now), 'week'); assert.equal(groupOf({ updated: at(7) }, now), 'month'); assert.equal(groupOf({ updated: at(40) }, now), 'older'); assert.equal(groupOf({ updated: at(0), pinned: true }, now), 'pinned'); ok('sidebar groups: pinned, today, yesterday, 7 days, 30 days, older'); } }
+    assert.equal(groupOf({ updated: at(6) }, now), 'week'); assert.equal(groupOf({ updated: at(7) }, now), 'week'); assert.equal(groupOf({ updated: at(20) }, now), 'month'); assert.equal(groupOf({ updated: at(40) }, now), 'older'); assert.equal(groupOf({ updated: at(0), pinned: true }, now), 'pinned'); ok('sidebar groups: pinned, today, yesterday, 7 days, 30 days, older'); } }
 
 // 3 the window
 const w = workspace('chat-archive', 47397);
@@ -73,6 +73,7 @@ const steps = [{ wait: 2500 },
   { js: "folio.chat.pin('conv-0001', true).then(()=>1)", wait: 300 }, { js: "folio.chat.archive('conv-0003', true).then(()=>1)", wait: 300 },
   click('[data-tab=archived]', 900), log("return [...document.querySelectorAll('.chat-archive-row')].map(r=>r.dataset.id)"),
   // a draft is kept per conversation: type here, open another, come back
+  click('[data-tab=active]', 900),
   { js: "document.querySelector('.chat-archive-row[data-id=conv-0070] [data-conv]').click();1", wait: 1200 },
   { js: "(()=>{const i=document.querySelector('#chat-input');i.value='my draft in two';i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 200 },
   { js: "document.querySelector('.chat-archive-row[data-id=conv-0069] [data-conv]').click();1", wait: 1200 },
