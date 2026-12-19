@@ -239,7 +239,7 @@ export function createSearchWindow(deps) {
           const [{ loadBoard }, { renderBoardSvg }] = await Promise.all([import('./board-doc.js'), import('./board-render.js')]);
           if (mine !== previewSeq || !isOpen()) return;
           const box = document.createElement('div'); box.className = 'search-preview-board'; box.setAttribute('inert', '');
-          const svg = new DOMParser().parseFromString(renderBoardSvg(loadBoard(text).model, { title: it.title, images: { get: () => '' } }), 'image/svg+xml').documentElement;
+          const svg = new DOMParser().parseFromString(renderBoardSvg(loadBoard(text).model, { title: it.title, theme: document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light', images: { get: () => '' } }), 'image/svg+xml').documentElement;
           if (svg.localName !== 'svg') throw new Error('not drawn');
           box.append(document.importNode(svg, true));
           pane.replaceChildren(box); pane.dataset.path = it.path; pane.dataset.q = st.q?.raw || ''; pane.scrollTop = 0;
