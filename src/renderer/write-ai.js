@@ -140,7 +140,6 @@ export function previewItems(before, after) {
   });
 }
 /** how many changes the preview holds (for the announcement) */
-export const changeCount = (before, after) => previewItems(before, after).filter((i) => i.type === 'hunk').length;
 
 /**
  * Why a request is refused before any model is called, or null. `ready`: chat mode has a provider that can answer;

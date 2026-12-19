@@ -2,7 +2,6 @@
 // A small, declared subset: sequence, class, state, and component / use-case diagrams (drawn as a flowchart). Every line
 // that does not translate is listed in report, one entry each, and left out. Activity, mind map, Gantt, skinparam, and
 // layout hints are not handled. Pure functions, no DOM.
-import { diagramSource } from './board-diagram-core.js';
 
 const unquote = (s) => String(s ?? '').trim().replace(/^"([\s\S]*)"$/, '$1');
 const idOf = (raw) => { const v = unquote(raw).replace(/^[[(:]+|[\]):]+$/g, '').trim(); return /^[A-Za-z_][\w]*$/.test(v) ? v : 'n_' + (v.replace(/[^\w]/g, '_') || 'x'); };
@@ -125,4 +124,3 @@ export function plantumlToMermaid(src) {
 }
 
 /** the source of the first PlantUML block of a board file (what plantumlToMermaid reads) */
-export const plantumlSource = (fileText) => diagramSource(fileText, 'plantuml');

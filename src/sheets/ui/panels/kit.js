@@ -137,7 +137,5 @@ export async function codeEditor(parent, { value = '', lang = 'plain', onChange,
 }
 
 /** plain values from a grid of Univer cells or raw values */
-export const plainGrid = (g) => (g || []).map((r) => r.map((v) => (v && typeof v === 'object' && !(v instanceof Date) ? v.v ?? null : v)));
 /** the first row as column names */
-export const columnsOf = (grid) => (grid?.[0] || []).map((c, i) => (c == null || c === '' ? `Column ${i + 1}` : String(c)));
 export const fmtNum = (v, d = 2) => (typeof v === 'number' && Number.isFinite(v) ? new Intl.NumberFormat(undefined, { maximumFractionDigits: d }).format(v) : v == null ? '' : String(v));

@@ -218,15 +218,4 @@ export function shiftFormula(f, dr, dc) {
     return `${ca}${colName(c)}${ra}${r}`;
   });
 }
-export function adjustForInsert(f, axis, at, count) {
-  if (!f || !String(f).startsWith('=')) return f;
-  return f.replace(/"[^"]*"|(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\w(])/g, (m, ca, col, ra, row) => {
-    if (m.startsWith('"')) return m;
-    let c = colIndex(col), r = Number(row) - 1;
-    if (axis === 'row' && r >= at) r += count;
-    if (axis === 'col' && c >= at) c += count;
-    if (r < 0 || c < 0) return '#REF!';
-    return `${ca}${colName(c)}${ra}${r + 1}`;
-  });
-}
 export { REF };

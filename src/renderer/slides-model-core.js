@@ -26,7 +26,6 @@ export function offsetOrbit({ x, y, z }) {
   const d = Math.hypot(x, y, z) || 1;
   return { az: (Math.atan2(x, z) * 180) / Math.PI, el: (Math.asin(clamp(y / d, -1, 1)) * 180) / Math.PI, dist: d };
 }
-export const isModelFile = (src) => /\.(glb|gltf)$/i.test(String(src || '').split(/[?#]/)[0]);
 export const isTrue = (v) => ['true', '1', 'yes'].includes(String(v ?? '').toLowerCase());
 /** the name shown on the placeholder and as the default description: the file name without the hash prefix and extension */
 const safeDecode = (s) => { try { return decodeURI(s); } catch { return s; } }; // a stray % in a file name must not stop the slide from drawing
