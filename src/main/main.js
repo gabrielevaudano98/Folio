@@ -462,9 +462,10 @@ h('ai:assist-accept', async (rel, before, after) => {
 const creating = new Set(); // names being created right now: two creations of one name from the app cannot both succeed
 h('fs:create', async (rel, content = '') => {
   const abs = notes.resolve(rel, { mustBeNote: true });
-  if (creating.has(abs) || fss.existsSync(abs)) throw new Error('A note with that name already exists.');
-  creating.add(abs);
+  if (creating.has(abs)) throw new Error('A note with that name already exists.');
+  creating.add(abs); // claimed before the first await, so two creations of one name cannot both pass the check
   try {
+    if (await fs.access(abs).then(() => true, () => false)) throw new Error('A note with that name already exists.');
     ownWrites.set(abs, content);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     await writeAtomic(abs, content);
@@ -529,7 +530,7 @@ h('fs:untrash', async (token) => {
   const e = trashed.get(token);
   if (!e || e.root !== notes.root()) throw new Error('That item can no longer be restored from here. Look in the system Trash.');
   const abs = notes.resolve(e.rel);
-  if (fss.existsSync(abs)) throw new Error('Something with that name already exists.');
+  if (await fs.access(abs).then(() => true, () => false)) throw new Error('Something with that name already exists.');
   await fs.mkdir(path.dirname(abs), { recursive: true });
   await fs.cp(path.join(e.keep, 'item'), abs, { recursive: true, force: false, errorOnExist: true }); // never overwrite something created meanwhile
   return e.rel;
