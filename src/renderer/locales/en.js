@@ -1234,6 +1234,7 @@ export default {
   'rib.page-width': 'Page width',
   'rib.pages': 'Pages',
   'rib.paragraph': 'Paragraph',
+  'rib.search-commands': 'Search commands',
   'rib.paragraph-style': 'Paragraph style',
   'rib.pdf': 'PDF',
   'rib.picture': 'Picture',

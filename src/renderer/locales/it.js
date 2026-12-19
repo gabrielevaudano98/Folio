@@ -1230,6 +1230,7 @@ export default {
   'rib.page-width': 'Larghezza della pagina',
   'rib.pages': 'Pagine',
   'rib.paragraph': 'Paragrafo',
+  'rib.search-commands': 'Cerca comandi',
   'rib.paragraph-style': 'Stile del paragrafo',
   'rib.pdf': 'PDF',
   'rib.picture': 'Immagine',
