@@ -48,6 +48,7 @@ const RAW = [
   ['test/bookmark.test.mjs'],
   ['test/gif.test.mjs'],
   ['test/escape.test.mjs'],
+  ['test/innerhtml-safe.test.mjs'],
   ['test/gltf-check.test.mjs'],
   ['test/dead-exports.test.mjs'],
   ['test/capture.test.mjs'],

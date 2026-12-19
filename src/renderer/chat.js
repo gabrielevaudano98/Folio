@@ -95,7 +95,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const users = [...log.querySelectorAll('.chat-user[data-index]')]; const last = users[users.length - 1];
     for (const u of users) {
       const row = document.createElement('div'); row.className = 'chat-turn-actions';
-      row.innerHTML = `<button class="chat-link" type="button" data-edit="${u.dataset.index}">${esc(tr('chat.edit'))}</button>${u === last ? `<button class="chat-link" type="button" data-retry="${u.dataset.index}">${esc(tr('chat.retry'))}</button>` : ''}`;
+      row.innerHTML = `<button class="chat-link" type="button" data-edit="${u.dataset.index}">${esc(tr('chat.edit'))}</button>${u === last ? `<button class="chat-link" type="button" data-retry="${esc(u.dataset.index)}">${esc(tr('chat.retry'))}</button>` : ''}`;
       u.after(row);
     }
   }
@@ -454,7 +454,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintChips() {
     const all = [...chips.map((c, i) => ({ i, label: c.open ? tr('chat.chip-open') : c.path, kind: c.open ? 'open' : 'note' })), ...(convInstr ? [{ i: -1, label: tr('chat.chip-instr'), kind: 'instr' }] : []), ...(convProject ? [{ i: -2, label: tr('chat.chip-project', { name: convProject.name }), kind: 'project' }] : [])];
     chipsEl.hidden = !all.length && !media.length;
-    chipsEl.innerHTML = media.map((m, i) => `<span class="chat-chip" data-kind="file">${m.url ? `<img class="chat-chip-thumb" src="${m.url}" alt="">` : ''}<span class="chat-chip-name" title="${esc(m.file.name)}">${esc(m.file.name)}</span><button type="button" class="chat-chip-x" data-media="${i}" aria-label="${esc(tr('chat.chip-remove', { name: m.file.name }))}">×</button></span>`).join('') + all.map((c) => `<span class="chat-chip" data-kind="${c.kind}"><span class="chat-chip-name" title="${esc(c.label)}">${esc(c.label)}</span><button type="button" class="chat-chip-x" data-chip="${c.i}" aria-label="${esc(tr('chat.chip-remove', { name: c.label }))}">×</button></span>`).join('');
+    chipsEl.innerHTML = media.map((m, i) => `<span class="chat-chip" data-kind="file">${m.url ? `<img class="chat-chip-thumb" src="${esc(m.url)}" alt="">` : ''}<span class="chat-chip-name" title="${esc(m.file.name)}">${esc(m.file.name)}</span><button type="button" class="chat-chip-x" data-media="${i}" aria-label="${esc(tr('chat.chip-remove', { name: m.file.name }))}">×</button></span>`).join('') + all.map((c) => `<span class="chat-chip" data-kind="${c.kind}"><span class="chat-chip-name" title="${esc(c.label)}">${esc(c.label)}</span><button type="button" class="chat-chip-x" data-chip="${c.i}" aria-label="${esc(tr('chat.chip-remove', { name: c.label }))}">×</button></span>`).join('');
   }
   chipsEl.addEventListener('click', (e) => { const m = e.target.closest('[data-media]'); if (m) { const x = media.splice(Number(m.dataset.media), 1)[0]; if (x?.url) URL.revokeObjectURL(x.url); paintChips(); input.focus(); return; } const b = e.target.closest('[data-chip]'); if (!b) return; const i = Number(b.dataset.chip); if (i === -2) convProject = null; else if (i < 0) convInstr = ''; else chips.splice(i, 1); paintChips(); input.focus(); });
 

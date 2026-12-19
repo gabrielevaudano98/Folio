@@ -94,6 +94,7 @@
     "@univerjs/themes": "^1.6.3",
     "@univerjs/ui": "^1.6.3",
     "@vscode/markdown-it-katex": "^1.1.2",
+    "acorn": "^8.19.2",
     "arquero": "^8.0.3",
     "axe-core": "^4.14.1",
     "chokidar": "^6.0.1",
