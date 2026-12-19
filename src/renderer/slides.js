@@ -20,7 +20,7 @@ import { mountRulers } from './slides-rulers.js';
 import { removeBackground } from './slides-matting.js';
 import { compressImage, ART_PRESETS } from './slides-compress.js';
 import { formatPatch, animationsOf, paintAnimations } from './slides-painter.js';
-import { setAnimations } from './slides-motion.js';
+import { setAnimations, TRANSITIONS, parseTransition, transitionText } from './slides-motion.js';
 import { inkBlock } from './slides-ink.js';
 import { compareDecks } from './slides-compare.js';
 import { albumSlides, buttonBlock, BUTTONS } from './slides-album.js';
@@ -61,6 +61,7 @@ export function mountSlides(host, ctx) {
       <label class="sf-field"><span>${tr('slides.layout')}</span><select class="rb-select" data-sl-layout>${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="sf-field"><span>${tr('slides.deck-title')}</span><input class="input" type="text" data-sl-title maxlength="200" autocomplete="off"></label>
       <label class="sf-field"><span>${tr('slides.theme')}</span><select class="rb-select sf-narrow" data-sl-theme>${THEMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+      <label class="sf-field"><span>Transition</span><select class="rb-select" data-sl-transition aria-label="Transition">${Object.entries(TRANSITIONS).map(([v, [l]]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label><button class="btn" type="button" data-sl="trans-all">Apply to all slides</button>
       <label class="sf-field"><span>${tr('slides.size')}</span><select class="rb-select sf-narrow" data-sl-size>${Object.keys(SIZES).map((k) => `<option value="${k}">${k.replace("-portrait", " portrait")}</option>`).join("")}</select></label>
       <label class="sf-check"><input type="checkbox" data-sl-paginate> ${tr('slides.slide-numbers')}</label>
       <div class="sf-spacer"></div>
@@ -316,6 +317,7 @@ export function mountSlides(host, ctx) {
     }
     host.querySelector('[data-sl-layout]').value = s.layout;
     host.querySelector('[data-sl-theme]').value = deck.theme;
+    host.querySelector('[data-sl-transition]').value = parseTransition(s.transition ?? deck.global.transition ?? 'none').name;
     { const ti = host.querySelector('[data-sl-title]'); const shown = deck.global.title || ''; if (document.activeElement !== ti || ti.value.trim() !== shown) ti.value = shown; } // a focused field keeps what is being typed, but never another deck's title
     host.querySelector('[data-sl-size]').value = SIZES[deck.global.size] ? deck.global.size : '16:9';
     host.querySelector('[data-sl-paginate]').checked = deck.global.paginate === 'true';
@@ -471,7 +473,7 @@ export function mountSlides(host, ctx) {
   { // the Slides ribbon (#481): the old toolbar stays as the hidden engine, the ribbon runs its controls
     const engine = host.querySelector('.sf-toolbar:not(.sl-fmtbar)'); engine.classList.add('sl-engine'); engine.setAttribute('aria-hidden', 'true');
     const opts = (sel) => [...engine.querySelector(sel).options].map((o) => [o.value, o.textContent]);
-    const selects = { 'sl:layout': opts('[data-sl-layout]'), 'sl:theme': opts('[data-sl-theme]'), 'sl:size': opts('[data-sl-size]') };
+    const selects = { 'sl:layout': opts('[data-sl-layout]'), 'sl:theme': opts('[data-sl-theme]'), 'sl:size': opts('[data-sl-size]'), 'sl:transition': opts('[data-sl-transition]') };
     const el = document.createElement('div'); el.className = 'sl-ribbon';
     el.innerHTML = buildRibbon({ icons, keyLabel: ctx.keyLabel, tabs: slidesTabs(selects), compact: COMPACT, label: slidesL, trailing: '' });
     engine.before(el);
@@ -1559,6 +1561,18 @@ export function mountSlides(host, ctx) {
     editChunk((c) => setDirective(c, 'layout', v === 'default' ? null : v));
     silent = true; chunkEditor.setDoc(chunks().list[cur].replace(/^\n+/, '')); silent = false;
   });
+  { // the Transitions tab (#481): the same directive as the Animations pane writes
+    const duration = () => parseTransition(deck.slides[cur]?.transition ?? deck.global.transition ?? 'none').duration || 0.5;
+    host.querySelector('[data-sl-transition]').addEventListener('change', (e) => {
+      const name = e.target.value;
+      if (deck.slides[cur]?.master) { e.target.value = parseTransition(deck.global.transition ?? 'none').name; ctx.toast('Masters do not animate. Pick a slide.'); return; }
+      editChunk2((c) => setDirective(c, 'transition', name === 'none' && !deck.global.transition ? null : transitionText({ name, duration: duration() }) || 'none'));
+    });
+    host.querySelector('[data-sl="trans-all"]').addEventListener('click', () => {
+      const t = transitionText({ name: host.querySelector('[data-sl-transition]').value, duration: duration() }) || 'none';
+      const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'transition', t), list.map((c) => setDirective(c, 'transition', null)))); ctx.toast('Transition applied to every slide.');
+    });
+  }
   host.querySelector('[data-sl-title]').addEventListener('input', (e) => { const v = e.target.value.replace(/[\r\n]+/g, ' ').trim(); const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'title', v || null), list), { keepEditor: true, keepFrame: true }); });
   host.querySelector('[data-sl-theme]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'theme', e.target.value), list)); });
   host.querySelector('[data-sl-size]').addEventListener('change', (e) => { const { fm, list } = chunks(); commit(joinDeck(setGlobal(fm, 'size', e.target.value), list)); });

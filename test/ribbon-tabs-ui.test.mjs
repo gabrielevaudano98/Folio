@@ -33,6 +33,10 @@ const steps = [
   { js: "document.querySelectorAll('.rb-keytip').length", log: true, wait: 100 },
   // 5: every control is still in the engine toolbar, and the deck title field moved into the ribbon
   { js: "['add','box','insert','arrange','review','export','present'].every((k) => document.querySelector('.sf-toolbar [data-sl=\"' + k + '\"]')) && !!document.querySelector('.sl-ribbon [data-sl-title]')", log: true, wait: 100 },
+  // Transitions tab: choosing Fade writes the slide's directive (the render puts the value back from the deck, so it stays only if it was saved)
+  { js: "document.querySelector('.sl-ribbon .rb-tab[data-tab=\"transitions\"]').click(); 1", wait: 300 },
+  { js: "{ const t = document.querySelector('.sl-ribbon .rb-panel select[data-cmd=\"sl:transition\"]'); t.value = 'fade'; t.dispatchEvent(new Event('change', { bubbles: true })); } 1", wait: 900 },
+  { js: "window.__tr = [document.querySelector('.sl-ribbon .rb-panel select[data-cmd=\"sl:transition\"]').value, document.querySelector('[data-sl-transition]').value]; 1", wait: 100 },
   // 6..9: the board: Home has Auto-layout, Draw has the pen and the ink sliders
   { js: "document.querySelector('[data-file=\"System.board.md\"]').click();1", wait: 2200 },
   { js: `JSON.stringify([${shown('.bd-ribbon [data-cmd="b:layout"]')}, ${shown('.bd-ribbon [data-cmd="b:pen"]')}, ${shown('.bd-ribbon [data-cmd="undo"]')}])`, log: true, wait: 100 },
@@ -48,7 +52,7 @@ const steps = [
   { js: "{ const pm = document.querySelector('.ProseMirror'); pm.focus(); document.querySelectorAll('.ribbon').forEach((x) => x.dispatchEvent(new Event('ribbon:build'))); const got = ['paste', 'cut', 'copy'].map((c) => !!document.querySelector('.ribbon .rb-panel [data-cmd=\"' + c + '\"]')); document.querySelector('.ribbon .rb-panel [data-cmd=\"copy\"]').click(); window.__clipBtns = got; } 1", wait: 400 },
   { js: "window.__clipBtns", log: true, wait: 100 },
   { js: "const b = document.querySelector('.ribbon .rb-search'); window.__srch = b.scrollWidth <= b.clientWidth + 1; b.click(); 1", wait: 400 },
-  { js: "[!document.querySelector('#palette').hidden, window.__srch]", log: true, wait: 100 },
+  { js: "[!document.querySelector('#palette').hidden, window.__srch, window.__tr]", log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -62,8 +66,8 @@ child.on('close', () => {
   console.log('\nribbon tabs (Slides and Board)');
   assert.deepEqual(logs.at(-1), [], log.slice(-2500));
   const j = (x) => (typeof x === 'string' ? JSON.parse(x) : x);
-  assert.deepEqual(j(logs[0]), ['home*', 'insert', 'design', 'animations', 'review', 'present', 'view']);
-  console.log('  ✓ the deck ribbon has Home, Insert, Design, Animations, Review, Slide Show and View, with Home chosen');
+  assert.deepEqual(j(logs[0]), ['home*', 'insert', 'design', 'transitions', 'animations', 'review', 'present', 'view']);
+  console.log('  ✓ the deck ribbon has Home, Insert, Design, Transitions, Animations, Review, Slide Show and View, with Home chosen');
   assert.deepEqual(j(logs[1]), [true, false, true]);
   assert.deepEqual(j(logs[2]), [true, false, true]);
   console.log('  ✓ each tab shows its own commands; undo stays on every tab');
@@ -80,7 +84,7 @@ child.on('close', () => {
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
   assert.equal(logs[12], 'split');
-  assert.deepEqual(j(logs[14]), [true, true]); // the palette opens and the label fits in the button
+  assert.deepEqual(j(logs[14]), [true, true, ['fade', 'fade']]); // the palette opens and the label fits; the Transitions tab kept Fade
   console.log('  ✓ the ribbon\'s Search commands button opens the command palette');
   assert.deepEqual(j(logs[13]), [true, true, true], 'Home has Paste, Cut and Copy');
   console.log('  ✓ Pages: Home has Paste, Cut and Copy, and a click on Copy raises no error');
