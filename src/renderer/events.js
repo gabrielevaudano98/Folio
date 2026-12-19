@@ -40,6 +40,7 @@ export function createEvents(target) {
   }
   function off(b, h) { h.dead = true; const i = b.list.indexOf(h); if (i >= 0) b.list.splice(i, 1); }
   function offGroup(group) {
+    if (group == null || group === '') return; // never sweep the ungrouped handlers
     for (const b of buses.values()) for (const h of b.list.slice()) if (h.group === group) off(b, h);
   }
   function count(type) { let n = 0; for (const [k, b] of buses) if (!type || k.startsWith(type + '|')) n += b.list.length; return n; }

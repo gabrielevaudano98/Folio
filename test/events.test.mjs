@@ -46,3 +46,8 @@ console.log('  ✓ capture and bubble phases get their own native listener');
 const off = E.on('input', null, () => log.push('x'));
 off(); log.length = 0; natives.at(-1).fn(ev([]));
 assert.deepEqual(log, []); console.log('  ✓ the function returned by on() removes the handler');
+
+E.on('wheel', null, () => log.push('w'));
+E.offGroup(null); E.offGroup('');
+log.length = 0; natives.at(-1).fn(ev([]));
+assert.deepEqual(log, ['w']); console.log('  ✓ offGroup(null) leaves ungrouped handlers alone');
