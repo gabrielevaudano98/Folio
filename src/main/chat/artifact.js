@@ -26,7 +26,21 @@ const MAX = 4;
 export function preview(p, text) {
   const kind = kindOf(p), ls = body(text);
   if (kind === 'slides') {
-    const slides = []; let cur = []; let fence = ''; for (const l of ls) { const m = /^\s*(`{3,}|~{3,})/.exec(l); if (m) { if (!fence) fence = m[1][0]; else if (m[1][0] === fence) fence = ''; } if (!fence && /^(---|\*\*\*|___)\s*$/.test(l)) { slides.push(cur); cur = []; } else cur.push(l); } slides.push(cur);
+    const slides = [];
+    let cur = [];
+    let fence = '';
+    for (const l of ls) {
+      const m = /^\s*(`{3,}|~{3,})/.exec(l);
+      if (m) {
+        if (!fence) fence = m[1][0];
+        else if (m[1][0] === fence) fence = '';
+      }
+      if (!fence && /^(---|\*\*\*|___)\s*$/.test(l)) {
+        slides.push(cur);
+        cur = [];
+      } else cur.push(l);
+    }
+    slides.push(cur);
     const live = slides.filter((s) => s.some((l) => l.trim()));
     const head = (s) => { const h = s.find((l) => /^#{1,3}\s/.test(l)); return plain(h || s.find((l) => l.trim()) || ''); };
     return { kind, title: live[0] ? head(live[0]) : '', lines: live.slice(0, MAX).map((s, i) => `${i + 1}. ${head(s)}`), count: live.length };

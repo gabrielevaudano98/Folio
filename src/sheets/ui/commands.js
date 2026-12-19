@@ -68,20 +68,23 @@ export function createCommands(env) {
   const withTable = (f) => () => { const t = tableAt(); if (!t) return ctx.toast(L('Select a cell in a table first.'), { kind: 'error' }); return Promise.resolve(f(t, ws())).finally(() => surface.contextChanged?.()); };
   const withChart = (f) => () => { const k = surface.charts?.selected?.(); if (!k) return ctx.toast(L('Select a chart first.'), { kind: 'error' }); return f(k); };
   const table = {
-    undo: () => wb().undo(), redo: () => wb().redo(),
+    undo: () => wb().undo(),
+    redo: () => wb().redo(),
     /* Home · Clipboard */
-    'x:paste': (b) => menu(b, [
-      { label: 'Paste', key: 'Mod+V', run: () => exec('sheet.command.paste') },
-      { label: 'Paste values only', run: () => exec('sheet.command.paste-value') },
-      { label: 'Paste formulas only', run: () => exec('sheet.command.paste-formula') },
-      { label: 'Paste formatting only', run: () => exec('sheet.command.paste-format') },
-      { label: 'Paste column widths', run: () => exec('sheet.command.paste-col-width') },
-    ]),
+    'x:paste': (b) =>
+      menu(b, [
+        { label: 'Paste', key: 'Mod+V', run: () => exec('sheet.command.paste') },
+        { label: 'Paste values only', run: () => exec('sheet.command.paste-value') },
+        { label: 'Paste formulas only', run: () => exec('sheet.command.paste-formula') },
+        { label: 'Paste formatting only', run: () => exec('sheet.command.paste-format') },
+        { label: 'Paste column widths', run: () => exec('sheet.command.paste-col-width') },
+      ]),
     'x:cut': () => exec('sheet.command.cut'),
     'x:copy': () => exec('sheet.command.copy'),
     'x:painter': () => exec('sheet.operation.set-format-painter', { status: 1 }),
     /* Font */
-    'x:font': (el) => rg().setFontFamily(el.value || getComputedStyle(document.documentElement).getPropertyValue('--font-sans').split(',')[0].replace(/"/g, '').trim()),
+    'x:font': (el) =>
+      rg().setFontFamily(el.value || getComputedStyle(document.documentElement).getPropertyValue('--font-sans').split(',')[0].replace(/"/g, '').trim()),
     'x:size': (el) => rg().setFontSize(Number(el.value)),
     'x:grow': () => exec('sheet.command.set-range-font-increase'),
     'x:shrink': () => exec('sheet.command.set-range-font-decrease'),
@@ -89,67 +92,158 @@ export function createCommands(env) {
     'x:italic': () => exec('sheet.command.set-range-italic'),
     'x:underline': () => exec('sheet.command.set-range-underline'),
     'x:strike': () => exec('sheet.command.set-range-stroke'),
-    'x:borders': (b) => menu(b, [
-      ...[['all', 'All borders'], ['outside', 'Outside borders'], ['inside', 'Inside borders'], ['top', 'Top border'], ['bottom', 'Bottom border'], ['left', 'Left border'], ['right', 'Right border'], ['none', 'No border']]
-        .map(([type, label]) => ({ label, run: () => rg().setBorder(type, 1, cssHex(getComputedStyle(document.documentElement).getPropertyValue('--color-ink'))) })),
-      '-', { label: 'Thick bottom border', run: () => rg().setBorder('bottom', 8, cssHex(getComputedStyle(document.documentElement).getPropertyValue('--color-ink'))) },
-      { label: 'Double bottom border', run: () => rg().setBorder('bottom', 7, cssHex(getComputedStyle(document.documentElement).getPropertyValue('--color-ink'))) },
-    ]),
-    'x:fill': (b) => menu(b, colorItems((c) => (c ? rg().setBackground(c) : exec('sheet.command.reset-background-color')), true)),
-    'x:fontColor': (b) => menu(b, colorItems((c) => (c ? rg().setFontColor(c) : exec('sheet.command.reset-range-text-color')), false)),
+    'x:borders': (b) =>
+      menu(b, [
+        ...[
+          ['all', 'All borders'],
+          ['outside', 'Outside borders'],
+          ['inside', 'Inside borders'],
+          ['top', 'Top border'],
+          ['bottom', 'Bottom border'],
+          ['left', 'Left border'],
+          ['right', 'Right border'],
+          ['none', 'No border'],
+        ].map(([type, label]) => ({
+          label,
+          run: () => rg().setBorder(type, 1, cssHex(getComputedStyle(document.documentElement).getPropertyValue('--color-ink'))),
+        })),
+        '-',
+        {
+          label: 'Thick bottom border',
+          run: () => rg().setBorder('bottom', 8, cssHex(getComputedStyle(document.documentElement).getPropertyValue('--color-ink'))),
+        },
+        {
+          label: 'Double bottom border',
+          run: () => rg().setBorder('bottom', 7, cssHex(getComputedStyle(document.documentElement).getPropertyValue('--color-ink'))),
+        },
+      ]),
+    'x:fill': (b) =>
+      menu(
+        b,
+        colorItems((c) => (c ? rg().setBackground(c) : exec('sheet.command.reset-background-color')), true),
+      ),
+    'x:fontColor': (b) =>
+      menu(
+        b,
+        colorItems((c) => (c ? rg().setFontColor(c) : exec('sheet.command.reset-range-text-color')), false),
+      ),
     /* Alignment */
-    'x:vtop': () => exec('sheet.command.set-vertical-text-align', { value: 1 }), 'x:vmiddle': () => exec('sheet.command.set-vertical-text-align', { value: 2 }), 'x:vbottom': () => exec('sheet.command.set-vertical-text-align', { value: 3 }),
-    'x:left': () => exec('sheet.command.set-horizontal-text-align', { value: 1 }), 'x:center': () => exec('sheet.command.set-horizontal-text-align', { value: 2 }), 'x:right': () => exec('sheet.command.set-horizontal-text-align', { value: 3 }),
-    'x:rotate': (b) => menu(b, [[0, 'Horizontal'], [45, 'Angle counterclockwise'], [-45, 'Angle clockwise'], [90, 'Rotate text up'], [-90, 'Rotate text down']].map(([a, label]) => ({ label, run: () => rg().setTextRotation(a) }))),
+    'x:vtop': () => exec('sheet.command.set-vertical-text-align', { value: 1 }),
+    'x:vmiddle': () => exec('sheet.command.set-vertical-text-align', { value: 2 }),
+    'x:vbottom': () => exec('sheet.command.set-vertical-text-align', { value: 3 }),
+    'x:left': () => exec('sheet.command.set-horizontal-text-align', { value: 1 }),
+    'x:center': () => exec('sheet.command.set-horizontal-text-align', { value: 2 }),
+    'x:right': () => exec('sheet.command.set-horizontal-text-align', { value: 3 }),
+    'x:rotate': (b) =>
+      menu(
+        b,
+        [
+          [0, 'Horizontal'],
+          [45, 'Angle counterclockwise'],
+          [-45, 'Angle clockwise'],
+          [90, 'Rotate text up'],
+          [-90, 'Rotate text down'],
+        ].map(([a, label]) => ({ label, run: () => rg().setTextRotation(a) })),
+      ),
     'x:wrap': () => exec('sheet.command.set-text-wrap', { value: curStyle().tb === 3 ? 1 : 3 }),
-    'x:indentMore': () => indent(1), 'x:indentLess': () => indent(-1),
-    'x:merge': (b) => menu(b, [
-      { label: 'Merge and centre', run: () => { rg().merge(); exec('sheet.command.set-horizontal-text-align', { value: 2 }); } },
-      { label: 'Merge across', run: () => rg().mergeAcross() },
-      { label: 'Merge cells', run: () => rg().merge() },
-      { label: 'Unmerge cells', run: () => rg().breakApart() },
-    ]),
+    'x:indentMore': () => indent(1),
+    'x:indentLess': () => indent(-1),
+    'x:merge': (b) =>
+      menu(b, [
+        {
+          label: 'Merge and centre',
+          run: () => {
+            rg().merge();
+            exec('sheet.command.set-horizontal-text-align', { value: 2 });
+          },
+        },
+        { label: 'Merge across', run: () => rg().mergeAcross() },
+        { label: 'Merge cells', run: () => rg().merge() },
+        { label: 'Unmerge cells', run: () => rg().breakApart() },
+      ]),
     /* Number */
-    'x:numfmt': (el) => { if (el.value === 'more') { exec('sheet.operation.open.numfmt.panel'); el.value = 'general'; return; } const f = NUMBER_FORMATS.find(([id]) => id === el.value); if (f) setPattern(f[2]); },
-    'x:currency': (b) => menu(b, [['"€"#,##0.00', '€ Euro'], ['"$"#,##0.00', '$ US dollar'], ['"£"#,##0.00', '£ Pound'], ['"CHF" #,##0.00', 'CHF Swiss franc'], ['[$¥-411]#,##0', '¥ Yen']].map(([p, label]) => ({ label, run: () => setPattern(p) }))),
+    'x:numfmt': (el) => {
+      if (el.value === 'more') {
+        exec('sheet.operation.open.numfmt.panel');
+        el.value = 'general';
+        return;
+      }
+      const f = NUMBER_FORMATS.find(([id]) => id === el.value);
+      if (f) setPattern(f[2]);
+    },
+    'x:currency': (b) =>
+      menu(
+        b,
+        [
+          ['"€"#,##0.00', '€ Euro'],
+          ['"$"#,##0.00', '$ US dollar'],
+          ['"£"#,##0.00', '£ Pound'],
+          ['"CHF" #,##0.00', 'CHF Swiss franc'],
+          ['[$¥-411]#,##0', '¥ Yen'],
+        ].map(([p, label]) => ({ label, run: () => setPattern(p) })),
+      ),
     'x:percent': () => setPattern('0%'),
     'x:comma': () => setPattern('#,##0.00'),
     'x:decMore': () => setPattern(withDecimals(pattern(), decimalsOf(pattern()) + 1)),
     'x:decLess': () => setPattern(withDecimals(pattern(), Math.max(0, decimalsOf(pattern()) - 1))),
     /* Styles */
-    'x:cf': (b) => menu(b, [
-      { label: 'Highlight cells rules…', run: () => panels.open('cf', { preset: 'greaterThan' }) },
-      { label: 'Top 10 items…', run: () => panels.open('cf', { preset: 'top' }) },
-      { label: 'Highlight duplicates', run: () => exec('sheet.command.add-duplicate-values-conditional-rule', {}) },
-      { label: 'Data bars', run: () => exec('sheet.command.add-data-bar-conditional-rule', {}) },
-      { label: 'Colour scale', run: () => exec('sheet.command.add-color-scale-conditional-rule', {}) },
-      { label: 'Icon set', run: () => exec('sheet.command.add-icon-set-conditional-rule', {}) },
-      '-', { label: 'Manage rules…', run: () => exec('sheet.operation.open.conditional.formatting.panel') },
-      { label: 'Clear rules from selection', run: () => exec('sheet.command.clear-range-conditional-rule') },
-      { label: 'Clear rules from sheet', run: () => exec('sheet.command.clear-worksheet-conditional-rule') },
-    ]),
+    'x:cf': (b) =>
+      menu(b, [
+        { label: 'Highlight cells rules…', run: () => panels.open('cf', { preset: 'greaterThan' }) },
+        { label: 'Top 10 items…', run: () => panels.open('cf', { preset: 'top' }) },
+        { label: 'Highlight duplicates', run: () => exec('sheet.command.add-duplicate-values-conditional-rule', {}) },
+        { label: 'Data bars', run: () => exec('sheet.command.add-data-bar-conditional-rule', {}) },
+        { label: 'Colour scale', run: () => exec('sheet.command.add-color-scale-conditional-rule', {}) },
+        { label: 'Icon set', run: () => exec('sheet.command.add-icon-set-conditional-rule', {}) },
+        '-',
+        { label: 'Manage rules…', run: () => exec('sheet.operation.open.conditional.formatting.panel') },
+        { label: 'Clear rules from selection', run: () => exec('sheet.command.clear-range-conditional-rule') },
+        { label: 'Clear rules from sheet', run: () => exec('sheet.command.clear-worksheet-conditional-rule') },
+      ]),
     'x:asTable': () => asTable(),
     /* contextual tabs (ribbon.js contextTabs): Table Design, Chart, Picture */
     'x:tableName': withTable(async (t, sheet) => {
       const v = await ctx.prompt({ title: L('Table name'), label: L('Table name'), value: t.name, action: L('OK') });
-      const name = String(v ?? '').trim(); if (!name || name === t.name) return;
+      const name = String(v ?? '').trim();
+      if (!name || name === t.name) return;
       if (!/^[\p{L}_][\p{L}\p{N}_.]*$/u.test(name)) return ctx.toast(L('A table name starts with a letter and has no spaces.'), { kind: 'error' });
-      if ((wb().getTableList() || []).some((o) => o.id !== t.id && o.name.toLowerCase() === name.toLowerCase())) return ctx.toast(L('Another table already has this name.'), { kind: 'error' });
+      if ((wb().getTableList() || []).some((o) => o.id !== t.id && o.name.toLowerCase() === name.toLowerCase()))
+        return ctx.toast(L('Another table already has this name.'), { kind: 'error' });
       if ((await sheet.setTableName(t.id, name)) === false) ctx.toast(L('This name is not allowed for a table.'), { kind: 'error' });
     }),
     'x:tableRange': withTable(async (t, sheet) => {
-      const r = t.range; const a1 = sheet.getRange(r.startRow, r.startColumn, r.endRow - r.startRow + 1, r.endColumn - r.startColumn + 1).getA1Notation();
+      const r = t.range;
+      const a1 = sheet.getRange(r.startRow, r.startColumn, r.endRow - r.startRow + 1, r.endColumn - r.startColumn + 1).getA1Notation();
       const v = await ctx.prompt({ title: L('Resize table'), label: L('Cell range'), value: a1, action: L('OK') });
-      const text = String(v ?? '').trim(); if (!text || text === a1) return;
-      let g; try { g = text.includes('!') ? null : sheet.getRange(text).getRange(); } catch { g = null; }
-      if (!g || ![g.startRow, g.endRow, g.startColumn, g.endColumn].every((n) => Number.isInteger(n) && n >= 0)) return ctx.toast(L('This is not a cell range.'), { kind: 'error' });
-      if ((wb().getTableList() || []).some((o) => o.id !== t.id && o.subUnitId === t.subUnitId && o.range.startRow <= g.endRow && o.range.endRow >= g.startRow && o.range.startColumn <= g.endColumn && o.range.endColumn >= g.startColumn)) return ctx.toast(L('These cells are already in a table.'), { kind: 'error' });
+      const text = String(v ?? '').trim();
+      if (!text || text === a1) return;
+      let g;
+      try {
+        g = text.includes('!') ? null : sheet.getRange(text).getRange();
+      } catch {
+        g = null;
+      }
+      if (!g || ![g.startRow, g.endRow, g.startColumn, g.endColumn].every((n) => Number.isInteger(n) && n >= 0))
+        return ctx.toast(L('This is not a cell range.'), { kind: 'error' });
+      if (
+        (wb().getTableList() || []).some(
+          (o) =>
+            o.id !== t.id &&
+            o.subUnitId === t.subUnitId &&
+            o.range.startRow <= g.endRow &&
+            o.range.endRow >= g.startRow &&
+            o.range.startColumn <= g.endColumn &&
+            o.range.endColumn >= g.startColumn,
+        )
+      )
+        return ctx.toast(L('These cells are already in a table.'), { kind: 'error' });
       const ok = await sheet.setTableRange(t.id, { startRow: g.startRow, endRow: g.endRow, startColumn: g.startColumn, endColumn: g.endColumn });
       if (ok === false) ctx.toast(L('The table could not be resized here.'), { kind: 'error' });
     }),
     // the table's data rows (below the header), whatever cell is selected in it
     'x:tableDedupe': withTable((t, sheet) => {
-      const r = t.range, top = r.startRow + (t.showHeader === false ? 0 : 1);
+      const r = t.range,
+        top = r.startRow + (t.showHeader === false ? 0 : 1);
       if (top > r.endRow) return ctx.toast(L('No duplicate rows found.'));
       sheet.getRange(top, r.startColumn, r.endRow - top + 1, r.endColumn - r.startColumn + 1).activate();
       return surface.removeDuplicates();
@@ -160,48 +254,118 @@ export function createCommands(env) {
     'x:chartRight': withChart((k) => surface.charts.moveRight(k)),
     'x:chartDelete': withChart((k) => surface.charts.remove(k)),
     'x:pictureDelete': () => exec('sheet.command.delete-drawing'),
-    'x:cellStyles': (b) => menu(b, CELL_STYLES.map(([label, st]) => ({ label, run: () => applyStyle(rg(), st) }))),
+    'x:cellStyles': (b) =>
+      menu(
+        b,
+        CELL_STYLES.map(([label, st]) => ({ label, run: () => applyStyle(rg(), st) })),
+      ),
     /* Cells */
-    'x:insertMenu': (b) => menu(b, [
-      { label: 'Insert rows above', run: () => exec('sheet.command.insert-row-before') },
-      { label: 'Insert rows below', run: () => exec('sheet.command.insert-row-after') },
-      { label: 'Insert columns left', run: () => exec('sheet.command.insert-col-before') },
-      { label: 'Insert columns right', run: () => exec('sheet.command.insert-col-after') },
-      { label: 'Insert cells, shift down', run: () => exec('sheet.command.insert-range-move-down-confirm') },
-      { label: 'Insert cells, shift right', run: () => exec('sheet.command.insert-range-move-right-confirm') },
-      '-', { label: 'Insert sheet', run: () => exec('sheet.command.insert-sheet') },
-    ]),
+    'x:insertMenu': (b) =>
+      menu(b, [
+        { label: 'Insert rows above', run: () => exec('sheet.command.insert-row-before') },
+        { label: 'Insert rows below', run: () => exec('sheet.command.insert-row-after') },
+        { label: 'Insert columns left', run: () => exec('sheet.command.insert-col-before') },
+        { label: 'Insert columns right', run: () => exec('sheet.command.insert-col-after') },
+        { label: 'Insert cells, shift down', run: () => exec('sheet.command.insert-range-move-down-confirm') },
+        { label: 'Insert cells, shift right', run: () => exec('sheet.command.insert-range-move-right-confirm') },
+        '-',
+        { label: 'Insert sheet', run: () => exec('sheet.command.insert-sheet') },
+      ]),
     'x:insertQuick': (b) => table['x:insertMenu'](b),
-    'x:deleteMenu': (b) => menu(b, [
-      { label: 'Delete rows', run: () => exec('sheet.command.remove-row-confirm') },
-      { label: 'Delete columns', run: () => exec('sheet.command.remove-col-confirm') },
-      { label: 'Delete cells, shift up', run: () => exec('sheet.command.delete-range-move-up-confirm') },
-      { label: 'Delete cells, shift left', run: () => exec('sheet.command.delete-range-move-left-confirm') },
-      '-', { label: 'Delete sheet', danger: true, run: () => exec('sheet.command.remove-sheet-confirm') },
-    ]),
-    'x:formatMenu': (b) => menu(b, [
-      { head: L('Cell size') },
-      { label: 'Row height…', run: async () => { const v = await ask('Row height', ws().getRowHeight(rg().getRow())); if (v) ws().setRowHeights(rg().getRow(), rg().getHeight(), v); } },
-      { label: 'Column width…', run: async () => { const v = await ask('Column width', ws().getColumnWidth(rg().getColumn())); if (v) ws().setColumnWidths(rg().getColumn(), rg().getWidth(), v); } },
-      { label: 'AutoFit column width', run: () => exec('sheet.command.set-col-auto-width') },
-      { label: 'AutoFit row height', run: () => ws().autoFitRow?.(rg().getRow()) },
-      { head: L('Visibility') },
-      { label: 'Hide rows', run: () => exec('sheet.command.set-row-hidden') }, { label: 'Hide columns', run: () => exec('sheet.command.set-col-hidden') },
-      { label: 'Unhide rows', run: () => ws().showRows(rg().getRow(), rg().getHeight()) }, { label: 'Unhide columns', run: () => ws().showColumns(rg().getColumn(), rg().getWidth()) },
-      { head: L('Sheet') },
-      { label: 'Rename sheet', run: () => exec('sheet.operation.rename-sheet') },
-      { label: 'Tab colour', run: () => menu(b, colorItems((c) => ws().setTabColor(c || ''), false)) },
-      { label: 'Protect sheet…', run: () => panels.open('protect') },
-    ]),
+    'x:deleteMenu': (b) =>
+      menu(b, [
+        { label: 'Delete rows', run: () => exec('sheet.command.remove-row-confirm') },
+        { label: 'Delete columns', run: () => exec('sheet.command.remove-col-confirm') },
+        { label: 'Delete cells, shift up', run: () => exec('sheet.command.delete-range-move-up-confirm') },
+        { label: 'Delete cells, shift left', run: () => exec('sheet.command.delete-range-move-left-confirm') },
+        '-',
+        { label: 'Delete sheet', danger: true, run: () => exec('sheet.command.remove-sheet-confirm') },
+      ]),
+    'x:formatMenu': (b) =>
+      menu(b, [
+        { head: L('Cell size') },
+        {
+          label: 'Row height…',
+          run: async () => {
+            const v = await ask('Row height', ws().getRowHeight(rg().getRow()));
+            if (v) ws().setRowHeights(rg().getRow(), rg().getHeight(), v);
+          },
+        },
+        {
+          label: 'Column width…',
+          run: async () => {
+            const v = await ask('Column width', ws().getColumnWidth(rg().getColumn()));
+            if (v) ws().setColumnWidths(rg().getColumn(), rg().getWidth(), v);
+          },
+        },
+        { label: 'AutoFit column width', run: () => exec('sheet.command.set-col-auto-width') },
+        { label: 'AutoFit row height', run: () => ws().autoFitRow?.(rg().getRow()) },
+        { head: L('Visibility') },
+        { label: 'Hide rows', run: () => exec('sheet.command.set-row-hidden') },
+        { label: 'Hide columns', run: () => exec('sheet.command.set-col-hidden') },
+        { label: 'Unhide rows', run: () => ws().showRows(rg().getRow(), rg().getHeight()) },
+        { label: 'Unhide columns', run: () => ws().showColumns(rg().getColumn(), rg().getWidth()) },
+        { head: L('Sheet') },
+        { label: 'Rename sheet', run: () => exec('sheet.operation.rename-sheet') },
+        {
+          label: 'Tab colour',
+          run: () =>
+            menu(
+              b,
+              colorItems((c) => ws().setTabColor(c || ''), false),
+            ),
+        },
+        { label: 'Protect sheet…', run: () => panels.open('protect') },
+      ]),
     /* Editing */
-    'x:autosum': (b) => menu(b, ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'].map((f) => ({ label: { SUM: 'Sum', AVERAGE: 'Average', COUNT: 'Count numbers', MAX: 'Max', MIN: 'Min' }[f], run: () => surface.autoSum(f) }))),
-    'x:fillMenu': (b) => menu(b, [{ label: 'Down', key: 'Mod+D', run: () => exec('sheet.command.copy-down') }, { label: 'Right', key: 'Mod+R', run: () => exec('sheet.command.copy-right') }, { label: 'Series…', run: () => panels.open('series') }]),
-    'x:clear': (b) => menu(b, [{ label: 'Clear all', run: () => exec('sheet.command.clear-selection-all') }, { label: 'Clear formats', run: () => exec('sheet.command.clear-selection-format') }, { label: 'Clear contents', run: () => exec('sheet.command.clear-selection-content') }, { label: 'Clear notes', run: () => clearNotes() }]),
-    'x:sortFilter': (b) => menu(b, [{ label: 'Sort A to Z', run: () => exec('sheet.command.sort-range-asc') }, { label: 'Sort Z to A', run: () => exec('sheet.command.sort-range-desc') }, { label: 'Custom sort…', run: () => exec('sheet.command.sort-range-custom') }, '-', { label: 'Filter', run: () => exec('sheet.command.smart-toggle-filter') }, { label: 'Clear filter', run: () => exec('sheet.command.clear-filter-criteria') }, { label: 'Reapply', run: () => exec('sheet.command.re-calc-filter') }]),
-    'x:findMenu': (b) => menu(b, [{ label: 'Find…', key: 'Mod+F', run: () => exec('ui.operation.open-find-dialog') }, { label: 'Replace…', key: 'Mod+H', run: () => exec('ui.operation.open-replace-dialog') }, { label: 'Go to…', key: 'Mod+G', run: () => surface.goto() }, '-', { label: 'Formulas', run: () => panels.open('audit', { tab: 'formulas' }) }, { label: 'Notes', run: () => panels.open('audit', { tab: 'notes' }) }, { label: 'Data validation', run: () => exec('data-validation.operation.open-validation-panel') }]),
+    'x:autosum': (b) =>
+      menu(
+        b,
+        ['SUM', 'AVERAGE', 'COUNT', 'MAX', 'MIN'].map((f) => ({
+          label: { SUM: 'Sum', AVERAGE: 'Average', COUNT: 'Count numbers', MAX: 'Max', MIN: 'Min' }[f],
+          run: () => surface.autoSum(f),
+        })),
+      ),
+    'x:fillMenu': (b) =>
+      menu(b, [
+        { label: 'Down', key: 'Mod+D', run: () => exec('sheet.command.copy-down') },
+        { label: 'Right', key: 'Mod+R', run: () => exec('sheet.command.copy-right') },
+        { label: 'Series…', run: () => panels.open('series') },
+      ]),
+    'x:clear': (b) =>
+      menu(b, [
+        { label: 'Clear all', run: () => exec('sheet.command.clear-selection-all') },
+        { label: 'Clear formats', run: () => exec('sheet.command.clear-selection-format') },
+        { label: 'Clear contents', run: () => exec('sheet.command.clear-selection-content') },
+        { label: 'Clear notes', run: () => clearNotes() },
+      ]),
+    'x:sortFilter': (b) =>
+      menu(b, [
+        { label: 'Sort A to Z', run: () => exec('sheet.command.sort-range-asc') },
+        { label: 'Sort Z to A', run: () => exec('sheet.command.sort-range-desc') },
+        { label: 'Custom sort…', run: () => exec('sheet.command.sort-range-custom') },
+        '-',
+        { label: 'Filter', run: () => exec('sheet.command.smart-toggle-filter') },
+        { label: 'Clear filter', run: () => exec('sheet.command.clear-filter-criteria') },
+        { label: 'Reapply', run: () => exec('sheet.command.re-calc-filter') },
+      ]),
+    'x:findMenu': (b) =>
+      menu(b, [
+        { label: 'Find…', key: 'Mod+F', run: () => exec('ui.operation.open-find-dialog') },
+        { label: 'Replace…', key: 'Mod+H', run: () => exec('ui.operation.open-replace-dialog') },
+        { label: 'Go to…', key: 'Mod+G', run: () => surface.goto() },
+        '-',
+        { label: 'Formulas', run: () => panels.open('audit', { tab: 'formulas' }) },
+        { label: 'Notes', run: () => panels.open('audit', { tab: 'notes' }) },
+        { label: 'Data validation', run: () => exec('data-validation.operation.open-validation-panel') },
+      ]),
     /* Insert */
     'x:pivot': () => panels.open('pivot'),
-    'x:image': (b) => menu(b, [{ label: 'Place over cells', run: () => exec('sheet.command.insert-float-image') }, { label: 'Place in cell', run: () => exec('sheet.command.insert-cell-image') }]),
+    'x:image': (b) =>
+      menu(b, [
+        { label: 'Place over cells', run: () => exec('sheet.command.insert-float-image') },
+        { label: 'Place in cell', run: () => exec('sheet.command.insert-cell-image') },
+      ]),
     'x:chart:more': () => panels.open('chart', { type: 'column' }),
     'x:slicer': () => panels.open('slicer', { kind: 'slicer' }),
     'x:timeline': () => panels.open('slicer', { kind: 'timeline' }),
@@ -213,10 +377,38 @@ export function createCommands(env) {
     'x:link': () => exec('sheet.operation.open-hyper-link-edit-panel'),
     'x:note': () => exec('sheet.operation.add-note-popup'),
     /* Page layout */
-    'x:margins': (b) => menu(b, [['normal', 'Normal'], ['wide', 'Wide'], ['narrow', 'Narrow']].map(([v, label]) => ({ label, run: () => surface.setPrint({ margins: v }) }))),
-    'x:orientation': (b) => menu(b, [['portrait', 'Portrait'], ['landscape', 'Landscape']].map(([v, label]) => ({ label, run: () => surface.setPrint({ orientation: v }) }))),
-    'x:paper': (b) => menu(b, [['A4', 'A4'], ['A3', 'A3'], ['Letter', 'Letter'], ['Legal', 'Legal']].map(([v, label]) => ({ label, run: () => surface.setPrint({ paper: v }) }))),
-    'x:printArea': (b) => menu(b, [{ label: 'Set print area', run: () => surface.setPrint({ area: rg().getA1Notation() }) }, { label: 'Clear print area', run: () => surface.setPrint({ area: null }) }]),
+    'x:margins': (b) =>
+      menu(
+        b,
+        [
+          ['normal', 'Normal'],
+          ['wide', 'Wide'],
+          ['narrow', 'Narrow'],
+        ].map(([v, label]) => ({ label, run: () => surface.setPrint({ margins: v }) })),
+      ),
+    'x:orientation': (b) =>
+      menu(
+        b,
+        [
+          ['portrait', 'Portrait'],
+          ['landscape', 'Landscape'],
+        ].map(([v, label]) => ({ label, run: () => surface.setPrint({ orientation: v }) })),
+      ),
+    'x:paper': (b) =>
+      menu(
+        b,
+        [
+          ['A4', 'A4'],
+          ['A3', 'A3'],
+          ['Letter', 'Letter'],
+          ['Legal', 'Legal'],
+        ].map(([v, label]) => ({ label, run: () => surface.setPrint({ paper: v }) })),
+      ),
+    'x:printArea': (b) =>
+      menu(b, [
+        { label: 'Set print area', run: () => surface.setPrint({ area: rg().getA1Notation() }) },
+        { label: 'Clear print area', run: () => surface.setPrint({ area: null }) },
+      ]),
     'x:printTitles': () => surface.setPrint({ repeatRows: `${rg().getRow() + 1}:${rg().getRow() + rg().getHeight()}` }),
     'x:fit': (el) => surface.setPrint({ fit: el.value }),
     'x:printGrid': () => surface.setPrint({ gridlines: !surface.print().gridlines }),
@@ -232,7 +424,15 @@ export function createCommands(env) {
     'x:insertFn': () => exec('formula-ui.operation.insert-function'),
     'x:names': () => exec('sidebar.operation.defined-name'),
     'x:defineName': () => exec('sidebar.operation.defined-name'),
-    'x:useName': (b) => { const names = wb().getDefinedNames(); menu(b, names.length ? names.map((n) => ({ label: n.getName(), run: () => surface.startEdit(`=${n.getName()}`) })) : [{ label: 'No names yet', disabled: true, run() {} }]); },
+    'x:useName': (b) => {
+      const names = wb().getDefinedNames();
+      menu(
+        b,
+        names.length
+          ? names.map((n) => ({ label: n.getName(), run: () => surface.startEdit(`=${n.getName()}`) }))
+          : [{ label: 'No names yet', disabled: true, run() {} }],
+      );
+    },
     'x:precedents': () => panels.open('audit', { tab: 'precedents' }),
     'x:dependents': () => panels.open('audit', { tab: 'dependents' }),
     'x:showFormulas': () => surface.toggleFormulas(),
@@ -242,12 +442,19 @@ export function createCommands(env) {
     'x:calcNow': () => api.getFormula().executeCalculation(),
     'x:calcMode': () => exec('sheets-formula-ui.operation.calculation-options'),
     /* Data */
-    'x:getData': (b) => menu(b, [
-      { head: L('From a file') },
-      { label: 'Text or CSV…', run: () => panels.open('queries', { source: 'csv' }) }, { label: 'Excel workbook…', run: () => panels.open('queries', { source: 'xlsx' }) }, { label: 'JSON…', run: () => panels.open('queries', { source: 'json' }) }, { label: 'Parquet…', run: () => panels.open('queries', { source: 'parquet' }) },
-      { head: L('From a database') }, { label: 'DuckDB or SQL query…', run: () => panels.open('queries', { source: 'sql' }) },
-      { head: L('Other sources') }, { label: 'From this workbook', run: () => panels.open('queries', { source: 'sheet' }) }, { label: 'Blank query', run: () => panels.open('queries', { source: 'blank' }) },
-    ]),
+    'x:getData': (b) =>
+      menu(b, [
+        { head: L('From a file') },
+        { label: 'Text or CSV…', run: () => panels.open('queries', { source: 'csv' }) },
+        { label: 'Excel workbook…', run: () => panels.open('queries', { source: 'xlsx' }) },
+        { label: 'JSON…', run: () => panels.open('queries', { source: 'json' }) },
+        { label: 'Parquet…', run: () => panels.open('queries', { source: 'parquet' }) },
+        { head: L('From a database') },
+        { label: 'DuckDB or SQL query…', run: () => panels.open('queries', { source: 'sql' }) },
+        { head: L('Other sources') },
+        { label: 'From this workbook', run: () => panels.open('queries', { source: 'sheet' }) },
+        { label: 'Blank query', run: () => panels.open('queries', { source: 'blank' }) },
+      ]),
     'x:queries': () => panels.open('queries'),
     'x:refreshAll': () => surface.refreshAll(),
     'x:connections': () => panels.open('queries', { tab: 'connections' }),
@@ -261,7 +468,12 @@ export function createCommands(env) {
     'x:textToCols': () => panels.open('textToCols'),
     'x:dedupe': () => surface.removeDuplicates(),
     'x:validation': () => exec('data-validation.operation.open-validation-panel'),
-    'x:whatif': (b) => menu(b, [{ label: 'Goal seek…', run: () => panels.open('whatif', { tab: 'goal' }) }, { label: 'Data table…', run: () => panels.open('whatif', { tab: 'table' }) }, { label: 'Scenario manager…', run: () => panels.open('whatif', { tab: 'scenarios' }) }]),
+    'x:whatif': (b) =>
+      menu(b, [
+        { label: 'Goal seek…', run: () => panels.open('whatif', { tab: 'goal' }) },
+        { label: 'Data table…', run: () => panels.open('whatif', { tab: 'table' }) },
+        { label: 'Scenario manager…', run: () => panels.open('whatif', { tab: 'scenarios' }) },
+      ]),
     'x:simulate': () => panels.open('whatif', { tab: 'simulation' }),
     'x:python': () => panels.open('python'),
     /* Review */
@@ -277,18 +489,41 @@ export function createCommands(env) {
     /* View */
     'x:gridlines': () => ws().setHiddenGridlines(!ws().hasHiddenGridLines()),
     'x:formulaBar': () => surface.toggleFormulaBar(),
-    'x:zoomIn': () => zoom(+0.1), 'x:zoomOut': () => zoom(-0.1), 'x:zoom100': () => ws().zoom(1),
-    'x:zoomSel': () => { const r = rg(); const n = Math.max(r.getWidth(), r.getHeight() / 2); ws().zoom(Math.max(0.5, Math.min(2, 10 / Math.max(1, n)))); },
-    'x:freeze': (b) => menu(b, [{ label: 'Freeze panes', run: () => exec('sheet.command.set-selection-frozen') }, { label: 'Freeze top row', run: () => ws().setFrozenRows(1) }, { label: 'Freeze first column', run: () => ws().setFrozenColumns(1) }, { label: 'Unfreeze panes', run: () => ws().cancelFreeze() }]),
+    'x:zoomIn': () => zoom(+0.1),
+    'x:zoomOut': () => zoom(-0.1),
+    'x:zoom100': () => ws().zoom(1),
+    'x:zoomSel': () => {
+      const r = rg();
+      const n = Math.max(r.getWidth(), r.getHeight() / 2);
+      ws().zoom(Math.max(0.5, Math.min(2, 10 / Math.max(1, n))));
+    },
+    'x:freeze': (b) =>
+      menu(b, [
+        { label: 'Freeze panes', run: () => exec('sheet.command.set-selection-frozen') },
+        { label: 'Freeze top row', run: () => ws().setFrozenRows(1) },
+        { label: 'Freeze first column', run: () => ws().setFrozenColumns(1) },
+        { label: 'Unfreeze panes', run: () => ws().cancelFreeze() },
+      ]),
     /* Automate */
-    'x:scripts': () => panels.open('scripts'), 'x:newScript': () => panels.open('scripts', { create: true }),
-    'x:runMacro': (b) => { const list = surface.macros(); menu(b, list.length ? list.map((m) => ({ label: m, run: () => surface.runMacro(m) })) : [{ label: 'No macros yet', disabled: true, run() {} }]); },
+    'x:scripts': () => panels.open('scripts'),
+    'x:newScript': () => panels.open('scripts', { create: true }),
+    'x:runMacro': (b) => {
+      const list = surface.macros();
+      menu(b, list.length ? list.map((m) => ({ label: m, run: () => surface.runMacro(m) })) : [{ label: 'No macros yet', disabled: true, run() {} }]);
+    },
     'x:udf': () => panels.open('scripts', { tab: 'functions' }),
     'x:extensions': () => panels.open('scripts', { tab: 'hooks' }),
   };
   for (const t of ['column', 'bar', 'line', 'pie', 'area', 'scatter']) table[`x:chart:${t}`] = () => surface.addChart(t);
   for (const t of ['column', 'bar', 'line', 'pie', 'area']) table[`x:ctx:${t}`] = withChart((k) => surface.charts.update(k, { type: t }));
-  for (const [g, list] of Object.entries(FUNCTION_GROUPS)) table[`x:fn:${g}`] = (b) => menu(b, (g === 'custom' ? surface.customFunctions() : list).map((f) => ({ label: f, run: () => insertFormula(f) })).concat(g === 'custom' ? [] : ['-', { label: 'More functions…', run: () => exec('formula-ui.operation.more-functions') }]));
+  for (const [g, list] of Object.entries(FUNCTION_GROUPS))
+    table[`x:fn:${g}`] = (b) =>
+      menu(
+        b,
+        (g === 'custom' ? surface.customFunctions() : list)
+          .map((f) => ({ label: f, run: () => insertFormula(f) }))
+          .concat(g === 'custom' ? [] : ['-', { label: 'More functions…', run: () => exec('formula-ui.operation.more-functions') }]),
+      );
 
   async function importFile() {
     const r = await globalThis.folio.sheetsImport(); if (!r) return;

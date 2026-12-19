@@ -16,7 +16,23 @@
 import $ from './pivot-jquery.js'; // first: jQuery global, with the helpers pivottable still calls
 import 'pivottable/dist/pivot.js';
 
-export const AGGREGATORS = { sum: 'Sum', count: 'Count', counta: 'Count', countunique: 'Count Unique Values', avg: 'Average', average: 'Average', min: 'Minimum', max: 'Maximum', median: 'Median', var: 'Sample Variance', stdev: 'Sample Standard Deviation', first: 'First', last: 'Last', list: 'List Unique Values', sumfraction: 'Sum as Fraction of Total' };
+export const AGGREGATORS = {
+  sum: 'Sum',
+  count: 'Count',
+  counta: 'Count',
+  countunique: 'Count Unique Values',
+  avg: 'Average',
+  average: 'Average',
+  min: 'Minimum',
+  max: 'Maximum',
+  median: 'Median',
+  var: 'Sample Variance',
+  stdev: 'Sample Standard Deviation',
+  first: 'First',
+  last: 'Last',
+  list: 'List Unique Values',
+  sumfraction: 'Sum as Fraction of Total',
+};
 export const AGG_LABEL = { sum: 'Sum', count: 'Count', countunique: 'Distinct count', avg: 'Average', min: 'Min', max: 'Max', median: 'Median', var: 'Variance', stdev: 'Std dev', first: 'First', last: 'Last', list: 'List', sumfraction: '% of total' };
 
 const splitList = (s) => String(s || '').split(',').map((x) => x.trim()).filter(Boolean);

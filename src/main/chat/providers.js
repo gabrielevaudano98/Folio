@@ -63,7 +63,14 @@ async function post(fetchImpl, url, headers, body, signal, secret, seen) {
   try { seen?.((name) => res.headers.get(name)); } catch { /* a reader that fails never stops the answer */ }
   if (!res.ok) {
     let detail = ''; try { const j = await res.json(); detail = j?.error?.message || j?.message || ''; } catch { /* not json */ }
-    const hint = res.status === 401 || res.status === 403 ? 'The key was refused. Check it in Settings → AI.' : res.status === 429 ? 'The provider says you are over a limit. Try again in a moment.' : res.status === 404 ? 'The provider does not know that model. Check the model name in Settings → AI.' : '';
+    const hint =
+      res.status === 401 || res.status === 403
+        ? 'The key was refused. Check it in Settings → AI.'
+        : res.status === 429
+          ? 'The provider says you are over a limit. Try again in a moment.'
+          : res.status === 404
+            ? 'The provider does not know that model. Check the model name in Settings → AI.'
+            : '';
     if (secret) detail = String(detail).split(secret).join('[key]'); // a server must not be able to hand the key back through an error
     throw new ProviderError([hint, String(detail).slice(0, 300) || `HTTP ${res.status}`].filter(Boolean).join(' '), res.status);
   }
@@ -92,7 +99,20 @@ const parseArgs = (s) => { if (!s) return {}; try { return JSON.parse(s); } catc
 function anthropic({ key, fetchImpl, baseUrl, model, maxTokens = 8192, seen }) {
   const host = baseUrl || PROVIDERS.anthropic.host;
   const toWire = (messages) => messages.filter(keepable).map((m) => {
-    if (m.role === 'user') return { role: 'user', content: m.media?.length ? [...m.media.map((x) => (x.kind === 'pdf' ? { type: 'document', source: { type: 'base64', media_type: x.mime, data: x.data } } : { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } })), { type: 'text', text: userText(m) }] : userText(m) };
+    if (m.role === 'user')
+      return {
+        role: 'user',
+        content: m.media?.length
+          ? [
+              ...m.media.map((x) =>
+                x.kind === 'pdf'
+                  ? { type: 'document', source: { type: 'base64', media_type: x.mime, data: x.data } }
+                  : { type: 'image', source: { type: 'base64', media_type: x.mime, data: x.data } },
+              ),
+              { type: 'text', text: userText(m) },
+            ]
+          : userText(m),
+      };
     if (m.role === 'assistant') return { role: 'assistant', content: [...(m.text ? [{ type: 'text', text: m.text }] : []), ...(m.toolCalls || []).map((c) => ({ type: 'tool_use', id: c.id, name: c.name, input: c.args || {} }))] };
     return { role: 'user', content: m.results.map((r) => ({ type: 'tool_result', tool_use_id: r.id, content: r.text, ...(r.isError ? { is_error: true } : {}) })) };
   });
@@ -128,8 +148,28 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort, seen }) {
   const toWire = (system, messages) => {
     const out = [{ role: 'system', content: system }];
     for (const m of messages.filter(keepable)) {
-      if (m.role === 'user') out.push({ role: 'user', content: m.media?.length ? [{ type: 'text', text: userText(m) }, ...m.media.map((x) => (x.kind === 'pdf' ? { type: 'file', file: { filename: x.name, file_data: dataUrl(x) } } : { type: 'image_url', image_url: { url: dataUrl(x) } }))] : userText(m) });
-      else if (m.role === 'assistant') out.push({ role: 'assistant', content: m.text || null, ...(m.toolCalls?.length ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args || {}) } })) } : {}) });
+      if (m.role === 'user')
+        out.push({
+          role: 'user',
+          content: m.media?.length
+            ? [
+                { type: 'text', text: userText(m) },
+                ...m.media.map((x) =>
+                  x.kind === 'pdf'
+                    ? { type: 'file', file: { filename: x.name, file_data: dataUrl(x) } }
+                    : { type: 'image_url', image_url: { url: dataUrl(x) } },
+                ),
+              ]
+            : userText(m),
+        });
+      else if (m.role === 'assistant')
+        out.push({
+          role: 'assistant',
+          content: m.text || null,
+          ...(m.toolCalls?.length
+            ? { tool_calls: m.toolCalls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: JSON.stringify(c.args || {}) } })) }
+            : {}),
+        });
       else for (const r of m.results) out.push({ role: 'tool', tool_call_id: r.id, content: r.isError ? `Error: ${r.text}` : r.text });
     }
     return out;
@@ -139,7 +179,17 @@ function openai({ key, fetchImpl, baseUrl, model, maxTokens, effort, seen }) {
       // OpenAI's own API wants max_completion_tokens, which also counts a reasoning model's hidden thinking: four times the
       // answer's cap leaves room for it. Compatible services (OpenRouter, xAI, local servers) take max_tokens.
       const cap = !maxTokens ? {} : host === PROVIDERS.openai.host ? { max_completion_tokens: maxTokens * 4 } : { max_tokens: maxTokens };
-      const body = { model, stream: true, stream_options: { include_usage: true }, ...cap, ...(effort && host === PROVIDERS.openai.host && supportsEffort('openai', model) ? { reasoning_effort: effort } : {}), messages: toWire(system, messages), ...(tools?.length ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) } : {}) };
+      const body = {
+        model,
+        stream: true,
+        stream_options: { include_usage: true },
+        ...cap,
+        ...(effort && host === PROVIDERS.openai.host && supportsEffort('openai', model) ? { reasoning_effort: effort } : {}),
+        messages: toWire(system, messages),
+        ...(tools?.length
+          ? { tools: tools.map((t) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: schemaOf(t) } })) }
+          : {}),
+      };
       const res = await post(fetchImpl, `${host}/chat/completions`, key ? { authorization: `Bearer ${key}` } : {}, body, signal, key, seen);
       let text = ''; const calls = new Map(); let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {
@@ -218,7 +268,14 @@ function google({ key, fetchImpl, baseUrl, model, maxTokens }) {
   });
   return {
     async stream({ system, messages, tools, signal, onText }) {
-      const body = { systemInstruction: { parts: [{ text: system }] }, contents: toWire(messages), ...(maxTokens ? { generationConfig: { maxOutputTokens: maxTokens } } : {}), ...(tools?.length ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] } : {}) };
+      const body = {
+        systemInstruction: { parts: [{ text: system }] },
+        contents: toWire(messages),
+        ...(maxTokens ? { generationConfig: { maxOutputTokens: maxTokens } } : {}),
+        ...(tools?.length
+          ? { tools: [{ functionDeclarations: tools.map((t) => ({ name: t.name, description: t.description, parameters: geminiSchema(schemaOf(t)) })) }] }
+          : {}),
+      };
       const res = await post(fetchImpl, `${host}/v1beta/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, { 'x-goog-api-key': key }, body, signal, key);
       let text = ''; const toolCalls = []; let stop = 'end', usage = {};
       for await (const ev of sse(res, signal)) {

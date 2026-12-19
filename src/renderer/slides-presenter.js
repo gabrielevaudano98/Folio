@@ -118,7 +118,16 @@ export function startPresenterView(opts) {
     if (!box.hidden) { box.hidden = true; clearInterval(qaTimer); opts.qa.stop?.(); return; }
     const { url, qr } = await opts.qa.start(); box.hidden = false;
     $('.pv-qa-link').innerHTML = `<div class="pv-qr">${qr}</div><p>Ask at <b>${esc(url)}</b></p>`;
-    const poll = async () => { const qs = await opts.qa.poll(); $('.pv-qa-list').innerHTML = qs.map((q) => `<li><p>${esc(q.text)}</p><span>${esc(q.name || 'Anonymous')} · ${new Date(q.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></li>`).join('') || '<li class="pv-empty">No questions yet.</li>'; };
+    const poll = async () => {
+      const qs = await opts.qa.poll();
+      $('.pv-qa-list').innerHTML =
+        qs
+          .map(
+            (q) =>
+              `<li><p>${esc(q.text)}</p><span>${esc(q.name || 'Anonymous')} · ${new Date(q.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></li>`,
+          )
+          .join('') || '<li class="pv-empty">No questions yet.</li>';
+    };
     poll(); qaTimer = setInterval(poll, 2000);
   }
   /* narration: one audio clip per slide */

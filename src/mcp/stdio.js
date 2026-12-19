@@ -58,7 +58,19 @@ const backend = {
     const lockedPages = bridgePath && tool?.write ? readLockedPages(path.join(path.dirname(bridgePath), 'settings.json')) : {};
     const workspace = rootOverride || readBridge().workspace;
     assertUnlocked(tool, args, { notes, lockedPages, workspace });
-    return runTool(notes, name, args, { history, client: ctx?.client, isLocked: (rel) => isLockedPage(lockedPages, workspace, rel), onWrite: async (r) => { try { if (r.before != null) await history.snapshot(r.path, r.before, { reason: 'before-ai', force: true }); await history.snapshot(r.path, r.after, { by: ctx?.client || 'AI', reason: 'ai', force: true }); } catch { /* a history failure must not fail the write that already happened */ } } });
+    return runTool(notes, name, args, {
+      history,
+      client: ctx?.client,
+      isLocked: (rel) => isLockedPage(lockedPages, workspace, rel),
+      onWrite: async (r) => {
+        try {
+          if (r.before != null) await history.snapshot(r.path, r.before, { reason: 'before-ai', force: true });
+          await history.snapshot(r.path, r.after, { by: ctx?.client || 'AI', reason: 'ai', force: true });
+        } catch {
+          /* a history failure must not fail the write that already happened */
+        }
+      },
+    });
   },
 };
 

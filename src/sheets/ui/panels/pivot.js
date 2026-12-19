@@ -60,15 +60,41 @@ export default {
       const queries = [];
       for (const b of surface.fences('fql')) { try { const p = parse(b.body, { name: b.name }); queries.push(...p.queries.map((q) => `query ${q.name}`), ...p.models.map((m) => `model ${m.name}`)); } catch { /* skip */ } }
       const srcSel = queries.length ? select([['', L('A range of this workbook')], ...queries.map((q) => [q, q])], opts.source && /^(query|model) /.test(opts.source) ? opts.source : '', { 'aria-label': L('Source') }) : null;
-      fill(root, 
+      fill(
+        root,
         section(L('Choose the data'), srcSel ? field(L('Source'), srcSel) : null, src, hint(L('The first row holds the field names.'))),
-        actions(button(L('Create PivotTable'), async () => {
-          spec = { ...spec, source: srcSel?.value || src.control.value };
-          let n = 1; name = 'PivotTable'; while (existing().some((b) => b.name === name)) name = `PivotTable ${++n}`;
-          spec.place = `'${name}'!A1`;
-          await loadSource();
-        }, { primary: true })),
-        list.length ? section(L('PivotTables in this workbook'), h('ul.xs-list', list.map((b) => h('li.xs-item', h('div.xs-item-main', h('div.xs-item-title', b.name), h('div.xs-item-sub', parsePivot(b.body).source)), h('div.xs-item-actions', button(L('Edit'), () => edit(b.name), { quiet: true })))))) : null,
+        actions(
+          button(
+            L('Create PivotTable'),
+            async () => {
+              spec = { ...spec, source: srcSel?.value || src.control.value };
+              let n = 1;
+              name = 'PivotTable';
+              while (existing().some((b) => b.name === name)) name = `PivotTable ${++n}`;
+              spec.place = `'${name}'!A1`;
+              await loadSource();
+            },
+            { primary: true },
+          ),
+        ),
+        list.length
+          ? section(
+              L('PivotTables in this workbook'),
+              h(
+                'ul.xs-list',
+                list.map((b) =>
+                  h(
+                    'li.xs-item',
+                    h('div.xs-item-main', h('div.xs-item-title', b.name), h('div.xs-item-sub', parsePivot(b.body).source)),
+                    h(
+                      'div.xs-item-actions',
+                      button(L('Edit'), () => edit(b.name), { quiet: true }),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
       );
     }
     async function edit(n) { const b = existing().find((x) => x.name === n); if (!b) return start(); name = n; spec = parsePivot(b.body); await loadSource(); }
@@ -109,26 +135,75 @@ export default {
         const box = h('input', { type: 'checkbox', checked: !!a, id: `pf-${f}`, on: { change: (e) => (e.target.checked ? moveTo(f, isNum(f) ? 'values' : 'rows') : (removeField(f), render())) } });
         return h('li', { 'data-f': f }, h('label', { for: `pf-${f}` }, box, h('span', f)), a ? h('span.xs-field-area', L(AREAS.find(([x]) => x === a)[1])) : null);
       }));
-      const area = (a, l) => h('div.xs-area', { role: 'group', 'aria-label': L(l) }, h('div.xs-area-title', L(l)),
-        h('div.xs-area-body', (a === 'values' ? spec.values.map((v) => v.field) : a === 'filters' ? spec.filters.map((x) => x.field) : spec[a]).map((f) => chip(f, a)), (a === 'values' ? spec.values : a === 'filters' ? spec.filters : spec[a]).length ? null : h('span.xs-area-empty', L('Use a field’s menu or tick it'))));
+      const area = (a, l) =>
+        h(
+          'div.xs-area',
+          { role: 'group', 'aria-label': L(l) },
+          h('div.xs-area-title', L(l)),
+          h(
+            'div.xs-area-body',
+            (a === 'values' ? spec.values.map((v) => v.field) : a === 'filters' ? spec.filters.map((x) => x.field) : spec[a]).map((f) => chip(f, a)),
+            (a === 'values' ? spec.values : a === 'filters' ? spec.filters : spec[a]).length
+              ? null
+              : h('span.xs-area-empty', L('Use a field’s menu or tick it')),
+          ),
+        );
       let result = null, err = '';
       try { result = computePivot(grid, spec); } catch (e) { err = e.message; }
       const placeIn = input({ value: spec.place, 'aria-label': L('Place'), on: { change: () => { spec.place = placeIn.value.trim(); } } });
       const totals = select([['both', L('Rows and columns')], ['rows', L('Rows only')], ['columns', L('Columns only')], ['none', L('None')]], spec.totals || 'both', { on: { change: (e) => { spec.totals = e.target.value; render(); } } });
-      fill(root, 
+      fill(
+        root,
         h('div.xs-pivot-head', h('strong', name || L('New PivotTable')), h('span.xs-item-sub', spec.source)),
-        search, fl,
-        h('div.xs-areas', AREAS.map(([a, l]) => area(a, l))),
+        search,
+        fl,
+        h(
+          'div.xs-areas',
+          AREAS.map(([a, l]) => area(a, l)),
+        ),
         field(L('Grand totals'), totals),
         field(L('Place in'), placeIn, L('A sheet name and cell, such as Pivot!A1. The sheet is created if needed.')),
-        actions(button(L('Place in sheet'), async () => {
-          if (!result) return st.error(err || L('Add a field to Rows or Values first.'));
-          surface.setFence('pivot', name, serializePivot(spec));
-          await place(surface, name, spec, result); st.ok(L('Saved as {name} and placed in {place}. Data → Refresh all updates it.', { name, place: spec.place }));
-        }, { primary: true }), button(L('Change source'), () => { grid = null; start(); }, { quiet: true }),
-        existing().some((b) => b.name === name) ? button(L('Delete'), () => { surface.setFence('pivot', name, null); grid = null; name = null; start(); }, { quiet: true }) : null),
+        actions(
+          button(
+            L('Place in sheet'),
+            async () => {
+              if (!result) return st.error(err || L('Add a field to Rows or Values first.'));
+              surface.setFence('pivot', name, serializePivot(spec));
+              await place(surface, name, spec, result);
+              st.ok(L('Saved as {name} and placed in {place}. Data → Refresh all updates it.', { name, place: spec.place }));
+            },
+            { primary: true },
+          ),
+          button(
+            L('Change source'),
+            () => {
+              grid = null;
+              start();
+            },
+            { quiet: true },
+          ),
+          existing().some((b) => b.name === name)
+            ? button(
+                L('Delete'),
+                () => {
+                  surface.setFence('pivot', name, null);
+                  grid = null;
+                  name = null;
+                  start();
+                },
+                { quiet: true },
+              )
+            : null,
+        ),
         st,
-        h('div.xs-results', err ? h('p.xs-hint', err) : result && (spec.rows.length || spec.values.length || spec.columns.length) ? preview(result, { max: 60, caption: L('Preview') }) : hint(L('Tick fields to build the table. Text fields go to Rows, numbers to Values; use a field’s menu to move it.'))),
+        h(
+          'div.xs-results',
+          err
+            ? h('p.xs-hint', err)
+            : result && (spec.rows.length || spec.values.length || spec.columns.length)
+              ? preview(result, { max: 60, caption: L('Preview') })
+              : hint(L('Tick fields to build the table. Text fields go to Rows, numbers to Values; use a field’s menu to move it.')),
+        ),
         out,
       );
     }

@@ -267,10 +267,36 @@ export function mountCanvas(o) {
 
   return {
     select: set,
-    setGrid(n) { grid = n; if (dead) return; applySnap(); moveable.updateRect(); },
-    setGuides(g) { guideLines = g || { x: [], y: [] }; if (dead) return; applySnap(); moveable.updateRect(); },
+    setGrid(n) {
+      grid = n;
+      if (dead) return;
+      applySnap();
+      moveable.updateRect();
+    },
+    setGuides(g) {
+      guideLines = g || { x: [], y: [] };
+      if (dead) return;
+      applySnap();
+      moveable.updateRect();
+    },
     selection: () => sel,
-    update: () => { if (dead) return; applySnap(); moveable.updateRect(); if (ends.length) drawEnds(byIndex(sel[0])); },
-    destroy() { if (dead) return; dead = true; frame.removeEventListener('scroll', onScroll); document.removeEventListener('mousemove', trackAlt, true); document.removeEventListener('pointermove', trackAlt, true); live.remove(); ends.forEach((h) => h.remove()); stage.removeEventListener('keydown', onKey); selecto.destroy(); moveable.destroy(); },
+    update: () => {
+      if (dead) return;
+      applySnap();
+      moveable.updateRect();
+      if (ends.length) drawEnds(byIndex(sel[0]));
+    },
+    destroy() {
+      if (dead) return;
+      dead = true;
+      frame.removeEventListener('scroll', onScroll);
+      document.removeEventListener('mousemove', trackAlt, true);
+      document.removeEventListener('pointermove', trackAlt, true);
+      live.remove();
+      ends.forEach((h) => h.remove());
+      stage.removeEventListener('keydown', onKey);
+      selecto.destroy();
+      moveable.destroy();
+    },
   };
 }

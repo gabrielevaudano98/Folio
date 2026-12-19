@@ -214,7 +214,12 @@ export async function runScript(code, entry, wb, args = []) {
     evalOrThrow(vm, String(code), 'script.js', timedOut);
     if (!/^[A-Za-z_$][\w$]*$/.test(entry)) throw new Error(`Not a function name: ${entry}`);
     setInput(vm, '__entry', entry); setInput(vm, '__args', args);
-    const result = evalOrThrow(vm, `(() => { const n = JSON.parse(globalThis.__entry), f = globalThis[n]; if (typeof f !== 'function') throw new Error('No function named ' + n + ' in the scripts'); const r = f(...JSON.parse(globalThis.__args)); return r === undefined ? null : JSON.parse(JSON.stringify(r)); })()`, 'run.js', timedOut);
+    const result = evalOrThrow(
+      vm,
+      `(() => { const n = JSON.parse(globalThis.__entry), f = globalThis[n]; if (typeof f !== 'function') throw new Error('No function named ' + n + ' in the scripts'); const r = f(...JSON.parse(globalThis.__args)); return r === undefined ? null : JSON.parse(JSON.stringify(r)); })()`,
+      'run.js',
+      timedOut,
+    );
     const out = JSON.parse(evalOrThrow(vm, '__out()', 'out.js', timedOut));
     return { ...out, result };
   });
@@ -238,7 +243,12 @@ export async function callFunction(code, name, args) {
   }
   w.deadline = Date.now() + 1000; // one cell gets one second
   setInput(w.vm, '__name', name); setInput(w.vm, '__args', args);
-  const v = evalOrThrow(w.vm, `(() => { const n = JSON.parse(globalThis.__name), p = n.split('.'), owner = p.slice(0, -1).reduce((o, k) => o?.[k], globalThis), f = owner?.[p[p.length - 1]]; if (typeof f !== 'function') throw new Error('No function named ' + n + ' in the scripts'); const r = f.apply(owner, JSON.parse(globalThis.__args)); return r === undefined ? null : JSON.parse(JSON.stringify(r)); })()`, 'call.js', () => Date.now() > w.deadline);
+  const v = evalOrThrow(
+    w.vm,
+    `(() => { const n = JSON.parse(globalThis.__name), p = n.split('.'), owner = p.slice(0, -1).reduce((o, k) => o?.[k], globalThis), f = owner?.[p[p.length - 1]]; if (typeof f !== 'function') throw new Error('No function named ' + n + ' in the scripts'); const r = f.apply(owner, JSON.parse(globalThis.__args)); return r === undefined ? null : JSON.parse(JSON.stringify(r)); })()`,
+    'call.js',
+    () => Date.now() > w.deadline,
+  );
   return v;
 }
 

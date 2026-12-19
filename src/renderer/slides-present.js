@@ -59,7 +59,14 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
   const stage = ov.querySelector('.pr-stage'), bar = ov.querySelector('.pr-bar');
   let i = Math.max(0, Math.min(order.length - 1, start)), step = 0, layer = null, prep = null, busy = null, k = 1;
   const history = [];
-  const size = () => { const bw = root ? root.clientWidth : win.innerWidth, bh = root ? root.clientHeight : win.innerHeight; k = Math.min(bw / deck.width, bh / deck.height); stage.style.width = deck.width * k + 'px'; stage.style.height = deck.height * k + 'px'; for (const l of stage.children) l.style.transform = `scale(${k})`; };
+  const size = () => {
+    const bw = root ? root.clientWidth : win.innerWidth,
+      bh = root ? root.clientHeight : win.innerHeight;
+    k = Math.min(bw / deck.width, bh / deck.height);
+    stage.style.width = deck.width * k + 'px';
+    stage.style.height = deck.height * k + 'px';
+    for (const l of stage.children) l.style.transform = `scale(${k})`;
+  };
   const make = (n) => {
     const l = doc.createElement('div'); l.className = 'sl-scale pr-layer'; l.style.transform = `scale(${k})`;
     l.innerHTML = renderSlide(deck, order[n]); hydrate?.(l); stage.appendChild(l);
@@ -163,7 +170,14 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
     cx.globalAlpha = 1;
   };
   const at = (e) => { const r = canvas.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * deck.width, ((e.clientY - r.top) / r.height) * deck.height]; };
-  const setTool = (t) => { tool = TOOLS[t] || t === 'eraser' || t === 'laser' ? t : null; ov.dataset.tool = tool || ''; canvas.style.pointerEvents = tool && tool !== 'laser' ? 'auto' : 'none'; laser.hidden = tool !== 'laser'; onChange?.({ i, step, slide: order[i], steps: prep?.steps.length || 0, tool }); return tool; };
+  const setTool = (t) => {
+    tool = TOOLS[t] || t === 'eraser' || t === 'laser' ? t : null;
+    ov.dataset.tool = tool || '';
+    canvas.style.pointerEvents = tool && tool !== 'laser' ? 'auto' : 'none';
+    laser.hidden = tool !== 'laser';
+    onChange?.({ i, step, slide: order[i], steps: prep?.steps.length || 0, tool });
+    return tool;
+  };
   canvas.addEventListener('pointerdown', (e) => {
     if (!tool) return; e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch { /* capture refused: the drag goes on while the pointer stays over the handle */ }
     if (tool === 'eraser') { drawing = { erase: true }; erase(at(e)); return; }
@@ -172,14 +186,67 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
   const erase = ([x, y]) => { const list = ink.get(i) || []; const keep = list.filter((st) => !st.pts.some(([a, b]) => Math.hypot(a - x, b - y) < 18 + st.width / 2)); if (keep.length !== list.length) { ink.set(i, keep); redraw(); } };
   canvas.addEventListener('pointermove', (e) => { if (!drawing) return; if (drawing.erase) erase(at(e)); else { drawing.pts.push(at(e)); redraw(); } });
   canvas.addEventListener('pointerup', () => { drawing = null; });
-  stage.addEventListener('pointermove', (e) => { if (tool === 'laser') { const [x, y] = at(e); laser.style.left = (x * k) + 'px'; laser.style.top = (y * k) + 'px'; } if (zoomed) { const r = stage.getBoundingClientRect(); stage.style.transformOrigin = `${e.clientX - r.left}px ${e.clientY - r.top}px`; } });
+  stage.addEventListener('pointermove', (e) => {
+    if (tool === 'laser') {
+      const [x, y] = at(e);
+      laser.style.left = x * k + 'px';
+      laser.style.top = y * k + 'px';
+    }
+    if (zoomed) {
+      const r = stage.getBoundingClientRect();
+      stage.style.transformOrigin = `${e.clientX - r.left}px ${e.clientY - r.top}px`;
+    }
+  });
   /* black and white screens, and a magnifier */
   const veil = doc.createElement('div'); veil.className = 'pr-veil'; veil.hidden = true; ov.appendChild(veil);
   const screen = (c) => { if (!c || veil.dataset.c === c) { veil.hidden = true; veil.dataset.c = ''; return null; } veil.hidden = false; veil.dataset.c = c; veil.style.background = c === 'white' ? '#fff' : '#000'; return c; };
   let zoomed = false;
   const magnify = (on = !zoomed) => { zoomed = on; stage.style.transform = on ? 'scale(2)' : ''; stage.style.transition = 'transform .25s'; return on; };
   let typed = '';
-  const api = { next, prev, go, back, close, follow, pause, seek: (n, st) => show(n, st, { animate: false }), tool: setTool, screen, magnify, clearInk: () => { ink.delete(i); redraw(); }, get ink() { return ink; }, get paused() { return paused; }, get i() { return i; }, get step() { return step; }, get layer() { return layer; }, get order() { return order; }, overlay: ov, stage, deck, get scale() { return k; }, get prep() { return prep; } };
+  const api = {
+    next,
+    prev,
+    go,
+    back,
+    close,
+    follow,
+    pause,
+    seek: (n, st) => show(n, st, { animate: false }),
+    tool: setTool,
+    screen,
+    magnify,
+    clearInk: () => {
+      ink.delete(i);
+      redraw();
+    },
+    get ink() {
+      return ink;
+    },
+    get paused() {
+      return paused;
+    },
+    get i() {
+      return i;
+    },
+    get step() {
+      return step;
+    },
+    get layer() {
+      return layer;
+    },
+    get order() {
+      return order;
+    },
+    overlay: ov,
+    stage,
+    deck,
+    get scale() {
+      return k;
+    },
+    get prep() {
+      return prep;
+    },
+  };
   ov.addEventListener('keydown', (e) => {
     if (e.defaultPrevented) return;
     if (kiosk && e.key !== 'Escape') return;

@@ -13,5 +13,12 @@ export function highlightStyle(language) {
 }
 import { tags as t } from '@lezer/highlight';
 function tagsOf(k) {
-  return { keyword: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword], string: [t.string, t.special(t.string)], number: [t.number, t.bool, t.null], comment: [t.comment, t.lineComment, t.blockComment], function: [t.function(t.variableName), t.function(t.propertyName)], operator: [t.operator, t.compareOperator, t.arithmeticOperator] }[k];
+  return {
+    keyword: [t.keyword, t.controlKeyword, t.definitionKeyword, t.moduleKeyword, t.operatorKeyword],
+    string: [t.string, t.special(t.string)],
+    number: [t.number, t.bool, t.null],
+    comment: [t.comment, t.lineComment, t.blockComment],
+    function: [t.function(t.variableName), t.function(t.propertyName)],
+    operator: [t.operator, t.compareOperator, t.arithmeticOperator],
+  }[k];
 }

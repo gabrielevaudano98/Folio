@@ -63,7 +63,13 @@ async function run(job) {
           const box = { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight, W, H };
           // every step's animations exist from the start (the live show makes them at the click), so they must not show before their time:
           // an entrance is held at its first picture until it starts and stays at its last (that is how the element looks anyway); an emphasis applies only while it runs
-          const a = el.animate(keyframes(anim, box), { duration: anim.duration * 1000, delay: start * 1000, iterations: anim.repeat, easing: anim.kind === 'emphasis' ? 'ease-in-out' : EASE, fill: anim.kind === 'entrance' ? 'both' : anim.kind === 'path' || anim.kind === 'exit' ? 'forwards' : 'none' });
+          const a = el.animate(keyframes(anim, box), {
+            duration: anim.duration * 1000,
+            delay: start * 1000,
+            iterations: anim.repeat,
+            easing: anim.kind === 'emphasis' ? 'ease-in-out' : EASE,
+            fill: anim.kind === 'entrance' ? 'both' : anim.kind === 'path' || anim.kind === 'exit' ? 'forwards' : 'none',
+          });
           a.pause(); list.push(a);
         }
       }

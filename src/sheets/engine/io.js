@@ -33,7 +33,21 @@ const argb = (hex) => ({ rgb: 'FF' + String(hex).replace('#', '').toUpperCase().
 const H = { left: 1, center: 2, right: 3, justify: 4, general: 0 }, V = { top: 1, center: 2, middle: 2, bottom: 3 };
 const HI = { 1: 'left', 2: 'center', 3: 'right', 4: 'justify' }, VI = { 1: 'top', 2: 'center', 3: 'bottom' };
 const BI = Object.fromEntries(Object.entries(BORDER).map(([k, v]) => [v, k]));
-const XL_BORDER = { thin: 'thin', hair: 'hair', dotted: 'dotted', dashed: 'dashed', 'dash-dot': 'dashDot', 'dash-dot-dot': 'dashDotDot', double: 'double', medium: 'medium', 'medium-dashed': 'mediumDashed', 'medium-dash-dot': 'mediumDashDot', 'medium-dash-dot-dot': 'mediumDashDotDot', 'slant-dash-dot': 'slantDashDot', thick: 'thick' };
+const XL_BORDER = {
+  thin: 'thin',
+  hair: 'hair',
+  dotted: 'dotted',
+  dashed: 'dashed',
+  'dash-dot': 'dashDot',
+  'dash-dot-dot': 'dashDotDot',
+  double: 'double',
+  medium: 'medium',
+  'medium-dashed': 'mediumDashed',
+  'medium-dash-dot': 'mediumDashDot',
+  'medium-dash-dot-dot': 'mediumDashDotDot',
+  'slant-dash-dot': 'slantDashDot',
+  thick: 'thick',
+};
 const XL_BORDER_IN = Object.fromEntries(Object.entries(XL_BORDER).map(([k, v]) => [v, k]));
 
 /* ---------- xlsx-kit styles ⇄ Univer IStyleData ---------- */
@@ -154,7 +168,16 @@ async function snapshotFromXlsx(bytes, name) {
   const names = Object.fromEntries(listDefinedNames(wb).filter((n) => !n.name.startsWith('_xlnm')).map((n, k) => [`name-${k + 1}`, { id: `name-${k + 1}`, name: n.name, formulaOrRefString: '=' + fromExcelFormula(String(n.value).replace(/^=/, '')), localSheetId: 'AllDefaultWorkbook' }]));
   const idOf = Object.fromEntries(snap.sheetOrder.map((id) => [snap.sheets[id].name, id]));
   for (const list of Object.values(hl)) for (const l of list) if (l.payload.startsWith('#gid=@@')) l.payload = l.payload.replace(/@@(.*?)@@/, (_, n) => idOf[n] || n);
-  snap.resources = [['SHEET_DATA_VALIDATION_PLUGIN', dv], ['SHEET_CONDITIONAL_FORMATTING_PLUGIN', cf], ['SHEET_NOTE_PLUGIN', notes], ['SHEET_DEFINED_NAME_PLUGIN', names], ['SHEET_FILTER_PLUGIN', flt], ['SHEET_HYPER_LINK_PLUGIN', hl]].filter(([, v]) => Object.keys(v).length).map(([n, v]) => ({ name: n, data: JSON.stringify(v) }));
+  snap.resources = [
+    ['SHEET_DATA_VALIDATION_PLUGIN', dv],
+    ['SHEET_CONDITIONAL_FORMATTING_PLUGIN', cf],
+    ['SHEET_NOTE_PLUGIN', notes],
+    ['SHEET_DEFINED_NAME_PLUGIN', names],
+    ['SHEET_FILTER_PLUGIN', flt],
+    ['SHEET_HYPER_LINK_PLUGIN', hl],
+  ]
+    .filter(([, v]) => Object.keys(v).length)
+    .map(([n, v]) => ({ name: n, data: JSON.stringify(v) }));
   return snap;
 }
 
@@ -280,7 +303,17 @@ export async function exportXlsx(text, { source = null, values = null, spills = 
       if (rule.type === 'checkbox') rule = { ...rule, type: 'list', formula1: 'TRUE,FALSE', formula2: undefined, operator: undefined };
       if (!['list', 'whole', 'decimal', 'date', 'time', 'textLength', 'custom'].includes(rule.type)) continue;
       try {
-        W.addDataValidation(ws, W.makeDataValidation({ type: rule.type, sqref: (rule.ranges || []).map(fromRange).join(' '), ...(rule.operator ? { operator: rule.operator } : {}), formula1: rule.type === 'list' && !/^=/.test(rule.formula1 || '') ? `"${rule.formula1}"` : toExcelFormula(rule.formula1 || ''), ...(rule.formula2 ? { formula2: toExcelFormula(rule.formula2) } : {}), allowBlank: rule.allowBlank !== false }));
+        W.addDataValidation(
+          ws,
+          W.makeDataValidation({
+            type: rule.type,
+            sqref: (rule.ranges || []).map(fromRange).join(' '),
+            ...(rule.operator ? { operator: rule.operator } : {}),
+            formula1: rule.type === 'list' && !/^=/.test(rule.formula1 || '') ? `"${rule.formula1}"` : toExcelFormula(rule.formula1 || ''),
+            ...(rule.formula2 ? { formula2: toExcelFormula(rule.formula2) } : {}),
+            allowBlank: rule.allowBlank !== false,
+          }),
+        );
       } catch { /* a rule Excel cannot express is left out of the export */ }
     }
     writeConditionalFormatting(wb, ws, res.SHEET_CONDITIONAL_FORMATTING_PLUGIN?.[id] || []);

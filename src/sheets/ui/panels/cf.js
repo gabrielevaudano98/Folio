@@ -5,7 +5,20 @@ import { h, hint, field, input, number, select, button, actions, status, rangeIn
 import { cssHex } from '../univer.js';
 import { L } from '../i18n.js';
 
-const RULES = [['greaterThan', 'Greater than'], ['lessThan', 'Less than'], ['between', 'Between'], ['equal', 'Equal to'], ['contains', 'Text contains'], ['empty', 'Empty'], ['notEmpty', 'Not empty'], ['duplicates', 'Duplicate values'], ['unique', 'Unique values'], ['top', 'Top N'], ['bottom', 'Bottom N'], ['formula', 'Formula is true']];
+const RULES = [
+  ['greaterThan', 'Greater than'],
+  ['lessThan', 'Less than'],
+  ['between', 'Between'],
+  ['equal', 'Equal to'],
+  ['contains', 'Text contains'],
+  ['empty', 'Empty'],
+  ['notEmpty', 'Not empty'],
+  ['duplicates', 'Duplicate values'],
+  ['unique', 'Unique values'],
+  ['top', 'Top N'],
+  ['bottom', 'Bottom N'],
+  ['formula', 'Formula is true'],
+];
 const STYLES = [['gray', 'Grey fill'], ['red', 'Red fill'], ['yellow', 'Yellow fill'], ['green', 'Green fill'], ['blue', 'Blue fill'], ['bold', 'Bold text']];
 
 export default {
@@ -25,7 +38,20 @@ export default {
           const ws = surface.ws(); const range = ws.getRange(rng.control.value);
           let bld = ws.newConditionalFormattingRule().setRanges([range.getRange()]);
           const n = Number(a.value), r = rule.value;
-          bld = { greaterThan: () => bld.whenNumberGreaterThan(n), lessThan: () => bld.whenNumberLessThan(n), between: () => bld.whenNumberBetween(n, Number(b.value)), equal: () => (Number.isFinite(n) && a.value !== '' ? bld.whenNumberEqualTo(n) : bld.whenTextEqualTo(a.value)), contains: () => bld.whenTextContains(a.value), empty: () => bld.whenCellEmpty(), notEmpty: () => bld.whenCellNotEmpty(), duplicates: () => bld.setDuplicateValues(), unique: () => bld.setUniqueValues(), top: () => bld.setRank({ isBottom: false, isPercent: false, value: n || 10 }), bottom: () => bld.setRank({ isBottom: true, isPercent: false, value: n || 10 }), formula: () => bld.whenFormulaSatisfied(a.value.startsWith('=') ? a.value : `=${a.value}`) }[r]();
+          bld = {
+            greaterThan: () => bld.whenNumberGreaterThan(n),
+            lessThan: () => bld.whenNumberLessThan(n),
+            between: () => bld.whenNumberBetween(n, Number(b.value)),
+            equal: () => (Number.isFinite(n) && a.value !== '' ? bld.whenNumberEqualTo(n) : bld.whenTextEqualTo(a.value)),
+            contains: () => bld.whenTextContains(a.value),
+            empty: () => bld.whenCellEmpty(),
+            notEmpty: () => bld.whenCellNotEmpty(),
+            duplicates: () => bld.setDuplicateValues(),
+            unique: () => bld.setUniqueValues(),
+            top: () => bld.setRank({ isBottom: false, isPercent: false, value: n || 10 }),
+            bottom: () => bld.setRank({ isBottom: true, isPercent: false, value: n || 10 }),
+            formula: () => bld.whenFormulaSatisfied(a.value.startsWith('=') ? a.value : `=${a.value}`),
+          }[r]();
           const root2 = getComputedStyle(document.documentElement);
           if (style.value === 'bold') bld = bld.setBold(true);
           else bld = bld.setBackground(cssHex(root2.getPropertyValue(style.value === 'gray' ? '--content-gray-bg' : `--content-${style.value}-bg`)));

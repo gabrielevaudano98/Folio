@@ -159,7 +159,19 @@ export async function toDocx(root, opts = {}) {
     const tk = tokens.filter((t) => t.t !== 'text' || t.text !== '');
     if (!tk.some((t) => t.fmt?.pre)) {
       let prevSpace = true;
-      for (const t of tk) { if (t.t === 'text') { if (prevSpace) t.text = t.text.replace(/^ /, ''); if (t.text) prevSpace = t.text.endsWith(' '); } else if (t.t === 'br') prevSpace = true; else if (t.t === 'link') { for (const k of t.kids) if (k.t === 'text') { if (prevSpace) k.text = k.text.replace(/^ /, ''); if (k.text) prevSpace = k.text.endsWith(' '); } } else prevSpace = false; }
+      for (const t of tk) {
+        if (t.t === 'text') {
+          if (prevSpace) t.text = t.text.replace(/^ /, '');
+          if (t.text) prevSpace = t.text.endsWith(' ');
+        } else if (t.t === 'br') prevSpace = true;
+        else if (t.t === 'link') {
+          for (const k of t.kids)
+            if (k.t === 'text') {
+              if (prevSpace) k.text = k.text.replace(/^ /, '');
+              if (k.text) prevSpace = k.text.endsWith(' ');
+            }
+        } else prevSpace = false;
+      }
       for (let i = tk.length - 1; i >= 0; i--) { const t = tk[i]; if (t.t === 'text') { t.text = t.text.replace(/ $/, ''); if (t.text) break; } else if (t.t !== 'cend' && t.t !== 'cref') break; }
     }
     const out = [];

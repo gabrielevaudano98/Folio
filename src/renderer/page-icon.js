@@ -24,7 +24,13 @@ export async function openEmojiPicker(anchor, { onPick, onRemove = null } = {}) 
   const cell = (e) => `<button type="button" role="option" class="emoji-cell" data-e="${esc(e.emoji)}" title="${esc(e.names[0].replace(/_/g, ' '))}" aria-label="${esc(e.description || e.names[0])}">${esc(e.emoji)}</button>`;
   const draw = () => {
     const t = q.value.trim().toLowerCase();
-    if (t) { const hits = all.filter((e) => e.names.some((n) => n.includes(t)) || e.tags.some((n) => n.includes(t)) || (e.description || '').includes(t)).slice(0, 120); body.innerHTML = hits.length ? `<div class="emoji-grid">${hits.map(cell).join('')}</div>` : `<p class="emoji-none">${esc(tr('icon.none'))}</p>`; return; }
+    if (t) {
+      const hits = all
+        .filter((e) => e.names.some((n) => n.includes(t)) || e.tags.some((n) => n.includes(t)) || (e.description || '').includes(t))
+        .slice(0, 120);
+      body.innerHTML = hits.length ? `<div class="emoji-grid">${hits.map(cell).join('')}</div>` : `<p class="emoji-none">${esc(tr('icon.none'))}</p>`;
+      return;
+    }
     const cats = new Map(); for (const e of all) { if (!cats.has(e.category)) cats.set(e.category, []); cats.get(e.category).push(e); }
     body.innerHTML = [...cats].map(([c, es]) => `<div class="emoji-cat">${esc(c)}</div><div class="emoji-grid">${es.map(cell).join('')}</div>`).join('');
   };

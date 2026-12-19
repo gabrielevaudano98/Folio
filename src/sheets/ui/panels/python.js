@@ -40,14 +40,53 @@ export default {
           st.ok(r.packages?.length ? L('Done. Packages used: {list}.', { list: r.packages.join(', ') }) : L('Done.'));
         } catch (e) { st.error(e.message); }
       };
-      fill(root, 
-        blocks.length > 1 ? h('div.xs-chips', blocks.map((b) => h('button.xs-chip', { type: 'button', 'aria-pressed': String(b.name === name), on: { click: () => render(b.name) } }, b.name))) : null,
+      fill(
+        root,
+        blocks.length > 1
+          ? h(
+              'div.xs-chips',
+              blocks.map((b) => h('button.xs-chip', { type: 'button', 'aria-pressed': String(b.name === name), on: { click: () => render(b.name) } }, b.name)),
+            )
+          : null,
         field(L('Name'), nameIn),
         h('div.field.xs-field', h('label', L('Code')), holder),
-        actions(button(L('Run'), run, { primary: true, icon: surface.icons.play }), button(L('Save'), () => { save(); st.ok(L('Saved in the workbook.')); }), cur ? button(L('Delete'), () => { surface.setFence('python', cur.name, null); render(null); }, { quiet: true }) : null, button(L('New'), () => { opts.name = null; render('Analysis ' + (blocks.length + 1)); }, { quiet: true })),
-        st, log, out,
+        actions(
+          button(L('Run'), run, { primary: true, icon: surface.icons.play }),
+          button(L('Save'), () => {
+            save();
+            st.ok(L('Saved in the workbook.'));
+          }),
+          cur
+            ? button(
+                L('Delete'),
+                () => {
+                  surface.setFence('python', cur.name, null);
+                  render(null);
+                },
+                { quiet: true },
+              )
+            : null,
+          button(
+            L('New'),
+            () => {
+              opts.name = null;
+              render('Analysis ' + (blocks.length + 1));
+            },
+            { quiet: true },
+          ),
+        ),
+        st,
+        log,
+        out,
         section(L('Python engine'), comp),
-        h('details.xs-help', h('summary', L('Available in Python')), h('pre.xs-cheat', 'import folio\nfolio.sheets()                 # sheet names\nfolio.table("Orders")          # rows (pandas.DataFrame with "import pandas")\nfolio.output(data, sheet="Out", at="A1")\n\n# packages load on first import: numpy, pandas, scipy,\n# statsmodels, scikit-learn (checked against Pyodide’s lock file)')),
+        h(
+          'details.xs-help',
+          h('summary', L('Available in Python')),
+          h(
+            'pre.xs-cheat',
+            'import folio\nfolio.sheets()                 # sheet names\nfolio.table("Orders")          # rows (pandas.DataFrame with "import pandas")\nfolio.output(data, sheet="Out", at="A1")\n\n# packages load on first import: numpy, pandas, scipy,\n# statsmodels, scikit-learn (checked against Pyodide’s lock file)',
+          ),
+        ),
       );
       componentCard(comp, 'pyodide', { surface, ctx, name: L('Pyodide'), what: L('Python 3 compiled to WebAssembly. It runs on this computer in a sandbox; scientific packages are downloaded the first time a script imports them.') });
       ed = await codeEditor(holder, { value: draft, lang: 'python', label: L('Python code'), minLines: 12, onChange: (v) => { draft = v; } });

@@ -135,7 +135,14 @@ export function toUniver(text, { id = 'folio-wb', name = 'Workbook', share = fal
   });
 
   const wb = doc.workbook || {};
-  const names = Object.entries(wb.names || {}).map(([n, v], k) => { const o = typeof v === 'string' ? { ref: v } : v; const local = o.sheet ? data.sheetOrder.find((id) => data.sheets[id].name === o.sheet) : null; return [`name-${k + 1}`, { id: `name-${k + 1}`, name: n, formulaOrRefString: o.ref, localSheetId: local || 'AllDefaultWorkbook', ...(o.comment ? { comment: o.comment } : {}) }]; });
+  const names = Object.entries(wb.names || {}).map(([n, v], k) => {
+    const o = typeof v === 'string' ? { ref: v } : v;
+    const local = o.sheet ? data.sheetOrder.find((id) => data.sheets[id].name === o.sheet) : null;
+    return [
+      `name-${k + 1}`,
+      { id: `name-${k + 1}`, name: n, formulaOrRefString: o.ref, localSheetId: local || 'AllDefaultWorkbook', ...(o.comment ? { comment: o.comment } : {}) },
+    ];
+  });
   const resources = { [RES.dv]: res.dv, [RES.cf]: res.cf, [RES.notes]: res.notes, [RES.filter]: res.filter, [RES.names]: Object.fromEntries(names) };
   for (const [k, v] of Object.entries(wb.univer || {})) resources[k] = v;
   data.resources = Object.entries(resources).filter(([, v]) => v && Object.keys(v).length).map(([name, v]) => ({ name, data: JSON.stringify(v) }));
@@ -260,7 +267,20 @@ function* sheetSteps(snap, ws, res, every = 2000) {
   const cf = res[RES.cf]?.[id];
   if (cf?.length) meta.cf = cf.map(({ cfId, ranges, stopIfTrue, ...rest }) => ({ range: fromRanges(ranges), ...(stopIfTrue ? { stopIfTrue } : {}), ...rest }));
   const notes = res[RES.notes]?.[id];
-  if (notes) { const o = {}; for (const row of Object.values(notes)) for (const n of Object.values(row || {})) { if (!n?.note) continue; const extra = clean({ ...(n.width !== 160 ? { width: n.width } : {}), ...(n.height !== 72 ? { height: n.height } : {}), ...(n.show ? { show: true } : {}) }); o[addr(n.row, n.col)] = isEmpty(extra) ? n.note : { note: n.note, ...extra }; } if (!isEmpty(o)) meta.notes = sortCells(o); }
+  if (notes) {
+    const o = {};
+    for (const row of Object.values(notes))
+      for (const n of Object.values(row || {})) {
+        if (!n?.note) continue;
+        const extra = clean({
+          ...(n.width !== 160 ? { width: n.width } : {}),
+          ...(n.height !== 72 ? { height: n.height } : {}),
+          ...(n.show ? { show: true } : {}),
+        });
+        o[addr(n.row, n.col)] = isEmpty(extra) ? n.note : { note: n.note, ...extra };
+      }
+    if (!isEmpty(o)) meta.notes = sortCells(o);
+  }
   const flt = res[RES.filter]?.[id];
   if (flt?.ref) meta.filter = { range: fromRange(flt.ref), ...(flt.filterColumns?.length ? { columns: flt.filterColumns } : {}) };
   return { name: ws.name, rows, align, meta };
@@ -283,7 +303,14 @@ const sortCells = (o) => Object.fromEntries(Object.entries(o).sort((a, b) => cel
 function workbookFromUniver(snap, res) {
   const wb = {};
   const names = res[RES.names];
-  if (names) { const o = {}; for (const n of Object.values(names)) { const sheet = n.localSheetId && n.localSheetId !== 'AllDefaultWorkbook' ? snap.sheets?.[n.localSheetId]?.name : null; o[n.name] = sheet || n.comment ? clean({ ref: n.formulaOrRefString, sheet, comment: n.comment }) : n.formulaOrRefString; } if (!isEmpty(o)) wb.names = o; }
+  if (names) {
+    const o = {};
+    for (const n of Object.values(names)) {
+      const sheet = n.localSheetId && n.localSheetId !== 'AllDefaultWorkbook' ? snap.sheets?.[n.localSheetId]?.name : null;
+      o[n.name] = sheet || n.comment ? clean({ ref: n.formulaOrRefString, sheet, comment: n.comment }) : n.formulaOrRefString;
+    }
+    if (!isEmpty(o)) wb.names = o;
+  }
   const known = new Set(Object.values(RES));
   const pass = {};
   for (const [k, v] of Object.entries(res)) if (!known.has(k) && !/MOCK|_UI_PLUGIN$|PROTECTION|RANGE_THEME/i.test(k) && !deepEmpty(v)) pass[k] = k === 'SHEET_DRAWING_PLUGIN' ? withoutFolioDoms(v) : v;

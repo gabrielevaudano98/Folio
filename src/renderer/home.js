@@ -16,7 +16,16 @@ export function createHome(root, host) {
   const prefs = { tab: 'recent', view: 'list', group: 'none', sort: 'date', ...readPrefs() }; let kind = 'all', query = '', items = [], gen = 0;
   const save = () => { try { localStorage.setItem(PREF, JSON.stringify({ tab: prefs.tab, view: prefs.view, group: prefs.group, sort: prefs.sort })); } catch { /* a convenience only */ } };
   const kindName = (k) => tr(`app.type-${k}`);
-  const when = (ms) => { if (!ms) return ''; const d = new Date(ms); const same = new Date().getFullYear() === d.getFullYear(); try { return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', ...(same ? {} : { year: 'numeric' }), hour: undefined }); } catch { return d.toDateString(); } };
+  const when = (ms) => {
+    if (!ms) return '';
+    const d = new Date(ms);
+    const same = new Date().getFullYear() === d.getFullYear();
+    try {
+      return d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', ...(same ? {} : { year: 'numeric' }), hour: undefined });
+    } catch {
+      return d.toDateString();
+    }
+  };
   const groupLabel = (by, key) => by === 'folder' ? (key || tr('home.top-folder')) : by === 'type' ? kindName(key) : tr(`home.date-${key}`);
 
   root.innerHTML = `<div class="home-inner">
@@ -48,7 +57,21 @@ export function createHome(root, host) {
     $('#home-group').value = prefs.group; $('#home-sort').value = prefs.sort;
   }
   /* a repaint rebuilds buttons: keep the keyboard on the control the person just used */
-  const keep = (fn) => { const a = document.activeElement; const d = a && root.contains(a) ? a.dataset : {}; const sel = d.tab ? `[data-tab="${d.tab}"]` : d.kind ? `[data-kind="${d.kind}"]` : d.layout ? `[data-layout="${d.layout}"]` : d.fav ? `[data-fav="${CSS.escape(d.fav)}"]` : ''; fn(); if (sel) root.querySelector(sel)?.focus(); };
+  const keep = (fn) => {
+    const a = document.activeElement;
+    const d = a && root.contains(a) ? a.dataset : {};
+    const sel = d.tab
+      ? `[data-tab="${d.tab}"]`
+      : d.kind
+        ? `[data-kind="${d.kind}"]`
+        : d.layout
+          ? `[data-layout="${d.layout}"]`
+          : d.fav
+            ? `[data-fav="${CSS.escape(d.fav)}"]`
+            : '';
+    fn();
+    if (sel) root.querySelector(sel)?.focus();
+  };
   function paint() {
     const args = { items, recents: host.recents(), favs: host.favs(), tab: prefs.tab, query, sort: prefs.sort };
     const counts = kindCounts(args); // a chosen kind stays chosen even when a search leaves it empty, so clearing the search brings its files back
@@ -62,7 +85,12 @@ export function createHome(root, host) {
         ? `<div class="home-tile" role="listitem"><button type="button" class="home-open" data-open="${esc(r.path)}" title="${esc(r.path)}"><span class="home-thumb" data-kind="${r.kind}">${host.typeIcon(r.kind)}<span class="home-thumb-kind">${esc(kindName(r.kind))}</span></span><span class="home-name">${esc(r.title)}</span><span class="home-meta">${dir}<span>${esc(when(r.time))}</span></span></button>${star}</div>`
         : `<div class="home-row" role="listitem"><button type="button" class="home-open" data-open="${esc(r.path)}" title="${esc(r.path)}"><span class="home-ico" data-kind="${r.kind}">${host.typeIcon(r.kind)}</span><span class="home-name">${esc(r.title)}</span>${dir}<span class="home-kind">${esc(kindName(r.kind))}</span><span class="home-date">${esc(when(r.time))}</span></button>${star}</div>`;
     };
-    results.innerHTML = groups.map((g) => `<section class="home-group">${g.key !== '' || prefs.group === 'folder' ? `<h3 class="home-gh">${esc(groupLabel(prefs.group, g.key))} <span class="home-count">${g.rows.length}</span></h3>` : ''}<div class="home-list ${prefs.view}" role="list">${g.rows.map(item).join('')}</div></section>`).join('');
+    results.innerHTML = groups
+      .map(
+        (g) =>
+          `<section class="home-group">${g.key !== '' || prefs.group === 'folder' ? `<h3 class="home-gh">${esc(groupLabel(prefs.group, g.key))} <span class="home-count">${g.rows.length}</span></h3>` : ''}<div class="home-list ${prefs.view}" role="list">${g.rows.map(item).join('')}</div></section>`,
+      )
+      .join('');
   }
   async function refresh() {
     const my = ++gen; $('#home-ws').textContent = host.workspace() || '';

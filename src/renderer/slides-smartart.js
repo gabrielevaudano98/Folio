@@ -41,7 +41,13 @@ export function smartArt(type, body, w, h, { size } = {}) {
   if (!n) return `<div class="sm-empty">Add list items to draw a ${esc(type)} diagram.</div>`;
   let svg = ''; let labels = '';
   const S = (k) => size || fit(w, h, n, k);
-  const arrow = (x1, y1, x2, y2) => { const a = Math.atan2(y2 - y1, x2 - x1), L = 12, W = 7; const p = (dx, dy) => `${x2 - Math.cos(a) * dx + Math.sin(a) * dy},${y2 - Math.sin(a) * dx - Math.cos(a) * dy}`; return `<line x1="${x1}" y1="${y1}" x2="${x2 - Math.cos(a) * L}" y2="${y2 - Math.sin(a) * L}" class="sm-line"/><polygon points="${x2},${y2} ${p(L, W)} ${p(L, -W)}" class="sm-head"/>`; };
+  const arrow = (x1, y1, x2, y2) => {
+    const a = Math.atan2(y2 - y1, x2 - x1),
+      L = 12,
+      W = 7;
+    const p = (dx, dy) => `${x2 - Math.cos(a) * dx + Math.sin(a) * dy},${y2 - Math.sin(a) * dx - Math.cos(a) * dy}`;
+    return `<line x1="${x1}" y1="${y1}" x2="${x2 - Math.cos(a) * L}" y2="${y2 - Math.sin(a) * L}" class="sm-line"/><polygon points="${x2},${y2} ${p(L, W)} ${p(L, -W)}" class="sm-head"/>`;
+  };
   if (type === 'process' || type === 'list' || type === 'stack') {
     if (type === 'stack') {
       const gap = 10, bh = (h - gap * (n - 1)) / n;
@@ -120,8 +126,28 @@ export function smartArt(type, body, w, h, { size } = {}) {
     const k = Math.min(3, n); const r = Math.min(h / 2.1, w / (k + 1.2)); const cy = h / 2;
     const xs = k === 1 ? [w / 2] : k === 2 ? [w / 2 - r * 0.55, w / 2 + r * 0.55] : [w / 2 - r * 0.6, w / 2 + r * 0.6, w / 2];
     const ys = k === 3 ? [cy - r * 0.3, cy - r * 0.3, cy + r * 0.55] : xs.map(() => cy);
-    if (k === 3) { const r2 = Math.min(h / 3.1, w / 4.2); xs.splice(0, 3, w / 2 - r2 * 0.6, w / 2 + r2 * 0.6, w / 2); ys.splice(0, 3, h / 2 - r2 * 0.35, h / 2 - r2 * 0.35, h / 2 + r2 * 0.6); items.slice(0, 3).forEach((it, i) => { svg += `<circle cx="${xs[i]}" cy="${ys[i]}" r="${r2}" style="fill:${tone(i, 3)};fill-opacity:.55"/>`; labels += label(xs[i] - r2 * 0.75 + (i === 0 ? -r2 * 0.3 : i === 1 ? r2 * 0.3 : 0), ys[i] - r2 * 0.4 + (i === 2 ? r2 * 0.3 : -r2 * 0.1), r2 * 1.5, r2 * 0.8, `<b>${inline(it.text)}</b>`, { size: S(22) }); }); }
-    else items.slice(0, k).forEach((it, i) => { svg += `<circle cx="${xs[i]}" cy="${ys[i]}" r="${r}" style="fill:${tone(i, 2)};fill-opacity:.55"/>`; labels += label(xs[i] - r * 0.7 + (k === 2 ? (i ? r * 0.25 : -r * 0.25) : 0), cy - r * 0.4, r * 1.4, r * 0.8, `<b>${inline(it.text)}</b>`, { size: S(24) }); });
+    if (k === 3) {
+      const r2 = Math.min(h / 3.1, w / 4.2);
+      xs.splice(0, 3, w / 2 - r2 * 0.6, w / 2 + r2 * 0.6, w / 2);
+      ys.splice(0, 3, h / 2 - r2 * 0.35, h / 2 - r2 * 0.35, h / 2 + r2 * 0.6);
+      items.slice(0, 3).forEach((it, i) => {
+        svg += `<circle cx="${xs[i]}" cy="${ys[i]}" r="${r2}" style="fill:${tone(i, 3)};fill-opacity:.55"/>`;
+        labels += label(
+          xs[i] - r2 * 0.75 + (i === 0 ? -r2 * 0.3 : i === 1 ? r2 * 0.3 : 0),
+          ys[i] - r2 * 0.4 + (i === 2 ? r2 * 0.3 : -r2 * 0.1),
+          r2 * 1.5,
+          r2 * 0.8,
+          `<b>${inline(it.text)}</b>`,
+          { size: S(22) },
+        );
+      });
+    } else
+      items.slice(0, k).forEach((it, i) => {
+        svg += `<circle cx="${xs[i]}" cy="${ys[i]}" r="${r}" style="fill:${tone(i, 2)};fill-opacity:.55"/>`;
+        labels += label(xs[i] - r * 0.7 + (k === 2 ? (i ? r * 0.25 : -r * 0.25) : 0), cy - r * 0.4, r * 1.4, r * 0.8, `<b>${inline(it.text)}</b>`, {
+          size: S(24),
+        });
+      });
     if (n > k && items[k]) labels += label(w / 2 - r * 0.4, h / 2 - 20, r * 0.8, 40, `<i>${inline(items[k].text)}</i>`, { size: S(18) });
   } else return smartArt('process', body, w, h, { size });
   return `<svg class="sm-svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true">${svg}</svg>${labels}`;

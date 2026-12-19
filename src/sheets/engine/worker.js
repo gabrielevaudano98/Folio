@@ -126,7 +126,17 @@ const METHODS = {
   'book.values': async ({ text, sheet }) => book.values(await headless(), text, { sheet }),
   'book.refresh': async ({ text, files }) => {
     const kinds = Object.fromEntries(book.inputsOfBook(text).map((f) => [f.path, f.kind]));
-    const env = { files: await readFiles(files, kinds), readers: { xlsx: async (bytes, sheet) => readXlsxGrid(bytes, sheet), sql: async (sql, db) => duck.query(opts.duckdbDir, sql, { files: Object.fromEntries(Object.entries(files || {}).filter(([r]) => ['parquet', 'csv', 'json'].includes(kinds[r]))), db: db ? files?.[db] : null }) } };
+    const env = {
+      files: await readFiles(files, kinds),
+      readers: {
+        xlsx: async (bytes, sheet) => readXlsxGrid(bytes, sheet),
+        sql: async (sql, db) =>
+          duck.query(opts.duckdbDir, sql, {
+            files: Object.fromEntries(Object.entries(files || {}).filter(([r]) => ['parquet', 'csv', 'json'].includes(kinds[r]))),
+            db: db ? files?.[db] : null,
+          }),
+      },
+    };
     return book.refresh(await headless(), text, { env });
   },
   'book.macro': async ({ text, entry, args, active }) => book.macro(await headless(), text, { entry, args, active }),

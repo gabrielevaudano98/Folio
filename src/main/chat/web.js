@@ -166,7 +166,12 @@ async function readJson(res, max) {
 export async function makeImage({ prompt, key, fetchImpl = globalThis.fetch, base = 'https://api.openai.com/v1', signal: stop }) {
   const text = String(prompt || '').trim().slice(0, 4000); if (!text) throw new Error('Describe the image first.');
   if (!key) throw new Error('Image generation needs an OpenAI key. Add it in Settings → AI (choose OpenAI).');
-  const res = await fetchImpl(`${base}/images/generations`, { method: 'POST', signal: stop ? AbortSignal.any([AbortSignal.timeout(120000), stop]) : AbortSignal.timeout(120000), headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify({ model: 'gpt-image-1', prompt: text, size: '1024x1024', n: 1 }) });
+  const res = await fetchImpl(`${base}/images/generations`, {
+    method: 'POST',
+    signal: stop ? AbortSignal.any([AbortSignal.timeout(120000), stop]) : AbortSignal.timeout(120000),
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model: 'gpt-image-1', prompt: text, size: '1024x1024', n: 1 }),
+  });
   const j = await readJson(res, WEB.imageBytes * 2).catch((e) => (e.big ? Promise.reject(e) : {}));
   if (!res.ok) throw new Error(`The image service answered ${res.status}${j?.error?.message ? `: ${String(j.error.message).slice(0, 200).replaceAll(key, '…')}` : ''}.`);
   const b64 = j?.data?.[0]?.b64_json; if (typeof b64 !== 'string') throw new Error('The image service sent no image.');

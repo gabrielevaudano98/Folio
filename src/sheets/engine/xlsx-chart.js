@@ -158,8 +158,19 @@ function specOfItem(item, sheetName, px) {
     const a = item.anchor;
     let at = null;
     if (a.kind === 'absolute') at = { x: a.pos.x / EMU, y: a.pos.y / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU };
-    else if (a.kind === 'oneCell') { const p = px(a.from.col, a.from.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU }; }
-    else if (a.kind === 'twoCell') { const p = px(a.from.col, a.from.row), q = px(a.to.col, a.to.row); at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: Math.max(1, q.x + a.to.colOff / EMU - p.x - a.from.colOff / EMU), h: Math.max(1, q.y + a.to.rowOff / EMU - p.y - a.from.rowOff / EMU) }; }
+    else if (a.kind === 'oneCell') {
+      const p = px(a.from.col, a.from.row);
+      at = { x: p.x + a.from.colOff / EMU, y: p.y + a.from.rowOff / EMU, w: a.ext.cx / EMU, h: a.ext.cy / EMU };
+    } else if (a.kind === 'twoCell') {
+      const p = px(a.from.col, a.from.row),
+        q = px(a.to.col, a.to.row);
+      at = {
+        x: p.x + a.from.colOff / EMU,
+        y: p.y + a.from.rowOff / EMU,
+        w: Math.max(1, q.x + a.to.colOff / EMU - p.x - a.from.colOff / EMU),
+        h: Math.max(1, q.y + a.to.rowOff / EMU - p.y - a.from.rowOff / EMU),
+      };
+    }
     if (at) spec.at = { x: Math.round(at.x), y: Math.round(at.y), w: Math.round(at.w), h: Math.round(at.h) };
     return spec;
   }

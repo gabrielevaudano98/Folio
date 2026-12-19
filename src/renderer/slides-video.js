@@ -54,7 +54,11 @@ export function videoSheet({ format, deck, tr, run, cancel, support = { 720: tru
   d.className = 'sheet sheet-small sl-video'; d.setAttribute('aria-labelledby', 'sl-video-title');
   const size = (p) => { const s = videoSize(deck.width, deck.height, p); return { w: s.width, h: s.height }; };
   const first = support[720] ? 720 : 1080;
-  const opt = (p) => { const { w, h } = size(p); const off = !support[p]; return `<label><input type="radio" name="sl-video-q" value="${p}"${p === first ? ' checked' : ''}${off ? ' disabled' : ''}> ${esc(tr(`slides.video-${p}`, { w, h }))}${off ? ` <span class="sl-video-why">${esc(tr('slides.video-size-unavailable'))}</span>` : ''}</label>`; };
+  const opt = (p) => {
+    const { w, h } = size(p);
+    const off = !support[p];
+    return `<label><input type="radio" name="sl-video-q" value="${p}"${p === first ? ' checked' : ''}${off ? ' disabled' : ''}> ${esc(tr(`slides.video-${p}`, { w, h }))}${off ? ` <span class="sl-video-why">${esc(tr('slides.video-size-unavailable'))}</span>` : ''}</label>`;
+  };
   d.innerHTML = `<form method="dialog" class="prompt-form">
     <div class="sheet-head"><div><h2 id="sl-video-title">${esc(tr(format === 'mp4' ? 'slides.video-title-mp4' : 'slides.video-title-webm'))}</h2><p>${esc(tr('slides.video-intro'))}</p></div></div>
     <div class="sheet-body sl-video-body">

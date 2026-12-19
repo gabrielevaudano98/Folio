@@ -99,5 +99,19 @@ export default {
 };
 function describeSource(s) {
   if (!s) return '';
-  switch (s.kind) { case 'sheet': return L('from sheet {name}', { name: s.sheet }); case 'query': return L('from query {name}', { name: s.name }); case 'csv': case 'json': case 'xlsx': case 'parquet': return L('from {file}', { file: s.path }); case 'sql': return L('from SQL'); default: return s.kind; }
+  switch (s.kind) {
+    case 'sheet':
+      return L('from sheet {name}', { name: s.sheet });
+    case 'query':
+      return L('from query {name}', { name: s.name });
+    case 'csv':
+    case 'json':
+    case 'xlsx':
+    case 'parquet':
+      return L('from {file}', { file: s.path });
+    case 'sql':
+      return L('from SQL');
+    default:
+      return s.kind;
+  }
 }

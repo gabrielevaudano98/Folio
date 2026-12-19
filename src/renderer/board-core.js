@@ -436,10 +436,24 @@ export function drawingBox(d) {
 export function simplifyTrace(points, tolerance) {
   const keep = new Array(points.length).fill(false); keep[0] = keep[points.length - 1] = true;
   const rdp = (a, b) => {
-    let best = -1, bd = tolerance;
-    const [x1, y1] = points[a], [x2, y2] = points[b], L = Math.hypot(x2 - x1, y2 - y1);
-    for (let i = a + 1; i < b; i++) { const u = L < 1e-9 ? 0 : Math.max(0, Math.min(1, ((points[i][0] - x1) * (x2 - x1) + (points[i][1] - y1) * (y2 - y1)) / (L * L))), d = L < 1e-9 ? Math.hypot(points[i][0] - x1, points[i][1] - y1) : Math.hypot(points[i][0] - (x1 + (x2 - x1) * u), points[i][1] - (y1 + (y2 - y1) * u)); if (d > bd) { bd = d; best = i; } } // the distance is to the segment (a reversal past an end counts), or to the start point for a loop that closes on it
-    if (best >= 0) { keep[best] = true; rdp(a, best); rdp(best, b); }
+    let best = -1,
+      bd = tolerance;
+    const [x1, y1] = points[a],
+      [x2, y2] = points[b],
+      L = Math.hypot(x2 - x1, y2 - y1);
+    for (let i = a + 1; i < b; i++) {
+      const u = L < 1e-9 ? 0 : Math.max(0, Math.min(1, ((points[i][0] - x1) * (x2 - x1) + (points[i][1] - y1) * (y2 - y1)) / (L * L))),
+        d = L < 1e-9 ? Math.hypot(points[i][0] - x1, points[i][1] - y1) : Math.hypot(points[i][0] - (x1 + (x2 - x1) * u), points[i][1] - (y1 + (y2 - y1) * u));
+      if (d > bd) {
+        bd = d;
+        best = i;
+      }
+    } // the distance is to the segment (a reversal past an end counts), or to the start point for a loop that closes on it
+    if (best >= 0) {
+      keep[best] = true;
+      rdp(a, best);
+      rdp(best, b);
+    }
   };
   if (points.length > 2) rdp(0, points.length - 1);
   return points.filter((_, i) => keep[i]).map(([x, y]) => [Math.round(x), Math.round(y)]);
@@ -546,7 +560,15 @@ export function applySequence(model) {
     const y0 = ys[f.from] - (n0 - k) * FRAME.top + 6, lastB = f.branches.length ? ys[Math.max(...f.branches.map((b) => b.at))] : 0;
     const y1 = empty ? y0 + SEQ.step : Math.max(ys[f.to] + SEQ.step / 2 - 6 + (k2 < 0 ? 0 : k2) * FRAME.bottom, lastB + SEQ.step / 2);
     const inset = f.depth * 6;
-    frames.push({ kind: f.kind, label: f.label, x: Math.min(...cx) - FRAME.pad * 2 + inset, y: y0, w: Math.max(...cx) - Math.min(...cx) + FRAME.pad * 4 + self - inset * 2, h: Math.max(20, y1 - y0), branches: f.branches.map((b) => ({ word: b.word, label: b.label, y: ys[b.at] - FRAME.branch + 6 })) });
+    frames.push({
+      kind: f.kind,
+      label: f.label,
+      x: Math.min(...cx) - FRAME.pad * 2 + inset,
+      y: y0,
+      w: Math.max(...cx) - Math.min(...cx) + FRAME.pad * 4 + self - inset * 2,
+      h: Math.max(20, y1 - y0),
+      branches: f.branches.map((b) => ({ word: b.word, label: b.label, y: ys[b.at] - FRAME.branch + 6 })),
+    });
   }
   model.seq = { frames, marks };
   for (const n of lives) n.h = Math.max(n.h, end + 24 - n.y);
@@ -604,7 +626,25 @@ export function routeAround(p1, s, t, p2, fp, tp, boxes) {
   const key = (i, j, d) => (j * W + i) * 4 + d;
   const g = new Map(), from = new Map(), heap = [];
   const push = (f, k) => { heap.push([f, k]); let c = heap.length - 1; while (c > 0) { const p = (c - 1) >> 1; if (heap[p][0] <= heap[c][0]) break; [heap[p], heap[c]] = [heap[c], heap[p]]; c = p; } };
-  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let c = 0; for (;;) { const l = 2 * c + 1, r = l + 1; let m = c; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === c) break; [heap[m], heap[c]] = [heap[c], heap[m]]; c = m; } } return top; };
+  const pop = () => {
+    const top = heap[0],
+      last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let c = 0;
+      for (;;) {
+        const l = 2 * c + 1,
+          r = l + 1;
+        let m = c;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === c) break;
+        [heap[m], heap[c]] = [heap[c], heap[m]];
+        c = m;
+      }
+    }
+    return top;
+  };
   const h = (i, j) => Math.abs(xs[i] - t[0]) + Math.abs(ys[j] - t[1]);
   const k0 = key(si, sj, sd); g.set(k0, 0); push(h(si, sj), k0);
   let goal = null, budget = 20000;
@@ -739,12 +779,37 @@ function edgePathBase(a, b, e, obstacles, prior) {
     const hops = jumpy ? hopsOver(pts, prior) : null;
     return { d: hops?.size ? polyD(pts, hops, false) : 'M' + pts.map((p) => p.join(',')).join(' L'), mid: [(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2], line: pts, exact: true };
   }
-  if (a === b) { const x = a.x + a.w, y = a.y + a.h / 2; return { d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`, mid: [x + 45, y], line: Array.from({ length: 17 }, (_, i) => { const t = i / 16, u = 1 - t, c = [[x, y - 12], [x + 60, y - 60], [x + 60, y + 60], [x, y + 12]]; return [0, 1].map((k) => Math.round((u * u * u * c[0][k] + 3 * u * u * t * c[1][k] + 3 * u * t * t * c[2][k] + t * t * t * c[3][k]) * 100) / 100); }) }; }
+  if (a === b) {
+    const x = a.x + a.w,
+      y = a.y + a.h / 2;
+    return {
+      d: `M${x},${y - 12} C${x + 60},${y - 60} ${x + 60},${y + 60} ${x},${y + 12}`,
+      mid: [x + 45, y],
+      line: Array.from({ length: 17 }, (_, i) => {
+        const t = i / 16,
+          u = 1 - t,
+          c = [
+            [x, y - 12],
+            [x + 60, y - 60],
+            [x + 60, y + 60],
+            [x, y + 12],
+          ];
+        return [0, 1].map((k) => Math.round((u * u * u * c[0][k] + 3 * u * u * t * c[1][k] + 3 * u * t * t * c[2][k] + t * t * t * c[3][k]) * 100) / 100);
+      }),
+    };
+  }
   if (route === 'straight') { const line = [[x1, y1], [x2, y2]], hops = jumpy ? hopsOver(line, prior) : null; return { d: hops?.size ? polyD(line, hops, false) : `M${x1},${y1} L${x2},${y2}`, mid: [(x1 + x2) / 2, (y1 + y2) / 2], line, exact: true }; }
   if (route === 'curved') {
     const k = Math.max(40, Math.hypot(x2 - x1, y2 - y1) / 3);
     const c1 = [x1 + DIR[fp][0] * k, y1 + DIR[fp][1] * k], c2 = [x2 + DIR[tp][0] * k, y2 + DIR[tp][1] * k];
-    const line = Array.from({ length: 17 }, (_, i) => { const t = i / 16, u = 1 - t; return [Math.round((u * u * u * x1 + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * x2) * 100) / 100, Math.round((u * u * u * y1 + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * y2) * 100) / 100]; });
+    const line = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16,
+        u = 1 - t;
+      return [
+        Math.round((u * u * u * x1 + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * x2) * 100) / 100,
+        Math.round((u * u * u * y1 + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * y2) * 100) / 100,
+      ];
+    });
     return { d: `M${x1},${y1} C${c1} ${c2} ${x2},${y2}`, mid: [(x1 + 3 * c1[0] + 3 * c2[0] + x2) / 8, (y1 + 3 * c1[1] + 3 * c2[1] + y2) / 8], line };
   }
   // orthogonal with a little lead-out from each port
@@ -781,69 +846,177 @@ function shapeBody(n, cls) {
   const p = (d) => `<path ${a} d="${d}"/>`;
   const line = (d) => `<path class="b-line" d="${d}"/>`;
   switch (n.shape) {
-    case ICON_SHAPE: { // the glyph fills the box (square, centred); an unknown or missing name draws a dashed frame; an invisible rect keeps the whole box clickable
-      const ic = iconOf(n), hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`, k = Math.min(w, h);
+    case ICON_SHAPE: {
+      // the glyph fills the box (square, centred); an unknown or missing name draws a dashed frame; an invisible rect keeps the whole box clickable
+      const ic = iconOf(n),
+        hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`,
+        k = Math.min(w, h);
       return ic ? hit + iconGlyph(ic, (w - k) / 2, (h - k) / 2, k) : `${hit}<rect class="b-image-wait" width="${w}" height="${h}"/>`;
     }
-    case CUSTOM_SHAPE: { // the picture fills the box; until it loads (or with no valid svg) a dashed frame stands in; an invisible rect keeps the whole box clickable
+    case CUSTOM_SHAPE: {
+      // the picture fills the box; until it loads (or with no valid svg) a dashed frame stands in; an invisible rect keeps the whole box clickable
       const src = customSvgSrc(n);
       const hit = `<rect class="b-shape" style="fill:transparent;stroke:none" width="${w}" height="${h}"/>`;
-      return src && n.href !== '' ? `${hit}<image class="b-image" href="${String(n.href ?? src).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>` : `${hit}<rect class="b-image-wait" width="${w}" height="${h}"/>`;
+      return src && n.href !== ''
+        ? `${hit}<image class="b-image" href="${String(n.href ?? src)
+            .replace(/&/g, '&amp;')
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;')}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`
+        : `${hit}<rect class="b-image-wait" width="${w}" height="${h}"/>`;
     }
-    case 'rect': case 'predefined': case 'class': case 'interface': case 'table': case 'lifeline': {
+    case 'rect':
+    case 'predefined':
+    case 'class':
+    case 'interface':
+    case 'table':
+    case 'lifeline': {
       if (n.shape === 'predefined') return r(0, 0, w, h) + line(`M12,0 V${h} M${w - 12},0 V${h}`);
       if (n.shape === 'lifeline') return r(0, 0, w, 44, 4) + `<path class="b-line b-dash" d="M${w / 2},44 V${h}"/>`;
       return r(0, 0, w, h, s.rounded ? 10 : 0);
     }
-    case 'rounded': case 'state': case 'activity': return r(0, 0, w, h, Math.min(h / 2, n.shape === 'rounded' ? 12 : 18));
-    case 'terminator': return r(0, 0, w, h, h / 2);
-    case 'ellipse': case 'usecase': return `<ellipse ${a} cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>`;
-    case 'circle': case 'connector': return `<ellipse ${a} cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>`;
-    case 'initial': return `<circle class="b-fill-ink" cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}"/>`;
-    case 'final': return `<circle ${a} cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}"/><circle class="b-fill-ink" cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2 - 6}"/>`;
-    case 'diamond': return p(`M${w / 2},0 L${w},${h / 2} L${w / 2},${h} L0,${h / 2}Z`);
-    case 'task': return r(0, 0, w, h, 10);
-    case 'event-start': case 'event-intermediate': case 'event-end': {
-      const cx = w / 2, cy = h / 2, rr = Math.min(w, h) / 2;
+    case 'rounded':
+    case 'state':
+    case 'activity':
+      return r(0, 0, w, h, Math.min(h / 2, n.shape === 'rounded' ? 12 : 18));
+    case 'terminator':
+      return r(0, 0, w, h, h / 2);
+    case 'ellipse':
+    case 'usecase':
+      return `<ellipse ${a} cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>`;
+    case 'circle':
+    case 'connector':
+      return `<ellipse ${a} cx="${w / 2}" cy="${h / 2}" rx="${w / 2}" ry="${h / 2}"/>`;
+    case 'initial':
+      return `<circle class="b-fill-ink" cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}"/>`;
+    case 'final':
+      return `<circle ${a} cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2}"/><circle class="b-fill-ink" cx="${w / 2}" cy="${h / 2}" r="${Math.min(w, h) / 2 - 6}"/>`;
+    case 'diamond':
+      return p(`M${w / 2},0 L${w},${h / 2} L${w / 2},${h} L0,${h / 2}Z`);
+    case 'task':
+      return r(0, 0, w, h, 10);
+    case 'event-start':
+    case 'event-intermediate':
+    case 'event-end': {
+      const cx = w / 2,
+        cy = h / 2,
+        rr = Math.min(w, h) / 2;
       // an end event has a thick edge, an intermediate one a double edge
-      if (n.shape === 'event-end') return `<circle class="${cls}" style="${s.fill ? `fill:${s.fill};` : ''}stroke-width:3.5" cx="${cx}" cy="${cy}" r="${rr - 1.5}"/>`;
-      return `<circle ${a} cx="${cx}" cy="${cy}" r="${rr}"/>` + (n.shape === 'event-intermediate' ? `<circle class="b-line" cx="${cx}" cy="${cy}" r="${Math.max(1, rr - 4)}"/>` : '');
+      if (n.shape === 'event-end')
+        return `<circle class="${cls}" style="${s.fill ? `fill:${s.fill};` : ''}stroke-width:3.5" cx="${cx}" cy="${cy}" r="${rr - 1.5}"/>`;
+      return (
+        `<circle ${a} cx="${cx}" cy="${cy}" r="${rr}"/>` +
+        (n.shape === 'event-intermediate' ? `<circle class="b-line" cx="${cx}" cy="${cy}" r="${Math.max(1, rr - 4)}"/>` : '')
+      );
     }
-    case 'gateway': case 'gateway-parallel': case 'gateway-inclusive': {
-      const d = p(`M${w / 2},0 L${w},${h / 2} L${w / 2},${h} L0,${h / 2}Z`), cx = w / 2, cy = h / 2, k = Math.min(w, h) * 0.2;
+    case 'gateway':
+    case 'gateway-parallel':
+    case 'gateway-inclusive': {
+      const d = p(`M${w / 2},0 L${w},${h / 2} L${w / 2},${h} L0,${h / 2}Z`),
+        cx = w / 2,
+        cy = h / 2,
+        k = Math.min(w, h) * 0.2;
       if (n.shape === 'gateway-inclusive') return d + `<circle class="b-line" style="stroke-width:2.5" cx="${cx}" cy="${cy}" r="${k}"/>`;
       // the marker: X for exclusive, + for parallel
-      return d + `<path class="b-line" style="stroke-width:3" d="${n.shape === 'gateway' ? `M${cx - k},${cy - k} L${cx + k},${cy + k} M${cx + k},${cy - k} L${cx - k},${cy + k}` : `M${cx},${cy - k * 1.3} V${cy + k * 1.3} M${cx - k * 1.3},${cy} H${cx + k * 1.3}`}"/>`;
+      return (
+        d +
+        `<path class="b-line" style="stroke-width:3" d="${n.shape === 'gateway' ? `M${cx - k},${cy - k} L${cx + k},${cy + k} M${cx + k},${cy - k} L${cx - k},${cy + k}` : `M${cx},${cy - k * 1.3} V${cy + k * 1.3} M${cx - k * 1.3},${cy} H${cx + k * 1.3}`}"/>`
+      );
     }
-    case 'triangle': return p(`M${w / 2},0 L${w},${h} L0,${h}Z`);
-    case 'hexagon': return p(`M${w * 0.22},0 H${w * 0.78} L${w},${h / 2} L${w * 0.78},${h} H${w * 0.22} L0,${h / 2}Z`);
-    case 'parallelogram': return p(`M${w * 0.18},0 H${w} L${w * 0.82},${h} H0Z`);
-    case 'trapezoid': return p(`M${w * 0.18},0 H${w * 0.82} L${w},${h} H0Z`);
-    case 'manual': return p(`M0,${h * 0.28} L${w},0 V${h} H0Z`);
-    case 'delay': return p(`M0,0 H${w - h / 2} A${h / 2},${h / 2} 0 0 1 ${w - h / 2},${h} H0Z`);
-    case 'offpage': return p(`M0,0 H${w} V${h * 0.6} L${w / 2},${h} L0,${h * 0.6}Z`);
-    case 'step': return p(`M0,0 H${w - h / 2} L${w},${h / 2} L${w - h / 2},${h} H0 L${h / 2},${h / 2}Z`);
-    case 'cross': { const t = Math.min(w, h) / 3; return p(`M${(w - t) / 2},0 h${t} v${(h - t) / 2} h${(w - t) / 2} v${t} h-${(w - t) / 2} v${(h - t) / 2} h-${t} v-${(h - t) / 2} h-${(w - t) / 2} v-${t} h${(w - t) / 2}Z`); }
-    case 'star': { let d = ''; for (let i = 0; i < 10; i++) { const ang = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 0.4 : 1; d += `${i ? 'L' : 'M'}${w / 2 + Math.cos(ang) * w / 2 * rr},${h / 2 + Math.sin(ang) * h / 2 * rr} `; } return p(d + 'Z'); }
-    case 'cloud': return p(`M${w * 0.25},${h * 0.8} C${w * 0.02},${h * 0.8} ${w * 0.02},${h * 0.42} ${w * 0.24},${h * 0.42} C${w * 0.24},${h * 0.12} ${w * 0.6},${h * 0.05} ${w * 0.66},${h * 0.32} C${w * 0.95},${h * 0.22} ${w * 1.02},${h * 0.62} ${w * 0.8},${h * 0.8}Z`);
-    case 'cylinder': { const e = Math.min(14, h * 0.15); return p(`M0,${e} A${w / 2},${e} 0 0 1 ${w},${e} V${h - e} A${w / 2},${e} 0 0 1 0,${h - e}Z`) + line(`M0,${e} A${w / 2},${e} 0 0 0 ${w},${e}`); }
-    case 'document': return p(`M0,0 H${w} V${h * 0.84} C${w * 0.75},${h * 0.66} ${w * 0.25},${h * 1.04} 0,${h * 0.86}Z`);
-    case 'note': return p(`M0,0 H${w - 18} L${w},18 V${h} H0Z`) + line(`M${w - 18},0 V18 H${w}`);
-    case 'callout': return p(`M0,0 H${w} V${h * 0.72} H${w * 0.42} L${w * 0.24},${h} L${w * 0.26},${h * 0.72} H0Z`);
-    case 'cube': { const d = 14; return p(`M0,${d} L${d},0 H${w} V${h - d} L${w - d},${h} H0Z`) + line(`M0,${d} H${w - d} V${h} M${w - d},${d} L${w},0`); }
-    case 'text': return `<rect class="b-hit" x="0" y="0" width="${w}" height="${h}"/>`;
-    case 'actor': { const hr = Math.min(w, h) * 0.22; return `<rect class="b-hit" x="0" y="0" width="${w}" height="${h}"/><circle ${a} cx="${w / 2}" cy="${hr + 1}" r="${hr}"/>` + line(`M${w / 2},${hr * 2 + 1} V${h * 0.62} M0,${h * 0.38} H${w} M${w / 2},${h * 0.62} L${w * 0.1},${h} M${w / 2},${h * 0.62} L${w * 0.9},${h}`); }
-    case 'package': return p(`M0,18 V${h} H${w} V18Z`) + `<path ${a} d="M0,0 H${Math.min(80, w * 0.45)} V18 H0Z"/>`;
-    case 'component': return r(0, 0, w, h) + r(-8, h * 0.25, 16, 10) + r(-8, h * 0.6, 16, 10);
-    case 'fork': return `<rect class="b-fill-ink" x="0" y="0" width="${w}" height="${h}" rx="2"/>`;
-    case 'frame': return r(0, 0, w, h) + p(`M0,0 H${Math.min(110, w * 0.5)} V16 L${Math.min(110, w * 0.5) - 10},26 H0Z`);
-    case 'server': return r(0, 0, w, h, 6) + line(`M0,${h / 3} H${w} M0,${h * 2 / 3} H${w}`) + `<circle class="b-fill-ink" cx="${w - 12}" cy="${h / 6}" r="2.5"/><circle class="b-fill-ink" cx="${w - 12}" cy="${h / 2}" r="2.5"/><circle class="b-fill-ink" cx="${w - 12}" cy="${h * 5 / 6}" r="2.5"/>`;
-    case 'queue': { const e = Math.min(12, w * 0.12); return p(`M${e},0 H${w - e} A${e},${h / 2} 0 0 1 ${w - e},${h} H${e} A${e},${h / 2} 0 0 1 ${e},0Z`) + line(`M${w - e},0 A${e},${h / 2} 0 0 0 ${w - e},${h}`); }
-    case 'browser': return r(0, 0, w, h, 6) + line(`M0,22 H${w}`) + `<circle class="b-fill-ink" cx="12" cy="11" r="3"/><circle class="b-fill-ink" cx="22" cy="11" r="3"/><circle class="b-fill-ink" cx="32" cy="11" r="3"/>`;
-    case 'mobile': return r(0, 0, w, h, 12) + line(`M${w * 0.38},${h - 10} H${w * 0.62}`);
-    case 'group': return `<rect class="b-container" x="0" y="0" width="${w}" height="${h}" rx="10"${s.fill ? ` style="fill:${s.fill}"` : ''}/>`;
-    case 'swimlane': return `<rect class="b-container" x="0" y="0" width="${w}" height="${h}"${s.fill ? ` style="fill:${s.fill}"` : ''}/>` + `<rect ${a} x="0" y="0" width="34" height="${h}"/>`;
-    default: return r(0, 0, w, h);
+    case 'triangle':
+      return p(`M${w / 2},0 L${w},${h} L0,${h}Z`);
+    case 'hexagon':
+      return p(`M${w * 0.22},0 H${w * 0.78} L${w},${h / 2} L${w * 0.78},${h} H${w * 0.22} L0,${h / 2}Z`);
+    case 'parallelogram':
+      return p(`M${w * 0.18},0 H${w} L${w * 0.82},${h} H0Z`);
+    case 'trapezoid':
+      return p(`M${w * 0.18},0 H${w * 0.82} L${w},${h} H0Z`);
+    case 'manual':
+      return p(`M0,${h * 0.28} L${w},0 V${h} H0Z`);
+    case 'delay':
+      return p(`M0,0 H${w - h / 2} A${h / 2},${h / 2} 0 0 1 ${w - h / 2},${h} H0Z`);
+    case 'offpage':
+      return p(`M0,0 H${w} V${h * 0.6} L${w / 2},${h} L0,${h * 0.6}Z`);
+    case 'step':
+      return p(`M0,0 H${w - h / 2} L${w},${h / 2} L${w - h / 2},${h} H0 L${h / 2},${h / 2}Z`);
+    case 'cross': {
+      const t = Math.min(w, h) / 3;
+      return p(
+        `M${(w - t) / 2},0 h${t} v${(h - t) / 2} h${(w - t) / 2} v${t} h-${(w - t) / 2} v${(h - t) / 2} h-${t} v-${(h - t) / 2} h-${(w - t) / 2} v-${t} h${(w - t) / 2}Z`,
+      );
+    }
+    case 'star': {
+      let d = '';
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + (i * Math.PI) / 5,
+          rr = i % 2 ? 0.4 : 1;
+        d += `${i ? 'L' : 'M'}${w / 2 + ((Math.cos(ang) * w) / 2) * rr},${h / 2 + ((Math.sin(ang) * h) / 2) * rr} `;
+      }
+      return p(d + 'Z');
+    }
+    case 'cloud':
+      return p(
+        `M${w * 0.25},${h * 0.8} C${w * 0.02},${h * 0.8} ${w * 0.02},${h * 0.42} ${w * 0.24},${h * 0.42} C${w * 0.24},${h * 0.12} ${w * 0.6},${h * 0.05} ${w * 0.66},${h * 0.32} C${w * 0.95},${h * 0.22} ${w * 1.02},${h * 0.62} ${w * 0.8},${h * 0.8}Z`,
+      );
+    case 'cylinder': {
+      const e = Math.min(14, h * 0.15);
+      return p(`M0,${e} A${w / 2},${e} 0 0 1 ${w},${e} V${h - e} A${w / 2},${e} 0 0 1 0,${h - e}Z`) + line(`M0,${e} A${w / 2},${e} 0 0 0 ${w},${e}`);
+    }
+    case 'document':
+      return p(`M0,0 H${w} V${h * 0.84} C${w * 0.75},${h * 0.66} ${w * 0.25},${h * 1.04} 0,${h * 0.86}Z`);
+    case 'note':
+      return p(`M0,0 H${w - 18} L${w},18 V${h} H0Z`) + line(`M${w - 18},0 V18 H${w}`);
+    case 'callout':
+      return p(`M0,0 H${w} V${h * 0.72} H${w * 0.42} L${w * 0.24},${h} L${w * 0.26},${h * 0.72} H0Z`);
+    case 'cube': {
+      const d = 14;
+      return p(`M0,${d} L${d},0 H${w} V${h - d} L${w - d},${h} H0Z`) + line(`M0,${d} H${w - d} V${h} M${w - d},${d} L${w},0`);
+    }
+    case 'text':
+      return `<rect class="b-hit" x="0" y="0" width="${w}" height="${h}"/>`;
+    case 'actor': {
+      const hr = Math.min(w, h) * 0.22;
+      return (
+        `<rect class="b-hit" x="0" y="0" width="${w}" height="${h}"/><circle ${a} cx="${w / 2}" cy="${hr + 1}" r="${hr}"/>` +
+        line(`M${w / 2},${hr * 2 + 1} V${h * 0.62} M0,${h * 0.38} H${w} M${w / 2},${h * 0.62} L${w * 0.1},${h} M${w / 2},${h * 0.62} L${w * 0.9},${h}`)
+      );
+    }
+    case 'package':
+      return p(`M0,18 V${h} H${w} V18Z`) + `<path ${a} d="M0,0 H${Math.min(80, w * 0.45)} V18 H0Z"/>`;
+    case 'component':
+      return r(0, 0, w, h) + r(-8, h * 0.25, 16, 10) + r(-8, h * 0.6, 16, 10);
+    case 'fork':
+      return `<rect class="b-fill-ink" x="0" y="0" width="${w}" height="${h}" rx="2"/>`;
+    case 'frame':
+      return r(0, 0, w, h) + p(`M0,0 H${Math.min(110, w * 0.5)} V16 L${Math.min(110, w * 0.5) - 10},26 H0Z`);
+    case 'server':
+      return (
+        r(0, 0, w, h, 6) +
+        line(`M0,${h / 3} H${w} M0,${(h * 2) / 3} H${w}`) +
+        `<circle class="b-fill-ink" cx="${w - 12}" cy="${h / 6}" r="2.5"/><circle class="b-fill-ink" cx="${w - 12}" cy="${h / 2}" r="2.5"/><circle class="b-fill-ink" cx="${w - 12}" cy="${(h * 5) / 6}" r="2.5"/>`
+      );
+    case 'queue': {
+      const e = Math.min(12, w * 0.12);
+      return (
+        p(`M${e},0 H${w - e} A${e},${h / 2} 0 0 1 ${w - e},${h} H${e} A${e},${h / 2} 0 0 1 ${e},0Z`) + line(`M${w - e},0 A${e},${h / 2} 0 0 0 ${w - e},${h}`)
+      );
+    }
+    case 'browser':
+      return (
+        r(0, 0, w, h, 6) +
+        line(`M0,22 H${w}`) +
+        `<circle class="b-fill-ink" cx="12" cy="11" r="3"/><circle class="b-fill-ink" cx="22" cy="11" r="3"/><circle class="b-fill-ink" cx="32" cy="11" r="3"/>`
+      );
+    case 'mobile':
+      return r(0, 0, w, h, 12) + line(`M${w * 0.38},${h - 10} H${w * 0.62}`);
+    case 'group':
+      return `<rect class="b-container" x="0" y="0" width="${w}" height="${h}" rx="10"${s.fill ? ` style="fill:${s.fill}"` : ''}/>`;
+    case 'swimlane':
+      return (
+        `<rect class="b-container" x="0" y="0" width="${w}" height="${h}"${s.fill ? ` style="fill:${s.fill}"` : ''}/>` +
+        `<rect ${a} x="0" y="0" width="34" height="${h}"/>`
+      );
+    default:
+      return r(0, 0, w, h);
   }
 }
 // average advance of common characters at 1px font size (system sans): good enough to wrap labels the same everywhere

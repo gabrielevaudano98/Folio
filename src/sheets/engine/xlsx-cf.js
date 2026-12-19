@@ -155,22 +155,54 @@ export function readConditionalFormatting(wb, ws, sheetKey) {
       let rule = null;
       if (x.type === 'cellIs') {
         const t = unText(f[0]);
-        if (t != null && (x.operator === 'equal' || x.operator === 'notEqual')) rule = { type: 'highlightCell', subType: 'text', operator: x.operator, value: t, style };
-        else if (['between', 'notBetween'].includes(x.operator)) rule = { type: 'highlightCell', subType: 'number', operator: x.operator, value: [unNum(f[0]), unNum(f[1])], style };
+        if (t != null && (x.operator === 'equal' || x.operator === 'notEqual'))
+          rule = { type: 'highlightCell', subType: 'text', operator: x.operator, value: t, style };
+        else if (['between', 'notBetween'].includes(x.operator))
+          rule = { type: 'highlightCell', subType: 'number', operator: x.operator, value: [unNum(f[0]), unNum(f[1])], style };
         else if (x.operator) rule = { type: 'highlightCell', subType: 'number', operator: x.operator, value: unNum(f[0]), style };
-      } else if (TEXT_IN[x.type]) rule = { type: 'highlightCell', subType: 'text', operator: TEXT_IN[x.type], ...(x.text != null ? { value: x.text } : {}), style };
+      } else if (TEXT_IN[x.type])
+        rule = { type: 'highlightCell', subType: 'text', operator: TEXT_IN[x.type], ...(x.text != null ? { value: x.text } : {}), style };
       else if (x.type === 'timePeriod' && x.timePeriod) rule = { type: 'highlightCell', subType: 'timePeriod', operator: x.timePeriod, style };
-      else if (x.type === 'aboveAverage') rule = { type: 'highlightCell', subType: 'average', operator: (x.aboveAverage === false ? 'lessThan' : 'greaterThan') + (x.equalAverage ? 'OrEqual' : ''), style };
+      else if (x.type === 'aboveAverage')
+        rule = {
+          type: 'highlightCell',
+          subType: 'average',
+          operator: (x.aboveAverage === false ? 'lessThan' : 'greaterThan') + (x.equalAverage ? 'OrEqual' : ''),
+          style,
+        };
       else if (x.type === 'top10') rule = { type: 'highlightCell', subType: 'rank', isBottom: !!x.bottom, isPercent: !!x.percent, value: x.rank ?? 10, style };
       else if (x.type === 'duplicateValues' || x.type === 'uniqueValues') rule = { type: 'highlightCell', subType: x.type, style };
-      else if (x.type === 'expression' && f[0]) rule = { type: 'highlightCell', subType: 'formula', value: '=' + fromExcelFormula(String(f[0]).replace(/^=/, '')), style };
-      else if (x.type === 'colorScale') { const v = cfvos(x.innerXml), c = colors(x.innerXml); if (v.length >= 2) rule = { type: 'colorScale', config: v.map((value, index) => ({ index, color: c[index] || '#000000', value })) }; }
-      else if (x.type === 'dataBar') { const v = cfvos(x.innerXml), c = colors(x.innerXml); rule = { type: 'dataBar', isShowValue: attr(x.innerXml || '', 'showValue') !== '0', config: { min: v[0] || { type: 'min' }, max: v[1] || { type: 'max' }, isGradient: false, positiveColor: c[0] || '#638ec6', nativeColor: '#ff0000' } }; }
-      else if (x.type === 'iconSet') {
-        const xml = x.innerXml || ''; const set = attr(xml, 'iconSet') || '3TrafficLights1'; const n = Number(set[0]) || 3;
-        const v = cfvos(xml); const reverse = attr(xml, 'reverse') === '1';
+      else if (x.type === 'expression' && f[0])
+        rule = { type: 'highlightCell', subType: 'formula', value: '=' + fromExcelFormula(String(f[0]).replace(/^=/, '')), style };
+      else if (x.type === 'colorScale') {
+        const v = cfvos(x.innerXml),
+          c = colors(x.innerXml);
+        if (v.length >= 2) rule = { type: 'colorScale', config: v.map((value, index) => ({ index, color: c[index] || '#000000', value })) };
+      } else if (x.type === 'dataBar') {
+        const v = cfvos(x.innerXml),
+          c = colors(x.innerXml);
+        rule = {
+          type: 'dataBar',
+          isShowValue: attr(x.innerXml || '', 'showValue') !== '0',
+          config: { min: v[0] || { type: 'min' }, max: v[1] || { type: 'max' }, isGradient: false, positiveColor: c[0] || '#638ec6', nativeColor: '#ff0000' },
+        };
+      } else if (x.type === 'iconSet') {
+        const xml = x.innerXml || '';
+        const set = attr(xml, 'iconSet') || '3TrafficLights1';
+        const n = Number(set[0]) || 3;
+        const v = cfvos(xml);
+        const reverse = attr(xml, 'reverse') === '1';
         const th = v.slice(1).reverse(); // highest threshold first, as Univer lists them
-        rule = { type: 'iconSet', isShowValue: attr(xml, 'showValue') !== '0', config: Array.from({ length: n }, (_, i) => ({ operator: i < n - 1 ? 'greaterThanOrEqual' : 'lessThan', value: i < n - 1 ? th[i] || { type: 'percent', value: 0 } : th[n - 2] || { type: 'percent', value: 0 }, iconType: set, iconId: String(reverse ? n - 1 - i : i) })) };
+        rule = {
+          type: 'iconSet',
+          isShowValue: attr(xml, 'showValue') !== '0',
+          config: Array.from({ length: n }, (_, i) => ({
+            operator: i < n - 1 ? 'greaterThanOrEqual' : 'lessThan',
+            value: i < n - 1 ? th[i] || { type: 'percent', value: 0 } : th[n - 2] || { type: 'percent', value: 0 },
+            iconType: set,
+            iconId: String(reverse ? n - 1 - i : i),
+          })),
+        };
       }
       if (rule) out.push({ cfId: `cf-${sheetKey}-${++k}`, ranges, stopIfTrue: !!x.stopIfTrue, rule });
     }

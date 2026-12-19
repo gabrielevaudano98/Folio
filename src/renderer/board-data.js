@@ -104,7 +104,23 @@ export function parseCsv(text) {
     dcols.forEach(([i], j) => { const v = r[i] ?? ''; if (v.trim() !== '') data[dataKeys[j]] = dval(v, line, dataKeys[j]); });
     const inC = c.in >= 0 ? (r[c.in] || '').trim() : '';
     const lab = c.label >= 0 ? r[c.label] || '' : '';
-    const n = { id, shape: kind || 'rect', label: lab.trim() ? dlabel(lab, line) : raw, parent: inC ? mid(inC) : null, line, data, dataKeys, tags: c.tags >= 0 ? (r[c.tags] || '').split(/[\s;]+/).map((t) => t.replace(/^#/, '')).filter((t) => /^[\w-]+$/.test(t)) : [], ...(absent.length ? { absent } : {}) };
+    const n = {
+      id,
+      shape: kind || 'rect',
+      label: lab.trim() ? dlabel(lab, line) : raw,
+      parent: inC ? mid(inC) : null,
+      line,
+      data,
+      dataKeys,
+      tags:
+        c.tags >= 0
+          ? (r[c.tags] || '')
+              .split(/[\s;]+/)
+              .map((t) => t.replace(/^#/, ''))
+              .filter((t) => /^[\w-]+$/.test(t))
+          : [],
+      ...(absent.length ? { absent } : {}),
+    };
     if (inC) groups.add(inC);
     const p = c.parent >= 0 ? (r[c.parent] || '').trim() : '';
     // with a parent column, the row's parent arrow is the one it names (or none): a merge replaces an older one
@@ -153,7 +169,28 @@ const tableName = (s) => { const parts = String(s).trim().match(new RegExp(QN, '
 // a column name in a member line: quoted when it is not a plain name, so boardToSql reads it back
 const memberName = (s) => (/^[\w$]+$/.test(s) ? s : `"${s.replace(/"/g, '""')}"`);
 /** split on commas outside parentheses and quotes */
-const splitTop = (s) => { const out = []; let d = 0, q = null, cur = ''; for (const ch of s) { if (q) { if (ch === q) q = null; cur += ch; continue; } if (ch === "'" || ch === '"' || ch === '`') q = ch; if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && !d) { out.push(cur); cur = ''; } else cur += ch; } if (cur.trim()) out.push(cur); return out.map((x) => x.trim()); };
+const splitTop = (s) => {
+  const out = [];
+  let d = 0,
+    q = null,
+    cur = '';
+  for (const ch of s) {
+    if (q) {
+      if (ch === q) q = null;
+      cur += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') q = ch;
+    if (ch === '(') d++;
+    if (ch === ')') d--;
+    if (ch === ',' && !d) {
+      out.push(cur);
+      cur = '';
+    } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur);
+  return out.map((x) => x.trim());
+};
 const cols = (s) => splitTop(s).map(unquote);
 /** -- and block comments blanked out (line breaks kept, so line numbers hold), never inside 'strings' or "names" */
 function stripSqlComments(t) {
@@ -220,7 +257,20 @@ export function parseSql(text) {
   }
   const alter = new RegExp(`\\balter\\s+table\\s+(?:if\\s+exists\\s+)?(?:only\\s+)?(${ID})\\s+add\\s+(?:constraint\\s+${QN}\\s+)?foreign\\s+key\\s*\\(([^)]*)\\)\\s*references\\s+(${ID})\\s*(?:\\(([^)]*)\\))?`, 'gi');
   while ((m = alter.exec(src))) { const t = tables.get(mid(tableName(m[1]))); const fc = cols(m[2]); if (t) fc.forEach((c) => t.fks.add(c)); fk(tableName(m[1]), fc, tableName(m[3]), m[4] ? cols(m[4]) : [], lineAt(m.index)); }
-  const nodes = [...tables.values()].map((t) => ({ id: t.id, shape: 'table', label: t.name, parent: null, line: t.line, body: t.cols.map((c) => `${memberName(c.name)}: ${c.type}${[t.pk.has(c.name) ? 'PK' : '', t.fks.has(c.name) ? 'FK' : '', t.uq.has(c.name) && !t.pk.has(c.name) ? 'UK' : ''].filter(Boolean).map((f) => ' ' + f).join('')}`) }));
+  const nodes = [...tables.values()].map((t) => ({
+    id: t.id,
+    shape: 'table',
+    label: t.name,
+    parent: null,
+    line: t.line,
+    body: t.cols.map(
+      (c) =>
+        `${memberName(c.name)}: ${c.type}${[t.pk.has(c.name) ? 'PK' : '', t.fks.has(c.name) ? 'FK' : '', t.uq.has(c.name) && !t.pk.has(c.name) ? 'UK' : '']
+          .filter(Boolean)
+          .map((f) => ' ' + f)
+          .join('')}`,
+    ),
+  }));
   // a table a foreign key names at either end (an ALTER TABLE can name both) that this DDL does not create: empty
   for (const e of edges) {
     [[e.from, e.names[0]], [e.to, e.names[1]]].forEach(([id, label]) => {
@@ -234,7 +284,11 @@ export function parseSql(text) {
 }
 
 // reserved words a table or column is often named after: quoted like any other name that is not a plain identifier
-const SQL_RESERVED = new Set('all and as asc between by case check column constraint create default desc distinct drop else end for foreign from grant group having in index insert into is join key like limit not null offset on or order primary references select table then to union unique update user using values when where with'.split(' '));
+const SQL_RESERVED = new Set(
+  'all and as asc between by case check column constraint create default desc distinct drop else end for foreign from grant group having in index insert into is join key like limit not null offset on or order primary references select table then to union unique update user using values when where with'.split(
+    ' ',
+  ),
+);
 const SAFE_TYPE = /^[A-Za-z_][\w .]*(?:\(\s*\d+(?:\s*,\s*\d+)*\s*\))?(?:\[\])?$/;
 const sqlId = (s) => (/^[A-Za-z_][\w]*$/.test(s) && !SQL_RESERVED.has(s.toLowerCase()) ? s : `"${String(s).replace(/"/g, '""')}"`);
 /**
