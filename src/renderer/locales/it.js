@@ -228,6 +228,7 @@ export default {
   'chat.mcp-name': 'Nome (facoltativo)',
   'chat.mcp-add': 'Aggiungi',
   'chat.mcp-on': 'Attivo',
+  'chat.mcp-on-for': 'Attivo per {name}',
   'chat.mcp-off': 'spento',
   'chat.mcp-connected': 'connesso, {n} strumenti',
   'chat.mcp-connecting': 'non connesso',

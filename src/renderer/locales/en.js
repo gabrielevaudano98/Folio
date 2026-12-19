@@ -232,6 +232,7 @@ export default {
   'chat.mcp-name': 'Name (optional)',
   'chat.mcp-add': 'Add',
   'chat.mcp-on': 'On',
+  'chat.mcp-on-for': 'On for {name}',
   'chat.mcp-off': 'off',
   'chat.mcp-connected': 'connected, {n} tools',
   'chat.mcp-connecting': 'not connected',
