@@ -17,19 +17,21 @@ fs.mkdirSync(path.join(ws, 'sub'));
 fs.copyFileSync(new URL('./fixture/Budget.sheet.md', import.meta.url), path.join(ws, 'sub', 'Budget.sheet.md'));
 const chartDeck = (source) => `---\nmarp: true\n---\n\n# Charts\n\n${Array.from({ length: 12 }, (_, i) => `::: box #c${i} x=${40 + (i % 4) * 300} y=${150 + Math.floor(i / 4) * 190} w=280 h=180\n\`\`\`chart\ntype: column\nsource: ${source}\n\`\`\`\n:::\n`).join('\n')}`; // many charts: they are read one after the other, so the later ones are read after the note has changed
 fs.writeFileSync(path.join(ws, 'sub', 'Chart.slides.md'), chartDeck('Budget.sheet.md')); fs.writeFileSync(path.join(ws, 'sub', 'Broken.slides.md'), chartDeck('Missing.sheet.md'));
+// each export goes on once its last file is written (at most 30 s), not after a fixed time a busy machine can overrun
+const done = (f) => ({ waitFile: path.join(out, f), waitMs: 30000, log: false, wait: 300 });
 const steps = [
   { size: [1400, 900], wait: 1200 },
   { js: "document.querySelector('[data-file=\"Deck.slides.md\"]').click();1", wait: 2200 },
-  { js: "window.__folioRun('export-png');1", wait: 5000 },
-  { js: "window.__folioRun('export-png');1", wait: 5000 },
-  { js: "window.__folioRun('export-gif');1", wait: 6000 },
-  { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Other.md\"]').click(); 1", wait: 6000 },
+  { js: "window.__folioRun('export-png');1", wait: 0 }, done('Deck slides/Deck 03.png'),
+  { js: "window.__folioRun('export-png');1", wait: 0 }, done('Deck slides 2/Deck 03.png'),
+  { js: "window.__folioRun('export-gif');1", wait: 0 }, done('Deck.gif'),
+  { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Other.md\"]').click(); 1", wait: 0 }, done('Deck slides 3/Deck 03.png'),
   // charts and references of the deck being exported are read from its own folder, even when another note opens meanwhile
   { js: "document.querySelector('[data-file=\"sub/Chart.slides.md\"]').click();1", wait: 4500 },
-  { js: "window.__folioRun('export-png');1", wait: 5000 },
-  { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Third.md\"]').click(); 1", wait: 6000 },
+  { js: "window.__folioRun('export-png');1", wait: 0 }, done('Chart slides/Chart 01.png'),
+  { js: "window.__folioRun('export-png'); document.querySelector('[data-file=\"Third.md\"]').click(); 1", wait: 0 }, done('Chart slides 2/Chart 01.png'),
   { js: "document.querySelector('[data-file=\"sub/Broken.slides.md\"]').click();1", wait: 2500 },
-  { js: "window.__folioRun('export-png');1", wait: 5000 },
+  { js: "window.__folioRun('export-png');1", wait: 0 }, done('Broken slides/Broken 01.png'),
   { js: "Promise.all(['../x.slides.md', '..\\\\x.slides.md'].map((p) => window.folio.exportSlides(p, '<section class=slide></section>', { format: 'png', count: 1 }).then((r) => 'ok ' + r, (e) => 'refused')))", log: true, wait: 3000 },
   { js: "window.folio.exportSlides('Deck.slides.md', '<p></p>', { format: 'png', count: 0 }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 500 },
   { js: "window.folio.exportSlides('Deck.slides.md', '<p></p>', { format: 'png', count: 501 }).then(() => 'exported', (e) => String(e.message || e))", log: true, wait: 500 },
