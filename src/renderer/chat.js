@@ -591,7 +591,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (side) { if (side.el.contains(document.activeElement)) input.focus(); side.el.remove(); side = null; }
   }
   let sideTimer = 0; const sideReload = () => { if (!side) return; clearTimeout(sideTimer); sideTimer = setTimeout(() => side?.reload(), 150); };
-  window.addEventListener('resize', () => { if (wantSide() !== !!side) paintSide(); });
+  window.addEventListener('resize', () => { if (wantSide() !== !!side) paintSide(); if (!wantPanel()) panel.close(); });
   const focusSearch = () => { if (side) { side.focus(); return true; } return false; };
   root.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey; if (!mod || e.altKey) return;
@@ -624,7 +624,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         host.dispatchEvent(new CustomEvent('folio:tree-dirty'));
       } catch (er) { b.disabled = false; toast(er.message, { kind: 'error' }); }
     }
-    else if (t.closest('.chat-artifact-open') && wantPanel() && ['note', 'slides', 'board', 'sheet'].includes(kindOf(t.closest('[data-open]').dataset.open))) panel.show(t.closest('[data-open]').dataset.open);
+    else if (t.closest('.chat-artifact-open') && wantPanel() && ['note', 'slides', 'board', 'sheet'].includes(kindOf(t.closest('[data-open]').dataset.open))) panel.show(t.closest('[data-open]').dataset.open, t.closest('.chat-artifact-open'));
     else if (t.closest('[data-open]')) openNote(t.closest('[data-open]').dataset.open);
     else if (t.closest('[data-restore]')) { const b = t.closest('[data-restore]'); b.disabled = true; try { const rel = await folio.untrash(b.dataset.restore); b.outerHTML = `<span class="chat-step-detail">${esc(tr('chat.restored', { path: rel }))}</span>`; host.dispatchEvent(new CustomEvent('folio:tree-dirty')); } catch (er) { b.disabled = false; toast(er.message, { kind: 'error' }); } }
   });
