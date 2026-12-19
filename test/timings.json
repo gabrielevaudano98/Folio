@@ -88,6 +88,7 @@
   "test/chat-project-ui.test.mjs": 12,
   "test/chat-tasks.test.mjs": 0.2,
   "test/chat-tasks-ui.test.mjs": 10,
+  "test/chat-tools-ui.test.mjs": 10,
   "test/project-ui.test.mjs": 10,
   "test/i18n.test.mjs": 0.1,
   "test/import-ui.test.mjs": 10.3,

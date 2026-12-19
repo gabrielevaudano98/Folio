@@ -787,7 +787,25 @@ async function renderPlan(el, { folio, st, reload }) {
 }
 
 /* ---------- Settings → AI chat ---------- */
-export async function renderSettings(el, { folio, toast, confirm }) {
+/** Settings → AI → Tools (#504 phase 7): every tool the chat can use, each one on or off; an off tool is not offered and is refused */
+async function renderTools(el, { folio }) {
+  const st = await folio.chat.state(), off = new Set(st.config.toolsOff || []);
+  const rows = st.tools.map((t) => `<label class="row chat-tool" data-name="${esc(t.name)}"><span class="row-main"><span class="row-title">${esc(t.title)}</span><span class="row-sub">${esc(t.name)}${t.write ? ' · ' + esc(tr('chat.tool-writes')) : ''}${t.network ? ' · ' + esc(tr('chat.tool-internet')) : ''}</span></span><input type="checkbox" data-tool="${esc(t.name)}" ${off.has(t.name) ? '' : 'checked'}></label>`).join('');
+  el.innerHTML = `<h3>${esc(tr('chat.tools-h'))}</h3><p class="group-note">${esc(tr('chat.tools-note'))}</p>
+    <details class="chat-tools"><summary id="cs-tools-sum"></summary><input class="input" id="cs-tools-find" type="search" placeholder="${esc(tr('chat.tools-find'))}" aria-label="${esc(tr('chat.tools-find'))}" autocomplete="off"><div class="rows chat-tools-list">${rows}</div></details>`;
+  const sum = el.querySelector('#cs-tools-sum'), paint = () => { sum.textContent = tr('chat.tools-count', { on: st.tools.length - off.size, all: st.tools.length }); };
+  paint();
+  el.querySelector('#cs-tools-find').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); for (const r of el.querySelectorAll('.chat-tool')) r.hidden = !!q && !r.textContent.toLowerCase().includes(q); };
+  el.addEventListener('change', async (e) => {
+    const b = e.target.closest('[data-tool]'); if (!b) return;
+    if (b.checked) off.delete(b.dataset.tool); else off.add(b.dataset.tool);
+    try { await folio.chat.config({ toolsOff: [...off] }); paint(); } catch { b.checked = !b.checked; if (b.checked) off.delete(b.dataset.tool); else off.add(b.dataset.tool); }
+  });
+}
+
+export async function renderSettings(host, { folio, toast, confirm }) {
+  const el = document.createElement('div'), toolsEl = document.createElement('div'); host.replaceChildren(el, toolsEl);
+  renderTools(toolsEl, { folio }).catch(() => {});
   const load = async () => {
     const st = await folio.chat.state(); const c = st.config; const p = c.provider; const prov = st.providers[p]; const key = st.keys[p];
     if (prov.local) return renderLocal(el, { folio, st, confirm, reload: load });

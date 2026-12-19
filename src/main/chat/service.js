@@ -44,7 +44,9 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const all = [...TOOLS, ...CHAT_TOOLS];
   const webOn = () => !!settings.chat.web && !run?.readOnly; // the internet is off until the person turns it on
   const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))), network: !!t.network }));
-  const offered = () => (webOn() ? wire : wire.filter((t) => !t.network)); // tools for the internet are not even offered while it is off
+  /** tools the person switched off in Settings → AI: never offered, and refused if a model asks for one anyway (#504 phase 7) */
+  const toolsOff = () => new Set(Array.isArray(settings.chat.toolsOff) ? settings.chat.toolsOff : []);
+  const offered = () => { const off = toolsOff(); return (webOn() ? wire : wire.filter((t) => !t.network)).filter((t) => !off.has(t.name)); }; // tools for the internet are not even offered while it is off
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map(), plans = new Set(); // plans: the ids whose answer is a list of steps
@@ -128,6 +130,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   async function runTool(name, args, callId, opts = {}) {
     if (run?.root !== settings.workspace) throw new Error('The folder changed while the chat was working, so this step was not run.');
+    if (toolsOff().has(name) || (opts.create && name === 'write_note' && toolsOff().has('create_note'))) throw new Error('This tool is switched off in Settings → AI, so it was not run.');
     if (opts.create && name === 'write_note') name = 'create_note'; // judged as a new note: never replaces one that appeared meanwhile
     const chatTool = CHAT_TOOLS.find((t) => t.name === name);
     const def = chatTool || TOOLS.find((t) => t.name === name);
@@ -197,7 +200,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   };
   const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan, attach: accepts(id) }])),
-    config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite,
+    config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite, tools: all.map((t) => ({ name: t.name, title: t.title || t.name, write: !!t.write, network: !!t.network })),
     usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
     limit: limitOf(settings.chat.provider), busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
   });
@@ -212,6 +215,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) { if (base !== c.openaiBase) forget('openai'); c.openaiBase = base; }
     if (patch.web !== undefined) c.web = !!patch.web;
+    if (patch.toolsOff !== undefined) c.toolsOff = [...new Set((Array.isArray(patch.toolsOff) ? patch.toolsOff : []).filter((n) => typeof n === 'string' && all.some((t) => t.name === n)))].slice(0, 500);
     if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });

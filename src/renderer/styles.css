@@ -3021,3 +3021,7 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-task { display: flex; align-items: center; gap: 2px; }
 .chat-task > button:first-child { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-task-when { color: var(--color-ink-2); font-size: 0.85em; }
+
+.chat-tools > summary { cursor: pointer; padding: 6px 0; }
+.chat-tools-list { max-height: 320px; overflow-y: auto; }
+.chat-tool[hidden] { display: none; }
