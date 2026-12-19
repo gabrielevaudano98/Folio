@@ -25,7 +25,6 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `duplicate.js` | core (Node fs) | Duplicate a page or a folder of pages next to the original: every attachment gets its own copy in the copy's `.asset`, links stay as written; atomic, removes only what it made on failure. |
 | `locks.js` | core (Node fs) | Locked pages, kept per workspace in the app settings (never in the `.md`); read by the window, the MCP write gate and the stdio bridge. |
 | `reminders.js` | core (Node fs) | Reminders: finds `[[day]]{… remind …}` mentions in the workspace, fires each once while Folio is open (OS notification and toast); states kept in settings, never in the `.md`. |
-| `chat-dictation.js` | surface | Dictation in the chat composer: microphone to the local speech worker (captions mode), phrases into the message box. |
 | `projects.js` | core (Node fs) | Projects: a folder with `.folio/project.json` (name, instructions); convert, update, convert back. |
 | `history.js` | core (Node fs) | Version history in `<workspace>/.folio/history/`: content-addressed gzip objects plus an index per document. |
 | `history-diff.js` | core | Line diff helpers for the history view (also used by the window). |
@@ -143,6 +142,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `tokens.css` | design tokens | Every colour, font, radius, shadow and motion value. See [design system](../explanation/design-system.md). |
 | `styles.css` | styles | The shell's and the page editor's styles, built only on tokens. |
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
+| `chat-dictation.js` | surface | Dictation in the chat composer: microphone to the local speech worker (captions mode), phrases into the message box. |
 | `chat-route.js` | core | Whether chat mode is set up (a model and a way to answer) and where "Ask AI" goes: the chat agent, or the queue for an outside assistant. |
 | `chat-groups.js` | core | Which day group of the chat sidebar a conversation belongs to: pinned, today, yesterday, last 7 days, last 30 days, older. |
 | `chat-panel.js` | core | The chat artifact panel: a note, deck, board or sheet a step made, read beside the conversation, with its saved versions and Open in Folio. |
