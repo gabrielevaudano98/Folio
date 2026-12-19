@@ -24,6 +24,7 @@ import { parseAnim } from './slides-motion.js';
 import { enteringIds } from './slides-targets.js';
 import { spanPlugin, effectCss, columnsCss } from './slides-span.js';
 import { tablesPlugin } from './slides-tables.js';
+import { esc } from '../shared/escape.js';
 export const SIZES = { '16:9': [1280, 720], '4:3': [960, 720], '1:1': [1080, 1080], '9:16': [720, 1280], '16:10': [1280, 800], A4: [1123, 794], 'A4-portrait': [794, 1123] };
 /** theme tokens a deck (or its template) may set in front matter, and the CSS variable each one drives */
 // pictures in slide text keep their address in data-src, so nothing is requested until the view checks it (workspace boundary, web-image setting)
@@ -36,7 +37,7 @@ const DIRECTIVES = ['theme', 'paginate', 'header', 'footer', 'class', 'backgroun
 const LOCAL = ['paginate', 'header', 'footer', 'class', 'backgroundColor', 'backgroundImage', 'color'];
 const SPOT = ['layout', 'source', 'master', 'section', 'transition', 'advance', 'link']; // Folio layouts apply to one slide only
 
-const escape = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const escape = esc;
 
 const md = new MarkdownIt({
   html: true, linkify: true, typographer: true,

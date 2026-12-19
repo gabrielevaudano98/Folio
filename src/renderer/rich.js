@@ -21,7 +21,7 @@ import { mountReview } from './page-review.js';
 import { SuggestMode } from './page-critic.js';
 import { SmartPaste, insertMarkdown, insertPlainText } from './page-paste.js';
 import { parseButton, splitTemplate, mergeProps, intoPage, CURSOR } from './page-templates.js';
-const escHtml = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const escHtml = esc;
 import { Markdown } from '@tiptap/markdown';
 import { Placeholder } from '@tiptap/extensions';
 import { BubbleMenu } from '@tiptap/extension-bubble-menu';
@@ -37,6 +37,7 @@ import { pageExtensions, FolioRaw } from './page-schema.js';
 import { InlineMath, BlockMath, FootnoteRef, FootnoteInline, FootnoteDef, COLORS, Align, PageImage, mediaKind, webProvider } from './page-syntax.js';
 import { createPageCodec } from './page-core.js';
 import { AiWriterTarget } from './write-ai-rich.js';
+import { esc } from '../shared/escape.js';
 
 /* code blocks: mermaid and chart blocks show the drawing, the source opens on demand */
 const VISUAL = ['mermaid', 'chart', 'template-button'];

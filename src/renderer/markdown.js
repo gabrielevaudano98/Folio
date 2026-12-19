@@ -19,7 +19,7 @@ import { parseCallout, CALLOUT_TYPES } from './callouts.js';
 import { mediaKind, webProvider, summaryNodes, summaryNeedsDrawing, imageAlt } from './page-syntax.js';
 import container from 'markdown-it-container';
 
-const escape = (s) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const escape = esc;
 
 const stripTags = (s) => { let prev; do { prev = s; s = s.replace(/<[^>]+>/g, ''); } while (s !== prev); return s; };
 export const slugify = (s) => stripTags(s.toLowerCase().trim()).replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
@@ -351,6 +351,7 @@ export async function renderMermaid(root, dark) {
 }
 
 import { parseChartSpec, resolveChart, chartHtml } from './chart.js';
+import { esc } from '../shared/escape.js';
 export async function hydrateCharts(root, readNote) {
   for (const el of root.querySelectorAll('.chart-block[data-spec]')) {
     const spec = parseChartSpec(decodeURIComponent(el.dataset.spec));

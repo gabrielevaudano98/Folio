@@ -11,6 +11,7 @@ console.log('  ✓ esc escapes the five characters and gives \'\' for null');
 const files = [];
 const walk = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else if (/\.js$/.test(f.name)) files.push(p); } };
 walk('src');
-const own = files.filter((f) => !f.endsWith(path.join('shared', 'escape.js')) && /^\s*(?:export\s+)?(?:const\s+esc\s*=|function\s+esc\s*\()/m.test(fs.readFileSync(f, 'utf8')));
-assert.deepEqual(own, [], `a local copy of esc (import it from src/shared/escape.js): ${own.join(', ')}`);
+const OWN_OK = ['board-interop.js']; // xmlEsc also escapes newlines for XML attributes
+const own = files.filter((f) => !f.endsWith(path.join('shared', 'escape.js')) && !OWN_OK.some((o) => f.endsWith(o)) && /\[&<>"'?\]\/g|replace\(\/&\/g, ?'&amp;'\)\.replace\(\/<\/g, ?'&lt;'\)\.replace\(\/>\/g/.test(fs.readFileSync(f, 'utf8')));
+assert.deepEqual(own, [], `a local HTML escape (import esc from src/shared/escape.js): ${own.join(', ')}`);
 console.log('  ✓ no file defines its own esc');

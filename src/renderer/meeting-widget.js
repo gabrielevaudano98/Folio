@@ -3,6 +3,7 @@
 // so the page does not load the whole catalogue; its only door to the app is `window.folioWidget` (widget-preload.cjs).
 import { stateLine, announce } from './meeting-core.js';
 import { icons } from './icons.js';
+import { esc } from '../shared/escape.js';
 
 const api = window.folioWidget;
 const $ = (id) => document.getElementById(id);
@@ -55,7 +56,7 @@ function paintAssistant() {
   const busy = !!current;
   $('mw-presets').hidden = notice; $('mw-ask-form').hidden = notice; $('mw-answer').hidden = notice;
   const want = (ai?.presets || []).join() + '|' + document.documentElement.lang; // built again only when the list or the language changes, so a focused chip keeps the focus
-  if (want !== chips) { chips = want; $('mw-presets').innerHTML = (ai?.presets || []).map((p) => `<button class="mw-chip" type="button" data-preset="${p}">${t(PRESET_KEY[p] || p).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}</button>`).join(''); }
+  if (want !== chips) { chips = want; $('mw-presets').innerHTML = (ai?.presets || []).map((p) => `<button class="mw-chip" type="button" data-preset="${p}">${esc(t(PRESET_KEY[p] || p))}</button>`).join(''); }
   for (const b of $('mw-presets').querySelectorAll('button')) b.disabled = busy;
   $('mw-presets').setAttribute('aria-label', t('mtg.ask-label'));
   $('mw-q').placeholder = t('mtg.ask-placeholder'); $('mw-q').setAttribute('aria-label', t('mtg.ask-placeholder'));

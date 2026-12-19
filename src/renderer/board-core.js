@@ -12,6 +12,7 @@
 import { ENGINES } from './board-layout.js';
 import { iconOf, iconGlyph } from './board-icons.js';
 import { structureOf, FRAME } from './board-sequence.js';
+import { esc } from '../shared/escape.js';
 
 export const LIBRARY = [
   ['General', [
@@ -554,7 +555,7 @@ export function applySequence(model) {
 /** the frames and message numbers applySequence worked out, as SVG: `under` goes behind the connectors, `over` on top */
 export function seqSvg(model) {
   const s = model.seq; if (!s) return { under: '', over: '', boxes: [] };
-  const r = (v) => Math.round(v * 10) / 10, esc = (t) => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const r = (v) => Math.round(v * 10) / 10;
   const under = s.frames.map((f) => {
     const head = f.kind, tw = head.length * 7 + 14;
     return `<g class="b-seq-frame"><rect class="b-line" fill="none" x="${r(f.x)}" y="${r(f.y)}" width="${r(f.w)}" height="${r(f.h)}"/>`
