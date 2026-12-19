@@ -835,7 +835,9 @@ async function renderServers(el, { folio, confirm, changed }) {
   const say = (m, bad) => { const s = el.querySelector('#cs-mcp-status'); s.textContent = m; s.dataset.bad = String(!!bad); };
   const rows = list.map((s) => `<div class="row chat-server" data-id="${esc(s.id)}"><div class="row-main"><span class="row-title">${esc(s.name)}</span><span class="row-sub">${esc(s.url)} · ${esc(!s.enabled ? tr('chat.mcp-off') : s.connected ? tr('chat.mcp-connected', { n: s.tools }) : s.error || tr('chat.mcp-connecting'))}</span></div>
     <label class="chat-server-on"><input type="checkbox" data-mcp-on aria-label="${esc(tr('chat.mcp-on-for', { name: s.name }))}" ${s.enabled ? 'checked' : ''}> ${esc(tr('chat.mcp-on'))}</label>${s.enabled && !s.connected ? `<button class="btn" type="button" data-mcp-retry>${esc(tr('chat.mcp-retry'))}</button>` : ''}
-    <button class="icon-btn" type="button" data-mcp-del aria-label="${esc(tr('chat.mcp-remove', { name: s.name }))}" data-tip="${esc(tr('chat.mcp-remove', { name: s.name }))}">${icons.trash}</button></div>`).join('');
+    <button class="btn" type="button" data-mcp-token-open aria-expanded="false" aria-label="${esc(tr(s.token ? 'chat.mcp-token-change-for' : 'chat.mcp-token-add-for', { name: s.name }))}">${esc(tr(s.token ? 'chat.mcp-token-change' : 'chat.mcp-token-add'))}</button>
+    <button class="icon-btn" type="button" data-mcp-del aria-label="${esc(tr('chat.mcp-remove', { name: s.name }))}" data-tip="${esc(tr('chat.mcp-remove', { name: s.name }))}">${icons.trash}</button></div>
+    <form class="chat-server-token" data-for="${esc(s.id)}" hidden><label class="row-sub" for="cs-tok-${esc(s.id)}">${esc(tr('chat.mcp-token-label', { name: s.name }))}</label><input class="input" id="cs-tok-${esc(s.id)}" type="password" autocomplete="off" spellcheck="false" data-mcp-token><button class="btn" type="submit">${esc(tr('chat.save'))}</button>${s.token ? `<button class="btn" type="button" data-mcp-token-clear>${esc(tr('chat.mcp-token-clear'))}</button>` : ''}</form>`).join('');
   el.innerHTML = `<h3>${esc(tr('chat.mcp-h'))}</h3><p class="group-note">${esc(tr('chat.mcp-note'))}</p><div class="rows">${rows}
     <div class="row"><div class="row-main"><label class="row-title" for="cs-mcp-url">${esc(tr('chat.mcp-add-h'))}</label><span class="row-sub" id="cs-mcp-status" role="status" aria-live="polite"></span></div>
       <input class="input" id="cs-mcp-name" placeholder="${esc(tr('chat.mcp-name'))}" aria-label="${esc(tr('chat.mcp-name'))}" autocomplete="off" style="width:9rem"><input class="input" id="cs-mcp-url" placeholder="https://…" autocomplete="off" spellcheck="false" style="width:14rem">
@@ -847,7 +849,12 @@ async function renderServers(el, { folio, confirm, changed }) {
     if (!(await confirm({ title: tr('chat.mcp-confirm-title', { host }), body: tr('chat.mcp-confirm-body'), action: tr('chat.mcp-add') }))) return;
     await folio.chat.mcpAdd({ name, url });
   }, '#cs-mcp-url');
-  el.onclick = (e) => { const row = e.target.closest('.chat-server'); if (!row) return; const id = row.dataset.id;
+  el.onsubmit = (e) => { const f = e.target.closest('.chat-server-token'); if (!f) return; e.preventDefault(); const id = f.dataset.for, v = f.querySelector('[data-mcp-token]').value;
+    run(() => folio.chat.mcpToken(id, v), `[data-id="${id}"] [data-mcp-token-open]`); };
+  el.onclick = (e) => { const f = e.target.closest('.chat-server-token');
+    if (f && e.target.closest('[data-mcp-token-clear]')) { const id = f.dataset.for; run(() => folio.chat.mcpToken(id, ''), `[data-id="${id}"] [data-mcp-token-open]`); return; }
+    const row = e.target.closest('.chat-server'); if (!row) return; const id = row.dataset.id;
+    if (e.target.closest('[data-mcp-token-open]')) { const form = el.querySelector(`.chat-server-token[data-for="${id}"]`), btn = e.target.closest('[data-mcp-token-open]'); form.hidden = !form.hidden; btn.setAttribute('aria-expanded', String(!form.hidden)); if (!form.hidden) form.querySelector('[data-mcp-token]').focus(); return; }
     if (e.target.closest('[data-mcp-retry]')) run(() => folio.chat.mcpRefresh(id), `[data-id="${id}"] [data-mcp-retry]`); else if (e.target.closest('[data-mcp-del]')) run(() => folio.chat.mcpRemove(id), '#cs-mcp-url'); };
   el.onchange = (e) => { const b = e.target.closest('[data-mcp-on]'); if (b) { const id = b.closest('.chat-server').dataset.id; run(() => folio.chat.mcpToggle(id, b.checked), `[data-id="${id}"] [data-mcp-on]`); } };
 }

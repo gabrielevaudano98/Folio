@@ -164,6 +164,7 @@ contextBridge.exposeInMainWorld('folio', {
     mcpToggle: (id, on) => call('chat:mcp-toggle', id, on),
     mcpRefresh: (id) => call('chat:mcp-refresh', id),
     mcpRemove: (id) => call('chat:mcp-remove', id),
+    mcpToken: (id, token) => call('chat:mcp-token', id, token),
     tasks: () => call('chat:tasks'),
     taskSave: (t) => call('chat:task-save', t),
     taskRemove: (id) => call('chat:task-remove', id),

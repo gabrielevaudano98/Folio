@@ -45,10 +45,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const all = [...TOOLS, ...CHAT_TOOLS];
   const webOn = () => !!settings.chat.web && !run?.readOnly; // the internet is off until the person turns it on
   const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))), network: !!t.network }));
-  const remote = remoteTest || createRemotePool(); // remote MCP servers (#504 phase 7): https only, asked for every call
+  const remote = remoteTest || createRemotePool({ token: (id) => keys.get(mcpKey(id)) }); // remote MCP servers (#504 phase 7): https only, asked for every call
   const servers = () => cleanServers(settings.chat.mcpServers);
   const saveServers = (list) => { settings.chat.mcpServers = list; saveSettings(); };
-  const mcpView = () => servers().map((s) => ({ ...s, ...remote.status(s.id) }));
+  const mcpKey = (id) => `mcp:${id}`; // a server's token lives in the same encrypted key store as the API keys
+  const mcpView = async () => { const k = await keys.status(); return servers().map((s) => ({ ...s, ...remote.status(s.id), token: !!k[mcpKey(s.id)]?.has })); };
   const remoteOffered = () => (run?.readOnly ? [] : remote.tools().map((t) => ({ name: t.name, description: t.description, schema: t.schema, write: t.write, remoteTool: true, server: t.server, serverName: t.serverName, remote: t.remote })));
   /** tools the person switched off in Settings → AI: never offered, and refused if a model asks for one anyway (#504 phase 7) */
   const toolsOff = () => new Set(Array.isArray(settings.chat.toolsOff) ? settings.chat.toolsOff : []);
@@ -211,7 +212,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   };
   const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan, attach: accepts(id) }])),
-    config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite, tools: [...all.map((t) => ({ name: t.name, title: t.title || t.name, write: !!t.write, network: !!t.network })), ...remote.tools().map((t) => ({ name: t.name, title: t.title, write: t.write, network: true, remote: true }))],
+    config: settings.chat, price: priceOf() || null, keys: Object.fromEntries(Object.entries(await keys.status()).filter(([k]) => !k.startsWith('mcp:'))), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite, tools: [...all.map((t) => ({ name: t.name, title: t.title || t.name, write: !!t.write, network: !!t.network })), ...remote.tools().map((t) => ({ name: t.name, title: t.title, write: t.write, network: true, remote: true }))],
     usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
     limit: limitOf(settings.chat.provider), busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
   });
@@ -384,8 +385,16 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     s.enabled = on === true; saveServers(list); if (s.enabled) await remote.connect(s).catch(() => {}); else await remote.close(id); return mcpView();
   });
   h('chat:mcp-refresh', async (id) => { const s = servers().find((x) => x.id === id); if (!s) throw new Error('That server is not in the list.'); if (s.enabled) await remote.connect(s).catch(() => {}); return mcpView(); });
+  /** a bearer token for one server (the key of its API): kept encrypted by the system, never sent to the window again; empty removes it */
+  h('chat:mcp-token', async (id, token) => {
+    const s = servers().find((x) => x.id === id); if (!s) throw new Error('That server is not in the list.');
+    if (typeof token !== 'string') throw new Error('Paste the token first.');
+    if (token.trim()) await keys.set(mcpKey(id), token, { max: 4096 }); else await keys.remove(mcpKey(id));
+    if (s.enabled) await remote.connect(s).catch(() => {});
+    return mcpView();
+  });
   h('chat:mcp-remove', async (id) => {
-    await remote.close(id); saveServers(servers().filter((s) => s.id !== id));
+    await remote.close(id); await keys.remove(mcpKey(id)).catch(() => {}); saveServers(servers().filter((s) => s.id !== id));
     if (Array.isArray(settings.chat.toolsOff)) { settings.chat.toolsOff = settings.chat.toolsOff.filter((n) => !n.startsWith(`mcp__${id}__`)); saveSettings(); }
     return mcpView();
   });

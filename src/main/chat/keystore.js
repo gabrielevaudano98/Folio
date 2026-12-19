@@ -27,17 +27,17 @@ export function createKeyStore({ file, safeStorage }) {
       for (const [p, e] of Object.entries(j)) { try { safeStorage.decryptString(Buffer.from(e.v, 'base64')); out[p] = { has: true, last4: e.last4 }; } catch { /* not usable */ } }
       return out;
     },
-    set: (provider, key) => serial(() => setNow(provider, key)),
+    set: (provider, key, opts) => serial(() => setNow(provider, key, opts)),
     remove: (provider) => serial(async () => { const j = await load(); if (!(provider in j)) return; delete j[provider]; await save(j); }),
     async get(provider) {
       const e = (await load())[provider]; if (!e) return null;
       try { return safeStorage.decryptString(Buffer.from(e.v, 'base64')); } catch { return null; } // another user or a reset keychain
     },
   };
-  async function setNow(provider, key) {
+  async function setNow(provider, key, { max = 400 } = {}) {
       key = String(key || '').trim();
       if (!key) throw new Error('Paste the key first.');
-      if (/\s/.test(key) || key.length > 400) throw new Error('That does not look like an API key.');
+      if (/\s/.test(key) || key.length > max) throw new Error('That does not look like an API key.');
       if (!usable()) throw new Error('This computer has no secure place to keep a key (no keychain or keyring), so Folio will not store it.');
       const j = await load(); j[provider] = { v: safeStorage.encryptString(key).toString('base64'), last4: key.length >= 16 ? key.slice(-4) : '' };
       await fs.mkdir(file().replace(/[\\/][^\\/]*$/, ''), { recursive: true });
