@@ -45,8 +45,9 @@ export const tabs = () => [
   ] },
   { id: 'insert', label: 'Insert', groups: [
     { label: 'Shapes', items: [big('b:panel-lib', 'Shapes', 'board', null, { pressable: true, tip: 'Show the shape library' })] },
-    { label: 'Media', rank: 1, items: [big('b:image', 'Picture', 'image')] },
-    { label: 'Ink', rank: 2, items: [big('b:autoshape', 'Ink to shape', 'brush')] },
+    { label: 'Elements', rank: 1, items: [big('b:connect', 'Connector', 'link', null, { tip: 'Connect the selected shape to another one' }), big('add:text', 'Text', 'typewriter', null, { tip: 'Add a text box to the board' }), big('add:note', 'Note', 'callout', null, { tip: 'Add a sticky note to the board' }), big('add:table', 'Data table', 'table', null, { tip: 'Add a data table (entity) to the board' })] },
+    { label: 'Media', rank: 2, items: [big('b:image', 'Picture', 'image')] },
+    { label: 'Ink', rank: 3, items: [big('b:autoshape', 'Ink to shape', 'brush')] },
   ] },
   { id: 'draw', label: 'Draw', groups: [
     { label: 'Tools', items: [big('b:pen', 'Pen', 'compose', null, { pressable: true }), big('b:highlighter', 'Highlighter', 'highlighter', null, { pressable: true }), big('b:eraser', 'Eraser', 'close', null, { pressable: true }), [[txt('b:eraser-area', 'Area eraser', 'close', null, { pressable: true })], [txt('b:lasso', 'Lasso', 'focus', null, { pressable: true })]]] },
