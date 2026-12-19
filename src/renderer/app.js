@@ -142,7 +142,7 @@ function surfaceCtx(type) {
 const curType = () => app.dataset.doc || 'md';
 const curSurface = () => (curType() !== 'md' ? surfaces[curType()] : null);
 const dirOf = (p) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '');
-const debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+const debounce = (fn, ms) => { let t = 0; const d = (...a) => { clearTimeout(t); t = setTimeout(() => { t = 0; fn(...a); }, ms); }; d.pending = () => !!t; return d; };
 
 const S = {
   platform: 'darwin', settings: {}, dark: false, workspace: null, tree: [], files: [], treeSel: new Set(),
@@ -755,7 +755,9 @@ function renderTree() {
 const tabOf = (p) => S.tabs.find((t) => t.path === p);
 const activeTab = () => tabOf(S.active);
 
-async function openFile(p, { line, background = false } = {}) {
+let opening = 0; // files being read to open (window.__folioIdle)
+async function openFile(p, opts = {}) { opening++; try { return await openFileNow(p, opts); } finally { opening--; } }
+async function openFileNow(p, { line, background = false } = {}) {
   if (!background && settingsOpen()) closeSettings(); // opening a page (search, palette, a link) leaves Settings
   let t = tabOf(p);
   if (!t) {
@@ -903,6 +905,10 @@ function saveTab(t) { return (t.saving = (t.saving || Promise.resolve()).then(()
 async function saveTabNow(t) {
   if (t.text === t.saved) { t.aiNext = null; return true; }
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
+  writes++; try { return await writeTab(t); } finally { writes--; }
+}
+let writes = 0; // saves on their way to disk (window.__folioIdle)
+async function writeTab(t) {
   const text = t.text, before = t.saved, ai = t.aiNext; // an accepted AI Writer change is saved as an AI edit (version history), by whichever save runs first; a failed save keeps this, so a retry stays conditional on the file still holding `before`
   try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) { t.aiNext = null; noteAiWrite(t, before, text); } if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
   catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
@@ -3765,6 +3771,10 @@ window.__folioErrors = [];
 window.__folioRun = (id) => (id === 'palette' ? openPalette('commands') : COMMANDS.find((x) => x.id === id)?.run()); // the palette is opened by the menu, not a command
 Object.defineProperty(window, '__folioSurface', { get: () => curSurface() });
 Object.defineProperty(window, '__folioEditor', { get: () => editor });
+/** tests: nothing is waiting to be written or read. No file being opened, no change waiting for the page editor's pause
+ *  or autosave's, no save on its way to disk, every open tab saved, the shown document's editor loaded. Steps wait on this (`until`) instead of fixed times */
+Object.defineProperty(window, '__folioActive', { get: () => S.active }); // tests: the path of the document shown
+window.__folioIdle = () => (!S.active || curType() === 'md' || app.dataset.modeView === 'code' || !!surfaces[curType()]) && !opening && !writes && !autosave.pending() && !rich?.pending?.() && S.tabs.every((t) => t.dead || t.text === t.saved);
 Object.defineProperty(window, '__folioTabText', { get: () => activeTab()?.text ?? '' }); // tests: the active document's text in any view
 addEventListener('error', (e) => { window.__folioErrors.push(String(e.message)); console.error('[folio-error]', e.message); });
 addEventListener('unhandledrejection', (e) => { window.__folioErrors.push(String(e.reason?.message || e.reason)); if (e.reason?.stack) console.error('[folio-error-stack]', e.reason.stack.split('\n').slice(0, 4).join(' | ')); console.error('[folio-error]', e.reason?.message || e.reason); });

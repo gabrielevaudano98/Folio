@@ -40,89 +40,89 @@ const label = (s) => `{const l=${shown('[data-n-label]')};l.focus();l.value='${s
 const cell = (t) => `{const u=document.querySelector('.surface-sheet:not([hidden])').__surface;u.ws().getRange('B2').activate();u.wb().startEditing();document.execCommand('insertText',false,'${t}')}`;
 const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   // the page editor (220 ms)
-  { js: `${click('Onboarding.md')};1`, wait: 1800 },
-  { js: `${type('One ')}; ${click('Pitch.slides.md')}; 1`, wait: 2500 },   // page → slides, inside the 220 ms window
-  { js: `${click('Onboarding.md')};1`, wait: 1500 },
-  { js: `${type('Two ')}; ${click('System.board.md')}; 1`, wait: 2500 },    // page → board
-  { js: `${click('Onboarding.md')};1`, wait: 1500 },
-  { js: `${type('Three ')}; ${click('Budget.sheet.md')}; 1`, wait: 2500 },  // page → sheet
-  { js: `${click('Onboarding.md')};1`, wait: 1500 },
-  { js: `${type('Four ')}; ${click('Roadmap.md')}; 1`, wait: 2500 },        // page → another page
+  { js: `${click('Onboarding.md')}; 1`, until: "__folioActive === 'Onboarding.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${type('One ')}; ${click('Pitch.slides.md')}; 1`, until: "__folioActive === 'Pitch.slides.md' && __folioIdle()", settle: 300, wait: 8000 },   // page → slides, inside the 220 ms window
+  { js: `${click('Onboarding.md')}; 1`, until: "__folioActive === 'Onboarding.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${type('Two ')}; ${click('System.board.md')}; 1`, until: "__folioActive === 'System.board.md' && __folioIdle()", settle: 300, wait: 8000 },    // page → board
+  { js: `${click('Onboarding.md')}; 1`, until: "__folioActive === 'Onboarding.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${type('Three ')}; ${click('Budget.sheet.md')}; 1`, until: "__folioActive === 'Budget.sheet.md' && __folioIdle()", settle: 1000, wait: 8000 },  // page → sheet
+  { js: `${click('Onboarding.md')}; 1`, until: "__folioActive === 'Onboarding.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${type('Four ')}; ${click('Roadmap.md')}; 1`, until: "__folioActive === 'Roadmap.md' && __folioIdle()", settle: 300, wait: 8000 },        // page → another page
   // slides: speaker notes (350 ms) and text typed on the slide (180 ms)
-  { js: `${click('Pitch.slides.md')};1`, wait: 2000 },
-  { js: `${notes('Say hello')}; ${click('Target.md')}; 1`, wait: 1500 },             // deck → page
-  { js: `${click('Deck2.slides.md')};1`, wait: 2000 },
-  { js: `${notes('Deck two')}; ${click('Deck3.slides.md')}; 1`, wait: 1500 },        // deck → another deck
-  { js: `${click('Motion.slides.md')};1`, wait: 2000 },
+  { js: `${click('Pitch.slides.md')}; 1`, until: "__folioActive === 'Pitch.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${notes('Say hello')}; ${click('Target.md')}; 1`, until: "__folioActive === 'Target.md' && __folioIdle()", settle: 300, wait: 8000 },             // deck → page
+  { js: `${click('Deck2.slides.md')}; 1`, until: "__folioActive === 'Deck2.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${notes('Deck two')}; ${click('Deck3.slides.md')}; 1`, until: "__folioActive === 'Deck3.slides.md' && __folioIdle()", settle: 300, wait: 8000 },        // deck → another deck
+  { js: `${click('Motion.slides.md')}; 1`, until: "__folioActive === 'Motion.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: `${shown('.sl-frame .sl-obj[data-id=a]')}.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));1`, wait: 600 },
   { js: `{const ed=document.querySelector('.is-editing .ProseMirror').editor;ed.commands.selectAll();ed.commands.insertContent('Edited')} ${click('Target.md')}; 1`, wait: 1500 }, // text on a slide → page
   // board: the label field of the format panel (300 ms)
-  { js: `${click('System.board.md')};1`, wait: 2000 },
+  { js: `${click('System.board.md')}; 1`, until: "__folioActive === 'System.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
-  { js: `${label('Orders API v2')}; ${click('Target.md')}; 1`, wait: 1500 },         // board → page
-  { js: `${click('Board2.board.md')};1`, wait: 2000 },
+  { js: `${label('Orders API v2')}; ${click('Target.md')}; 1`, until: "__folioActive === 'Target.md' && __folioIdle()", settle: 300, wait: 8000 },         // board → page
+  { js: `${click('Board2.board.md')}; 1`, until: "__folioActive === 'Board2.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
-  { js: `${label('Orders API two')}; ${click('Board3.board.md')}; 1`, wait: 1500 },  // board → another board
+  { js: `${label('Orders API two')}; ${click('Board3.board.md')}; 1`, until: "__folioActive === 'Board3.board.md' && __folioIdle()", settle: 300, wait: 8000 },  // board → another board
   // sheet: a cell still being typed in (written when its editor is left)
-  { js: `${click('Budget.sheet.md')};1`, wait: 2000 },
+  { js: `${click('Budget.sheet.md')}; 1`, until: "__folioActive === 'Budget.sheet.md' && __folioIdle()", settle: 1000, wait: 8000 },
   { js: `${cell('Zed')}; ${click('Target.md')}; 1`, wait: 800 },                     // sheet → page
   { js: 'document.activeElement?.blur();1', wait: 1000 },                             // the cell editor loses focus only now
-  { js: `${click('Sheet2.sheet.md')};1`, wait: 2000 },
+  { js: `${click('Sheet2.sheet.md')}; 1`, until: "__folioActive === 'Sheet2.sheet.md' && __folioIdle()", settle: 1000, wait: 8000 },
   { js: `${cell('Zed two')}; ${click('Sheet3.sheet.md')}; 1`, wait: 800 },          // sheet → another sheet
   { js: 'document.activeElement?.blur();1', wait: 1000 },
   // code and visual side by side: text typed in the code pane reaches the surface after 250 ms, and must not reach the
   // next deck instead (which would then be saved with the first deck's text on its next edit)
-  { js: `${click('Deck5.slides.md')};1`, wait: 2000 },
-  { js: `${click('Deck6.slides.md')};1`, wait: 1200 },
+  { js: `${click('Deck5.slides.md')}; 1`, until: "__folioActive === 'Deck5.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
+  { js: `${click('Deck6.slides.md')}; 1`, until: "__folioActive === 'Deck6.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: `window.__folioSurface.gotoSlide(0);${notes('Six')};1`, wait: 1200 },
   { js: "document.querySelector('#view-switch [data-view=\"visual\"]').click();1", wait: 800 },
   // the same document changed from outside while something typed in the surface still waits (review of PR #121)
   // notes typed for slide 2, and an AI edit inserts a slide before it within the 350 ms: the notes stay on that slide
-  { js: `${click('Deck7.slides.md')};1`, wait: 2000 },
+  { js: `${click('Deck7.slides.md')}; 1`, until: "__folioActive === 'Deck7.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: 'window.__folioSurface.gotoSlide(1);1', wait: 400 },
   { js: `${notes('Moved notes')};1`, tool: aiEdit('Deck7.slides.md', ...insertSlide), wait: 1500 },
   // split view: text typed in the code pane, then a visual edit within 250 ms: the visual edit lands on the newest text
-  { js: `${click('Deck8.slides.md')};1`, wait: 2000 },
+  { js: `${click('Deck8.slides.md')}; 1`, until: "__folioActive === 'Deck8.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: 'window.__folioSurface.gotoSlide(0);1', wait: 300 },
   { js: `{const n=${shown('.sl-notes')};n.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));n.focus();n.value='Split notes';n.dispatchEvent(new Event('input',{bubbles:true}));n.blur()};1`, wait: 1200 },
   { js: "document.querySelector('#view-switch [data-view=\"visual\"]').click();1", wait: 800 },
   // notes typed, then another slide chosen from the code pane (split view scrolling) before their pause
-  { js: `${click('Deck9.slides.md')};1`, wait: 2000 },
+  { js: `${click('Deck9.slides.md')}; 1`, until: "__folioActive === 'Deck9.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: 'window.__folioSurface.gotoSlide(0);1', wait: 300 },
   { js: `${notes('First notes')}; window.__folioSurface.selectAtLine(15); 1`, wait: 1200 },
   // board: a label typed in the format panel, then Undo at once: Undo takes the label back (the timer does not re-apply it)
-  { js: `${click('Board4.board.md')};1`, wait: 2000 },
+  { js: `${click('Board4.board.md')}; 1`, until: "__folioActive === 'Board4.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
   { js: `${label('Undo me')}; window.__folioSurface.undo(); 1`, wait: 1200 },
   // board: a label typed on the canvas, and an AI edit to another node meanwhile: both are kept
-  { js: `${click('Board5.board.md')};1`, wait: 2000 },
+  { js: `${click('Board5.board.md')}; 1`, until: "__folioActive === 'Board5.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
   { js: `${shown('.bd-canvas')}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));${shown('.bd-editor')}.value='Kept label';1`, tool: aiEdit('Board5.board.md', '"Customer"', '"Client"'), wait: 1500 },
   { js: 'document.activeElement?.blur();1', wait: 1000 },
   // board: a line's label typed, and an AI edit deletes an earlier line within 300 ms: the label stays on its own line
-  { js: `${click('Board6.board.md')};1`, wait: 2000 },
+  { js: `${click('Board6.board.md')}; 1`, until: "__folioActive === 'Board6.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: `{const l=${shown('[data-e-label]')};l.focus();l.value='SQL v2';l.dispatchEvent(new Event('input',{bubbles:true}))};1`, tool: aiEdit('Board6.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
   // board: a line selected, and an AI edit deletes an earlier line: the same line stays selected (not the one now at its index)
-  { js: `${click('Board8.board.md')};1`, wait: 2000 },
+  { js: `${click('Board8.board.md')}; 1`, until: "__folioActive === 'Board8.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: '1', tool: aiEdit('Board8.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
   log(`({ selectedLine: ${shown('.b-edge.selected')}?.textContent.trim() ?? null, panel: ${shown('[data-e-label]')}?.value ?? null })`),
   // board: the format panel is redrawn after the label's pause; the field keeps focus, so later keys still count
-  { js: `${click('Board7.board.md')};1`, wait: 2000 },
+  { js: `${click('Board7.board.md')}; 1`, until: "__folioActive === 'Board7.board.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
   { js: `${label('Ab')};1`, wait: 700 },
   log("({ focused: !!document.activeElement?.matches('[data-n-label]'), value: document.activeElement?.value })"),
   { js: "{const l=document.activeElement;l.value='Abc';l.dispatchEvent(new Event('input',{bubbles:true}))};1", wait: 700 },
   { js: 'document.activeElement?.blur();1', wait: 600 },
   // a page renamed while open keeps saving into itself (changes name their tab, which a rename keeps, not its old path)
-  { js: `${click('Rename.md')};1`, wait: 1800 },
+  { js: `${click('Rename.md')}; 1`, until: "__folioActive === 'Rename.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: "window.__folioRun('rename');1", wait: 600 },
   { js: "const i=document.querySelector('#prompt-input');i.value='Renamed';i.closest('form').requestSubmit();1", wait: 1500 },
   { js: `${type('Typed ')};1`, wait: 1500 },
   errors,
   // quitting at once: the notes still waiting for their pause are saved before Folio closes
-  { js: `${click('Deck4.slides.md')};1`, wait: 2000 },
+  { js: `${click('Deck4.slides.md')}; 1`, until: "__folioActive === 'Deck4.slides.md' && __folioIdle()", settle: 300, wait: 8000 },
   { js: 'window.__folioSurface.gotoSlide(0);1', wait: 300 },
   { js: `${notes('Before quitting')};1`, wait: 0 },
   { quit: true, wait: 4000 },
