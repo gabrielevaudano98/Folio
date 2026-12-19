@@ -12,6 +12,7 @@ import { applyOps, LIMITS, restoreOp, textHunk, revertHunk } from './board-ops.j
 import { diffBoards } from './board-diff.js';
 import { fitShape, fitArrow, arrowPath, drawingPoints } from './board-autoshape.js';
 import { lassoIds, eraseArea, scaleSrc } from './board-ink.js';
+import { boardIssues } from './board-lint.js';
 import { renderBoardSvg, effectiveStyle, markerDefs, SKETCH_FILTER, SKETCH_CSS, pngWithText, pngText, sourceFromSvg, PNG_KEY, nodeVars, drawingSvg, cleanStyle, countBadge, statusBadge, votesBadge, labelText, edgeParts, tooltipOf, fillPlaceholders, labelPlain } from './board-render.js';
 import { isMermaidFlowchart, parseMermaid, mergeOpsFromMermaid, boardToMermaid, importFromBoard } from './board-mermaid.js';
 import { parseD2, boardToD2, parseDot, boardToDot, parseCanvas, boardToCanvas, detectDiagram } from './board-formats.js';
@@ -516,7 +517,7 @@ export function mountBoard(host, ctx) {
     const root = el.querySelector('.ribbon'); let mirror = null;
     const moved = MOVED.map((sel) => engine.querySelector(sel)).filter(Boolean);
     const ribbon = wireRibbon(root, { modeKey: 'folio.ribbon.board', defaultMode: 'full',
-      run: (cmd, b) => { if (cmd.startsWith('cmd:')) { ctx.runCommand?.(cmd.slice(4)); return; } if (cmd.startsWith('add:')) { if (!doc.readOnly) addShape(cmd.slice(4)); return; } if (cmd.startsWith('align:')) { if (!doc.readOnly) align(cmd.slice(6)); return; } if (cmd.startsWith('lay:')) { if (!doc.readOnly) layoutPreview(cmd.slice(4)); return; } if (cmd.startsWith('z:')) { if (!doc.readOnly) zorder(Number(cmd.slice(2))); return; } if (cmd === 'b:connect') { if (!doc.readOnly) { startLink(); if (linking) canvas.focus?.(); } return; } /* the target is chosen with the arrow keys on the canvas */ runBoardCmd(engine, cmd, undefined, b); },
+      run: (cmd, b) => { if (cmd.startsWith('cmd:')) { ctx.runCommand?.(cmd.slice(4)); return; } if (cmd.startsWith('add:')) { if (!doc.readOnly) addShape(cmd.slice(4)); return; } if (cmd === 'b:check') { checkBoard(); return; } if (cmd.startsWith('align:')) { if (!doc.readOnly) align(cmd.slice(6)); return; } if (cmd.startsWith('lay:')) { if (!doc.readOnly) layoutPreview(cmd.slice(4)); return; } if (cmd.startsWith('z:')) { if (!doc.readOnly) zorder(Number(cmd.slice(2))); return; } if (cmd === 'b:connect') { if (!doc.readOnly) { startLink(); if (linking) canvas.focus?.(); } return; } /* the target is chosen with the arrow keys on the canvas */ runBoardCmd(engine, cmd, undefined, b); },
       onPanelBuilt: (id, p) => { mirror?.sync(); if (id === 'draw') p.querySelectorAll('.rb-g')[1]?.querySelector('.rb-g-body')?.append(...moved); },
       focusDocument: () => host.querySelector('.bd-stage, svg')?.focus?.() });
     mirror = boardMirror(engine, root, ribbon);
@@ -1483,6 +1484,14 @@ export function mountBoard(host, ctx) {
   // typing still waiting is written first, as a step of its own: Undo takes it back, instead of the timer putting it
   // back on the restored board a moment later
   const doUndo = () => { flushPending({ keepEditing: true }); step(undo, redo); }, doRedo = () => { flushPending({ keepEditing: true }); step(redo, undo); };
+  /** Check board (#580): count the problems, select the shapes of the first one that names some */
+  function checkBoard() {
+    let issues; try { issues = boardIssues(doc, model); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
+    if (!issues.length) return ctx.toast(tr('board.check-ok'));
+    const known = new Set(model.nodes.map((n) => n.id)), pick = issues.find((i) => i.ids?.some((id) => known.has(id))), shown = pick || issues[0];
+    if (pick) { sel = new Set(pick.ids.filter((id) => known.has(id))); render(); }
+    ctx.toast(tr('board.check-found', { n: issues.length, first: shown.message }), { kind: 'error' });
+  }
   function selectAll() { sel = new Set(model.nodes.filter((n) => !hiddenIds.has(n.id)).map((n) => n.id)); render(); }
   /** the shape as drawn: itself, or the collapsed container that hides it */
   function shown(id) { let v = id; while (hiddenIds.has(v) && node(v)?.parent) v = node(v).parent; return v; }
