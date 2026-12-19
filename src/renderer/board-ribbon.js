@@ -58,7 +58,7 @@ export const tabs = () => [
   ] },
   { id: 'view', label: 'View', groups: [
     { label: 'Zoom', items: [[[B('b:zoom-out', 'Zoom out', 'zoomOut'), B('b:fit', 'Fit to screen', null, null, { label100: true }), B('b:zoom-in', 'Zoom in', 'zoomIn')]]] },
-    { label: 'Show', rank: 2, items: [[[txt('b:panel-format', 'Format pane', 'sidebar', null, { pressable: true })], [txt('b:minimap', 'Minimap', 'embed', null, { pressable: true })], [txt('b:rulers', 'Rulers', 'width', null, { pressable: true })]], [[txt('b:legend', 'Legend', 'status', null, { pressable: true })], [txt('b:sketch', 'Sketch look', 'compose', null, { pressable: true })], [txt('b:ranking', 'Ranking', 'sortDesc', null, { pressable: true })]]] },
+    { label: 'Show', rank: 2, items: [[[txt('b:panel-format', 'Format pane', 'sidebar', null, { pressable: true })], [txt('b:minimap', 'Minimap', 'embed', null, { pressable: true })], [txt('b:rulers', 'Rulers', 'width', null, { pressable: true })]], [[txt('b:legend', 'Legend', 'status', null, { pressable: true })], [txt('b:sketch', 'Sketch look', 'compose', null, { pressable: true, tip: 'Draw shapes and connectors with a hand-drawn look (this view and exports only)' })], [txt('b:ranking', 'Ranking', 'sortDesc', null, { pressable: true, tip: 'Show the shapes with votes, most votes first' })]]] },
     { label: 'Present', rank: 1, items: [big('b:present', 'Present', 'play', null, { pressable: true })] },
   ] },
 ];
