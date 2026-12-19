@@ -37,6 +37,7 @@ const RAW = [
   ['dist/test/mcp-gating.test.mjs'],
   ['test/history.test.mjs'],
   ['test/projects.test.mjs'],
+  ['test/chat-project-ui.test.mjs', 'ui'],
   ['test/assets.test.mjs'],
   ['test/duplicate.test.mjs'],
   ['test/i18n.test.mjs'],

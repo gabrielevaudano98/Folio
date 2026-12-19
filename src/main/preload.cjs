@@ -155,6 +155,7 @@ contextBridge.exposeInMainWorld('folio', {
     rename: (id, title) => call('chat:rename', id, title),
     pin: (id, on) => call('chat:pin', id, on),
     archive: (id, on) => call('chat:archive', id, on),
+    projects: () => call('chat:projects'),
     send: (text, o) => call('chat:send', text, o),
     ask: (p) => call('chat:ask', p),
     resend: (index, text, opts) => call('chat:resend', index, text, opts),

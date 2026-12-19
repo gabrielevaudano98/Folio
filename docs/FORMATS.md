@@ -635,7 +635,7 @@ A template is a page in `Templates/` (folders are categories). It can describe i
 
 ## Projects
 
-Not a document format: a project is an ordinary folder that holds `<folder>/.folio/project.json`, so a file manager shows it like any other folder. `{version: 1, name, instructions, created}` (`name` up to 120 characters, `instructions` up to 20000, `created` in ms); an unreadable file means a plain folder, wrong types fall back to defaults. Converting a folder writes the file; converting back removes only that file (and `.folio` when it is left empty). Notes never move. The tree marks project folders with a different icon. Round-trip: `test/projects.test.mjs` (convert, update, broken file, tree flag, convert back).
+Not a document format: a project is an ordinary folder that holds `<folder>/.folio/project.json`, so a file manager shows it like any other folder. `{version: 1, name, instructions, created}` (`name` up to 120 characters, `instructions` up to 20000, `created` in ms); an unreadable file means a plain folder, wrong types fall back to defaults. Converting a folder writes the file; converting back removes only that file (and `.folio` when it is left empty). Notes never move. The tree marks project folders with a different icon. A chat conversation may name a project (`project`: the folder's path, saved in `.folio/chat/<id>.json`); the project's name and instructions are added to that conversation's prompt. Round-trip: `test/projects.test.mjs` (convert, update, broken file, tree flag, convert back).
 
 ## Version history
 
