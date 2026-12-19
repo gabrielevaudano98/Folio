@@ -253,8 +253,9 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const projectView = async (rel) => { const p = await projectOf(rel); return p ? { path: p.path, name: p.name } : null; };
   /** every project folder of the workspace, for the composer's menu */
   async function projectList() {
-    const out = []; const walk = (nodes) => { for (const n of nodes) if (n.type === 'dir') { if (n.project) out.push({ path: n.path, name: n.name }); walk(n.children); } };
-    walk(await notes.tree().catch(() => [])); return out.slice(0, 200);
+    const found = []; const walk = (nodes) => { for (const n of nodes) if (n.type === 'dir') { if (n.project) found.push(n.path); walk(n.children); } };
+    walk(await notes.tree().catch(() => []));
+    return (await Promise.all(found.slice(0, 200).map(projectView))).filter(Boolean); // the configured name, as the conversation shows it
   }
   /** the notes attached to a message: the ones named with @, then the ones Folio judges relevant. Reading never throws. */
   async function attachments(text, list) {
