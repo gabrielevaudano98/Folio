@@ -158,6 +158,7 @@ contextBridge.exposeInMainWorld('folio', {
     pin: (id, on) => call('chat:pin', id, on),
     archive: (id, on) => call('chat:archive', id, on),
     projects: () => call('chat:projects'),
+    projectArtifacts: (path) => call('chat:project-artifacts', path),
     mcp: () => call('chat:mcp'),
     mcpAdd: (o) => call('chat:mcp-add', o),
     mcpToggle: (id, on) => call('chat:mcp-toggle', id, on),

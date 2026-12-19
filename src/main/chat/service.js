@@ -354,6 +354,22 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return out.slice(0, CTX.mentions);
   }
   h('chat:projects', () => projectList());
+  /** the documents this project's conversations made or changed that still exist, newest first (#504 phase 5): read from the saved steps, nothing extra is stored */
+  h('chat:project-artifacts', async (rel) => {
+    if (typeof rel !== 'string' || !rel || !(await projectOf(rel))) return [];
+    const MADE = /^(create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|generate)_/;
+    const mine = (await store.list()).filter((s) => s.project === rel).sort((a, b) => b.updated - a.updated).slice(0, 30), seen = new Set(), out = [];
+    for (const s of mine) {
+      const c = await store.load(s.id); if (!c) continue;
+      for (const m of [...c.messages].reverse()) for (const t of [...(m.toolCalls || [])].reverse()) {
+        const p = t.name === 'move_note' ? t.args?.to : t.args?.path;
+        if (typeof p !== 'string' || !MADE.test(t.name || '') || t.name === 'create_folder' || !/\.[A-Za-z0-9]+$/.test(p) || seen.has(p)) continue;
+        seen.add(p); if (await exists(p)) out.push({ path: p, name: p.split('/').pop(), at: s.updated });
+        if (out.length >= 12) return out;
+      }
+    }
+    return out;
+  });
 
   /** remote MCP servers (Settings → AI): added after the person confirms, each one on or off; nothing starts on this computer */
   h('chat:mcp', async () => { await remote.ensure(servers()); return mcpView(); });

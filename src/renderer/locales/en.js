@@ -221,6 +221,7 @@ export default {
   'chat.ctools-all': 'Tools in this chat: all on',
   'chat.ctools-some_one': 'Tools in this chat: {n} off',
   'chat.ctools-some_other': 'Tools in this chat: {n} off',
+  'chat.proj-art-h': 'Made in this project',
   'chat.tools-h': 'Tools',
   'chat.tools-note': 'What the chat may use. A tool that is off is not offered to the model and is refused if it asks anyway.',
   'chat.tools-find': 'Find a tool',

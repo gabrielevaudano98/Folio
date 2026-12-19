@@ -56,6 +56,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
           <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
           <div id="chat-plus-projects" role="group" aria-label="${esc(tr('chat.project-h'))}" hidden></div>
+          <div id="chat-plus-artifacts" role="group" aria-label="${esc(tr('chat.proj-art-h'))}" hidden></div>
           <div id="chat-plus-tasks" role="group" aria-label="${esc(tr('chat.tasks-h'))}"></div>
           <details id="chat-plus-tools" class="chat-plus-tools"><summary id="chat-plus-tools-sum"></summary><div class="chat-plus-tools-list" id="chat-plus-tools-list"></div></details>
           <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
@@ -526,6 +527,15 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     sum.textContent = off ? tr('chat.ctools-some', { n: off }) : tr('chat.ctools-all');
     box.innerHTML = list.map((t) => `<label class="chat-ctool"><input type="checkbox" data-ctool="${esc(t.name)}" ${convOff.has(t.name) ? '' : 'checked'}> <span>${esc(t.title)}</span></label>`).join('');
   }
+  /** the documents this conversation's project has produced, in the + menu: a click opens one */
+  let artSeq = 0;
+  async function paintArtifacts() {
+    const box = $('#chat-plus-artifacts'), mine = ++artSeq; let list = [];
+    if (convProject) try { list = await folio.chat.projectArtifacts(convProject.path); } catch { /* the menu works without it */ }
+    if (mine !== artSeq) return;
+    box.hidden = !list.length;
+    box.innerHTML = list.length ? `<p class="chat-pick-h">${esc(tr('chat.proj-art-h'))}</p>` + list.map((a) => `<button type="button" role="menuitem" data-plus="art-open" data-path="${esc(a.path)}" title="${esc(a.path)}">${esc(a.name)}</button>`).join('') : '';
+  }
   /** scheduled tasks in the + menu: a task is started by the person (it is read-only), "due" says it has not run today or this week */
   let taskSeq = 0, dueTold = false; // said once per window, not on every visit
   async function paintTasks() {
@@ -543,7 +553,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); }
   }
   const paintWeb = () => { const on = !!st?.config?.web, b = $('#chat-plus-web'); b.setAttribute('aria-checked', String(on)); b.textContent = tr(on ? 'chat.web-menu-on' : 'chat.web-menu-off'); };
-  plus.addEventListener('click', () => { paintWeb(); paintTools(); paintProjects(); paintTasks(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
+  plus.addEventListener('click', () => { paintWeb(); paintTools(); paintArtifacts(); paintProjects(); paintTasks(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
   document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
   plusMenu.addEventListener('change', (e) => {
     const b = e.target.closest('[data-ctool]'); if (!b) return;
@@ -555,6 +565,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
     if (a === 'web') { if (webBusy) return; webBusy = true; try { await folio.chat.config({ web: !st.config.web }); await refresh(); plus.focus(); toast(tr(st.config.web ? 'chat.web-on' : 'chat.web-off')); } catch (er) { toast(er.message, { kind: 'error' }); } finally { webBusy = false; } return; }
     if (a === 'file') { fileEl.click(); return; }
+    if (a === 'art-open') { openNote(b.dataset.path); return; }
     if (a === 'task-run') { input.focus(); await runTask(b.dataset.id); return; }
     if (a === 'task-del') { const name = b.closest('.chat-task')?.querySelector('[data-plus=task-run]')?.firstChild?.textContent.trim() || ''; if (!(await confirm({ title: tr('chat.task-remove', { name }), body: tr('chat.task-remove-body'), action: tr('chat.delete'), danger: true }))) return; try { await folio.chat.taskRemove(b.dataset.id); toast(tr('chat.task-removed')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
     if (a === 'task-new') { const t = await prompt({ title: tr(b.dataset.every === 'weekly' ? 'chat.task-new-weekly' : 'chat.task-new-daily'), label: tr('chat.task-label'), value: '', hint: tr('chat.task-hint'), action: tr('chat.save'), validate: false }); if (!t?.trim()) return; try { await folio.chat.taskSave({ prompt: t, every: b.dataset.every }); toast(tr('chat.task-saved')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
