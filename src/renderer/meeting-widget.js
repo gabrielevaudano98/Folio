@@ -89,7 +89,7 @@ $('mw-notice-ok').addEventListener('click', async () => { ai = await api.ack().c
 $('mw-presets').addEventListener('click', (e) => { const b = e.target.closest('[data-preset]'); if (b) ask({ preset: b.dataset.preset }); });
 $('mw-ask-form').addEventListener('submit', (e) => { e.preventDefault(); const q = $('mw-q').value.trim(); if (!q) return; $('mw-q').value = ''; ask({ question: q }); });
 $('mw-ask-stop').addEventListener('click', () => act(api.askStop()));
-$('mw-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(answer); $('mw-copy').textContent = t('mtg.ask-copied'); } catch {} });
+$('mw-copy').addEventListener('click', async () => { try { await navigator.clipboard.writeText(answer); $('mw-copy').textContent = t('mtg.ask-copied'); } catch { /* the clipboard may be refused */ } });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && panelOpen) setPanel(false); });
 api.onAnswer((ev) => {
   if (ev.type === 'start') { current = ev.id; answer = ''; }

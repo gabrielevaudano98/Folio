@@ -106,8 +106,8 @@ export async function replaceWith(target, tmp, { canceled = () => false } = {}) 
 /** the same for small files written from synchronous code (settings) */
 export function writeAtomicSync(file, data, { mode } = {}) {
   let target = file;
-  try { target = fss.realpathSync(file); } catch { try { if (fss.lstatSync(file).isSymbolicLink()) target = path.resolve(path.dirname(file), fss.readlinkSync(file)); } catch {} }
-  let prev = null; try { prev = fss.statSync(target); } catch {}
+  try { target = fss.realpathSync(file); } catch { try { if (fss.lstatSync(file).isSymbolicLink()) target = path.resolve(path.dirname(file), fss.readlinkSync(file)); } catch { /* the file is not there */ } }
+  let prev = null; try { prev = fss.statSync(target); } catch { /* the file is not there */ }
   const m = modeFor(prev, mode);
   if (m.readOnly) throw readOnly(target);
   const tmp = tmpName(target);
@@ -115,7 +115,7 @@ export function writeAtomicSync(file, data, { mode } = {}) {
   try { fss.writeFileSync(fd, data); fss.fsyncSync(fd); }
   catch (e) { fss.closeSync(fd); fss.rmSync(tmp, { force: true }); throw e; }
   fss.closeSync(fd);
-  if (m.mode !== undefined) try { fss.chmodSync(tmp, m.mode); } catch {}
+  if (m.mode !== undefined) try { fss.chmodSync(tmp, m.mode); } catch { /* best effort */ }
   for (let i = 0; ; i++) { // the same retries as writeAtomic, waiting without a timer
     try { fss.renameSync(tmp, target); return; }
     catch (e) {

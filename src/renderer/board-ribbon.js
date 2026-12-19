@@ -60,6 +60,7 @@ export const tabs = () => [
   ] },
   { id: 'review', label: 'Review', groups: [
     { label: 'Changes', items: [big('cmd:board-changes-version', 'Since saved version', 'back', null, { tip: 'Show what changed on the board since the last saved version' }), big('cmd:board-changes-commit', 'Since last commit', 'check', null, { tip: 'Show what changed on the board since the last commit' })] },
+    { label: 'Check', rank: 2, items: [big('b:check', 'Check board', 'check', null, { tip: 'Look for broken structure, overlaps, crossing connectors and low contrast' })] },
     { label: 'History', rank: 1, items: [big('cmd:history', 'Version history', 'back'), big('cmd:name-version', 'Name version', 'tag')] },
   ] },
   { id: 'view', label: 'View', groups: [

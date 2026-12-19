@@ -61,7 +61,7 @@ export function startPresenterView(opts) {
   }
   const end = () => {
     clearInterval(clock); if (rehearse && lastI >= 0) times.set(order[lastI].index, (times.get(order[lastI].index) || 0) + (Date.now() - slideStart));
-    try { audWin?.close(); } catch {} opts.qa?.stop?.();
+    try { audWin?.close(); } catch { /* already gone */ } opts.qa?.stop?.();
     unsubCaptions?.(); opts.captions?.stop(); // the speech worker ends with the show
     ov.remove(); document.exitFullscreen?.().catch(() => {});
     opts.onExit?.(order[cur.i], { times: rehearse ? times : null });

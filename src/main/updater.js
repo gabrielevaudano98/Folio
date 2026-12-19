@@ -31,7 +31,7 @@ export function createUpdater({ app, shell, h, getWin, settings, saveSettings, a
   const mode = updateMode({ isPackaged: app.isPackaged, platform, env, installOnMac });
   let state = { phase: mode === 'off' ? 'off' : 'idle', mode, current: app.getVersion(), version: null, percent: 0, error: null, checkedAt: null };
   let timer = null, first = null;
-  const set = (patch) => { state = { ...state, ...patch }; try { getWin()?.webContents.send('update:state', state); } catch {} return state; };
+  const set = (patch) => { state = { ...state, ...patch }; try { getWin()?.webContents.send('update:state', state); } catch { /* the window may be gone */ } return state; };
 
   if (mode !== 'off') {
     autoUpdater.autoDownload = false; // the person decides; nothing is downloaded behind their back

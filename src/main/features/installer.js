@@ -58,7 +58,7 @@ export function createInstaller({ root, platformKey, fetch, onProgress = () => {
     const l = live.get(id);
     if (l && ['queued', 'downloading', 'verifying', 'unpacking'].includes(l.state)) return { id, ...l, total };
     let mark = null;
-    try { mark = JSON.parse(await fs.readFile(path.join(dirOf(id), MARK), 'utf8')); } catch {}
+    try { mark = JSON.parse(await fs.readFile(path.join(dirOf(id), MARK), 'utf8')); } catch { /* missing or unreadable: the default stands */ }
     if (mark) {
       if (mark.version !== c.version || mark.platform !== platformKey) return { id, state: 'outdated', total };
       for (const f of files) if (!f.unpack && (await sizeOf(path.join(dirOf(id), f.name))) !== f.bytes) return { id, state: 'corrupt', total };

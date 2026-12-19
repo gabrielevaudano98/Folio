@@ -44,7 +44,7 @@ export function parseWorkbook(text) {
       let meta = {};
       let j = i; while (j < lines.length && !lines[j].trim()) j++;
       const mm = j < lines.length && lines[j].match(/^<!--\s*sheet:\s*([\s\S]*?)\s*-->\s*$/);
-      if (mm) { try { meta = JSON.parse(mm[1]); } catch {} i = j + 1; }
+      if (mm) { try { meta = JSON.parse(mm[1]); } catch { /* missing or unreadable: the default stands */ } i = j + 1; }
       const b = { type: 'sheet', name: name || `Sheet${blocks.filter((x) => x.type === 'sheet').length + 1}`, named: !!name, headingLines, rows, align, meta };
       b.raw = [...headingLines, ...lines.slice(start, i)];
       b.sig = signature(b);

@@ -29,7 +29,7 @@ const md = new MarkdownIt({
   highlight(code, lang) {
     if (lang === 'mermaid') return `<pre class="mermaid-src" hidden>${esc(code)}</pre>`;
     if (lang && hljs.getLanguage(lang)) {
-      try { return `<pre><code class="hljs language-${esc(lang)}">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch {}
+      try { return `<pre><code class="hljs language-${esc(lang)}">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch { /* not highlightable: shown as plain text */ }
     }
     return `<pre><code class="hljs">${esc(code)}</code></pre>`;
   },

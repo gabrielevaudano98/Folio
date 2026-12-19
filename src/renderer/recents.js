@@ -14,7 +14,7 @@ export function createRecents({ workspace, storage = defaultStorage(), now = () 
   const readAll = () => {
     try { const v = JSON.parse(storage?.getItem(RECENT_KEY) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
   };
-  const writeAll = (all) => { try { storage?.setItem(RECENT_KEY, JSON.stringify(all)); } catch { /* full or blocked: recents are a convenience */ } listeners.forEach((fn) => { try { fn(); } catch {} }); };
+  const writeAll = (all) => { try { storage?.setItem(RECENT_KEY, JSON.stringify(all)); } catch { /* full or blocked: recents are a convenience */ } listeners.forEach((fn) => { try { fn(); } catch { /* a listener that throws must not stop the others */ } }); };
   // a folder's map, with only finite timestamps: an array, a string or a broken entry reads as nothing
   const mine = (all) => { const m = all[workspace()]; return m && typeof m === 'object' && !Array.isArray(m) ? Object.fromEntries(Object.entries(m).filter(([, t]) => Number.isFinite(t))) : {}; };
   return {

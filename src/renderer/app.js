@@ -152,7 +152,7 @@ const S = {
   mcp: null, aiEdits: new Map(), cursor: { line: 1, col: 1, selection: '' }, saving: false,
 };
 function localStorageGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
-function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch {} }
+function localStorageSet(k, v) { try { localStorage.setItem(k, v); } catch { /* storage may be unavailable */ } }
 const mod = () => (S.platform === 'darwin' ? '⌘' : 'Ctrl+');
 const shift = () => (S.platform === 'darwin' ? '⇧' : 'Shift+');
 const keyLabel = (k) => k.replace(/Mod\+/g, mod()).replace(/Shift\+/g, shift());
@@ -3053,7 +3053,7 @@ function openExport() {
     const k = Object.keys(b.dataset)[0]; p[k] = k === 'landscape' ? b.dataset[k] === 'true' : b.dataset[k]; sync();
   };
   d.onchange = (e) => { if (e.target.name) { p[e.target.name] = e.target.checked; } };
-  d.onsubmit = (e) => { e.preventDefault(); try { localStorage.setItem(EXPORT_KEY, JSON.stringify(p)); } catch {} d.close(); exportAs(p.format, p); };
+  d.onsubmit = (e) => { e.preventDefault(); try { localStorage.setItem(EXPORT_KEY, JSON.stringify(p)); } catch { /* already gone */ } d.close(); exportAs(p.format, p); };
   sync(); d.showModal(); d.querySelector('button[type=submit]').focus();
 }
 const exportText = (t, o) => (o?.review === 'clean' ? cleanCm(t.text) : t.text);
@@ -3110,7 +3110,7 @@ async function importDocument() {
     const rel = `${r.name}.md`; let md = markdown;
     const target = await folio.create(rel, `# ${r.name}\n\n`).catch(() => null);
     if (!target) return toast(tr('app.could-not-create-the-page'), { kind: 'error' });
-    for (const src of images) { try { const m = /^data:image\/([\w+.-]+);base64,(.*)$/is.exec(src); if (!m) continue; const bin = atob(m[2]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const saved = await folio.saveImage(target, `image.${m[1].toLowerCase().replace('jpeg', 'jpg').replace(/\+.*/, '')}`, bytes); md = md.split(src).join(encodeURI(saved)); } catch {} }
+    for (const src of images) { try { const m = /^data:image\/([\w+.-]+);base64,(.*)$/is.exec(src); if (!m) continue; const bin = atob(m[2]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const saved = await folio.saveImage(target, `image.${m[1].toLowerCase().replace('jpeg', 'jpg').replace(/\+.*/, '')}`, bytes); md = md.split(src).join(encodeURI(saved)); } catch { /* an image that cannot be saved stays as it was */ } }
     md = md.replace(/^# .*\n+/, (h) => h); // keep the document's own title if it has one
     const body = /^#\s/.test(md) ? md : `# ${r.name}\n\n${md}`;
     await folio.write(target, body + '\n');

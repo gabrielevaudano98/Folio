@@ -135,7 +135,7 @@ async function canvasData(img) {
   const fl = (getComputedStyle(img).filter || 'none').replace(/blur\(([\d.]+)px\)/g, (_, n) => `blur(${(parseFloat(n) * k).toFixed(2)}px)`).trim();
   const filtered = fl && fl !== 'none';
   if (!filtered && /^data:/i.test(src)) return 'data:' + src.slice(5); // PowerPoint export expects the lowercase scheme
-  try { await img.decode(); } catch {}
+  try { await img.decode(); } catch { /* an image that does not decode is drawn as it is */ }
   const cv = document.createElement('canvas'); cv.width = img.naturalWidth || 1; cv.height = img.naturalHeight || 1;
   const g = cv.getContext('2d'); if (filtered) g.filter = fl; g.drawImage(img, 0, 0); return cv.toDataURL(/^data:image\/jpe?g/i.test(src) ? 'image/jpeg' : 'image/png', 0.92);
 }
@@ -807,7 +807,7 @@ async function placed(ctx, el, out) {
     if (!src || out.master) return;
     let data; try { data = await ctx.dataUrl(src); } catch { return; }
     if (!data || data.length > 140e6) return;
-    let cover; if (a.poster) { try { cover = await ctx.dataUrl(a.poster); } catch {} }
+    let cover; if (a.poster) { try { cover = await ctx.dataUrl(a.poster); } catch { /* no poster: the media shows without a cover */ } }
     out.media({ type: m?.tagName === 'AUDIO' ? 'audio' : 'video', data, extn: (src.split('.').pop() || 'mp4').toLowerCase(), ...base, ...(cover ? { cover } : {}) });
     return;
   }
