@@ -24,6 +24,13 @@ const steps = [
   { js: `document.querySelector('.sl-ribbon .rb-tab[data-tab="insert"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); JSON.stringify([document.querySelector('.sl-ribbon .rb-tab[aria-selected="true"]').dataset.tab, ${shown('.sl-ribbon [data-cmd="sl:theme"]')}, ${shown('.sl-ribbon [data-cmd="sl:arrange"]')}])`, log: true, wait: 200 },
   // 4: a ribbon toggle runs the engine control and shows its state (View > Grid)
   { js: "document.querySelector('.sl-ribbon .rb-tab[data-tab=\"view\"]').click(); document.querySelector('.sl-ribbon [data-cmd=\"sl:grid\"]').click(); JSON.stringify([document.querySelector('[data-sl-grid]').checked, document.querySelector('.sl-ribbon [data-cmd=\"sl:grid\"]').getAttribute('aria-pressed')])", log: true, wait: 200 },
+  // 4b: KeyTips: Alt alone shows a badge on every tab, N opens Insert and shows its control tips, Esc goes up a level, then hides
+  { js: "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', bubbles: true })); document.dispatchEvent(new KeyboardEvent('keyup', { key: 'Alt', bubbles: true })); 1", wait: 200 },
+  { js: "JSON.stringify([document.querySelectorAll('.rb-keytip').length >= 6, [...document.querySelectorAll('.rb-keytip')].map((b) => b.dataset.tip).includes('N')])", log: true, wait: 100 },
+  { js: "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true, cancelable: true })); 1", wait: 400 },
+  { js: "JSON.stringify([document.querySelector('.sl-ribbon .rb-tab[aria-selected=\"true\"]').dataset.tab, document.querySelectorAll('.rb-keytip').length > 0])", log: true, wait: 100 },
+  { js: "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); 1", wait: 200 },
+  { js: "document.querySelectorAll('.rb-keytip').length", log: true, wait: 100 },
   // 5: every control is still in the engine toolbar, and the deck title field moved into the ribbon
   { js: "['add','box','insert','arrange','review','export','present'].every((k) => document.querySelector('.sf-toolbar [data-sl=\"' + k + '\"]')) && !!document.querySelector('.sl-ribbon [data-sl-title]')", log: true, wait: 100 },
   // 6..9: the board: Home has Auto-layout, Draw has the pen and the ink sliders
@@ -54,10 +61,14 @@ child.on('close', () => {
   assert.deepEqual(j(logs[3]), ['design', true, false]);
   console.log('  ✓ the arrow keys move between tabs');
   assert.deepEqual(j(logs[4]), [true, 'true']);
-  assert.equal(logs[5], true);
+  assert.deepEqual(j(logs[5]), [true, true]);
+  assert.deepEqual(j(logs[6]), ['insert', true]);
+  assert.equal(logs[7], 0);
+  console.log('  ✓ KeyTips: Alt shows the tab tips, N opens Insert with its control tips, Esc twice hides them');
+  assert.equal(logs[8], true);
   console.log('  ✓ a ribbon toggle drives the engine control and shows its state; no control was removed');
-  assert.deepEqual(j(logs[6]), [true, false, true]);
-  assert.deepEqual(j(logs[7]), [false, true, true, true]);
-  assert.deepEqual(j(logs[8]), ['true', true]);
+  assert.deepEqual(j(logs[9]), [true, false, true]);
+  assert.deepEqual(j(logs[10]), [false, true, true, true]);
+  assert.deepEqual(j(logs[11]), ['true', true]);
   console.log('  ✓ the board: Home has Auto-layout, Draw has the pen, the ink sliders and the eraser; a ribbon button drives the pen');
 });

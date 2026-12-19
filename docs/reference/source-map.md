@@ -142,6 +142,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
 | `chat-route.js` | core | Whether chat mode is set up (a model and a way to answer) and where "Ask AI" goes: the chat agent, or the queue for an outside assistant. |
 | `chat-groups.js` | core | Which day group of the chat sidebar a conversation belongs to: pinned, today, yesterday, last 7 days, last 30 days, older. |
+| `chat-panel.js` | core | The chat artifact panel: a note, deck, board or sheet a step made, read beside the conversation, with its saved versions and Open in Folio. |
 | `meeting.js` | surface | Meeting recorder in the window: Settings section, audio capture, recording bar. Loaded on demand. |
 | `meeting-worklet.js` | audio thread | AudioWorklet: mono 16 kHz, 100 ms Int16 blocks to the worker. Copied as is into `dist/`. |
 | `shared-mic.js` | core | One microphone stream shared by narration recording and live captions; the last user to let go closes it. |
@@ -195,6 +196,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | File | Kind | Responsibility |
 |---|---|---|
 | `ribbon-bridge.js` | surface | Runs a shared-ribbon command on the hidden old-toolbar control that owns it, and mirrors that control's state back (Slides, Board). |
+| `ribbon-keytips.js` | surface | KeyTips of the shared ribbon (#480): Alt alone shows tab tips, a letter opens a tab, a control's letter runs it; `assignKeyTips` is pure. |
 | `board-ribbon.js` | ui | The Board ribbon (#484): tab and group data, and the command-to-control map of the hidden engine toolbar. |
 | `slides-core.js` | core | slides-md engine (Marp superset): split, directives, layouts, render a slide to HTML. |
 | `slides-objects.js` | core | Placed objects (`::: box #id x= y= …`): parse, serialise, geometry. |

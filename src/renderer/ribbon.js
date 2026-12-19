@@ -7,6 +7,7 @@
 // Display modes: 'full' (classic), 'compact' (simplified) and 'tabs' (tabs only; a tab opens its panel as an overlay).
 
 import { t as tr, tl } from './i18n.js';
+import { wireKeyTips } from './ribbon-keytips.js';
 const L0 = (s) => tl('rib', s);
 
 /* Open choices of the study (section 7): each default is one value here, so the maintainer's answer is a one-line flip. */
@@ -271,7 +272,16 @@ export function wireRibbon(ribbon, { run, onModeChange, onPanelBuilt, focusDocum
     }
   }, true);
   wireCombos(ribbon, { run: act, describe });
+  const keytips = wireKeyTips(ribbon, {
+    visible: () => mode !== 'compact' && shown(ribbon.querySelector('.rb-tablist')),
+    tabs: () => tabs.filter((t) => !t.hidden).map((t) => ({ id: t.dataset.tab, label: t.textContent, keytip: t.dataset.keytip, el: t })),
+    select: (id) => { if (mode === 'tabs') openOverlay(); select(id); },
+    controls: () => [...(panelEl(current)?.querySelectorAll('.rb[data-cmd], .rb-combo-btn, .rb-style-tile') || [])].filter(shown)
+      .map((el, i) => ({ id: `${el.dataset.cmd || 'c'}#${i}`, label: el.getAttribute('aria-label') || el.querySelector('span')?.textContent || el.dataset.style || '', el })),
+    focusDocument,
+  }, { allowMac: RIBBON_DEFAULTS.keytipsMac });
   return {
+    keytips,
     get mode() { return mode; },
     get open() { return ribbon.classList.contains('is-open'); },
     setMode, select, fit, build, openOverlay, closeOverlay,

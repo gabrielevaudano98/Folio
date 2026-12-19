@@ -695,6 +695,10 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .rb-tab[aria-selected="true"] { color: var(--color-ink); font-weight: var(--weight-medium); }
 .rb-tab[aria-selected="true"]::after { content: ""; position: absolute; left: var(--space-sm); right: var(--space-sm); bottom: 0; height: 2px; border-radius: 2px; background: var(--color-ink); }
 .rb-tab:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.rb-keytips { position: fixed; inset: 0; z-index: 2000; pointer-events: none; }
+.rb-keytip { position: absolute; transform: translateX(-50%); min-width: 16px; height: 16px; padding: 0 4px; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; font: 600 var(--text-xs, 11px)/1 var(--font-sans); color: var(--color-ink); background: var(--color-surface); border: 1px solid var(--color-rule-strong); border-radius: 3px; box-shadow: 0 1px 2px rgb(0 0 0 / 0.18); animation: rb-keytip-in var(--dur-micro, 90ms) ease-out; }
+@keyframes rb-keytip-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .rb-keytip { animation: none; } }
 .rb-tab-ctx { color: var(--color-ink-2); }
 .rb-tab-ctx::before { content: ""; position: absolute; left: 4px; right: 4px; top: 2px; height: 2px; border-radius: 2px; background: var(--color-rule-strong); }
 .rb-tab-ctx[data-tone="1"]::before { background: var(--rb-ctx-tone-1); }
@@ -2961,3 +2965,15 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-pick-seg button:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }
 .chat-bar .chat-sel { overflow: visible; }
 .app[data-chat-layout="dock"] .chat-pick-menu { width: calc(var(--chat-dock-w) - 2 * var(--space-md)); }
+
+/* the document panel beside a full-screen chat (#504, phase 4) */
+.chat { --chat-panel-w: clamp(22rem, 36vw, 36rem); }
+.chat[data-panel="true"] { padding-right: var(--chat-panel-w); box-sizing: border-box; }
+.chat-panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--chat-panel-w); display: flex; flex-direction: column; min-width: 0; background: var(--color-paper); border-left: 0.5px solid var(--color-rule); }
+.chat-panel[hidden] { display: none; }
+.chat-panel-head { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border-bottom: 0.5px solid var(--color-rule); min-width: 0; }
+.chat-panel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.chat-panel-ver { max-width: 11rem; min-width: 0; border: 0; border-radius: var(--radius-pill); background: var(--color-hover); color: var(--color-muted); font: inherit; font-size: var(--text-sm); padding: 4px var(--space-sm); }
+.chat-panel-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-md); white-space: normal; }
+.chat-panel-body:not(.prose) { white-space: pre-wrap; font-family: var(--font-mono, monospace); font-size: var(--text-sm); }
+.chat-panel-body:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: -2px; }
