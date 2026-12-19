@@ -16,6 +16,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { tl, t, setLocale } from '../renderer/i18n.js';
 import { createNotes, NOTE_EXT } from './notes.js';
 import { createHistory } from './history.js';
+import * as projects from './projects.js';
 import { createGitLog } from './git-log.js';
 import { createAssets, isAssetPath } from './assets.js';
 import { createMatting } from './matting.js';
@@ -539,6 +540,11 @@ h('reminders:list', () => reminders.list());
 h('reminders:take-missed', () => { const l = pendingMissed; pendingMissed = []; return l; });
 h('reminders:take-open', () => { remindersListening = true; const r = pendingReminderOpen; pendingReminderOpen = null; return r; }); // the page listens from now on
 h('reminders:set', (id, state) => { if (typeof id !== 'string' || ![null, 'done', 'dismissed'].includes(state ?? null)) throw new Error('Not a reminder state.'); reminders.setState(id, state ?? null); return true; });
+/* projects: a folder with .folio/project.json (docs/FORMATS.md, Projects) */
+h('project:get', (rel) => projects.read(notes.resolve(rel || '.')));
+h('project:create', (rel, opts) => projects.create(notes.resolve(rel || '.'), opts));
+h('project:update', (rel, patch) => projects.update(notes.resolve(rel || '.'), patch));
+h('project:remove', (rel) => projects.remove(notes.resolve(rel || '.')));
 /* version history */
 h('history:list', (rel) => history.list(rel));
 h('history:get', (rel, id) => history.get(rel, id));

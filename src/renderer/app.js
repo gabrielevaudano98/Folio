@@ -738,7 +738,7 @@ function renderTree() {
     if (n.type === 'dir') {
       const open = S.expanded.has(n.path);
       return `<div role="none"><button class="tree-row${S.treeSel.has(n.path) ? ' is-picked' : ''}" type="button" role="treeitem" data-dir="${esc(n.path)}" aria-expanded="${open}"${S.treeSel.size ? ` aria-selected="${S.treeSel.has(n.path)}"` : ''} style="--depth:${depth}" draggable="true">
-        <span class="twisty">${icons.chevron}</span><span class="glyph">${icons.folder}</span><span class="label">${esc(n.name)}</span></button>
+        <span class="twisty">${icons.chevron}</span><span class="glyph${n.project ? ' is-project' : ''}"${n.project ? ` title="${esc(tr('app.project-label'))}"` : ''}>${n.project ? icons.project : icons.folder}</span><span class="label">${esc(n.name)}</span></button>
         <div class="tree-children" role="group" ${open ? '' : 'hidden'}>${rows(n.children, depth + 1)}</div></div>`;
     }
     if (sub) { // a page with sub-pages: the twisty opens them, the row opens the page
@@ -1929,6 +1929,17 @@ async function slideTemplateGallery({ mode = 'new' } = {}) {
     d.oncancel = () => { d.classList.remove('sheet-wide'); resolve(null); };
     d.showModal();
   });
+}
+/** a folder becomes a project (or a plain folder again) by gaining or losing .folio/project.json; no note moves */
+async function toggleProject(p, isProj) {
+  try {
+    if (isProj) {
+      const ok = await confirmSheet({ title: tr('app.project-unconvert'), body: tr('app.project-unconvert-body'), action: tr('app.project-unconvert'), danger: true });
+      if (!ok) return;
+      await folio.projectRemove(p); toast(tr('app.project-unconverted'));
+    } else { const r = await folio.projectCreate(p, { name: base(p) }); toast(tr('app.project-converted', { name: r.name })); }
+    await refreshTree();
+  } catch (e) { toast(e.message, { kind: 'error' }); }
 }
 async function newFolder(parent = '') {
   const name = await prompt({ title: tr('app.new-folder-2'), label: tr('app.name'), value: '', action: tr('app.create') });
@@ -3517,6 +3528,7 @@ function bindChrome() {
       { label: tr('app.new-note-here'), run: () => newNote(p) }, { label: tr('app.new-folder-here'), run: () => newFolder(p) }, '-',
       { label: tr('app.duplicate'), run: () => duplicatePath(p, true) },
       { label: tr('app.move-to'), run: () => moveToPicker(p, true) }, '-',
+      { label: tr(d.querySelector('.glyph.is-project') ? 'app.project-unconvert' : 'app.project-convert'), run: () => toggleProject(p, !!d.querySelector('.glyph.is-project')) },
       { label: tr('app.rename'), run: () => renamePath(p, true) },
       { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
       { label: tr('app.export-folder'), run: () => saveDirtyUnder(p).then(() => folio.exportFolder(p)).then((r) => r && toast(tr('app.exported-folder', { n: r.pages }))).catch((err) => toast(err.message, { kind: 'error' })) }, '-',
