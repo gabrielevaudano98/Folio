@@ -255,6 +255,9 @@ const failed = [];
 function runStep(s, lane) {
   const [f, a] = s, args = [f, ...(a ? [a] : [])];
   const env = { ...process.env, ...(displays[lane] ? { DISPLAY: displays[lane] } : {}) };
+  // Inside the namespace the system D-Bus cannot authenticate the mapped root user and Electron waits for its reply
+  // timeout at start-up, which made fixed-wait UI tests fail: point both buses nowhere, so they fail at once.
+  if (isolate) Object.assign(env, { DBUS_SESSION_BUS_ADDRESS: 'disabled:', DBUS_SYSTEM_BUS_ADDRESS: 'unix:path=/nonexistent/folio-test-bus' });
   const [cmd, argv] = isolate ? ['unshare', ['-rn', 'sh', '-c', 'ip link set lo up && exec "$@"', 'sh', process.execPath, ...args]] : [process.execPath, args];
   const t0 = Date.now();
   return new Promise((resolve) => {
