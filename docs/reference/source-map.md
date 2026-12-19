@@ -163,7 +163,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `page-blocks.js` | surface | Notion-style block handle, `+`, block menu, block keyboard commands. |
 | `page-table.js` | core + surface | GFM tables: grips, insert/move/sort, paste from spreadsheets, "Open as sheet". |
 | `page-ui.js` | surface | Callout menus and fold, collapsible headings, live TOC, breadcrumb, page break. |
-| `page-ribbon.js` | surface | The page ribbon: compact one-row layout and full Word-style tabs. |
+| `page-ribbon.js` | data | The Pages ribbon definitions (tabs, groups, one-row layout); drawn by `ribbon.js`. |
+| `ribbon.js` | surface | The shared ribbon component (#480): builds and wires tabs, lazy panels, layout steps and overflow, three display modes, keyboard model, contextual tabs, combos. |
 | `inserts.js` | data + logic | Everything you can insert, in one registry read by the `/` menu, `@` menu and palette. |
 | `page-mentions.js` | core | What the `[[`, `@`, `#` and `:` pickers offer (pages, people, dates, tags, emoji). |
 | `page-props.js` | core | YAML front matter as typed properties; edits rewrite only that property's lines. |

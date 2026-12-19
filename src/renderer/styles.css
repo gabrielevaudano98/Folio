@@ -727,6 +727,21 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .rb-panel::-webkit-scrollbar { display: none; }
 .rb-quick { display: flex; gap: 1px; margin: 0 var(--space-2xs) 2px 0; padding-right: var(--space-2xs); border-right: 0.5px solid var(--color-rule); }
 .rb-panel[hidden] { display: none; }
+.ribbon { position: relative; }
+.rb-bar { display: flex; align-items: stretch; flex: none; }
+/* layout steps (ribbon.js collapseSteps): medium = icon and label on one row, small = icon only, label in the tooltip */
+.rb-g[data-size="medium"] .rb.rb-big { flex-direction: row; align-items: center; justify-content: flex-start; gap: 6px; min-width: 0; max-width: none; height: 28px; padding: 0 8px 0 6px; font-size: var(--text-xs); white-space: nowrap; }
+.rb-g[data-size="medium"] .rb.rb-big .icon { width: 16px; height: 16px; }
+.rb-g[data-size="small"] .rb.rb-big, .rb-g[data-size="small"] .rb.rb-wide { flex-direction: row; align-items: center; justify-content: center; min-width: 0; width: 28px; height: 28px; padding: 0; }
+.rb-g[data-size="small"] .rb.rb-big .icon, .rb-g[data-size="small"] .rb.rb-wide .icon { width: 16px; height: 16px; }
+.rb-g[data-size="small"] .rb.rb-big > span:not(.rb-zoom-val), .rb-g[data-size="small"] .rb.rb-wide > span:not(.rb-zoom-val) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.rb-g.is-overflow { display: none; }
+.rb-ovf[hidden] { display: none; }
+.rb-flyout-multi { display: flex; align-items: stretch; gap: var(--space-xs); }
+.rb[aria-disabled="true"] { opacity: 0.4; cursor: default; }
+/* tabs-only mode: the tab row alone; a tab opens its panel as an overlay */
+.ribbon[data-mode="tabs"] .rb-compact, .ribbon[data-mode="tabs"] .rb-panels { display: none; }
+.ribbon[data-mode="tabs"].is-open .rb-panels { display: block; position: absolute; left: 0; right: 0; top: 100%; z-index: var(--z-dropdown); background: var(--color-chrome); border-bottom: 0.5px solid var(--color-rule); box-shadow: var(--shadow-pop); }
 .rb-g { display: flex; flex-direction: column; flex-shrink: 0; padding: 0 6px; }
 .rb-g + .rb-g { border-left: 0.5px solid var(--color-rule); }
 .rb-g-body { flex: none; display: flex; align-items: center; gap: var(--space-2xs); height: 68px; }

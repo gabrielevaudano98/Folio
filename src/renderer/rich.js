@@ -1227,9 +1227,9 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
   host.addEventListener('mousedown', (e) => { if (e.target.closest('.bubble .rb')) e.preventDefault(); });
   host.addEventListener('click', (e) => { const b = e.target.closest('.bubble .rb'); if (b) run(b.dataset.cmd, b); });
 
-  /* ---- the ribbon: compact or full (page-ribbon.js) ---- */
+  /* ---- the ribbon: compact or full (ribbon.js, definitions in page-ribbon.js) ---- */
   const ribbonEl = host.querySelector('.ribbon');
-  const ribbon = wireRibbon(ribbonEl, { run, onModeChange: () => requestAnimationFrame(syncToolbar) });
+  const ribbon = wireRibbon(ribbonEl, { run, onModeChange: () => requestAnimationFrame(syncToolbar), onPanelBuilt: () => requestAnimationFrame(syncToolbar), focusDocument: () => editor.commands.focus() });
   ribbonEl.addEventListener('dblclick', (e) => { if (e.target.closest('[data-cmd="painter"]')) painter.toggle(true); });
   const visibleBtn = (cmd) => [...ribbonEl.querySelectorAll(`[data-cmd="${cmd}"]`)].find((b) => b.offsetParent) || null;
   const prefKey = (k) => `folio.page.${k}`;
