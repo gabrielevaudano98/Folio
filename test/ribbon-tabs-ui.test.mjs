@@ -40,6 +40,10 @@ const steps = [
   // 8: a ribbon button drives the engine control (Pen), then the ribbon shows its state (the observer runs after the click)
   { js: "document.querySelector('.bd-ribbon [data-cmd=\"b:pen\"]:not([hidden])').click(); 1", wait: 300 },
   { js: "JSON.stringify([document.querySelector('[data-b=\"pen\"]').getAttribute('aria-pressed'), [...document.querySelectorAll('.bd-ribbon .rb-panel [data-cmd=\"b:pen\"]')].every((b) => b.getAttribute('aria-pressed') === 'true')])", log: true, wait: 100 },
+  // 12: Pages: a `cmd:` ribbon button reaches the palette command (View > Split changes the page's view)
+  { js: "document.querySelector('[data-file=\"Onboarding.md\"]').click();1", wait: 2200 },
+  { js: "const r = [...document.querySelectorAll('.ribbon')].find((x) => x.offsetParent); r.dispatchEvent(new Event('ribbon:build')); r.querySelector('.rb-panel [data-cmd=\"cmd:mode-split\"]').click(); 1", wait: 600 },
+  { js: "document.querySelector('#app').dataset.modeView", log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -70,5 +74,7 @@ child.on('close', () => {
   assert.deepEqual(j(logs[9]), [true, false, true]);
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
+  assert.equal(logs[12], 'split');
+  console.log('  ✓ Pages: a cmd: ribbon button runs the palette command (View > Split)');
   console.log('  ✓ the board: Home has Auto-layout, Draw has the pen, the ink sliders and the eraser; a ribbon button drives the pen');
 });
