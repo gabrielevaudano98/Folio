@@ -65,7 +65,7 @@ export const tabs = (selects) => [
   ] },
   { id: 'transitions', label: 'Transitions', groups: [
     { label: 'Transition to this slide', items: [[[B('sl:transition', 'Transition', null, null, { select: selects['sl:transition'], wide: true })]]] },
-    { label: 'Timing', items: [big('sl:trans-all', 'Apply to all slides', 'check', null, { tip: 'Use this transition on every slide' })] },
+    { label: 'Apply', items: [big('sl:trans-all', 'Apply to all slides', 'check', null, { tip: 'Use this transition on every slide' })] },
   ] },
   { id: 'animations', label: 'Animations', groups: [
     { label: 'Animation', items: [big('sl:anim', 'Animation pane', 'play', null, { pressable: true })] },

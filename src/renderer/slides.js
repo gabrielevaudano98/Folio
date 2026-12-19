@@ -1565,6 +1565,7 @@ export function mountSlides(host, ctx) {
     const duration = () => parseTransition(deck.slides[cur]?.transition ?? deck.global.transition ?? 'none').duration || 0.5;
     host.querySelector('[data-sl-transition]').addEventListener('change', (e) => {
       const name = e.target.value;
+      if (deck.slides[cur]?.master) { e.target.value = parseTransition(deck.global.transition ?? 'none').name; ctx.toast('Masters do not animate. Pick a slide.'); return; }
       editChunk2((c) => setDirective(c, 'transition', name === 'none' && !deck.global.transition ? null : transitionText({ name, duration: duration() }) || 'none'));
     });
     host.querySelector('[data-sl="trans-all"]').addEventListener('click', () => {

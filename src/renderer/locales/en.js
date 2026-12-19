@@ -1194,7 +1194,7 @@ export default {
   'rib.copy': 'Copy',
   'rib.transitions': 'Transitions',
   'rib.transition-to-this-slide': 'Transition to this slide',
-  'rib.timing': 'Timing',
+  'rib.apply': 'Apply',
   'rib.transition': 'Transition',
   'rib.apply-to-all-slides': 'Apply to all slides',
   'rib.use-this-transition-on-every-slide': 'Use this transition on every slide',

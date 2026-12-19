@@ -1190,7 +1190,7 @@ export default {
   'rib.copy': 'Copia',
   'rib.transitions': 'Transizioni',
   'rib.transition-to-this-slide': 'Transizione verso questa diapositiva',
-  'rib.timing': 'Durata',
+  'rib.apply': 'Applica',
   'rib.transition': 'Transizione',
   'rib.apply-to-all-slides': 'Applica a tutte le diapositive',
   'rib.use-this-transition-on-every-slide': 'Usa questa transizione su ogni diapositiva',

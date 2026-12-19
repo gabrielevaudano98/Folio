@@ -67,7 +67,7 @@ child.on('close', () => {
   assert.deepEqual(logs.at(-1), [], log.slice(-2500));
   const j = (x) => (typeof x === 'string' ? JSON.parse(x) : x);
   assert.deepEqual(j(logs[0]), ['home*', 'insert', 'design', 'transitions', 'animations', 'review', 'present', 'view']);
-  console.log('  ✓ the deck ribbon has Home, Insert, Design, Animations, Review, Slide Show and View, with Home chosen');
+  console.log('  ✓ the deck ribbon has Home, Insert, Design, Transitions, Animations, Review, Slide Show and View, with Home chosen');
   assert.deepEqual(j(logs[1]), [true, false, true]);
   assert.deepEqual(j(logs[2]), [true, false, true]);
   console.log('  ✓ each tab shows its own commands; undo stays on every tab');
