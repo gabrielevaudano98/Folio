@@ -1,7 +1,7 @@
 // Refreshes test/timings.json from the FOLIO_TIMINGS lines a CI run's test shards print (see test/run.mjs).
 //   node scripts/test-timings.mjs            the latest successful CI run on main
 //   node scripts/test-timings.mjs 123456789  that run
-// Needs the GitHub CLI (`gh`), signed in. Steps the run did not report keep their old time; steps whose file is gone are dropped. Run from the repository root.
+// Needs the GitHub CLI (`gh`), signed in. Steps the run did not report keep their old time; steps test/run.mjs no longer lists are dropped. Run from the repository root.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
@@ -12,13 +12,16 @@ const jobs = JSON.parse(gh(`repos/${repo}/actions/runs/${run}/jobs?per_page=100`
 if (!jobs.length) throw new Error(`run ${run} has no test shards`);
 
 const file = new URL('../test/timings.json', import.meta.url);
-const old = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+let old = {};
+try { old = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
 const fresh = {};
 for (const j of jobs) {
   const line = gh(`repos/${repo}/actions/jobs/${j.id}/logs`).split('\n').find((l) => l.includes('FOLIO_TIMINGS {'));
   if (line) Object.assign(fresh, JSON.parse(line.slice(line.indexOf('{'))));
 }
 const all = { ...old, ...fresh };
-const merged = Object.fromEntries(Object.keys(all).sort().filter((k) => fs.existsSync(k.split(' ')[0].replace(/^dist\/test\//, 'test/'))).map((k) => [k, all[k]]));
+// Keep only steps test/run.mjs still lists.
+const listed = fs.readFileSync(new URL('../test/run.mjs', import.meta.url), 'utf8');
+const merged = Object.fromEntries(Object.keys(all).sort().filter((k) => listed.includes(`'${k.split(' ')[0]}'`)).map((k) => [k, all[k]]));
 fs.writeFileSync(file, JSON.stringify(merged, null, 2) + '\n');
 console.log(`${Object.keys(fresh).length} timings from run ${run}; test/timings.json has ${Object.keys(merged).length} steps`);
