@@ -1,4 +1,5 @@
 // Folio — Markdown to safe HTML, with source-line anchors for scroll sync and AI-edit marks.
+import { esc } from '../shared/escape.js';
 import MarkdownIt from 'markdown-it';
 import { FIELD, statusClass, DAY } from './page-mentions.js';
 import { formatDay, fullDay, datePrefs, dayTense } from './page-dates.js';
@@ -19,7 +20,6 @@ import { parseCallout, CALLOUT_TYPES } from './callouts.js';
 import { mediaKind, webProvider, summaryNodes, summaryNeedsDrawing, imageAlt } from './page-syntax.js';
 import container from 'markdown-it-container';
 
-const escape = esc;
 
 const stripTags = (s) => { let prev; do { prev = s; s = s.replace(/<[^>]+>/g, ''); } while (s !== prev); return s; };
 export const slugify = (s) => stripTags(s.toLowerCase().trim()).replace(/[^\p{L}\p{N}\s-]/gu, '').replace(/\s+/g, '-');
@@ -27,11 +27,11 @@ export const slugify = (s) => stripTags(s.toLowerCase().trim()).replace(/[^\p{L}
 const md = new MarkdownIt({
   html: true, linkify: true, typographer: true, breaks: false,
   highlight(code, lang) {
-    if (lang === 'mermaid') return `<pre class="mermaid-src" hidden>${escape(code)}</pre>`;
+    if (lang === 'mermaid') return `<pre class="mermaid-src" hidden>${esc(code)}</pre>`;
     if (lang && hljs.getLanguage(lang)) {
-      try { return `<pre><code class="hljs language-${escape(lang)}">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch {}
+      try { return `<pre><code class="hljs language-${esc(lang)}">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch {}
     }
-    return `<pre><code class="hljs">${escape(code)}</code></pre>`;
+    return `<pre><code class="hljs">${esc(code)}</code></pre>`;
   },
 })
   .use(taskLists, { enabled: true, label: true, labelAfter: false })
@@ -59,8 +59,8 @@ md.renderer.rules.fence = (tokens, idx, opts, env, self) => {
   const lang = (t.info || '').trim().split(/\s+/)[0];
   const attrs = t.map ? ` data-line="${t.map[0]}" data-line-end="${t.map[1]}"` : '';
   if (lang === 'mermaid') return `<div class="mermaid"${attrs}>${html}</div>`;
-  if (lang === 'template-button') { const b = parseButton(t.content); return `<div class="template-button"${attrs} data-spec="${escape(encodeURIComponent(JSON.stringify(b)))}"><button type="button" class="btn">${escape(b.label)}</button></div>`; }
-  if (lang === 'chart') return `<div class="chart-block"${attrs} data-spec="${escape(encodeURIComponent(t.content))}"><p class="chart-wait">Drawing chart…</p></div>`;
+  if (lang === 'template-button') { const b = parseButton(t.content); return `<div class="template-button"${attrs} data-spec="${esc(encodeURIComponent(JSON.stringify(b)))}"><button type="button" class="btn">${esc(b.label)}</button></div>`; }
+  if (lang === 'chart') return `<div class="chart-block"${attrs} data-spec="${esc(encodeURIComponent(t.content))}"><p class="chart-wait">Drawing chart…</p></div>`;
   return html.replace('<pre>', `<pre${attrs}>`);
 };
 
@@ -78,10 +78,10 @@ md.core.ruler.after('block', 'callouts', (state) => {
     inline.content = inline.content.split('\n').slice(1).join('\n');
     if (inline.children) { const k = inline.children.findIndex((t) => t.type === 'softbreak' || t.type === 'hardbreak'); inline.children = k >= 0 ? inline.children.slice(k + 1) : []; }
     if (!inline.content.trim()) { tk[i + 1].hidden = true; tk[i + 3].hidden = true; }
-    const icon = c.emoji ? `<span class="callout-emoji" aria-hidden="true">${escape(c.emoji)}</span>` : (icons[CALLOUT_TYPES[c.type].icon] || '');
+    const icon = c.emoji ? `<span class="callout-emoji" aria-hidden="true">${esc(c.emoji)}</span>` : (icons[CALLOUT_TYPES[c.type].icon] || '');
     // Notion: an untitled callout shows only its icon, beside the text; the type's name stays for screen readers
     const iconOnly = !c.title && !c.fold;
-    const head = iconOnly ? `${icon}<span class="visually-hidden">${escape(c.label)}</span>` : `${icon}<span>${escape(c.title || c.label)}</span>`;
+    const head = iconOnly ? `${icon}<span class="visually-hidden">${esc(c.label)}</span>` : `${icon}<span>${esc(c.title || c.label)}</span>`;
     const cls = `callout callout-${c.type} callout-c-${c.color}${iconOnly ? ' callout-iconic' : ''}`;
     const html = (content) => { const t = new state.Token('html_block', '', 0); t.content = content; return t; };
     if (c.fold) {
@@ -102,11 +102,11 @@ md.renderer.rules.image = (tk, i) => {
   const alt = a.alt;
   const kind = mediaKind(src);
   let out;
-  if (kind === 'video' || kind === 'audio') out = `<${kind} class="md-media" controls preload="metadata" data-src="${escape(src)}"${kind === 'video' && alt ? ` aria-label="${escape(alt)}"` : ''}></${kind}>`;
-  else if (kind === 'pdf' || kind === 'file') out = `<a class="md-card md-file" href="${escape(src)}"><span class="md-card-title">${escape(alt || fileName(src))}</span><span class="md-card-sub">${kind === 'pdf' ? 'PDF' : 'File'} · ${escape(fileName(src))}</span></a>`;
-  else if (kind === 'web') { const w = webProvider(src); out = `<a class="md-card md-embed" href="${escape(src)}">${w.thumb ? `<img class="md-card-thumb" src="${escape(w.thumb)}" alt="">` : ''}<span class="md-card-title">${escape(alt || w.name)}</span><span class="md-card-sub">${escape(w.name)} · ${escape(w.host)}</span></a>`; }
-  else out = `<img src="${escape(src)}" alt="${escape(alt)}"${title ? ` title="${escape(title)}"` : ''}${w ? ` style="width:${w}px"` : ''}${align ? ` data-align="${align}"` : ''}>`;
-  return t.meta?.figure && title ? `<figure class="md-figure"${align ? ` data-align="${align}"` : ''}>${out}<figcaption>${escape(title)}</figcaption></figure>` : out;
+  if (kind === 'video' || kind === 'audio') out = `<${kind} class="md-media" controls preload="metadata" data-src="${esc(src)}"${kind === 'video' && alt ? ` aria-label="${esc(alt)}"` : ''}></${kind}>`;
+  else if (kind === 'pdf' || kind === 'file') out = `<a class="md-card md-file" href="${esc(src)}"><span class="md-card-title">${esc(alt || fileName(src))}</span><span class="md-card-sub">${kind === 'pdf' ? 'PDF' : 'File'} · ${esc(fileName(src))}</span></a>`;
+  else if (kind === 'web') { const w = webProvider(src); out = `<a class="md-card md-embed" href="${esc(src)}">${w.thumb ? `<img class="md-card-thumb" src="${esc(w.thumb)}" alt="">` : ''}<span class="md-card-title">${esc(alt || w.name)}</span><span class="md-card-sub">${esc(w.name)} · ${esc(w.host)}</span></a>`; }
+  else out = `<img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''}${w ? ` style="width:${w}px"` : ''}${align ? ` data-align="${align}"` : ''}>`;
+  return t.meta?.figure && title ? `<figure class="md-figure"${align ? ` data-align="${align}"` : ''}>${out}<figcaption>${esc(title)}</figcaption></figure>` : out;
 };
 md.core.ruler.push('folio_cards', (state) => {
   const tk = state.tokens;
@@ -136,7 +136,7 @@ md.core.ruler.push('folio_toc', (state) => {
     let content = null;
     if (soloLine(tk, i, /^\[TOC\]$/i)) {
       const top = Math.min(...heads.map((h) => h.level), 6);
-      content = heads.length ? `<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><ul>${heads.map((h) => `<li class="md-toc-l${h.level - top}"><a href="#${escape(h.id || '')}">${escape(h.text)}</a></li>`).join('')}</ul></nav>\n` : '<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><p class="md-toc-empty">Add headings to see them here.</p></nav>\n';
+      content = heads.length ? `<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><ul>${heads.map((h) => `<li class="md-toc-l${h.level - top}"><a href="#${esc(h.id || '')}">${esc(h.text)}</a></li>`).join('')}</ul></nav>\n` : '<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><p class="md-toc-empty">Add headings to see them here.</p></nav>\n';
     } else if (soloLine(tk, i, /^\[BREADCRUMB\]$/i)) content = '<nav class="md-breadcrumb" aria-label="Breadcrumb"></nav>\n';
     if (content == null) continue;
     const t = new state.Token('html_block', '', 0); t.content = content; t.map = tk[i].map;
@@ -200,7 +200,7 @@ md.inline.ruler.before('link', 'wikilink', (state, silent) => {
     const tail = day ? tailLength(src.slice(m[0].length)) : 0; const w = tail ? parseMention(`[[${target}]]` + src.slice(m[0].length, m[0].length + tail)) : null; // the trimmed day, so [[ 2026-12-01 ]]{09:00} still reads // [[2026-12-01]]{09:00 remind}
     const due = w?.remind != null && (startOf(w) <= new Date() || dayTense(w.day) === 'today');
     const label = w ? whenLabel(w, (d) => formatDay(d, datePrefs)) : day ? formatDay(target, datePrefs) : (m[2] || linkText(target)).trim();
-    t.content = `<a class="wikilink${day ? ' wikilink-date' : ''}${w?.remind != null ? ' is-remind' : ''}${due ? ' is-due' : ''}" href="#" data-wikilink="${escape(target)}"${day ? ` title="${escape(fullDay(target, datePrefs.lang))}"` : ''}>${escape(label)}</a>`;
+    t.content = `<a class="wikilink${day ? ' wikilink-date' : ''}${w?.remind != null ? ' is-remind' : ''}${due ? ' is-due' : ''}" href="#" data-wikilink="${esc(target)}"${day ? ` title="${esc(fullDay(target, datePrefs.lang))}"` : ''}>${esc(label)}</a>`;
   }
   state.pos += m[0].length + (DAY.test(m[1].trim()) && !m[2] ? tailLength(src.slice(m[0].length)) : 0);
   return true;
@@ -245,15 +245,15 @@ md.inline.ruler.before('emphasis', 'critic', (state, silent) => {
   state.pos += m[0].length;
   return true;
 });
-const criticSubHtml = (o, n) => `<span class="critic-sub"><del class="critic-del">${escape(o)}</del><ins class="critic-ins">${escape(n)}</ins></span>`;
-const criticCommentHtml = (c) => `<span class="critic-comment" tabindex="0" role="note" aria-label="Comment${c.author ? ' by ' + escape(c.author) : ''}: ${escape(c.text)}" data-tip="${escape((c.author ? c.author + ': ' : '') + c.text)}" data-author="${escape(c.author)}" data-date="${escape(c.date)}" data-text="${escape(c.text)}"></span>`;
+const criticSubHtml = (o, n) => `<span class="critic-sub"><del class="critic-del">${esc(o)}</del><ins class="critic-ins">${esc(n)}</ins></span>`;
+const criticCommentHtml = (c) => `<span class="critic-comment" tabindex="0" role="note" aria-label="Comment${c.author ? ' by ' + esc(c.author) : ''}: ${esc(c.text)}" data-tip="${esc((c.author ? c.author + ': ' : '') + c.text)}" data-author="${esc(c.author)}" data-date="${esc(c.date)}" data-text="${esc(c.text)}"></span>`;
 md.renderer.rules.critic_sub = (tk, i) => criticSubHtml(tk[i].meta[0], tk[i].meta[1]);
 md.renderer.rules.critic_comment = (tk, i) => criticCommentHtml(tk[i].meta);
 // a toggle title (raw HTML in <summary>) with colour or comments is drawn from the same reading as the Write view's
 const SUMMARY_DRAW = { criticIns: ['<ins class="critic-ins">', '</ins>'], criticDel: ['<del class="critic-del">', '</del>'], criticHl: ['<mark class="critic-hl">', '</mark>'], bold: ['<strong>', '</strong>'], italic: ['<em>', '</em>'], strike: ['<s>', '</s>'], underline: ['<u>', '</u>'], highlight: ['<mark>', '</mark>'], superscript: ['<sup>', '</sup>'], subscript: ['<sub>', '</sub>'], code: ['<code>', '</code>'] };
-const drawMark = (m) => (m.type === 'link' ? [`<a href="${escape(m.attrs?.href || '')}">`, '</a>'] : m.type === 'folioColor' ? [`<span${m.attrs?.color ? ` data-color="${escape(m.attrs.color)}"` : ''}${m.attrs?.bg ? ` data-bg="${escape(m.attrs.bg)}"` : ''}>`, '</span>'] : SUMMARY_DRAW[m.type] || ['', '']);
+const drawMark = (m) => (m.type === 'link' ? [`<a href="${esc(m.attrs?.href || '')}">`, '</a>'] : m.type === 'folioColor' ? [`<span${m.attrs?.color ? ` data-color="${esc(m.attrs.color)}"` : ''}${m.attrs?.bg ? ` data-bg="${esc(m.attrs.bg)}"` : ''}>`, '</span>'] : SUMMARY_DRAW[m.type] || ['', '']);
 const drawSummary = (nodes) => nodes.map((n) => {
-  const body = n.type === 'criticComment' ? criticCommentHtml(parseComment(n.attrs.body)) : n.type === 'criticSub' ? criticSubHtml(n.attrs.old, n.attrs.new) : escape(n.text);
+  const body = n.type === 'criticComment' ? criticCommentHtml(parseComment(n.attrs.body)) : n.type === 'criticSub' ? criticSubHtml(n.attrs.old, n.attrs.new) : esc(n.text);
   const ms = (n.marks || []).map(drawMark); return ms.map((x) => x[0]).join('') + body + ms.reverse().map((x) => x[1]).join('');
 }).join('');
 md.core.ruler.push('folio_summary', (state) => {
@@ -266,15 +266,15 @@ md.core.ruler.push('folio_summary', (state) => {
     });
   }
 });
-md.renderer.rules.folio_tag = (tk, i) => `<span class="md-tag">${escape(tk[i].content)}</span>`;
+md.renderer.rules.folio_tag = (tk, i) => `<span class="md-tag">${esc(tk[i].content)}</span>`;
 md.renderer.rules.folio_field = (tk, i) => {
   const [key, val] = tk[i].meta;
   return key.toLowerCase() === 'status'
-    ? `<span class="md-field md-status is-${statusClass(val)}" data-key="status">${escape(val)}</span>`
-    : `<span class="md-field" data-key="${escape(key.toLowerCase())}"><b>${escape(key)}</b> ${escape(val)}</span>`;
+    ? `<span class="md-field md-status is-${statusClass(val)}" data-key="status">${esc(val)}</span>`
+    : `<span class="md-field" data-key="${esc(key.toLowerCase())}"><b>${esc(key)}</b> ${esc(val)}</span>`;
 };
 
-md.use(refsPlugin, { escape });
+md.use(refsPlugin, { escape: esc });
 
 export function splitFrontmatter(text) {
   const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
@@ -300,9 +300,9 @@ export function render(text) {
   const coverKv = meta?.find(([k, v]) => k === 'cover' && coverOf(v)); const hasCover = !!coverKv; const cover = coverKv ? coverOf(coverKv[1]) : null;
   const coverY = Math.min(100, Math.max(0, Number(meta?.find(([k, v]) => k === 'cover-y' && Number.isFinite(Number(v)) && v !== '')?.[1] ?? 50)));
   const rest = (meta || []).filter((x) => x !== icon && !owns(x[0], x[1], hasCover)); // appearance keys (font, cover…) are not listed
-  if (rest.length) html = `<dl class="frontmatter" data-line="0">${rest.map(([k, v]) => `<dt>${escape(k)}</dt><dd>${escape(v)}</dd>`).join('')}</dl>` + html;
-  if (icon) html = `<div class="page-icon-read" aria-hidden="true">${escape(icon[1].trim())}</div>` + html;
-  if (cover) html = `<div class="page-cover-read" data-folio-cover data-cover="${escape(cover.value)}" data-cover-y="${coverY}" aria-hidden="true"></div>` + html;
+  if (rest.length) html = `<dl class="frontmatter" data-line="0">${rest.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>` + html;
+  if (icon) html = `<div class="page-icon-read" aria-hidden="true">${esc(icon[1].trim())}</div>` + html;
+  if (cover) html = `<div class="page-cover-read" data-folio-cover data-cover="${esc(cover.value)}" data-cover-y="${coverY}" aria-hidden="true"></div>` + html;
   return DOMPurify.sanitize(html, {
     ADD_ATTR: ['data-line', 'data-line-end', 'data-wikilink', 'data-ref', 'data-label', 'data-spec', 'target', 'aria-hidden', 'data-color', 'data-bg', 'data-align', 'data-host', 'controls', 'preload', 'data-author', 'data-date', 'data-text'],
     ADD_TAGS: ['math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'annotation', 'mspace', 'mtext', 'msqrt', 'mover', 'munder', 'mtable', 'mtr', 'mtd'],
@@ -346,20 +346,19 @@ export async function renderMermaid(root, dark) {
     const src = el.querySelector('.mermaid-src')?.textContent;
     if (!src) continue;
     try { const { svg } = await mermaidMod.render(`mmd-${++mermaidId}`, src); el.innerHTML = svg; }
-    catch (e) { el.innerHTML = `<p class="mermaid-error">Diagram error: ${escape(e.message?.split('\n')[0] || 'invalid syntax')}</p>`; }
+    catch (e) { el.innerHTML = `<p class="mermaid-error">Diagram error: ${esc(e.message?.split('\n')[0] || 'invalid syntax')}</p>`; }
   }
 }
 
 import { parseChartSpec, resolveChart, chartHtml } from './chart.js';
-import { esc } from '../shared/escape.js';
 export async function hydrateCharts(root, readNote) {
   for (const el of root.querySelectorAll('.chart-block[data-spec]')) {
     const spec = parseChartSpec(decodeURIComponent(el.dataset.spec));
     try { el.innerHTML = chartHtml(await resolveChart(spec, readNote), spec); }
-    catch (e) { el.innerHTML = `<p class="chart-error">Chart: ${escape(e.message)}</p>`; }
+    catch (e) { el.innerHTML = `<p class="chart-error">Chart: ${esc(e.message)}</p>`; }
   }
 }
 export function exportDocument(title, bodyHtml, css, articleAttrs = '') {
   // the policy keeps an exported file from calling out when it is opened anywhere (#380): pictures and media only embedded or local
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: file:; media-src 'self' data: file:; style-src 'unsafe-inline'; font-src 'self' data: file:"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escape(title)}</title><style>${css}</style></head><body><article class="prose"${articleAttrs}>${bodyHtml}</article></body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data: file:; media-src 'self' data: file:; style-src 'unsafe-inline'; font-src 'self' data: file:"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${css}</style></head><body><article class="prose"${articleAttrs}>${bodyHtml}</article></body></html>`;
 }

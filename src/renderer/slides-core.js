@@ -1,5 +1,6 @@
 // Folio — slides-md engine. A superset of Marp's Markdown: `---` between slides, HTML-comment directives,
 // `![bg]` backgrounds, comments as speaker notes; plus Folio layouts and `:::` blocks.
+import { esc } from '../shared/escape.js';
 import MarkdownIt from 'markdown-it';
 import container from 'markdown-it-container';
 import taskLists from 'markdown-it-task-lists';
@@ -24,7 +25,6 @@ import { parseAnim } from './slides-motion.js';
 import { enteringIds } from './slides-targets.js';
 import { spanPlugin, effectCss, columnsCss } from './slides-span.js';
 import { tablesPlugin } from './slides-tables.js';
-import { esc } from '../shared/escape.js';
 export const SIZES = { '16:9': [1280, 720], '4:3': [960, 720], '1:1': [1080, 1080], '9:16': [720, 1280], '16:10': [1280, 800], A4: [1123, 794], 'A4-portrait': [794, 1123] };
 /** theme tokens a deck (or its template) may set in front matter, and the CSS variable each one drives */
 // pictures in slide text keep their address in data-src, so nothing is requested until the view checks it (workspace boundary, web-image setting)
@@ -37,17 +37,16 @@ const DIRECTIVES = ['theme', 'paginate', 'header', 'footer', 'class', 'backgroun
 const LOCAL = ['paginate', 'header', 'footer', 'class', 'backgroundColor', 'backgroundImage', 'color'];
 const SPOT = ['layout', 'source', 'master', 'section', 'transition', 'advance', 'link']; // Folio layouts apply to one slide only
 
-const escape = esc;
 
 const md = new MarkdownIt({
   html: true, linkify: true, typographer: true,
   highlight(code, lang) {
-    if (lang === 'chart') return `<pre class="chart-host"><div class="chart-block" data-spec="${escape(encodeURIComponent(code))}"></div></pre>`;
+    if (lang === 'chart') return `<pre class="chart-host"><div class="chart-block" data-spec="${esc(encodeURIComponent(code))}"></div></pre>`;
     if (lang && hljs.getLanguage(lang)) { try { return `<pre><code class="hljs">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch {} }
-    return `<pre><code class="hljs">${escape(code)}</code></pre>`;
+    return `<pre><code class="hljs">${esc(code)}</code></pre>`;
   },
 }).use(taskLists).use(mark).use(katex.default || katex, { throwOnError: false });
-md.use(refsPlugin, { escape });
+md.use(refsPlugin, { escape: esc });
 md.use(spanPlugin); // [word]{color=red size=48 outline=#111 …}
 md.use(tablesPlugin); // a `<` or `^` cell merges, `{fill=#hex}` fills a table cell
 // code blocks render through highlight(), which writes its own <pre>: the block's number for Place goes onto that <pre>
@@ -249,19 +248,19 @@ export function renderSlide(deck, s, { number = true } = {}) {
     }).join('');
   } else html = clean(s.content, { flow: true });
   const placed = placedHtml(deck, s, zoomDepth ? { inert: true } : undefined);
-  const img = (b) => `<img class="sl-img" data-src="${escape(b.src)}" alt="" style="object-fit:${b.fit === 'none' ? 'none' : /%$/.test(b.fit) ? 'contain' : b.fit};${b.filters.length ? `filter:${b.filters.join(' ')};` : ''}">`;
+  const img = (b) => `<img class="sl-img" data-src="${esc(b.src)}" alt="" style="object-fit:${b.fit === 'none' ? 'none' : /%$/.test(b.fit) ? 'contain' : b.fit};${b.filters.length ? `filter:${b.filters.join(' ')};` : ''}">`;
   const theme = MARP_THEME[e.theme] || (THEMES.some(([t]) => t === e.theme) ? e.theme : deck.theme);
-  return `<section class="slide theme-${theme} layout-${escape(s.layout)} ${s.classes.map((c) => 'cls-' + escape(c)).join(' ')}${side.length ? ' has-side side-' + side[0].side : ''}" style="width:${deck.width}px;height:${deck.height}px;--side:${sideW}%;${style.join(';')}">
+  return `<section class="slide theme-${theme} layout-${esc(s.layout)} ${s.classes.map((c) => 'cls-' + esc(c)).join(' ')}${side.length ? ' has-side side-' + side[0].side : ''}" style="width:${deck.width}px;height:${deck.height}px;--side:${sideW}%;${style.join(';')}">
     ${full.length ? `<div class="sl-bg">${full.map(img).join('')}</div>` : ''}
     ${side.length ? `<div class="sl-side">${side.map(img).join('')}</div>` : ''}
     ${masterLayer(deck, s)}
     <div class="sl-body${phHtml ? ' has-ph' : ''}">${html}</div>
     ${phHtml ? `<div class="sl-phs">${phHtml}</div>` : ''}
     ${placed ? `<div class="sl-placed">${placed}</div>` : ''}
-    ${e.header ? `<header class="sl-header">${escape(e.header)}</header>` : ''}
-    ${e.footer ? `<footer class="sl-footer">${escape(e.footer)}</footer>` : ''}
+    ${e.header ? `<header class="sl-header">${esc(e.header)}</header>` : ''}
+    ${e.footer ? `<footer class="sl-footer">${esc(e.footer)}</footer>` : ''}
     ${number && e.paginate === 'true' && !s.master ? `<span class="sl-num">${s.number ?? s.index + 1}</span>` : ''}
-    ${s.master ? `<span class="sl-master-tag">Master${s.master !== 'all' ? ': ' + escape(s.master) : ''}</span>` : ''}
+    ${s.master ? `<span class="sl-master-tag">Master${s.master !== 'all' ? ': ' + esc(s.master) : ''}</span>` : ''}
   </section>`;
 }
 
@@ -279,7 +278,7 @@ function zoomHtml(deck, o, cls, ref, st) {
   let inner = '<div class="sl-zoom-missing">Pick a slide for this zoom</div>';
   if (t && zoomDepth < 1) { zoomDepth++; try { inner = `<div class="sl-zoom-view" style="width:${deck.width}px;height:${deck.height}px;transform:scale(${k})">${renderSlide(deck, t, { number: false })}</div>`; } finally { zoomDepth--; } }
   const label = t ? (a.section ? `Zoom to section ${a.section}` : `Zoom to slide ${t.number}`) : 'Zoom';
-  return `<div class="${cls.join(' ')}"${ref} data-zoom="${t ? t.number : ''}"${a.section ? ` data-zoom-section="${escape(a.section)}"` : ''} role="link" aria-label="${escape(label)}" style="${st.join(';')}">${inner}</div>`;
+  return `<div class="${cls.join(' ')}"${ref} data-zoom="${t ? t.number : ''}"${a.section ? ` data-zoom-section="${esc(a.section)}"` : ''} role="link" aria-label="${esc(label)}" style="${st.join(';')}">${inner}</div>`;
 }
 function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
   const byId = Object.fromEntries((s.objects || []).filter((o) => o.id && o.kind !== 'line').map((o) => [o.id, geometry(o)]));
@@ -293,7 +292,7 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
     if (g.opacity != null) st.push(`opacity:${g.opacity}`);
     st.push(...frameCss(o));
     const cls = ['sl-obj', 'sl-' + o.kind]; if (['true', '1', 'yes'].includes(String(a.lock || '').toLowerCase())) cls.push('is-locked');
-    const ref = (inert ? '' : ` data-obj="${n}"${o.id ? ` data-id="${escape(o.id)}"` : ''}`) + (a.link ? ` data-link="${escape(a.link)}"` : '');
+    const ref = (inert ? '' : ` data-obj="${n}"${o.id ? ` data-id="${esc(o.id)}"` : ''}`) + (a.link ? ` data-link="${esc(a.link)}"` : '');
     if (a.link) cls.push('has-link');
     if (o.kind === 'zoom') return zoomHtml(deck, o, cls, ref, st);
     if (inert) cls.push('is-master');
@@ -303,8 +302,8 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
       if (a.radius) st.push(`border-radius:${parseFloat(a.radius) || 0}px`, 'overflow:hidden');
       if (a.border || a.stroke) st.push(`outline:${parseFloat(a.border) || 1}px solid ${safeColor(a.stroke) || 'currentColor'}`, `outline-offset:-${parseFloat(a.border) || 1}px`);
       const crop = (a.crop || '').split(',').map(Number);
-      if (crop.length === 4 && crop.every((v) => !Number.isNaN(v))) { const [cx, cy, cw, ch] = crop; st.push('overflow:hidden'); return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${escape(o.src)}" alt="${escape(a.alt || o.alt || '')}" style="position:absolute;width:${100 / cw}%;height:${100 / ch}%;left:${(-cx / cw) * 100}%;top:${(-cy / ch) * 100}%;object-fit:fill;${imgF}"></div>`; }
-      return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${escape(o.src)}" alt="${escape(a.alt || o.alt || '')}" style="object-fit:${a.fit === 'contain' ? 'contain' : 'cover'};${imgF}"></div>`;
+      if (crop.length === 4 && crop.every((v) => !Number.isNaN(v))) { const [cx, cy, cw, ch] = crop; st.push('overflow:hidden'); return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${esc(o.src)}" alt="${esc(a.alt || o.alt || '')}" style="position:absolute;width:${100 / cw}%;height:${100 / ch}%;left:${(-cx / cw) * 100}%;top:${(-cy / ch) * 100}%;object-fit:fill;${imgF}"></div>`; }
+      return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${esc(o.src)}" alt="${esc(a.alt || o.alt || '')}" style="object-fit:${a.fit === 'contain' ? 'contain' : 'cover'};${imgF}"></div>`;
     }
     if (a.fill && o.kind === 'box') { const bg = fillCss(a.fill); if (bg) st.push(`background:${bg}`); }
     if (safeColor(a.color)) st.push(`color:${safeColor(a.color)}`);
@@ -318,24 +317,24 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
     let inner = lazySrc(DOMPurify.sanitize(md.render(o.body || ''), { ADD_ATTR: ['target', 'data-spec', 'data-ref', 'data-label'], FORBID_TAGS: ['style', 'script', 'iframe'] })); // text boxes too
     const cols = (o.kind === 'box' || o.kind === 'shape') && columnsCss(a); if (cols) inner = `<div class="sl-cols" style="${cols}">${inner}</div>`;
     if (o.kind === 'icon') {
-      return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><span class="sl-icon-svg" data-icon="${escape(a.name || 'circle')}" data-sw="${escape(a.weight || '2')}"></span></div>`;
+      return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><span class="sl-icon-svg" data-icon="${esc(a.name || 'circle')}" data-sw="${esc(a.weight || '2')}"></span></div>`;
     }
     if (o.kind === 'media') {
       const audio = /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(a.src || '');
       const opts = `${a.loop === 'true' ? ' loop' : ''}${a.muted === 'true' ? ' muted' : ''}${a.autoplay === 'true' ? ' data-autoplay="1"' : ''}`;
-      return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}">${audio ? `<audio class="sl-media-el" controls preload="metadata" data-src="${escape(a.src || '')}"${opts}></audio>` : `<video class="sl-media-el" controls preload="metadata" playsinline data-src="${escape(a.src || '')}"${a.poster ? ` data-poster="${escape(a.poster)}"` : ''}${opts}></video>`}</div>`;
+      return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}">${audio ? `<audio class="sl-media-el" controls preload="metadata" data-src="${esc(a.src || '')}"${opts}></audio>` : `<video class="sl-media-el" controls preload="metadata" playsinline data-src="${esc(a.src || '')}"${a.poster ? ` data-poster="${esc(a.poster)}"` : ''}${opts}></video>`}</div>`;
     }
     if (o.kind === 'model') {
       // a 3D model: the poster picture stands in for it everywhere that cannot run the viewer (thumbnails, PDF, PNG, GIF, PowerPoint, no WebGL);
       // the viewer is mounted over it only on the slide being edited or shown (slides.js, slides-model.js)
       const name = a.alt || modelName(a.src);
-      const poster = a.poster ? `<img class="sl-img sl-model-poster" data-src="${escape(a.poster)}" alt="">` : `<div class="sl-model-ph"><span>${escape(modelName(a.src))}</span></div>`;
-      return `<div class="${cls.join(' ')}"${ref} data-model="${escape(a.src || '')}"${a.orbit ? ` data-orbit="${escape(a.orbit)}"` : ''}${isTrue(a.autorotate) ? ' data-autorotate="1"' : ''} role="img" aria-label="${escape(name)}" style="${st.join(';')}">${poster}</div>`;
+      const poster = a.poster ? `<img class="sl-img sl-model-poster" data-src="${esc(a.poster)}" alt="">` : `<div class="sl-model-ph"><span>${esc(modelName(a.src))}</span></div>`;
+      return `<div class="${cls.join(' ')}"${ref} data-model="${esc(a.src || '')}"${a.orbit ? ` data-orbit="${esc(a.orbit)}"` : ''}${isTrue(a.autorotate) ? ' data-autorotate="1"' : ''} role="img" aria-label="${esc(name)}" style="${st.join(';')}">${poster}</div>`;
     }
     if (o.kind === 'smartart') {
       const c = safeColor(a.fill) || null;
-      const items = parseItems(o.body); const flat = (list) => list.map((x) => `<li>${escape(x.text)}${x.children.length ? `<ul>${flat(x.children)}</ul>` : ''}</li>`).join('');
-      return `<div class="${cls.join(' ')}" data-type="${escape(a.type || 'process')}"${ref} style="${st.join(';')}${c ? `;--sm-c:${c}` : ''}" role="img" aria-label="${escape((a.type || 'process') + ' diagram')}"><ul class="sm-sr">${flat(items)}</ul>${smartArt(a.type || 'process', o.body, g.w, g.h, { size: parseFloat(a.size) || null })}</div>`;
+      const items = parseItems(o.body); const flat = (list) => list.map((x) => `<li>${esc(x.text)}${x.children.length ? `<ul>${flat(x.children)}</ul>` : ''}</li>`).join('');
+      return `<div class="${cls.join(' ')}" data-type="${esc(a.type || 'process')}"${ref} style="${st.join(';')}${c ? `;--sm-c:${c}` : ''}" role="img" aria-label="${esc((a.type || 'process') + ' diagram')}"><ul class="sm-sr">${flat(items)}</ul>${smartArt(a.type || 'process', o.body, g.w, g.h, { size: parseFloat(a.size) || null })}</div>`;
     }
     if (o.kind === 'path') {
       const gid = `sp-${s.index}-${n}`; const fl = fillSvg(a.fill, gid);
@@ -401,7 +400,7 @@ function masterLayer(deck, s) {
   const use = mastersFor(deck, s);
   if (!use.length) return '';
   const parts = use.map((m) => {
-    const bg = m.bgs.filter((b) => !b.side).map((b) => `<img class="sl-img" data-src="${escape(b.src)}" alt="" style="object-fit:${b.fit === 'contain' ? 'contain' : 'cover'};${b.filters.length ? `filter:${b.filters.join(' ')};` : ''}">`).join('');
+    const bg = m.bgs.filter((b) => !b.side).map((b) => `<img class="sl-img" data-src="${esc(b.src)}" alt="" style="object-fit:${b.fit === 'contain' ? 'contain' : 'cover'};${b.filters.length ? `filter:${b.filters.join(' ')};` : ''}">`).join('');
     const objs = placedHtml(deck, { ...m, objects: (m.objects || []).filter((o) => !o.attrs.placeholder), index: `m${m.index}${m.fromTemplate ? 't' : ''}` });
     return `${bg ? `<div class="sl-bg">${bg}</div>` : ''}${objs ? `<div class="sl-placed sl-master-objs">${objs}</div>` : ''}`;
   }).join('');
@@ -413,13 +412,13 @@ function lineHtml(o, n, byId, inert = false) {
   const pts = linePoints(o, byId); const [[x1, y1], [x2, y2]] = pts;
   const pad = 16, sw = parseFloat(a.width) || 3;
   const bx = Math.min(x1, x2) - pad, by = Math.min(y1, y2) - pad, bw = Math.abs(x2 - x1) + pad * 2, bh = Math.abs(y2 - y1) + pad * 2;
-  const color = escape(a.stroke || 'currentColor');
+  const color = esc(a.stroke || 'currentColor');
   const d = linePath(pts, a.route);
   const head = (tip, from) => { const ang = Math.atan2(tip[1] - from[1], tip[0] - from[0]); const L = 6 + sw * 3, W = 3 + sw * 1.6; const p = (dx, dy) => `${tip[0] - Math.cos(ang) * dx + Math.sin(ang) * dy},${tip[1] - Math.sin(ang) * dx - Math.cos(ang) * dy}`; return `<polygon points="${tip[0]},${tip[1]} ${p(L, W)} ${p(L, -W)}" fill="${color}"/>`; };
   const seg = a.route === 'elbow' ? [[(x1 + x2) / 2, y2], [(x1 + x2) / 2, y1]] : [[x1, y1], [x2, y2]];
   const heads = (/arrow/.test(a.head || '') ? head([x2, y2], seg[0]) : '') + (/arrow/.test(a.tail || '') ? head([x1, y1], seg[1]) : '');
   const dash = a.dash === 'true' ? ` stroke-dasharray="${sw * 3} ${sw * 2}"` : '';
-  return `<div class="sl-obj sl-line${['true', '1', 'yes'].includes(String(a.lock || '').toLowerCase()) ? ' is-locked' : ''}${a.from || a.to ? ' is-connector' : ''}${inert ? ' is-master' : ''}"${inert ? '' : ` data-obj="${n}"${o.id ? ` data-id="${escape(o.id)}"` : ''}`} data-x1="${x1}" data-y1="${y1}" data-x2="${x2}" data-y2="${y2}" style="left:${bx}px;top:${by}px;width:${bw}px;height:${bh}px;z-index:${10 + g.z}"><svg width="${bw}" height="${bh}" viewBox="${bx} ${by} ${bw} ${bh}"><path class="sl-line-hit" d="${d}"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash}/>${heads}</svg></div>`;
+  return `<div class="sl-obj sl-line${['true', '1', 'yes'].includes(String(a.lock || '').toLowerCase()) ? ' is-locked' : ''}${a.from || a.to ? ' is-connector' : ''}${inert ? ' is-master' : ''}"${inert ? '' : ` data-obj="${n}"${o.id ? ` data-id="${esc(o.id)}"` : ''}`} data-x1="${x1}" data-y1="${y1}" data-x2="${x2}" data-y2="${y2}" style="left:${bx}px;top:${by}px;width:${bw}px;height:${bh}px;z-index:${10 + g.z}"><svg width="${bw}" height="${bh}" viewBox="${bx} ${by} ${bw} ${bh}"><path class="sl-line-hit" d="${d}"/><path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"${dash}/>${heads}</svg></div>`;
 }
 
 /* ---------- the slide text's blocks, and placing one as a free box (P2) ---------- */
