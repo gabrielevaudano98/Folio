@@ -107,7 +107,7 @@ const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
   { js: `${click('Board8.board.md')};1`, wait: 2000 },
   { js: `document.querySelectorAll('#pane-surface > .surface:not([hidden]) .b-edge[data-e]')[2].dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));1`, wait: 400 },
   { js: '1', tool: aiEdit('Board8.board.md', 'user -> web "browses"\n', ''), wait: 1500 },
-  log(`({ selectedLine: ${shown('.b-edge.selected')}?.textContent.trim() ?? null, panel: ${shown('[data-e-label]')}?.value ?? null })`),
+  log(`({ selectedLine: (() => { const k = ${shown('.b-edge.selected')}?.dataset.e; return k == null ? null : document.querySelector('.b-elabels[data-e="' + k + '"]')?.textContent.trim() ?? null; })(), panel: ${shown('[data-e-label]')}?.value ?? null })`),
   // board: the format panel is redrawn after the label's pause; the field keeps focus, so later keys still count
   { js: `${click('Board7.board.md')};1`, wait: 2000 },
   { js: "window.__folioSurface.gotoNode('api');1", wait: 400 },
