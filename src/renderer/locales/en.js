@@ -2245,6 +2245,7 @@ export default {
   'chat.group-month': 'Previous 30 days',
   'chat.group-older': 'Older',
   'chat.pick-search': 'Search models',
+  'chat.pick-none': 'No model matches.',
   'chat.eff-default': 'Default',
   'chat.eff-low': 'Low',
   'chat.eff-medium': 'Medium',
