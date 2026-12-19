@@ -3016,3 +3016,7 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-form.is-drop, .chat-composer.is-drop { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .chat-mic[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
 .chat-mic[data-phase="starting"] { opacity: 0.6; }
+
+.chat-task { display: flex; align-items: center; gap: 2px; }
+.chat-task > button:first-child { flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-task-when { color: var(--color-ink-2); font-size: 0.85em; }
