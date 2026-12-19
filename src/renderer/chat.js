@@ -4,6 +4,7 @@ import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
 import { chatReady } from './chat-route.js';
+import { groupOf } from './chat-groups.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -348,7 +349,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintLayoutBtn() {
     const full = getLayout() === 'full'; const b = $('#chat-layout');
     b.innerHTML = full ? icons.sidebar : icons.focus; const label = tr(full ? 'chat.minimise' : 'chat.expand');
-    b.setAttribute('aria-label', label); b.dataset.tip = label;
+    b.setAttribute('aria-label', label); b.dataset.tip = label; paintSide();
   }
   async function refresh() {
     const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
@@ -358,7 +359,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (!convId) paintLimit(st.limit && st.limit.provider === chosen().provider ? st.limit : null);
     const n = $('#chat-notice');
     n.hidden = st.allowWrite; if (!st.allowWrite) n.innerHTML = `<span>${esc(tr('chat.read-only'))}</span><button class="btn btn-quiet" type="button" data-allow>${esc(tr('chat.allow-edits'))}</button>`;
-    if (fresh) setBusy(st.busy); paintLayoutBtn();
+    if (fresh) setBusy(st.busy); paintLayoutBtn(); sideReload();
     if (!log.children.length || log.querySelector('.chat-empty')) empty();
     input.disabled = !ready();
   }
@@ -504,16 +505,14 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   /* ---------- the archive: search, pin, rename, archive, delete; loaded in pages ---------- */
   const PAGE = 30;
   const when = (t) => { const d = new Date(t), now = new Date(); return d.toDateString() === now.toDateString() ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : d.toLocaleDateString([], { day: 'numeric', month: 'short', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' }); };
-  function closeArchive() { const m = document.querySelector('.chat-archive'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
-  $('#chat-history').onclick = () => {
-    if (document.querySelector('.chat-archive')) return closeArchive();
-    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
-    m.innerHTML = `<div class="chat-archive-head"><input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
+  function closeArchive() { const m = document.querySelector('.chat-archive:not(.chat-side-list)'); if (!m) return; m.remove(); document.removeEventListener('pointerdown', m._close, true); }
+  /** the list of conversations: search, tabs, pages of 30 and the row actions. In the popover (narrow window) and in the sidebar (full screen) alike; `side` adds the day groups. Returns { reload }. */
+  function mountArchive(m, side) {
+    m.innerHTML = `<div class="chat-archive-head">${side ? `<button class="btn chat-side-new" type="button" id="chat-side-new">${icons.plus}<span>${esc(tr('chat.new'))}</span></button>` : ''}<input class="input" type="search" id="chat-q" placeholder="${esc(tr('chat.search'))}" aria-label="${esc(tr('chat.search'))}" autocomplete="off" spellcheck="false">
       <div class="chat-archive-tabs" role="tablist"><button type="button" role="tab" data-tab="active" aria-selected="true">${esc(tr('chat.tab-active'))}</button><button type="button" role="tab" data-tab="archived" aria-selected="false">${esc(tr('chat.tab-archived'))}</button></div></div>
       <div class="chat-archive-list" role="list"></div><button class="btn btn-quiet chat-archive-more" type="button" hidden>${esc(tr('chat.load-more'))}</button>`;
-    root.appendChild(m);
     const list = m.querySelector('.chat-archive-list'), more = m.querySelector('.chat-archive-more'), q = m.querySelector('#chat-q');
-    let tab = 'active', offset = 0, gen = 0, timer = 0;
+    let tab = 'active', offset = 0, gen = 0, timer = 0, lastGroup = '';
     const row = (c) => `<div class="chat-archive-row" role="listitem" data-id="${esc(c.id)}" ${c.id === convId ? 'aria-current="true"' : ''}>
         <button type="button" class="chat-archive-open" data-conv="${esc(c.id)}"><span class="chat-archive-title">${c.pinned ? `<span class="chat-archive-pin" aria-label="${esc(tr('chat.pinned'))}">${icons.pin || '★'}</span>` : ''}${esc(c.title || tr('chat.untitled'))}</span>
           <span class="chat-archive-meta">${esc(when(c.updated))}${c.preview ? ' · ' + esc(c.preview) : ''}</span></button>
@@ -523,25 +522,25 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button class="icon-btn" type="button" data-act="delete" aria-label="${esc(tr('chat.delete'))}" data-tip="${esc(tr('chat.delete'))}">${icons.close}</button></span></div>`;
     const byId = new Map();
     async function load(reset) {
-      const my = ++gen; if (reset) { offset = 0; list.innerHTML = ''; byId.clear(); }
+      const my = ++gen; if (reset) { offset = 0; lastGroup = ''; list.innerHTML = ''; byId.clear(); }
       let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: PAGE }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
       if (my !== gen) return; // a newer search or tab is on its way
-      for (const c of r.items) byId.set(c.id, c);
-      list.insertAdjacentHTML('beforeend', r.items.map(row).join(''));
+      const grouped = side && tab === 'active' && !q.value.trim(); let html = '';
+      for (const c of r.items) { byId.set(c.id, c); if (grouped) { const g = groupOf(c); if (g !== lastGroup) { html += `<p class="chat-side-group" role="presentation" data-group="${g}">${esc(tr('chat.group-' + g))}</p>`; lastGroup = g; } } html += row(c); }
+      list.insertAdjacentHTML('beforeend', html);
       offset += r.items.length; more.hidden = offset >= r.total;
       if (!r.total) list.innerHTML = `<p class="chat-menu-empty">${esc(tr(q.value.trim() ? 'chat.no-match' : tab === 'archived' ? 'chat.no-archived' : 'chat.no-conversations'))}</p>`;
       m.querySelector('[data-tab=archived]').textContent = `${tr('chat.tab-archived')}${r.archivedCount ? ` (${r.archivedCount})` : ''}`;
     }
-    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
-    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => load(true), 200); });
     more.onclick = () => load(false);
     m.querySelector('.chat-archive-tabs').onclick = (ev) => { const b = ev.target.closest('[data-tab]'); if (!b) return; tab = b.dataset.tab; m.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b))); load(true); };
+    m.querySelector('#chat-side-new')?.addEventListener('click', () => $('#chat-new').click());
     m.onclick = async (ev) => {
       const rowEl = ev.target.closest('.chat-archive-row'); if (!rowEl) return; const id = rowEl.dataset.id, c = byId.get(id);
       const act = ev.target.closest('[data-act]')?.dataset.act;
       try {
-        if (!act) { if (ev.target.closest('[data-conv]')) { closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); } return; }
+        if (!act) { if (ev.target.closest('[data-conv]')) { if (!side) closeArchive(); await showConversation(await folio.chat.open(id)); await refresh(); if (side) input.focus(); } return; }
         if (act === 'pin') await folio.chat.pin(id, !c.pinned);
         else if (act === 'archive') await folio.chat.archive(id, !c.archived);
         else if (act === 'rename') { const to = await prompt({ title: tr('chat.rename'), label: tr('chat.name'), value: c.title, action: tr('chat.rename') }); if (to == null) return; await folio.chat.rename(id, to); }
@@ -549,9 +548,34 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         await refresh(); await load(true);
       } catch (er) { toast(er.message, { kind: 'error' }); }
     };
+    load(true);
+    return { reload: () => load(true), focus: () => q.focus() };
+  }
+  $('#chat-history').onclick = () => {
+    if (document.querySelector('.chat-archive:not(.chat-side-list)')) return closeArchive();
+    const m = document.createElement('div'); m.className = 'chat-archive'; m.setAttribute('role', 'dialog'); m.setAttribute('aria-label', tr('chat.conversations'));
+    root.appendChild(m);
+    const close = (ev) => { if (!m.contains(ev.target) && ev.target.closest?.('#chat-history, #sheet-prompt') == null) closeArchive(); };
+    m._close = close; setTimeout(() => document.addEventListener('pointerdown', close, true));
     m.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { closeArchive(); $('#chat-history').focus(); } });
-    load(true); q.focus();
+    mountArchive(m, false).focus();
   };
+  /* the sidebar: the same list, always there while the chat has the whole window and room for it */
+  let side = null;
+  const wantSide = () => getLayout() === 'full' && window.innerWidth >= 860;
+  function paintSide() {
+    const on = wantSide(); root.dataset.side = String(on); $('#chat-history').hidden = on;
+    if (on) { closeArchive(); if (!side) { const m = document.createElement('nav'); m.className = 'chat-archive chat-side-list'; m.setAttribute('aria-label', tr('chat.conversations')); root.prepend(m); side = { el: m, ...mountArchive(m, true) }; } }
+    else if (side) { side.el.remove(); side = null; }
+  }
+  let sideTimer = 0; const sideReload = () => { if (!side) return; clearTimeout(sideTimer); sideTimer = setTimeout(() => side?.reload(), 150); };
+  window.addEventListener('resize', () => { if (wantSide() !== !!side) paintSide(); });
+  const focusSearch = () => { if (side) { side.focus(); return true; } return false; };
+  root.addEventListener('keydown', (e) => {
+    const mod = e.ctrlKey || e.metaKey; if (!mod || e.altKey) return;
+    if (e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#chat-new').click(); }
+    else if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!focusSearch()) $('#chat-history').click(); }
+  });
   root.addEventListener('click', async (e) => {
     const t = e.target;
     if (t.closest('[data-settings]')) openSettings('chat');
@@ -598,7 +622,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
