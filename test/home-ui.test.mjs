@@ -16,7 +16,7 @@ const steps = [
   { js: "(() => [!document.querySelector('#home').hidden, document.querySelectorAll('#home-cards [data-new]').length, document.querySelector('#home-tabs [aria-selected=true]').dataset.tab])()", log: true },
   { js: "(() => " + rows + ")()", log: true },
   { js: "document.querySelector('#home-chips [data-kind=slides]').click(); (" + rows + ")", log: true },
-  { js: "document.querySelector('#home-chips [data-kind=all]').click(); const q = document.querySelector('#home-q'); q.value = 'alp'; q.dispatchEvent(new Event('input')); (" + rows + ")", log: true },
+  { js: "document.querySelector('#home-chips [data-kind=all]').click(); const q = document.querySelector('#home-q'); q.value = 'a.md'; q.dispatchEvent(new Event('input')); (" + rows + ")", log: true },
   { js: "document.querySelector('#home-results [data-open=\"a.md\"]').click(); true", wait: 900 },
   { js: "[document.querySelector('#home').hidden, document.querySelector('#tabs').textContent.includes('a')]", log: true },
   { js: "document.querySelector('#btn-home').click(); document.querySelector('#home-tabs [data-tab=recent]').click(); (" + rows + ")", log: true, wait: 400 },
