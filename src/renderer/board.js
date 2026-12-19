@@ -413,18 +413,18 @@ export function mountBoard(host, ctx) {
   let activeView = null, viewHidden = new Set(); // the view shown (front matter board → views; null: every shape) and the shapes it leaves out
   const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
   const labelsOf = new Map();
-  function edgeMarkup(e, labelsOut) {
+  function edgeMarkup(e) {
     const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
     if (!a || !b) return '';
     const s = styleOf(e);
     const p = edgeParts({ ...e, seq: seqOf.get(e.key) }, a, b, s, obstacles, priorLines, measureText, 'data'), d = p.d, label = p.labels;
-    if (labelsOut && label) labelsOf.set(e.key, label);
+    if (label) labelsOf.set(e.key, label);
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
     const tip = tooltipOf(e);
     return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.findIndex((x) => x.key === e.key)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">${tip ? `<title>${esc(tip)}</title>` : ''}
       <path class="b-edge-hit" d="${d}"/>
       <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
-      ${labelsOut ? '' : label}</g>`;
+      </g>`;
   }
   /** a connector's labels, drawn above the shapes so a label wider than the gap between two shapes is not cut by one (#503); the group answers to the same connector */
   function edgeLabels(e) {
@@ -456,7 +456,7 @@ export function mountBoard(host, ctx) {
     priorLines = [];
     labelsOf.clear();
     const allEdges = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))];
-    edgesG.innerHTML = allEdges.map((e) => edgeMarkup(e, true)).join('');
+    edgesG.innerHTML = allEdges.map(edgeMarkup).join('');
     elabG.innerHTML = allEdges.filter((e) => labelsOf.has(e.key)).map(edgeLabels).join('');
     drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
     applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); if (inkReady) inkUi(); drawRanking(drawn); if (presenting != null) showStep(presenting, false);
