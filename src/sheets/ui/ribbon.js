@@ -91,7 +91,7 @@ export const TABS = [
   { id: 'chartTools', label: 'Chart', contextual: { set: 'chart', tone: 2, keytip: 'JC' }, groups: [
     { label: 'Type', items: [big('x:ctx:column', 'Column', 'colChart'), [[B('x:ctx:bar', 'Bar', 'barChart'), B('x:ctx:line', 'Line', 'lineChart')], [B('x:ctx:pie', 'Pie', 'pieChart'), B('x:ctx:area', 'Area', 'areaChart')]]] },
     { label: 'Data', items: [big('x:chartEdit', 'Edit chart', 'props')] },
-    { label: 'Actions', items: [big('x:chartDelete', 'Delete chart', 'eraser')] },
+    { label: 'Actions', items: [big('x:chartRight', 'Move right of data', 'cols'), big('x:chartDelete', 'Delete chart', 'eraser')] },
   ] },
   { id: 'pictureTools', label: 'Picture', contextual: { set: 'picture', tone: 3, keytip: 'JP' }, groups: [
     { label: 'Actions', items: [big('x:pictureDelete', 'Delete picture', 'eraser')] },

@@ -207,6 +207,7 @@ export default {
   "Delete cells, shift left": "Elimina celle, sposta a sinistra",
   "Delete cells, shift up": "Elimina celle, sposta in alto",
   "Delete chart": "Elimina grafico",
+  "Move right of data": "Sposta a destra dei dati",
   "Delete columns": "Elimina colonne",
   "Delete query {name}?": "Eliminare la query {name}?",
   "Delete rows": "Elimina righe",

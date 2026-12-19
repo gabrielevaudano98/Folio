@@ -79,6 +79,10 @@ export function createCharts({ api, surface, ctx }) {
   function openEditor(k) { surface.panels?.open('chart', { key: k }); }
   function ensure() { if (registered) return; api.registerComponent('folio-chart', Chart); registered = true; }
 
+  /** x (px) just right of the used columns, and the data's right edge */
+  function dataRight(ws) { let right = 0; try { const last = ws.getLastColumn(); for (let c = 0; c <= last; c++) right += ws.getColumnWidth(c) ?? 104; } catch { /* unknown */ } return right; }
+  const wsOf = (k) => surface.wb().getSheetBySheetId(k.split(':')[0]);
+  const boxOf = (k) => { const d = wsOf(k)?.getFloatDomById?.(doms.get(k)); const p = d?.position; return p ? { x: p.left, y: p.top, w: p.width, h: p.height } : null; };
   const placed = new Map(); // chart key → the box it was first drawn in, when the file gave none
   const DEFAULT_AT = { x: 420, y: 40, w: 480, h: 300 };
   function place(sheetId, i) {
@@ -88,8 +92,7 @@ export function createCharts({ api, surface, ctx }) {
     // a chart nobody has moved sits to the right of the data, never over it (#502); the ones after the first stack downwards
     let at = spec.at;
     if (!at) {
-      let x = DEFAULT_AT.x;
-      try { let right = 0; const last = ws.getLastColumn(); for (let c = 0; c <= last; c++) right += ws.getColumnWidth(c) ?? 104; x = Math.max(DEFAULT_AT.x, Math.round(right) + 40); } catch { /* the default stands */ }
+      const x = Math.max(DEFAULT_AT.x, Math.round(dataRight(ws)) + 40);
       at = { ...DEFAULT_AT, x, y: DEFAULT_AT.y + i * (DEFAULT_AT.h + 20) };
       placed.set(key(sheetId, i), at);
     }
@@ -100,6 +103,17 @@ export function createCharts({ api, surface, ctx }) {
   return {
     /** the box a chart not yet moved was drawn in (tests, and the panel's reset) */
     homeOf(k) { return placed.get(k) || null; },
+    /** true when the chart's box starts left of the data's right edge (it hides cells) */
+    coversData(k) { const b = boxOf(k), ws = wsOf(k); return !!(b && ws && b.x < dataRight(ws) - 1); },
+    /** move the chart to the first free area right of the data (#526) */
+    moveRight(k) {
+      const b = boxOf(k), ws = wsOf(k), id = doms.get(k), spec = specOf(k); if (!b || !ws || !spec) return;
+      const x = Math.round(dataRight(ws)) + 40;
+      spec.at = { x, y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) };
+      this.redraw(k); surface.save();
+    },
+    /** outline the charts that hide data cells */
+    markCovers() { for (const [k, { el }] of live) el?.classList?.toggle('xs-chart-covers', this.coversData(k)); },
     renderAll() {
       for (const ws of surface.wb().getSheets()) { const id = ws.getSheetId(); (surface.meta(id).charts || []).forEach((_, i) => place(id, i)); }
     },
@@ -121,7 +135,7 @@ export function createCharts({ api, surface, ctx }) {
         spec.at = at;
       }
     },
-    refresh() { for (const [k, { el }] of live) draw(el, k); },
+    refresh() { for (const [k, { el }] of live) draw(el, k); setTimeout(() => this.markCovers(), 300); },
     add(type) {
       const r = surface.range(); const id = surface.sheetId();
       const a1 = r.getWidth() * r.getHeight() > 1 ? r.getA1Notation() : surface.ws().getDataRange().getA1Notation();
