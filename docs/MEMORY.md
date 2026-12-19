@@ -363,3 +363,4 @@ the PR description what you changed and what is left.
 - 2026-12-19 (#580): Board ribbon has a Review tab (changes since version/commit, version history, name version). Board `cmd:` buttons call `ctx.runCommand` (app.js surfaceCtx) which runs a palette command. Board Layout/Data tabs, lint/redaction UI, import menu and stencil galleries are still open in #580.
 - #518: top-bar Undo/Redo hidden when a ribbon with its own Undo is visible (app.js updateHistoryButtons).
 - #503: board connector labels are drawn in their own layer above the shapes (canvas .bd-elabels, export last group).
+- #502: unmoved Sheets charts are placed right of the used columns (charts.js place), not at a fixed x. #500 and #531 were already fixed; closed.

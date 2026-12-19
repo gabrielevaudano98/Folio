@@ -79,24 +79,34 @@ export function createCharts({ api, surface, ctx }) {
   function openEditor(k) { surface.panels?.open('chart', { key: k }); }
   function ensure() { if (registered) return; api.registerComponent('folio-chart', Chart); registered = true; }
 
+  const placed = new Map(); // chart key → the box it was first drawn in, when the file gave none
   const DEFAULT_AT = { x: 420, y: 40, w: 480, h: 300 };
   function place(sheetId, i) {
     ensure();
     const spec = surface.meta(sheetId).charts[i];
     const ws = surface.wb().getSheetBySheetId(sheetId); if (!ws) return;
-    const at = spec.at || DEFAULT_AT;
+    // a chart nobody has moved sits to the right of the data, never over it (#502); the ones after the first stack downwards
+    let at = spec.at;
+    if (!at) {
+      let x = DEFAULT_AT.x;
+      try { let right = 0; const last = ws.getLastColumn(); for (let c = 0; c <= last; c++) right += ws.getColumnWidth(c) ?? 104; x = Math.max(DEFAULT_AT.x, Math.round(right) + 40); } catch { /* the default stands */ }
+      at = { ...DEFAULT_AT, x, y: DEFAULT_AT.y + i * (DEFAULT_AT.h + 20) };
+      placed.set(key(sheetId, i), at);
+    }
     const k = key(sheetId, i);
     const res = ws.addFloatDomToPosition({ componentKey: 'folio-chart', allowTransform: true, initPosition: { startX: at.x, endX: at.x + at.w, startY: at.y, endY: at.y + at.h }, data: { key: k, label: spec.title || L('Chart') } }, `folio-chart-${k.replace(':', '-')}`);
     if (res) doms.set(k, res.id);
   }
   return {
+    /** the box a chart not yet moved was drawn in (tests, and the panel's reset) */
+    homeOf(k) { return placed.get(k) || null; },
     renderAll() {
       for (const ws of surface.wb().getSheets()) { const id = ws.getSheetId(); (surface.meta(id).charts || []).forEach((_, i) => place(id, i)); }
     },
     /** forget the drawn charts; with `fromGrid` also take their boxes off the sheets (the workbook stays open) */
     clear(fromGrid = false) {
       if (fromGrid) for (const [k, id] of doms) { try { surface.wb()?.getSheetBySheetId(k.split(':')[0])?.removeFloatDom(id); } catch { /* already gone */ } }
-      for (const { inst } of live.values()) inst?.dispose(); live.clear(); doms.clear();
+      for (const { inst } of live.values()) inst?.dispose(); live.clear(); doms.clear(); placed.clear();
     },
     refreshSoon() { clearTimeout(this._t); this._t = setTimeout(() => this.refresh(), 120); },
     /** the chart positions people dragged, back into the specs */
@@ -106,7 +116,8 @@ export function createCharts({ api, surface, ctx }) {
         if (!d?.position || !spec) continue;
         const p = d.position, at = { x: Math.round(p.left), y: Math.round(p.top), w: Math.round(p.width), h: Math.round(p.height) };
         // a chart the person has not moved keeps no position in the file (opening a file must not rewrite it)
-        if (!spec.at && at.x === DEFAULT_AT.x && at.y === DEFAULT_AT.y && at.w === DEFAULT_AT.w && at.h === DEFAULT_AT.h) continue;
+        const home = placed.get(k) || DEFAULT_AT;
+        if (!spec.at && at.x === home.x && at.y === home.y && at.w === home.w && at.h === home.h) continue;
         spec.at = at;
       }
     },

@@ -36,6 +36,8 @@ const steps = [
   { js: "[!!document.querySelector('.rich-code-preview svg.chart .ch-total'), document.querySelectorAll('.rich-code-preview svg.chart .ch-slice').length, document.querySelector('.rich-code-tool[data-tool=labels]').getAttribute('aria-pressed')]", log: true, wait: 100 },
   // sheet (Folio Sheets on Univer): the chart's spec takes combo, secondary axis, titles and value labels; the panel shows the fields
   { js: "document.querySelector('[data-file=\"Budget.sheet.md\"]').click()", wait: 2500 },
+  // #502: a chart that was never moved is drawn to the right of the data, not over it
+  { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0], ws = s.ws(); let right = 0; for (let c = 0; c <= ws.getLastColumn(); c++) right += ws.getColumnWidth(c) ?? 104; const h = s.charts.homeOf(k); return [!!h, h && h.x >= right]; })()`, log: true, wait: 100 },
   { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0]; s.charts.update(k, { type: 'combo', lines: 'Q3, Q4', secondary: true, y2title: 'Share', xtitle: 'Item', labels: true }); s.panels.open('chart', { key: k }); return k; })()`, log: true, wait: 1800 },
   { js: "[...document.querySelectorAll('.xs-field label, .xs-check, .xs-panel label')].map((l) => l.textContent.trim()).join('|')", log: true, wait: 100 },
   { js: `(() => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; s.save(true); return 1; })()`, wait: 800 },
@@ -62,13 +64,14 @@ console.log('  ✓ page: changing the type rewrites only the type line (the auth
 assert.equal(js[2], PAGE.replace('type:  column', 'type:  donut').replace('title: Sales\n', 'title: Sales\nlabels: true\n'));
 assert.deepEqual(js[3], [true, 2, 'true']);
 console.log('  ✓ page: Value labels adds one line before the data; the donut draws its slices and total');
-const labelsText = js[5], sheet = js[6];
+assert.deepEqual(js[4], [true, true], 'a chart nobody moved is drawn right of the data (#502)');
+const labelsText = js[6], sheet = js[7];
 const chartsOf = (t) => JSON.parse(t.split('\n').find((l) => l.includes('"charts"')).replace(/^<!-- sheet: /, '').replace(/ -->$/, '')).charts;
 assert.deepEqual(chartsOf(sheet), [{ type: 'combo', title: 'Costs by quarter', range: 'A1:G5', stacked: true, lines: 'Q3, Q4', secondary: true, y2title: 'Share', xtitle: 'Item', labels: true }]);
 for (const t of ['Lines', 'Lines on a second axis', 'Value labels', 'Horizontal axis title', 'Vertical axis title', 'Second axis title']) assert.ok(labelsText.includes(t), `the chart panel offers "${t}"`);
 assert.equal(sheet.slice(sheet.indexOf('## Rates')), SHEET.slice(SHEET.indexOf('## Rates')), 'the other sheet is untouched');
 console.log('  ✓ sheet: a combo with two line series on a secondary axis, axis titles and value labels is saved with the chart; the panel offers its fields');
-assert.equal(js[7], false);
-assert.equal(chartsOf(js[8])[0].type, 'donut', 'the donut is saved');
+assert.equal(js[8], false);
+assert.equal(chartsOf(js[9])[0].type, 'donut', 'the donut is saved');
 console.log('  ✓ sheet: a donut hides the axis fields');
 fs.rmSync(tmp, { recursive: true, force: true });
