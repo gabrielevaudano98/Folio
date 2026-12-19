@@ -14,9 +14,21 @@ export async function listFolder(abs, rel = '') {
   for (const e of (await fs.readdir(path.join(abs, rel), { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
     const r = rel ? `${rel}/${e.name}` : e.name;
     if (e.isDirectory()) {
-      if (e.name === '.asset') { for (const f of await fs.readdir(path.join(abs, r), { recursive: true, withFileTypes: true })) { if (!f.isFile()) continue; const a = path.relative(abs, path.join(f.parentPath ?? f.path, f.name)).split(path.sep).join('/'); if (!a.slice(r.length + 1).startsWith('.')) out.assets.push(a); } continue; } // not .asset/.trash: removed files stay private
+      if (e.name === '.asset') {
+        for (const f of await fs.readdir(path.join(abs, r), { recursive: true, withFileTypes: true })) {
+          if (!f.isFile()) continue;
+          const a = path
+            .relative(abs, path.join(f.parentPath ?? f.path, f.name))
+            .split(path.sep)
+            .join('/');
+          if (!a.slice(r.length + 1).startsWith('.')) out.assets.push(a);
+        }
+        continue;
+      } // not .asset/.trash: removed files stay private
       if (e.name.startsWith('.')) continue;
-      const sub = await listFolder(abs, r); out.pages.push(...sub.pages); out.assets.push(...sub.assets);
+      const sub = await listFolder(abs, r);
+      out.pages.push(...sub.pages);
+      out.assets.push(...sub.assets);
     } else if (e.isFile() && PAGE.test(e.name)) out.pages.push(r);
   }
   return out;
@@ -54,10 +66,19 @@ export function folderIndex(title, pages) {
 export async function exportFolder(srcAbs, destAbs, title = path.basename(srcAbs)) {
   const { pages, assets } = await listFolder(srcAbs);
   await fs.mkdir(destAbs, { recursive: true });
-  for (const p of pages) { const to = path.join(destAbs, ...p.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.writeFile(to, linkPages(await fs.readFile(path.join(srcAbs, ...p.split('/')), 'utf8'), p, pages), { encoding: 'utf8', flag: 'wx' }); } // new files only: the export folder is new
-  for (const a of assets) { const to = path.join(destAbs, ...a.split('/')); await fs.mkdir(path.dirname(to), { recursive: true }); await fs.copyFile(path.join(srcAbs, ...a.split('/')), to, C.COPYFILE_EXCL); }
+  for (const p of pages) {
+    const to = path.join(destAbs, ...p.split('/'));
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.writeFile(to, linkPages(await fs.readFile(path.join(srcAbs, ...p.split('/')), 'utf8'), p, pages), { encoding: 'utf8', flag: 'wx' });
+  } // new files only: the export folder is new
+  for (const a of assets) {
+    const to = path.join(destAbs, ...a.split('/'));
+    await fs.mkdir(path.dirname(to), { recursive: true });
+    await fs.copyFile(path.join(srcAbs, ...a.split('/')), to, C.COPYFILE_EXCL);
+  }
   const taken = new Set(pages.map((p) => p.toLowerCase())); // case-insensitive, as on macOS and Windows volumes
-  let indexName = 'index.md'; while (taken.has(indexName)) indexName = '_' + indexName; // never over a page of the folder
+  let indexName = 'index.md';
+  while (taken.has(indexName)) indexName = '_' + indexName; // never over a page of the folder
   await fs.writeFile(path.join(destAbs, indexName), folderIndex(title, pages), { encoding: 'utf8', flag: 'wx' });
   return pages.length;
 }

@@ -55,7 +55,14 @@ export async function draftNotes({ serverBin, modelPath, lines, threads, context
     const notes = merge(results);
     if (results.length > 1 && notes.summary) {
       onProgress({ step: 'summary', done: parts.length, total: parts.length });
-      const s = await ask([{ role: 'system', content: 'Join these partial summaries of one meeting into two or three sentences, in their language. Add nothing.' }, { role: 'user', content: results.map((r) => r.summary).join('\n') }], { type: 'object', required: ['summary'], properties: { summary: { type: 'string' } } }, 300);
+      const s = await ask(
+        [
+          { role: 'system', content: 'Join these partial summaries of one meeting into two or three sentences, in their language. Add nothing.' },
+          { role: 'user', content: results.map((r) => r.summary).join('\n') },
+        ],
+        { type: 'object', required: ['summary'], properties: { summary: { type: 'string' } } },
+        300,
+      );
       if (s.summary) notes.summary = String(s.summary).trim();
     }
     return { notes, dropped };

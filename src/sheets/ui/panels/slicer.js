@@ -21,14 +21,62 @@ export default {
         }));
       };
       const list = surface.meta().slicers || [];
-      fill(root, 
-        section(kind === 'timeline' ? L('New timeline') : L('New slicer'),
-          hint(kind === 'timeline' ? L('A timeline filters the table to a span of months of a date column. Shift-click a second month to choose a span.') : L('A slicer shows the values of one column as buttons; clicking one filters the table. Ctrl-click to choose several.')),
-          src, field(L('Column'), colSel), field(L('Title'), title),
-          actions(button(kind === 'timeline' ? L('Insert timeline') : L('Insert slicer'), () => { if (!colSel.value) return; surface.floats.addSlicer({ kind, source: src.control.value, column: colSel.value, title: title.value.trim() }); render(kind); }, { primary: true }),
-            button(kind === 'timeline' ? L('New slicer instead') : L('New timeline instead'), () => render(kind === 'timeline' ? 'slicer' : 'timeline'), { quiet: true }))),
-        list.length ? section(L('On this sheet'), h('ul.xs-list', list.map((s, i) => h('li.xs-item', h('div.xs-item-main', h('div.xs-item-title', `${s.kind === 'timeline' ? L('Timeline') : L('Slicer')}: ${s.title || s.column}`), h('div.xs-item-sub', `${s.source} · ${s.selected?.length ? L('{n} selected', { n: s.selected.length }) : L('showing all')}`)),
-          h('div.xs-item-actions', button(L('Delete'), () => { surface.floats.remove(surface.sheetId(), 'slicers', i); render(kind); }, { quiet: true })))))) : null,
+      fill(
+        root,
+        section(
+          kind === 'timeline' ? L('New timeline') : L('New slicer'),
+          hint(
+            kind === 'timeline'
+              ? L('A timeline filters the table to a span of months of a date column. Shift-click a second month to choose a span.')
+              : L('A slicer shows the values of one column as buttons; clicking one filters the table. Ctrl-click to choose several.'),
+          ),
+          src,
+          field(L('Column'), colSel),
+          field(L('Title'), title),
+          actions(
+            button(
+              kind === 'timeline' ? L('Insert timeline') : L('Insert slicer'),
+              () => {
+                if (!colSel.value) return;
+                surface.floats.addSlicer({ kind, source: src.control.value, column: colSel.value, title: title.value.trim() });
+                render(kind);
+              },
+              { primary: true },
+            ),
+            button(kind === 'timeline' ? L('New slicer instead') : L('New timeline instead'), () => render(kind === 'timeline' ? 'slicer' : 'timeline'), {
+              quiet: true,
+            }),
+          ),
+        ),
+        list.length
+          ? section(
+              L('On this sheet'),
+              h(
+                'ul.xs-list',
+                list.map((s, i) =>
+                  h(
+                    'li.xs-item',
+                    h(
+                      'div.xs-item-main',
+                      h('div.xs-item-title', `${s.kind === 'timeline' ? L('Timeline') : L('Slicer')}: ${s.title || s.column}`),
+                      h('div.xs-item-sub', `${s.source} · ${s.selected?.length ? L('{n} selected', { n: s.selected.length }) : L('showing all')}`),
+                    ),
+                    h(
+                      'div.xs-item-actions',
+                      button(
+                        L('Delete'),
+                        () => {
+                          surface.floats.remove(surface.sheetId(), 'slicers', i);
+                          render(kind);
+                        },
+                        { quiet: true },
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : null,
       );
       fillCols();
     }

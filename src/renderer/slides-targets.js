@@ -8,7 +8,15 @@ export function enteringIds(anims = []) { const first = new Map(); for (const a 
 
 /** the elements an animation moves on a rendered slide */
 // items inside an object that enters by animation appear with it (enteringIds), not one per click
-export const fragmentsIn = (sec, slide) => { const enters = enteringIds(slide?.animations); return [...sec.querySelectorAll('[data-fragment]')].filter((el) => !el.closest('.sl-master, .sl-zoom-view') && !enters.has(el.closest('.sl-obj[data-id]')?.dataset.id) && !(enters.has('body') && el.closest('.sl-body, .sl-phs'))); };
+export const fragmentsIn = (sec, slide) => {
+  const enters = enteringIds(slide?.animations);
+  return [...sec.querySelectorAll('[data-fragment]')].filter(
+    (el) =>
+      !el.closest('.sl-master, .sl-zoom-view') &&
+      !enters.has(el.closest('.sl-obj[data-id]')?.dataset.id) &&
+      !(enters.has('body') && el.closest('.sl-body, .sl-phs')),
+  );
+};
 /** the element that holds the slide text: the filled template placeholder when there is one (the outer .sl-body is then empty), else .sl-body */
 const filled = (el) => !!el && (el.children.length > 0 || !!el.textContent.trim());
 export function bodyOf(sec) {

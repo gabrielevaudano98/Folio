@@ -182,20 +182,139 @@ export function transitionFrames(name, W = 1280, H = 720) {
   const D = { left: [W, 0], right: [-W, 0], up: [0, H], down: [0, -H] };
   const [kind, dir] = name.split('-');
   switch (kind) {
-    case 'fade': return name === 'fade-black' ? [[{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }], [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }]] : [[{ opacity: 1 }, { opacity: 0 }], [{ opacity: 0 }, { opacity: 1 }]];
-    case 'dissolve': case 'reveal': return [[{ opacity: 1, filter: 'blur(0)' }, { opacity: 0, filter: 'blur(6px)' }], [{ opacity: 0 }, { opacity: 1 }]];
-    case 'push': return slide(...D[dir]);
-    case 'cover': { const [dx, dy] = D[dir]; return [[{ opacity: 1 }, { opacity: 1 }], [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }]]; }
-    case 'uncover': { const [dx, dy] = D[dir]; return [[{ transform: 'none' }, { transform: `translate(${-dx}px,${-dy}px)` }], [{ opacity: 1 }, { opacity: 1 }]]; }
-    case 'wipe': { const c = { left: 'inset(0 0 0 100%)', right: 'inset(0 100% 0 0)', up: 'inset(100% 0 0 0)', down: 'inset(0 0 100% 0)' }[dir]; return [[{ opacity: 1 }, { opacity: 1 }], [{ clipPath: c }, { clipPath: 'inset(0 0 0 0)' }]]; }
-    case 'split': return [[{ opacity: 1 }, { opacity: 1 }], [{ clipPath: 'inset(0 50% 0 50%)' }, { clipPath: 'inset(0 0 0 0)' }]];
-    case 'iris': return [[{ opacity: 1 }, { opacity: 1 }], [{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }]];
-    case 'clock': return [[{ opacity: 1 }, { opacity: 1 }], [{ clipPath: 'polygon(50% 50%, 50% 0, 50% 0, 50% 0, 50% 0, 50% 0)' }, { clipPath: 'polygon(50% 50%, 50% 0, 100% 0, 100% 100%, 0 100%, 0 0)', offset: 0.99 }, { clipPath: 'none' }]];
-    case 'blinds': return [[{ opacity: 1 }, { opacity: 0 }], [{ maskImage: 'repeating-linear-gradient(#000 0 0%, transparent 0% 10%)', WebkitMaskImage: 'repeating-linear-gradient(#000 0 0%, transparent 0% 10%)' }, { maskImage: 'repeating-linear-gradient(#000 0 10%, transparent 10% 10%)', WebkitMaskImage: 'repeating-linear-gradient(#000 0 10%, transparent 10% 10%)' }]];
-    case 'zoom': return dir === 'out' ? [[{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.4)', opacity: 0 }], [{ transform: 'scale(1.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }]] : [[{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.6)', opacity: 0 }], [{ transform: 'scale(.6)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }]];
-    case 'flip': return [[{ transform: 'perspective(2000px) rotateY(0)' }, { transform: 'perspective(2000px) rotateY(90deg)', offset: 0.5 }, { transform: 'perspective(2000px) rotateY(90deg)' }], [{ transform: 'perspective(2000px) rotateY(-90deg)' }, { transform: 'perspective(2000px) rotateY(-90deg)', offset: 0.5 }, { transform: 'perspective(2000px) rotateY(0)' }]];
-    case 'cube': return [[{ transform: 'perspective(2400px) translateZ(0) rotateY(0)', transformOrigin: '100% 50%' }, { transform: `perspective(2400px) translateX(${-W}px) rotateY(-90deg)`, transformOrigin: '100% 50%' }], [{ transform: `perspective(2400px) translateX(${W}px) rotateY(90deg)`, transformOrigin: '0 50%' }, { transform: 'perspective(2400px) rotateY(0)', transformOrigin: '0 50%' }]];
-    case 'fall': return [[{ transform: 'perspective(2000px) rotateX(0)', transformOrigin: '50% 100%' }, { transform: 'perspective(2000px) rotateX(-90deg)', transformOrigin: '50% 100%', opacity: 0 }], [{ opacity: 0 }, { opacity: 1 }]];
-    default: return [[{ opacity: 1 }, { opacity: 0 }], [{ opacity: 0 }, { opacity: 1 }]];
+    case 'fade':
+      return name === 'fade-black'
+        ? [
+            [{ opacity: 1 }, { opacity: 0, offset: 0.5 }, { opacity: 0 }],
+            [{ opacity: 0 }, { opacity: 0, offset: 0.5 }, { opacity: 1 }],
+          ]
+        : [
+            [{ opacity: 1 }, { opacity: 0 }],
+            [{ opacity: 0 }, { opacity: 1 }],
+          ];
+    case 'dissolve':
+    case 'reveal':
+      return [
+        [
+          { opacity: 1, filter: 'blur(0)' },
+          { opacity: 0, filter: 'blur(6px)' },
+        ],
+        [{ opacity: 0 }, { opacity: 1 }],
+      ];
+    case 'push':
+      return slide(...D[dir]);
+    case 'cover': {
+      const [dx, dy] = D[dir];
+      return [
+        [{ opacity: 1 }, { opacity: 1 }],
+        [{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }],
+      ];
+    }
+    case 'uncover': {
+      const [dx, dy] = D[dir];
+      return [
+        [{ transform: 'none' }, { transform: `translate(${-dx}px,${-dy}px)` }],
+        [{ opacity: 1 }, { opacity: 1 }],
+      ];
+    }
+    case 'wipe': {
+      const c = { left: 'inset(0 0 0 100%)', right: 'inset(0 100% 0 0)', up: 'inset(100% 0 0 0)', down: 'inset(0 0 100% 0)' }[dir];
+      return [
+        [{ opacity: 1 }, { opacity: 1 }],
+        [{ clipPath: c }, { clipPath: 'inset(0 0 0 0)' }],
+      ];
+    }
+    case 'split':
+      return [
+        [{ opacity: 1 }, { opacity: 1 }],
+        [{ clipPath: 'inset(0 50% 0 50%)' }, { clipPath: 'inset(0 0 0 0)' }],
+      ];
+    case 'iris':
+      return [
+        [{ opacity: 1 }, { opacity: 1 }],
+        [{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(75% at 50% 50%)' }],
+      ];
+    case 'clock':
+      return [
+        [{ opacity: 1 }, { opacity: 1 }],
+        [
+          { clipPath: 'polygon(50% 50%, 50% 0, 50% 0, 50% 0, 50% 0, 50% 0)' },
+          { clipPath: 'polygon(50% 50%, 50% 0, 100% 0, 100% 100%, 0 100%, 0 0)', offset: 0.99 },
+          { clipPath: 'none' },
+        ],
+      ];
+    case 'blinds':
+      return [
+        [{ opacity: 1 }, { opacity: 0 }],
+        [
+          {
+            maskImage: 'repeating-linear-gradient(#000 0 0%, transparent 0% 10%)',
+            WebkitMaskImage: 'repeating-linear-gradient(#000 0 0%, transparent 0% 10%)',
+          },
+          {
+            maskImage: 'repeating-linear-gradient(#000 0 10%, transparent 10% 10%)',
+            WebkitMaskImage: 'repeating-linear-gradient(#000 0 10%, transparent 10% 10%)',
+          },
+        ],
+      ];
+    case 'zoom':
+      return dir === 'out'
+        ? [
+            [
+              { transform: 'scale(1)', opacity: 1 },
+              { transform: 'scale(.4)', opacity: 0 },
+            ],
+            [
+              { transform: 'scale(1.3)', opacity: 0 },
+              { transform: 'scale(1)', opacity: 1 },
+            ],
+          ]
+        : [
+            [
+              { transform: 'scale(1)', opacity: 1 },
+              { transform: 'scale(1.6)', opacity: 0 },
+            ],
+            [
+              { transform: 'scale(.6)', opacity: 0 },
+              { transform: 'scale(1)', opacity: 1 },
+            ],
+          ];
+    case 'flip':
+      return [
+        [
+          { transform: 'perspective(2000px) rotateY(0)' },
+          { transform: 'perspective(2000px) rotateY(90deg)', offset: 0.5 },
+          { transform: 'perspective(2000px) rotateY(90deg)' },
+        ],
+        [
+          { transform: 'perspective(2000px) rotateY(-90deg)' },
+          { transform: 'perspective(2000px) rotateY(-90deg)', offset: 0.5 },
+          { transform: 'perspective(2000px) rotateY(0)' },
+        ],
+      ];
+    case 'cube':
+      return [
+        [
+          { transform: 'perspective(2400px) translateZ(0) rotateY(0)', transformOrigin: '100% 50%' },
+          { transform: `perspective(2400px) translateX(${-W}px) rotateY(-90deg)`, transformOrigin: '100% 50%' },
+        ],
+        [
+          { transform: `perspective(2400px) translateX(${W}px) rotateY(90deg)`, transformOrigin: '0 50%' },
+          { transform: 'perspective(2400px) rotateY(0)', transformOrigin: '0 50%' },
+        ],
+      ];
+    case 'fall':
+      return [
+        [
+          { transform: 'perspective(2000px) rotateX(0)', transformOrigin: '50% 100%' },
+          { transform: 'perspective(2000px) rotateX(-90deg)', transformOrigin: '50% 100%', opacity: 0 },
+        ],
+        [{ opacity: 0 }, { opacity: 1 }],
+      ];
+    default:
+      return [
+        [{ opacity: 1 }, { opacity: 0 }],
+        [{ opacity: 0 }, { opacity: 1 }],
+      ];
   }
 }

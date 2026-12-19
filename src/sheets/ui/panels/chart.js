@@ -13,9 +13,71 @@ export default {
     function render() {
       const list = surface.charts.list();
       if (!key || !surface.charts.specOf(key)) {
-        fill(root, 
-          section(L('Insert a chart'), hint(L('Select the data with its header row, then choose a type.')), h('div.xs-type-grid', TYPES.map(([t, l]) => button(L(l), () => { surface.addChart(t); key = surface.charts.list().at(-1); render(); }, { quiet: true, icon: surface.icons[{ column: 'colChart', bar: 'barChart', line: 'lineChart', area: 'areaChart', pie: 'pieChart', doughnut: 'pieChart', scatter: 'scatter', radar: 'trend', funnel: 'filter' }[t]] })))),
-          list.length ? section(L('Charts in this workbook'), h('ul.xs-list', list.map((k) => { const s = surface.charts.specOf(k); return h('li.xs-item', h('div.xs-item-main', h('div.xs-item-title', s.title || L(TYPES.find(([t]) => t === s.type)?.[1] || 'Chart')), h('div.xs-item-sub', s.range)), h('div.xs-item-actions', button(L('Edit'), () => { key = k; render(); }, { quiet: true }))); }))) : null,
+        fill(
+          root,
+          section(
+            L('Insert a chart'),
+            hint(L('Select the data with its header row, then choose a type.')),
+            h(
+              'div.xs-type-grid',
+              TYPES.map(([t, l]) =>
+                button(
+                  L(l),
+                  () => {
+                    surface.addChart(t);
+                    key = surface.charts.list().at(-1);
+                    render();
+                  },
+                  {
+                    quiet: true,
+                    icon: surface.icons[
+                      {
+                        column: 'colChart',
+                        bar: 'barChart',
+                        line: 'lineChart',
+                        area: 'areaChart',
+                        pie: 'pieChart',
+                        doughnut: 'pieChart',
+                        scatter: 'scatter',
+                        radar: 'trend',
+                        funnel: 'filter',
+                      }[t]
+                    ],
+                  },
+                ),
+              ),
+            ),
+          ),
+          list.length
+            ? section(
+                L('Charts in this workbook'),
+                h(
+                  'ul.xs-list',
+                  list.map((k) => {
+                    const s = surface.charts.specOf(k);
+                    return h(
+                      'li.xs-item',
+                      h(
+                        'div.xs-item-main',
+                        h('div.xs-item-title', s.title || L(TYPES.find(([t]) => t === s.type)?.[1] || 'Chart')),
+                        h('div.xs-item-sub', s.range),
+                      ),
+                      h(
+                        'div.xs-item-actions',
+                        button(
+                          L('Edit'),
+                          () => {
+                            key = k;
+                            render();
+                          },
+                          { quiet: true },
+                        ),
+                      ),
+                    );
+                  }),
+                ),
+              )
+            : null,
         );
         return;
       }

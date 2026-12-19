@@ -147,7 +147,19 @@ export function chartSvg({ categories, series }, spec, { width = 640, height = 3
   const asLine = combo ? comboLines(series, spec) : series.map(() => type === 'line' || type === 'scatter');
   const legend = series.length > 1 || round;
   const legendItems = round ? categories : series.map((s) => s.name);
-  const legendSvg = legend ? `<g class="ch-legend" transform="translate(0,${height - 14})">${(() => { let x = 0; return legendItems.map((name, i) => { const w = Math.min(200, 28 + String(name).length * 8.5); const g = `<g transform="translate(${x},0)">${!round && asLine[i] ? (combo ? `<path class="ch-line" d="M-2,-4 L14,-4" style="stroke:var(--ch-${(i % 6) + 1})"/>` : '') + mark(MARKS[i % 6], 6, -4, i) : `<rect x="0" y="-9" width="11" height="11" rx="2" style="fill:var(--ch-${(i % 6) + 1})"/>`}<text x="16" y="0">${esc(name)}</text></g>`; x += w; return g; }).join(''); })()}</g>` : '';
+  const legendSvg = legend
+    ? `<g class="ch-legend" transform="translate(0,${height - 14})">${(() => {
+        let x = 0;
+        return legendItems
+          .map((name, i) => {
+            const w = Math.min(200, 28 + String(name).length * 8.5);
+            const g = `<g transform="translate(${x},0)">${!round && asLine[i] ? (combo ? `<path class="ch-line" d="M-2,-4 L14,-4" style="stroke:var(--ch-${(i % 6) + 1})"/>` : '') + mark(MARKS[i % 6], 6, -4, i) : `<rect x="0" y="-9" width="11" height="11" rx="2" style="fill:var(--ch-${(i % 6) + 1})"/>`}<text x="16" y="0">${esc(name)}</text></g>`;
+            x += w;
+            return g;
+          })
+          .join('');
+      })()}</g>`
+    : '';
   const xTitle = round ? '' : String(spec.xtitle ?? '').trim(), yTitle = round ? '' : String(spec.ytitle ?? '').trim();
   const bottom = (legend ? 46 : 26) + (xTitle ? 18 : 0);
   const label = `aria-label="${esc(spec.title || type + ' chart')}: ${esc(series.map((s) => `${s.name} ${s.values.map((v, i) => `${categories[i]} ${v ?? 'none'}`).join(', ')}`).join('; '))}"`;
@@ -165,8 +177,10 @@ export function chartSvg({ categories, series }, spec, { width = 640, height = 3
       if (type === 'donut') {
         const q = (a) => [r1(cx + Math.cos(a) * ri), r1(cy + Math.sin(a) * ri)];
         const [u0, w0] = q(a0), [u1, w1] = q(a1);
-        if (v === tot) out += `<path class="ch-slice" fill-rule="evenodd" d="M${r1(cx - r)},${r1(cy)} a${r1(r)},${r1(r)} 0 1 0 ${r1(2 * r)},0 a${r1(r)},${r1(r)} 0 1 0 ${r1(-2 * r)},0Z M${r1(cx - ri)},${r1(cy)} a${ri},${ri} 0 1 0 ${r1(2 * ri)},0 a${ri},${ri} 0 1 0 ${r1(-2 * ri)},0Z" style="fill:var(--ch-${(i % 6) + 1})">${tip}</path>`;
-        else if (v > 0) out += `<path class="ch-slice" d="M${r1(x0)},${r1(y0)} A${r1(r)},${r1(r)} 0 ${large} 1 ${r1(x1)},${r1(y1)} L${u1},${w1} A${ri},${ri} 0 ${large} 0 ${u0},${w0}Z" style="fill:var(--ch-${(i % 6) + 1})">${tip}</path>`;
+        if (v === tot)
+          out += `<path class="ch-slice" fill-rule="evenodd" d="M${r1(cx - r)},${r1(cy)} a${r1(r)},${r1(r)} 0 1 0 ${r1(2 * r)},0 a${r1(r)},${r1(r)} 0 1 0 ${r1(-2 * r)},0Z M${r1(cx - ri)},${r1(cy)} a${ri},${ri} 0 1 0 ${r1(2 * ri)},0 a${ri},${ri} 0 1 0 ${r1(-2 * ri)},0Z" style="fill:var(--ch-${(i % 6) + 1})">${tip}</path>`;
+        else if (v > 0)
+          out += `<path class="ch-slice" d="M${r1(x0)},${r1(y0)} A${r1(r)},${r1(r)} 0 ${large} 1 ${r1(x1)},${r1(y1)} L${u1},${w1} A${ri},${ri} 0 ${large} 0 ${u0},${w0}Z" style="fill:var(--ch-${(i % 6) + 1})">${tip}</path>`;
       } else out += v === tot ? `<circle cx="${cx}" cy="${cy}" r="${r}" class="ch-slice" style="fill:var(--ch-${(i % 6) + 1})"/>` : `<path class="ch-slice" d="M${cx},${cy} L${x0},${y0} A${r},${r} 0 ${large} 1 ${x1},${y1}Z" style="fill:var(--ch-${(i % 6) + 1})"/>`;
       if (v / tot > 0.04) out += `<text class="ch-lbl" x="${type === 'donut' ? r1(lx) : lx}" y="${type === 'donut' ? r1(ly + 4) : ly + 4}" text-anchor="${lx > cx ? 'start' : 'end'}">${labels ? fmt(s.values[i]) : `${Math.round((v / tot) * 100)}%`}</text>`;
       a0 = a1;

@@ -321,7 +321,15 @@ export function adjustCss(v) {
   return String(v || '').split(',').map((x) => x.split(':').map((y) => y.trim())).filter(([k, n]) => ADJUST[k] && n !== '' && !Number.isNaN(parseFloat(n)))
     .map(([k, n]) => { const [lo, hi] = ADJUST[k]; const val = Math.max(lo, Math.min(hi, parseFloat(n))); return k === 'blur' ? `blur(${val}px)` : k === 'hue-rotate' ? `hue-rotate(${val}deg)` : `${k}(${val})`; });
 }
-export const MASKS = { circle: 'circle(50% at 50% 50%)', ellipse: 'ellipse(50% 50% at 50% 50%)', rounded: 'inset(0 round 12%)', diamond: 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)', hexagon: 'polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)', triangle: 'polygon(50% 0, 100% 100%, 0 100%)', star: 'polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)' };
+export const MASKS = {
+  circle: 'circle(50% at 50% 50%)',
+  ellipse: 'ellipse(50% 50% at 50% 50%)',
+  rounded: 'inset(0 round 12%)',
+  diamond: 'polygon(50% 0, 100% 50%, 50% 100%, 0 50%)',
+  hexagon: 'polygon(25% 0, 75% 0, 100% 50%, 75% 100%, 25% 100%, 0 50%)',
+  triangle: 'polygon(50% 0, 100% 100%, 0 100%)',
+  star: 'polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)',
+};
 /** CSS for the outer box of any placed object (border, shadow, flip, mask, opacity filters) */
 export function frameCss(o) {
   const a = o.attrs; const st = []; const filters = [];

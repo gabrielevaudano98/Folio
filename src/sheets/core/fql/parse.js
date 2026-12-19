@@ -23,9 +23,120 @@ export class FqlError extends Error {
   constructor(msg, at) { super(at ? `${msg} (line ${at.line}, column ${at.col})` : msg); this.at = at; this.plain = msg; }
 }
 
-const KEYWORDS = new Set(['query', 'model', 'let', 'from', 'where', 'derive', 'select', 'drop', 'rename', 'groupby', 'rollup', 'orderby', 'join', 'pivot', 'unpivot', 'dedupe', 'fill', 'limit', 'type', 'split', 'append', 'load', 'to', 'at', 'as', 'by', 'on', 'using', 'into', 'and', 'or', 'not', 'in', 'is', 'null', 'true', 'false', 'between', 'table', 'relate', 'measure', 'evaluate', 'sheet', 'range', 'csv', 'json', 'xlsx', 'parquet', 'sql', 'values', 'left', 'right', 'inner', 'full', 'down', 'up', 'with', 'case', 'when', 'then', 'else', 'end', 'replace', 'index', 'top', 'merge', 'transpose', 'transform', 'rows']);
+const KEYWORDS = new Set([
+  'query',
+  'model',
+  'let',
+  'from',
+  'where',
+  'derive',
+  'select',
+  'drop',
+  'rename',
+  'groupby',
+  'rollup',
+  'orderby',
+  'join',
+  'pivot',
+  'unpivot',
+  'dedupe',
+  'fill',
+  'limit',
+  'type',
+  'split',
+  'append',
+  'load',
+  'to',
+  'at',
+  'as',
+  'by',
+  'on',
+  'using',
+  'into',
+  'and',
+  'or',
+  'not',
+  'in',
+  'is',
+  'null',
+  'true',
+  'false',
+  'between',
+  'table',
+  'relate',
+  'measure',
+  'evaluate',
+  'sheet',
+  'range',
+  'csv',
+  'json',
+  'xlsx',
+  'parquet',
+  'sql',
+  'values',
+  'left',
+  'right',
+  'inner',
+  'full',
+  'down',
+  'up',
+  'with',
+  'case',
+  'when',
+  'then',
+  'else',
+  'end',
+  'replace',
+  'index',
+  'top',
+  'merge',
+  'transpose',
+  'transform',
+  'rows',
+]);
 // words that are keywords only where the grammar expects them; elsewhere they are ordinary names (a column called "type")
-const SOFT = new Set(['table', 'sheet', 'range', 'csv', 'json', 'xlsx', 'parquet', 'sql', 'values', 'left', 'right', 'inner', 'full', 'down', 'up', 'type', 'split', 'fill', 'with', 'using', 'into', 'at', 'to', 'measure', 'relate', 'evaluate', 'load', 'append', 'case', 'when', 'then', 'else', 'end', 'replace', 'index', 'top', 'merge', 'transpose', 'transform', 'rows']);
+const SOFT = new Set([
+  'table',
+  'sheet',
+  'range',
+  'csv',
+  'json',
+  'xlsx',
+  'parquet',
+  'sql',
+  'values',
+  'left',
+  'right',
+  'inner',
+  'full',
+  'down',
+  'up',
+  'type',
+  'split',
+  'fill',
+  'with',
+  'using',
+  'into',
+  'at',
+  'to',
+  'measure',
+  'relate',
+  'evaluate',
+  'load',
+  'append',
+  'case',
+  'when',
+  'then',
+  'else',
+  'end',
+  'replace',
+  'index',
+  'top',
+  'merge',
+  'transpose',
+  'transform',
+  'rows',
+]);
 
 /* ---------- lexer ---------- */
 export function lex(src) {
@@ -41,7 +152,18 @@ export function lex(src) {
     const p = at();
     if (c === '"' || c === "'") {
       let s = ''; adv();
-      while (i < src.length && src[i] !== c) { if (src[i] === '\\' && i + 1 < src.length) { adv(); const e = src[i]; s += { n: '\n', t: '\t' }[e] ?? (e === c || e === '\\' ? e : '\\' + e); adv(); continue; } /* \d in a pattern stays \d */ if (src[i] === '\n') throw new FqlError('Text is not closed', p); s += src[i]; adv(); }
+      while (i < src.length && src[i] !== c) {
+        if (src[i] === '\\' && i + 1 < src.length) {
+          adv();
+          const e = src[i];
+          s += { n: '\n', t: '\t' }[e] ?? (e === c || e === '\\' ? e : '\\' + e);
+          adv();
+          continue;
+        }
+        /* \d in a pattern stays \d */ if (src[i] === '\n') throw new FqlError('Text is not closed', p);
+        s += src[i];
+        adv();
+      }
       if (src[i] !== c) throw new FqlError('Text is not closed', p);
       adv(); toks.push({ t: 'str', v: s, at: p }); continue;
     }
@@ -70,7 +192,13 @@ export function lex(src) {
 }
 
 const STEPS = ['where', 'derive', 'select', 'drop', 'rename', 'groupby', 'rollup', 'orderby', 'join', 'pivot', 'unpivot', 'dedupe', 'fill', 'limit', 'type', 'split', 'append', 'replace', 'index', 'top', 'merge', 'transpose', 'transform', 'load'];
-function distance(a, b) { const d = Array.from({ length: a.length + 1 }, (_, i) => [i]); for (let j = 1; j <= b.length; j++) d[0][j] = j; for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[a.length][b.length]; }
+function distance(a, b) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+  return d[a.length][b.length];
+}
 const closest = (w, list) => { let best = null, bd = 3; for (const x of list) { const v = distance(w.toLowerCase(), x); if (v < bd) { bd = v; best = x; } } return best; };
 
 /* ---------- parser ---------- */
@@ -103,7 +231,19 @@ export function parse(src, { name: bareName = 'Query' } = {}) {
   /** cell or range: A1, $B$2, A1:C10, A:C */
   function cellRange() {
     let s = '';
-    const part = () => { while (isOp('$')) s += next().v; const t = next(); if (t.t !== 'id' && t.t !== 'num') throw new FqlError(`Expected a cell like A1, found ${desc(t)}`, t.at); s += String(t.v); if (t.t === 'id' && /^[A-Z]+$/i.test(t.v) && isOp('$')) { s += next().v; const n = next(); s += String(n.v); } else if (t.t === 'id' && /^[A-Z]+$/i.test(t.v) && peek().t === 'num' && !peek().at?.space) { s += String(next().v); } };
+    const part = () => {
+      while (isOp('$')) s += next().v;
+      const t = next();
+      if (t.t !== 'id' && t.t !== 'num') throw new FqlError(`Expected a cell like A1, found ${desc(t)}`, t.at);
+      s += String(t.v);
+      if (t.t === 'id' && /^[A-Z]+$/i.test(t.v) && isOp('$')) {
+        s += next().v;
+        const n = next();
+        s += String(n.v);
+      } else if (t.t === 'id' && /^[A-Z]+$/i.test(t.v) && peek().t === 'num' && !peek().at?.space) {
+        s += String(next().v);
+      }
+    };
     part(); if (isOp(':')) { s += next().v; part(); }
     if (!/^\$?[A-Z]{1,3}\$?\d*(:\$?[A-Z]{1,3}\$?\d*)?$/i.test(s) && !/^\d+:\d+$/.test(s)) throw new FqlError(`Not a cell or range: ${s}`, peek().at);
     return s.toUpperCase();
@@ -165,7 +305,24 @@ export function parse(src, { name: bareName = 'Query' } = {}) {
     if (kind === 'sql') { next(); const q = want(peek().t === 'str', 'an SQL query in quotes'); const s = { kind, sql: q.v, at }; if (isKw('on')) { next(); s.db = want(peek().t === 'str', 'a database file in quotes').v; } return s; }
     if (isKw('query')) { next(); return { kind: 'query', name: name('a query name'), at }; }
     if (isKw('model')) { next(); const model = name('a model name'); kw('evaluate'); const measures = list(() => name('a measure')); let by = []; if (isKw('by')) { next(); by = list(colRef); } return { kind: 'model', model, measures, by, at }; }
-    if (kind === 'values') { next(); op('('); skipNl(); const outer = isOp('[') && isOp('[', 1) ? (next(), true) : false; const rows = list(() => { skipNl(); op('['); const r = list(expr).map(lit); op(']'); return r; }); skipNl(); if (outer) op(']'); skipNl(); op(')'); return { kind: 'values', header: rows[0].map(String), rows: rows.slice(1), at }; }
+    if (kind === 'values') {
+      next();
+      op('(');
+      skipNl();
+      const outer = isOp('[') && isOp('[', 1) ? (next(), true) : false;
+      const rows = list(() => {
+        skipNl();
+        op('[');
+        const r = list(expr).map(lit);
+        op(']');
+        return r;
+      });
+      skipNl();
+      if (outer) op(']');
+      skipNl();
+      op(')');
+      return { kind: 'values', header: rows[0].map(String), rows: rows.slice(1), at };
+    }
     throw new FqlError(`Expected a source (sheet, csv, json, xlsx, parquet, sql, query, model, values), found ${desc(t)}`, t.at);
   }
   const lit = (e) => { if (e.k === 'lit') return e.v; if (e.k === 'un' && e.op === '-' && e.e.k === 'lit') return -e.e.v; throw new FqlError('Only plain values are allowed here'); };
@@ -180,42 +337,170 @@ export function parse(src, { name: bareName = 'Query' } = {}) {
     if (t.t !== 'kw') { const hint = closest(String(t.v), STEPS); throw new FqlError(`Expected a step (where, derive, select, groupby, rollup, orderby, join, load…), found ${desc(t)}${hint ? `. Did you mean ${hint}?` : ''}`, at); }
     next();
     switch (t.v) {
-      case 'where': return { op: 'where', e: expr(), at };
-      case 'derive': return { op: 'derive', cols: list(assign), at };
-      case 'select': return { op: 'select', cols: list(() => name('a column')), at };
-      case 'drop': return { op: 'drop', cols: list(() => name('a column')), at };
-      case 'rename': return { op: 'rename', pairs: list(() => { const a = name('a column'); kw('as'); return [a, name('a new name')]; }), at };
-      case 'groupby': return { op: 'groupby', cols: list(() => name('a column')), at };
-      case 'rollup': return { op: 'rollup', cols: list(() => { const a = assign(); if (!checkAgg(a.e)) throw new FqlError('A rollup value must be an aggregate such as sum(Total) or count()', at); return a; }), at };
-      case 'orderby': return { op: 'orderby', keys: list(order), at };
-      case 'join': { const other = name('a query to join'); kw('on'); const l = name('a column'); op('='); const r = name('a column'); let how = 'inner'; if (['left', 'right', 'inner', 'full'].includes(peek().v) && peek().t === 'kw') how = next().v; return { op: 'join', other, on: [l, r], how, at }; }
-      case 'pivot': { const key = name('a column'); kw('by'); const value = name('a column'); let agg = 'sum'; if (isKw('using')) { next(); agg = want(peek().t === 'id', 'an aggregate (sum, count…)').v.toLowerCase(); } return { op: 'pivot', key, value, agg, at }; }
-      case 'unpivot': { const cols = list(() => name('a column')); kw('as'); const kname = name('a name for the keys'); op(','); return { op: 'unpivot', cols, as: [kname, name('a name for the values')], at }; }
-      case 'dedupe': return { op: 'dedupe', cols: isName() ? list(() => name('a column')) : [], at };
-      case 'fill': { const dir = want(isKw('down') || isKw('up'), '"down" or "up"').v; return { op: 'fill', dir, cols: list(() => name('a column')), at }; }
-      case 'limit': return { op: 'limit', n: want(peek().t === 'num', 'a number').v, at };
-      case 'type': return { op: 'type', cols: list(() => { const c = name('a column'); kw('as'); const ty = name('a type').toLowerCase(); if (!['number', 'text', 'date', 'bool'].includes(ty)) throw new FqlError(`Unknown type ${ty}: use number, text, date or bool`, at); return [c, ty]; }), at };
-      case 'split': { const c = name('a column'); kw('by'); const sep = want(peek().t === 'str', 'a separator in quotes').v; kw('into'); if (isKw('rows')) { next(); return { op: 'split', col: c, sep, rows: true, at }; } return { op: 'split', col: c, sep, into: list(() => name('a column name')), at }; }
-      case 'append': return { op: 'append', other: name('a query'), at };
-      case 'replace': { const cols = list(() => name('a column')); const from = lit(expr()); kw('with'); return { op: 'replace', cols, from, to: lit(expr()), at }; }
-      case 'index': { const n = name('a name for the index column'); let start = 1; if (isKw('from')) { next(); start = want(peek().t === 'num', 'a number').v; } return { op: 'index', name: n, start, at }; }
-      case 'top': { const n = want(peek().t === 'num', 'a number of rows').v; kw('by'); return { op: 'top', n, keys: list(order), at }; }
-      case 'merge': { const cols = list(() => name('a column')); if (cols.length < 2) throw new FqlError('merge needs two columns or more: merge First, Last as Name', at); kw('as'); const into = name('a name for the new column'); let sep = ''; if (isKw('using')) { next(); sep = want(peek().t === 'str', 'a separator in quotes').v; } return { op: 'merge', cols, into, sep, at }; }
-      case 'transpose': return { op: 'transpose', at };
+      case 'where':
+        return { op: 'where', e: expr(), at };
+      case 'derive':
+        return { op: 'derive', cols: list(assign), at };
+      case 'select':
+        return { op: 'select', cols: list(() => name('a column')), at };
+      case 'drop':
+        return { op: 'drop', cols: list(() => name('a column')), at };
+      case 'rename':
+        return {
+          op: 'rename',
+          pairs: list(() => {
+            const a = name('a column');
+            kw('as');
+            return [a, name('a new name')];
+          }),
+          at,
+        };
+      case 'groupby':
+        return { op: 'groupby', cols: list(() => name('a column')), at };
+      case 'rollup':
+        return {
+          op: 'rollup',
+          cols: list(() => {
+            const a = assign();
+            if (!checkAgg(a.e)) throw new FqlError('A rollup value must be an aggregate such as sum(Total) or count()', at);
+            return a;
+          }),
+          at,
+        };
+      case 'orderby':
+        return { op: 'orderby', keys: list(order), at };
+      case 'join': {
+        const other = name('a query to join');
+        kw('on');
+        const l = name('a column');
+        op('=');
+        const r = name('a column');
+        let how = 'inner';
+        if (['left', 'right', 'inner', 'full'].includes(peek().v) && peek().t === 'kw') how = next().v;
+        return { op: 'join', other, on: [l, r], how, at };
+      }
+      case 'pivot': {
+        const key = name('a column');
+        kw('by');
+        const value = name('a column');
+        let agg = 'sum';
+        if (isKw('using')) {
+          next();
+          agg = want(peek().t === 'id', 'an aggregate (sum, count…)').v.toLowerCase();
+        }
+        return { op: 'pivot', key, value, agg, at };
+      }
+      case 'unpivot': {
+        const cols = list(() => name('a column'));
+        kw('as');
+        const kname = name('a name for the keys');
+        op(',');
+        return { op: 'unpivot', cols, as: [kname, name('a name for the values')], at };
+      }
+      case 'dedupe':
+        return { op: 'dedupe', cols: isName() ? list(() => name('a column')) : [], at };
+      case 'fill': {
+        const dir = want(isKw('down') || isKw('up'), '"down" or "up"').v;
+        return { op: 'fill', dir, cols: list(() => name('a column')), at };
+      }
+      case 'limit':
+        return { op: 'limit', n: want(peek().t === 'num', 'a number').v, at };
+      case 'type':
+        return {
+          op: 'type',
+          cols: list(() => {
+            const c = name('a column');
+            kw('as');
+            const ty = name('a type').toLowerCase();
+            if (!['number', 'text', 'date', 'bool'].includes(ty)) throw new FqlError(`Unknown type ${ty}: use number, text, date or bool`, at);
+            return [c, ty];
+          }),
+          at,
+        };
+      case 'split': {
+        const c = name('a column');
+        kw('by');
+        const sep = want(peek().t === 'str', 'a separator in quotes').v;
+        kw('into');
+        if (isKw('rows')) {
+          next();
+          return { op: 'split', col: c, sep, rows: true, at };
+        }
+        return { op: 'split', col: c, sep, into: list(() => name('a column name')), at };
+      }
+      case 'append':
+        return { op: 'append', other: name('a query'), at };
+      case 'replace': {
+        const cols = list(() => name('a column'));
+        const from = lit(expr());
+        kw('with');
+        return { op: 'replace', cols, from, to: lit(expr()), at };
+      }
+      case 'index': {
+        const n = name('a name for the index column');
+        let start = 1;
+        if (isKw('from')) {
+          next();
+          start = want(peek().t === 'num', 'a number').v;
+        }
+        return { op: 'index', name: n, start, at };
+      }
+      case 'top': {
+        const n = want(peek().t === 'num', 'a number of rows').v;
+        kw('by');
+        return { op: 'top', n, keys: list(order), at };
+      }
+      case 'merge': {
+        const cols = list(() => name('a column'));
+        if (cols.length < 2) throw new FqlError('merge needs two columns or more: merge First, Last as Name', at);
+        kw('as');
+        const into = name('a name for the new column');
+        let sep = '';
+        if (isKw('using')) {
+          next();
+          sep = want(peek().t === 'str', 'a separator in quotes').v;
+        }
+        return { op: 'merge', cols, into, sep, at };
+      }
+      case 'transpose':
+        return { op: 'transpose', at };
       case 'transform': {
-        const cols = list(() => name('a column')); kw('with');
-        const f = want(isName(), 'a function such as trim, upper or round(2)'); const fn = String(f.v).toLowerCase(); let args = [];
-        if (isOp('(')) { next(); args = isOp(')') ? [] : list(expr); op(')'); }
+        const cols = list(() => name('a column'));
+        kw('with');
+        const f = want(isName(), 'a function such as trim, upper or round(2)');
+        const fn = String(f.v).toLowerCase();
+        let args = [];
+        if (isOp('(')) {
+          next();
+          args = isOp(')') ? [] : list(expr);
+          op(')');
+        }
         return { op: 'transform', cols, fn, args, at: f.at };
       }
       case 'load': {
         kw('to');
-        if (isKw('sheet')) { next(); const s = want(peek().t === 'str', 'a sheet name in quotes').v; let cell = 'A1'; if (isKw('at')) { next(); cell = cellRange(); } return { op: 'load', to: 'sheet', sheet: s, cell, at }; }
-        if (isKw('table')) { next(); return { op: 'load', to: 'table', name: name('a table name'), at }; }
-        if (isKw('model')) { next(); return { op: 'load', to: 'model', at }; }
+        if (isKw('sheet')) {
+          next();
+          const s = want(peek().t === 'str', 'a sheet name in quotes').v;
+          let cell = 'A1';
+          if (isKw('at')) {
+            next();
+            cell = cellRange();
+          }
+          return { op: 'load', to: 'sheet', sheet: s, cell, at };
+        }
+        if (isKw('table')) {
+          next();
+          return { op: 'load', to: 'table', name: name('a table name'), at };
+        }
+        if (isKw('model')) {
+          next();
+          return { op: 'load', to: 'model', at };
+        }
         throw new FqlError('Expected "sheet", "table" or "model" after "load to"', peek().at);
       }
-      default: throw new FqlError(`"${t.v}" is not a step`, at);
+      default:
+        throw new FqlError(`"${t.v}" is not a step`, at);
     }
   }
   /** a rollup value is built from aggregates (sum, count…) and constants; a bare column outside an aggregate has no single value */

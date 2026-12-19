@@ -46,7 +46,12 @@ export function createMeeting(ui) {
     const req = partState('required');
     const unsaved = f.unsaved.map((u) => `<div class="row"><div class="row-main"><span class="row-title">${tr('mtg.unsaved', { title: esc(u.title) })}</span><span class="row-sub">${tr('mtg.unsaved-sub', { n: u.segments, when: esc(new Date(u.started).toLocaleString()) })}</span></div>
       <button class="btn" type="button" data-feat="discard" data-work="${esc(u.id)}">${tr('mtg.discard')}</button><button class="btn btn-primary" type="button" data-feat="recover" data-work="${esc(u.id)}">${tr('mtg.save-transcript')}</button></div>`).join('');
-    const lic = [...new Map([...f.required.components, ...f.captions.components, ...f.notes.components].map((c) => [c.id, c])).values()].map((c) => `<li><strong>${esc(c.name)}</strong> · ${esc(c.license)} · ${esc(c.attribution)} <button class="btn btn-quiet" type="button" data-open-url="${esc(c.licenseUrl)}">${tr('mtg.license')}</button></li>`).join('');
+    const lic = [...new Map([...f.required.components, ...f.captions.components, ...f.notes.components].map((c) => [c.id, c])).values()]
+      .map(
+        (c) =>
+          `<li><strong>${esc(c.name)}</strong> · ${esc(c.license)} · ${esc(c.attribution)} <button class="btn btn-quiet" type="button" data-open-url="${esc(c.licenseUrl)}">${tr('mtg.license')}</button></li>`,
+      )
+      .join('');
     return `<h3>${tr('app.optional-features')}</h3>
       <p class="group-note">${tr('mtg.group-note')}</p>
       <div class="rows">
@@ -56,8 +61,18 @@ export function createMeeting(ui) {
         ${f.enabled ? partRow('required', tr('mtg.speech-model'), tr('mtg.needed')) : ''}
         ${f.enabled ? partRow('notes', tr('mtg.notes-model'), tr('mtg.notes-optional')) : ''}
         ${f.enabled && f.notes.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-auto">${tr('mtg.auto-notes')}</span><span class="row-sub">${tr('mtg.auto-notes-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="auto" aria-labelledby="feat-auto" ${f.autoNotes ? 'checked' : ''}></label></div>` : ''}
-        ${f.enabled ? `<div class="row"><div class="row-main"><label class="row-title" for="feat-lang">${tr('mtg.language')}</label><span class="row-sub">${tr('mtg.language-sub')}</span></div>
-          <select class="select" id="feat-lang" data-feat="lang">${[['', tr('mtg.detect')], ['it', 'Italiano'], ['en', 'English']].map(([v, l]) => `<option value="${v}" ${f.language === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>` : ''}
+        ${
+          f.enabled
+            ? `<div class="row"><div class="row-main"><label class="row-title" for="feat-lang">${tr('mtg.language')}</label><span class="row-sub">${tr('mtg.language-sub')}</span></div>
+          <select class="select" id="feat-lang" data-feat="lang">${[
+            ['', tr('mtg.detect')],
+            ['it', 'Italiano'],
+            ['en', 'English'],
+          ]
+            .map(([v, l]) => `<option value="${v}" ${f.language === v ? 'selected' : ''}>${l}</option>`)
+            .join('')}</select></div>`
+            : ''
+        }
         ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-float">${tr('mtg.float')}</span><span class="row-sub">${tr('mtg.float-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="float" aria-labelledby="feat-float" ${f.floatingControls ? 'checked' : ''}></label></div>` : ''}
         ${f.enabled && req.ready ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-assist">${tr('mtg.assistant')}</span><span class="row-sub">${tr('mtg.assistant-sub')}${aiNote(f.assistant)}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="assist" aria-labelledby="feat-assist" ${f.assistant?.on ? 'checked' : ''}></label></div>` : ''}
         ${f.enabled && req.ready && f.detectSupported ? `<div class="row"><div class="row-main"><span class="row-title" id="feat-detect">${tr('mtg.detect-calls')}</span><span class="row-sub">${tr('mtg.detect-calls-sub')}</span></div><label class="switch"><input type="checkbox" role="switch" data-feat="detect" aria-labelledby="feat-detect" ${f.detectCalls ? 'checked' : ''}></label></div>` : ''}

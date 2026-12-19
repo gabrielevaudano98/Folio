@@ -68,7 +68,8 @@ const columns = (n) => ({
   run: (e) => { placeBlock(e, { type: 'columns', content: Array.from({ length: n }, () => ({ type: 'column', content: [{ type: 'paragraph' }] })) }); return e.commands.setTextSelection(placeBlock.at + 3); },
 });
 /* Notion databases are Folio sheets: a new sheet next to this page, shown here */
-const SHEET_BODY = (title, kanban) => `# ${title}\n\n## ${kanban ? 'Board' : 'Table'}\n\n| Name | Status | Owner | Due |\n| --- | --- | --- | --- |\n| First item | To do |  |  |\n| Second item | In progress |  |  |\n| Third item | Done |  |  |\n${kanban ? '\n<!-- sheet: {"view":"kanban","kanbanBy":1} -->\n' : ''}`;
+const SHEET_BODY = (title, kanban) =>
+  `# ${title}\n\n## ${kanban ? 'Board' : 'Table'}\n\n| Name | Status | Owner | Due |\n| --- | --- | --- | --- |\n| First item | To do |  |  |\n| Second item | In progress |  |  |\n| Third item | Done |  |  |\n${kanban ? '\n<!-- sheet: {"view":"kanban","kanbanBy":1} -->\n' : ''}`;
 const database = (kanban) => ({
   id: kanban ? 'database-board' : 'database-table', label: kanban ? tl('ins', 'Board database') : tl('ins', 'Table database'), cat: 'Databases', icon: kanban ? 'kanban' : 'sheet',
   desc: kanban ? tl('ins', 'A sheet shown as a kanban, embedded here') : tl('ins', 'A sheet with rows and columns, embedded here'), aliases: kanban ? ['kanban', 'board view', 'database', 'tasks board'] : ['database', 'table view', 'inline database', 'records', 'sheet'],
@@ -91,77 +92,502 @@ export function turnIdAtSelection(state) {
   return 'text';
 }
 export const INSERTS = [
-  { id: 'text', label: tl('ins', 'Text'), cat: 'Basic', badge: 'T', key: 'Mod+Alt+0', desc: tl('ins', 'Plain paragraph'), aliases: ['paragraph', 'p', 'plain', 'normal'], md: '', turn: (e) => e.chain().focus().setParagraph().run() },
-  heading(1), heading(2), heading(3), heading(4), heading(5), heading(6),
-  { id: 'quote', label: tl('ins', 'Quote'), cat: 'Basic', icon: 'quote', desc: tl('ins', 'Quoted text'), aliases: ['blockquote', '>', 'citation'], md: '> ', turn: (e) => e.chain().focus().setParagraph().toggleBlockquote().run() },
-  { id: 'divider', label: tl('ins', 'Divider'), cat: 'Basic', icon: 'divider', desc: tl('ins', 'A line between sections'), aliases: ['hr', 'line', 'separator', 'rule', '---'], md: '\n---\n', run: (e) => placeBlock(e, { type: 'horizontalRule' }) },
+  {
+    id: 'text',
+    label: tl('ins', 'Text'),
+    cat: 'Basic',
+    badge: 'T',
+    key: 'Mod+Alt+0',
+    desc: tl('ins', 'Plain paragraph'),
+    aliases: ['paragraph', 'p', 'plain', 'normal'],
+    md: '',
+    turn: (e) => e.chain().focus().setParagraph().run(),
+  },
+  heading(1),
+  heading(2),
+  heading(3),
+  heading(4),
+  heading(5),
+  heading(6),
+  {
+    id: 'quote',
+    label: tl('ins', 'Quote'),
+    cat: 'Basic',
+    icon: 'quote',
+    desc: tl('ins', 'Quoted text'),
+    aliases: ['blockquote', '>', 'citation'],
+    md: '> ',
+    turn: (e) => e.chain().focus().setParagraph().toggleBlockquote().run(),
+  },
+  {
+    id: 'divider',
+    label: tl('ins', 'Divider'),
+    cat: 'Basic',
+    icon: 'divider',
+    desc: tl('ins', 'A line between sections'),
+    aliases: ['hr', 'line', 'separator', 'rule', '---'],
+    md: '\n---\n',
+    run: (e) => placeBlock(e, { type: 'horizontalRule' }),
+  },
 
-  { id: 'bullet', label: tl('ins', 'Bulleted list'), cat: 'Lists', icon: 'listBullet', key: 'Mod+Shift+8', desc: tl('ins', 'A simple list'), aliases: ['ul', 'bullets', 'unordered', '-'], md: '- ', turn: (e) => e.chain().focus().toggleBulletList().run() },
-  { id: 'ordered', label: tl('ins', 'Numbered list'), cat: 'Lists', icon: 'listOrdered', key: 'Mod+Shift+7', desc: tl('ins', 'A list with numbers'), aliases: ['ol', 'numbers', 'ordered', '1.'], md: '1. ', turn: (e) => e.chain().focus().toggleOrderedList().run() },
-  { id: 'task', label: tl('ins', 'Checklist'), cat: 'Lists', icon: 'listTask', key: 'Mod+L', desc: tl('ins', 'Tasks with checkboxes'), aliases: ['todo', 'to-do', 'to-do list', 'tasks', 'checkbox', '[]'], md: '- [ ] ', turn: (e) => e.chain().focus().toggleTaskList().run() },
+  {
+    id: 'bullet',
+    label: tl('ins', 'Bulleted list'),
+    cat: 'Lists',
+    icon: 'listBullet',
+    key: 'Mod+Shift+8',
+    desc: tl('ins', 'A simple list'),
+    aliases: ['ul', 'bullets', 'unordered', '-'],
+    md: '- ',
+    turn: (e) => e.chain().focus().toggleBulletList().run(),
+  },
+  {
+    id: 'ordered',
+    label: tl('ins', 'Numbered list'),
+    cat: 'Lists',
+    icon: 'listOrdered',
+    key: 'Mod+Shift+7',
+    desc: tl('ins', 'A list with numbers'),
+    aliases: ['ol', 'numbers', 'ordered', '1.'],
+    md: '1. ',
+    turn: (e) => e.chain().focus().toggleOrderedList().run(),
+  },
+  {
+    id: 'task',
+    label: tl('ins', 'Checklist'),
+    cat: 'Lists',
+    icon: 'listTask',
+    key: 'Mod+L',
+    desc: tl('ins', 'Tasks with checkboxes'),
+    aliases: ['todo', 'to-do', 'to-do list', 'tasks', 'checkbox', '[]'],
+    md: '- [ ] ',
+    turn: (e) => e.chain().focus().toggleTaskList().run(),
+  },
 
-  { id: 'table', label: tl('ins', 'Table'), cat: tl('ins', 'Media and data'), icon: 'table', desc: tl('ins', 'Type /3x4 for a size'), aliases: ['grid', 'rows', 'spreadsheet', 'cells'], md: '\n| Column | Column |\n| --- | --- |\n|  |  |\n',
+  {
+    id: 'table',
+    label: tl('ins', 'Table'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'table',
+    desc: tl('ins', 'Type /3x4 for a size'),
+    aliases: ['grid', 'rows', 'spreadsheet', 'cells'],
+    md: '\n| Column | Column |\n| --- | --- |\n|  |  |\n',
     run: (e, _c, a = {}) => {
       if (!e.state.selection.$from.parent.content.size) placeBlock(e, { type: 'paragraph' });
-      return e.chain().focus().insertTable({ rows: a.rows || 3, cols: a.cols || 3, withHeaderRow: true }).run();
-    } },
-  { id: 'image', label: tl('ins', 'Image'), cat: tl('ins', 'Media and data'), icon: 'image', desc: tl('ins', 'From a file, saved in assets'), aliases: ['picture', 'photo', 'img', 'figure'],
-    run: async (e, c) => { const src = await c.pickImage?.(); if (src) placeBlock(e, { type: 'image', attrs: { src, alt: src.split('/').pop().replace(/^[a-z0-9]+-/, '').replace(/\.\w+$/, '') } }); } },
-  { id: 'video', label: tl('ins', 'Video'), cat: tl('ins', 'Media and data'), icon: 'play', desc: tl('ins', 'A video file, saved in assets'), aliases: ['movie', 'mp4', 'clip', 'film'],
-    run: async (e, c) => { const src = await c.pickMedia?.('video'); if (src) placeBlock(e, { type: 'image', attrs: { src, alt: '' } }); } },
-  { id: 'audio', label: tl('ins', 'Audio'), cat: tl('ins', 'Media and data'), icon: 'play', desc: tl('ins', 'A sound file, saved in assets'), aliases: ['sound', 'mp3', 'podcast', 'music', 'recording'],
-    run: async (e, c) => { const src = await c.pickMedia?.('audio'); if (src) placeBlock(e, { type: 'image', attrs: { src, alt: '' } }); } },
-  { id: 'pdf', label: 'PDF', cat: tl('ins', 'Media and data'), icon: 'doc', desc: tl('ins', 'A PDF card that opens it'), aliases: ['pdf', 'document file'],
-    run: async (e, c) => { const src = await c.pickMedia?.('pdf'); if (src) placeBlock(e, { type: 'image', attrs: { src, alt: src.split('/').pop().replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, '') } }); } },
-  { id: 'file', label: tl('ins', 'File'), cat: tl('ins', 'Media and data'), icon: 'folder', desc: tl('ins', 'Attach any file, saved in assets'), aliases: ['attachment', 'upload', 'attach', 'zip'],
-    run: async (e, c) => { const src = await c.pickMedia?.('file'); if (src) { const name = src.split('/').pop().replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, ''); placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: name, marks: [{ type: 'link', attrs: { href: src } }] }] }); } } },
-  { id: 'bookmark', label: tl('ins', 'Web bookmark'), cat: tl('ins', 'Media and data'), icon: 'link', desc: tl('ins', 'A link shown as a card'), aliases: ['bookmark', 'url', 'website', 'link preview'],
-    run: async (e, c) => { const url = await c.askUrl?.(tl('ins', 'Web bookmark')); if (url) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }] }); } },
-  { id: 'web-embed', label: tl('ins', 'Embed from the web'), cat: tl('ins', 'Media and data'), icon: 'play', desc: tl('ins', 'YouTube, Vimeo, Loom, Figma, Maps…'), aliases: ['embed', 'youtube', 'vimeo', 'loom', 'figma', 'maps', 'iframe', 'tweet'],
-    run: async (e, c) => { const url = await c.askUrl?.(tl('ins', 'Embed from the web')); if (url) placeBlock(e, { type: 'image', attrs: { src: url, alt: '' } }); } },
-  { id: 'code', label: tl('ins', 'Code block'), cat: tl('ins', 'Media and data'), icon: 'codeBlock', desc: tl('ins', 'Code with highlighting'), aliases: ['code', 'snippet', 'pre', '```'], md: '\n```\n\n```\n', turn: (e) => e.chain().focus().toggleCodeBlock().run() },
-  { id: 'mermaid', label: tl('ins', 'Diagram'), cat: tl('ins', 'Media and data'), icon: 'board', desc: tl('ins', 'Mermaid flowchart, sequence…'), aliases: ['mermaid', 'flowchart', 'sequence', 'gantt'], md: `\n\`\`\`mermaid\n${MERMAID}\n\`\`\`\n`,
-    run: (e) => placeBlock(e, { type: 'codeBlock', attrs: { language: 'mermaid' }, content: [{ type: 'text', text: MERMAID }] }) },
-  { id: 'chart', label: tl('ins', 'Chart'), cat: tl('ins', 'Media and data'), icon: 'chart', desc: tl('ins', 'From a table or a sheet'), aliases: ['graph', 'plot', 'bar', 'line', 'pie'], md: `\n\`\`\`chart\n${CHART}\n\`\`\`\n`,
-    run: (e) => placeBlock(e, { type: 'codeBlock', attrs: { language: 'chart' }, content: [{ type: 'text', text: CHART }] }) },
+      return e
+        .chain()
+        .focus()
+        .insertTable({ rows: a.rows || 3, cols: a.cols || 3, withHeaderRow: true })
+        .run();
+    },
+  },
+  {
+    id: 'image',
+    label: tl('ins', 'Image'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'image',
+    desc: tl('ins', 'From a file, saved in assets'),
+    aliases: ['picture', 'photo', 'img', 'figure'],
+    run: async (e, c) => {
+      const src = await c.pickImage?.();
+      if (src)
+        placeBlock(e, {
+          type: 'image',
+          attrs: {
+            src,
+            alt: src
+              .split('/')
+              .pop()
+              .replace(/^[a-z0-9]+-/, '')
+              .replace(/\.\w+$/, ''),
+          },
+        });
+    },
+  },
+  {
+    id: 'video',
+    label: tl('ins', 'Video'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'play',
+    desc: tl('ins', 'A video file, saved in assets'),
+    aliases: ['movie', 'mp4', 'clip', 'film'],
+    run: async (e, c) => {
+      const src = await c.pickMedia?.('video');
+      if (src) placeBlock(e, { type: 'image', attrs: { src, alt: '' } });
+    },
+  },
+  {
+    id: 'audio',
+    label: tl('ins', 'Audio'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'play',
+    desc: tl('ins', 'A sound file, saved in assets'),
+    aliases: ['sound', 'mp3', 'podcast', 'music', 'recording'],
+    run: async (e, c) => {
+      const src = await c.pickMedia?.('audio');
+      if (src) placeBlock(e, { type: 'image', attrs: { src, alt: '' } });
+    },
+  },
+  {
+    id: 'pdf',
+    label: 'PDF',
+    cat: tl('ins', 'Media and data'),
+    icon: 'doc',
+    desc: tl('ins', 'A PDF card that opens it'),
+    aliases: ['pdf', 'document file'],
+    run: async (e, c) => {
+      const src = await c.pickMedia?.('pdf');
+      if (src)
+        placeBlock(e, {
+          type: 'image',
+          attrs: {
+            src,
+            alt: src
+              .split('/')
+              .pop()
+              .replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, ''),
+          },
+        });
+    },
+  },
+  {
+    id: 'file',
+    label: tl('ins', 'File'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'folder',
+    desc: tl('ins', 'Attach any file, saved in assets'),
+    aliases: ['attachment', 'upload', 'attach', 'zip'],
+    run: async (e, c) => {
+      const src = await c.pickMedia?.('file');
+      if (src) {
+        const name = src
+          .split('/')
+          .pop()
+          .replace(/^(?=[a-z]*\d)[a-z0-9]{8}-/, '');
+        placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: name, marks: [{ type: 'link', attrs: { href: src } }] }] });
+      }
+    },
+  },
+  {
+    id: 'bookmark',
+    label: tl('ins', 'Web bookmark'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'link',
+    desc: tl('ins', 'A link shown as a card'),
+    aliases: ['bookmark', 'url', 'website', 'link preview'],
+    run: async (e, c) => {
+      const url = await c.askUrl?.(tl('ins', 'Web bookmark'));
+      if (url) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] }] });
+    },
+  },
+  {
+    id: 'web-embed',
+    label: tl('ins', 'Embed from the web'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'play',
+    desc: tl('ins', 'YouTube, Vimeo, Loom, Figma, Maps…'),
+    aliases: ['embed', 'youtube', 'vimeo', 'loom', 'figma', 'maps', 'iframe', 'tweet'],
+    run: async (e, c) => {
+      const url = await c.askUrl?.(tl('ins', 'Embed from the web'));
+      if (url) placeBlock(e, { type: 'image', attrs: { src: url, alt: '' } });
+    },
+  },
+  {
+    id: 'code',
+    label: tl('ins', 'Code block'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'codeBlock',
+    desc: tl('ins', 'Code with highlighting'),
+    aliases: ['code', 'snippet', 'pre', '```'],
+    md: '\n```\n\n```\n',
+    turn: (e) => e.chain().focus().toggleCodeBlock().run(),
+  },
+  {
+    id: 'mermaid',
+    label: tl('ins', 'Diagram'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'board',
+    desc: tl('ins', 'Mermaid flowchart, sequence…'),
+    aliases: ['mermaid', 'flowchart', 'sequence', 'gantt'],
+    md: `\n\`\`\`mermaid\n${MERMAID}\n\`\`\`\n`,
+    run: (e) => placeBlock(e, { type: 'codeBlock', attrs: { language: 'mermaid' }, content: [{ type: 'text', text: MERMAID }] }),
+  },
+  {
+    id: 'chart',
+    label: tl('ins', 'Chart'),
+    cat: tl('ins', 'Media and data'),
+    icon: 'chart',
+    desc: tl('ins', 'From a table or a sheet'),
+    aliases: ['graph', 'plot', 'bar', 'line', 'pie'],
+    md: `\n\`\`\`chart\n${CHART}\n\`\`\`\n`,
+    run: (e) => placeBlock(e, { type: 'codeBlock', attrs: { language: 'chart' }, content: [{ type: 'text', text: CHART }] }),
+  },
 
-  { id: 'math', label: tl('ins', 'Maths'), cat: 'Advanced', icon: 'sigma', key: 'Mod+Shift+M', desc: tl('ins', 'Inline formula, $…$'), aliases: ['equation', 'formula', 'latex', 'katex', '$', 'math'], md: '$x$',
-    run: (e) => e.chain().focus().insertContent({ type: 'inlineMath', attrs: { latex: '' } }).run() },
-  { id: 'math-block', label: tl('ins', 'Maths block'), cat: 'Advanced', icon: 'sigma', desc: tl('ins', 'Formula on its own line, $$'), aliases: ['equation block', 'display maths', '$$', 'latex block'], md: '\n$$\n\n$$\n',
-    run: (e) => placeBlock(e, { type: 'blockMath', attrs: { latex: '' } }) },
-  { id: 'footnote', label: tl('ins', 'Footnote'), cat: 'Advanced', icon: 'footnote', key: 'Mod+Alt+F', desc: tl('ins', 'Numbered note at the end'), aliases: ['note', 'cite', 'citation', 'fn', '[^'], md: '[^1]', run: (e, c) => c.footnote?.(e) },
-  { id: 'hidden-comment', label: tl('ins', 'Hidden comment'), cat: 'Advanced', icon: 'commentHidden', desc: tl('ins', 'Only in the file, %%…%%'), aliases: ['%%', 'private', 'comment', 'aside note'], md: '%%%%',
-    run: (e) => e.chain().focus().insertContent({ type: 'text', text: tl('ins', 'Comment'), marks: [{ type: 'hiddenComment' }] }).run() && selectBack(e, 7) },
+  {
+    id: 'math',
+    label: tl('ins', 'Maths'),
+    cat: 'Advanced',
+    icon: 'sigma',
+    key: 'Mod+Shift+M',
+    desc: tl('ins', 'Inline formula, $…$'),
+    aliases: ['equation', 'formula', 'latex', 'katex', '$', 'math'],
+    md: '$x$',
+    run: (e) =>
+      e
+        .chain()
+        .focus()
+        .insertContent({ type: 'inlineMath', attrs: { latex: '' } })
+        .run(),
+  },
+  {
+    id: 'math-block',
+    label: tl('ins', 'Maths block'),
+    cat: 'Advanced',
+    icon: 'sigma',
+    desc: tl('ins', 'Formula on its own line, $$'),
+    aliases: ['equation block', 'display maths', '$$', 'latex block'],
+    md: '\n$$\n\n$$\n',
+    run: (e) => placeBlock(e, { type: 'blockMath', attrs: { latex: '' } }),
+  },
+  {
+    id: 'footnote',
+    label: tl('ins', 'Footnote'),
+    cat: 'Advanced',
+    icon: 'footnote',
+    key: 'Mod+Alt+F',
+    desc: tl('ins', 'Numbered note at the end'),
+    aliases: ['note', 'cite', 'citation', 'fn', '[^'],
+    md: '[^1]',
+    run: (e, c) => c.footnote?.(e),
+  },
+  {
+    id: 'hidden-comment',
+    label: tl('ins', 'Hidden comment'),
+    cat: 'Advanced',
+    icon: 'commentHidden',
+    desc: tl('ins', 'Only in the file, %%…%%'),
+    aliases: ['%%', 'private', 'comment', 'aside note'],
+    md: '%%%%',
+    run: (e) =>
+      e
+        .chain()
+        .focus()
+        .insertContent({ type: 'text', text: tl('ins', 'Comment'), marks: [{ type: 'hiddenComment' }] })
+        .run() && selectBack(e, 7),
+  },
 
-  { id: 'callout', label: tl('ins', 'Callout'), cat: 'Callouts', badge: '💡', desc: tl('ins', 'Notion style, with an icon'), aliases: ['callout', 'aside', 'highlight box', 'notion callout'], md: '\n> [!callout|💡]\n> \n',
-    run: (e) => placeBlock(e, fromMd(e, '> [!callout|💡]\n> Text')) },
-  callout('note', 'Note'), callout('tip', 'Tip'), callout('important', 'Important'), callout('warning', 'Warning'), callout('caution', 'Caution'),
+  {
+    id: 'callout',
+    label: tl('ins', 'Callout'),
+    cat: 'Callouts',
+    badge: '💡',
+    desc: tl('ins', 'Notion style, with an icon'),
+    aliases: ['callout', 'aside', 'highlight box', 'notion callout'],
+    md: '\n> [!callout|💡]\n> \n',
+    run: (e) => placeBlock(e, fromMd(e, '> [!callout|💡]\n> Text')),
+  },
+  callout('note', 'Note'),
+  callout('tip', 'Tip'),
+  callout('important', 'Important'),
+  callout('warning', 'Warning'),
+  callout('caution', 'Caution'),
 
-  { id: 'page', label: tl('ins', 'Page'), cat: 'Basic', icon: 'doc', desc: tl('ins', 'A new page inside this one, linked here'), aliases: ['subpage', 'sub-page', 'new page', 'child page', 'document'],
-    run: async (e, c) => { const p = await c.createDoc?.({ type: 'md', name: 'Untitled' }); if (p) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: `[[${p.ref}]]` }] }); } },
-  toggle(0), toggle(1), toggle(2), toggle(3),
-  columns(2), columns(3), columns(4), columns(5),
-  { id: 'toc', label: tl('ins', 'Table of contents'), cat: 'Layout', icon: 'outline', desc: tl('ins', 'The headings of this page, live'), aliases: ['toc', 'contents', 'outline', 'index', '[toc]'], md: '\n[TOC]\n', run: (e) => placeBlock(e, { type: 'toc' }) },
-  { id: 'breadcrumb', label: tl('ins', 'Breadcrumb'), cat: 'Layout', icon: 'folder', desc: tl('ins', 'Where this page sits in the workspace'), aliases: ['breadcrumb', 'path', 'location'], md: '\n[BREADCRUMB]\n', run: (e) => placeBlock(e, { type: 'breadcrumb' }) },
-  { id: 'page-break', label: tl('ins', 'Page break'), cat: 'Layout', icon: 'divider', key: 'Mod+Alt+Enter', desc: tl('ins', 'Starts a new page when printed or exported'), aliases: ['page break', 'new page', 'break', 'pagebreak'], md: '\n<div class="page-break"></div>\n', run: (e) => placeBlock(e, { type: 'pageBreak' }) },
-  database(false), database(true),
-  { id: 'synced', label: tl('ins', 'Synced block'), cat: tl('ins', 'Links and embeds'), icon: 'copy', desc: tl('ins', 'Show a block from another page; edit it there'), aliases: ['synced', 'mirror', 'transclusion', 'reuse block'],
-    run: async (e, c) => { const t = await c.pickRef?.({ kind: 'embed' }); if (t) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: t }] }); } },
-  { id: 'link', label: tl('ins', 'Link to a document'), cat: tl('ins', 'Links and embeds'), icon: 'link', key: 'Mod+Shift+K', desc: '[[Document]], a heading, a cell', aliases: ['[[', 'wiki', 'page', 'mention', 'reference'],
-    run: async (e, c) => { const t = await c.pickRef?.({ kind: 'link' }); if (t) e.chain().focus().insertContent({ type: 'text', text: t }).run(); } },
-  { id: 'value', label: tl('ins', 'Live value'), cat: tl('ins', 'Links and embeds'), icon: 'sheet', desc: '{{Budget.sheet#Costs!H6}}', aliases: ['{{', 'cell', 'number', 'formula result'],
-    run: async (e, c) => { const t = await c.pickRef?.({ kind: 'value' }); if (t) e.chain().focus().insertContent({ type: 'text', text: t }).run(); } },
-  { id: 'template', label: tl('ins', 'Template'), cat: 'Advanced', icon: 'doc', desc: tl('ins', 'Insert a page from Templates/'), aliases: ['template', 'meeting notes', 'decision', 'brief', 'status report', 'boilerplate', 'snippet'], md: '', run: (e, c) => c.appCommand?.('template') },
-  { id: 'help', label: tl('ins', 'Help'), cat: 'Advanced', icon: 'doc', desc: tl('ins', 'Shortcuts and syntax cheat sheet'), aliases: ['help', 'shortcuts', 'cheat sheet', 'syntax', 'keyboard'], md: '', run: (e, c) => c.appCommand?.('help') },
-  { id: 'template-button', label: tl('ins', 'Template button'), cat: 'Advanced', icon: 'plus', desc: tl('ins', 'A button that inserts a template (Notion)'), aliases: ['button', 'template button', 'repeat'], md: '```template-button\nlabel: New meeting\ntemplate: Meeting notes\n```', run: (e, c) => c.appCommand?.('template-button') },
-  { id: 'property', label: tl('ins', 'Property'), cat: 'Advanced', icon: 'tag', desc: tl('ins', 'A field above the title (front matter)'), aliases: ['property', 'properties', 'front matter', 'yaml', 'metadata', 'field', 'tags'], md: '', run: (e, c) => c.addProperty?.() },
-  { id: 'today', label: tl('ins', 'Today'), cat: tl('ins', 'Links and embeds'), icon: 'calendar', desc: tl('ins', 'A link to today’s daily note'), aliases: ['date', 'now', 'daily note', 'journal', 'day'], get md() { return dayLink(0); }, run: (e) => putText(e, dayLink(0)) },
-  { id: 'tomorrow', label: tl('ins', 'Tomorrow'), cat: tl('ins', 'Links and embeds'), icon: 'calendar', desc: tl('ins', 'A link to tomorrow’s daily note'), aliases: ['date', 'next day', 'daily note', 'journal'], get md() { return dayLink(1); }, run: (e) => putText(e, dayLink(1)) },
-  { id: 'status', label: tl('ins', 'Status chip'), cat: tl('ins', 'Links and embeds'), icon: 'status', desc: '[status:: In progress], or type @status', aliases: ['status', 'chip', 'badge', 'label', 'progress', 'done', 'inline field'], md: '[status:: In progress]', run: (e) => putText(e, '[status:: In progress]') },
-  { id: 'ai-continue', label: tr('writer.act-continue'), cat: 'AI', emptyOnly: true, icon: 'sparkles', desc: tr('writer.title'), aliases: ['ai', 'write', 'continue', 'ai writer'], run: (e, c) => c.writeAi?.('continue') },
-  { id: 'ai-custom', label: tr('writer.act-custom'), cat: 'AI', emptyOnly: true, icon: 'sparkles', desc: tr('writer.title'), aliases: ['ai', 'ask', 'prompt', 'instruction', 'ai writer'], run: (e, c) => c.writeAi?.('custom') },
-  { id: 'embed', label: tl('ins', 'Embed'), cat: tl('ins', 'Links and embeds'), icon: 'doc', desc: tl('ins', 'Show part of another document'), aliases: ['![[', 'transclude', 'synced block', 'include'],
-    run: async (e, c) => { const t = await c.pickRef?.({ kind: 'embed' }); if (t) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: t }] }); } },
+  {
+    id: 'page',
+    label: tl('ins', 'Page'),
+    cat: 'Basic',
+    icon: 'doc',
+    desc: tl('ins', 'A new page inside this one, linked here'),
+    aliases: ['subpage', 'sub-page', 'new page', 'child page', 'document'],
+    run: async (e, c) => {
+      const p = await c.createDoc?.({ type: 'md', name: 'Untitled' });
+      if (p) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: `[[${p.ref}]]` }] });
+    },
+  },
+  toggle(0),
+  toggle(1),
+  toggle(2),
+  toggle(3),
+  columns(2),
+  columns(3),
+  columns(4),
+  columns(5),
+  {
+    id: 'toc',
+    label: tl('ins', 'Table of contents'),
+    cat: 'Layout',
+    icon: 'outline',
+    desc: tl('ins', 'The headings of this page, live'),
+    aliases: ['toc', 'contents', 'outline', 'index', '[toc]'],
+    md: '\n[TOC]\n',
+    run: (e) => placeBlock(e, { type: 'toc' }),
+  },
+  {
+    id: 'breadcrumb',
+    label: tl('ins', 'Breadcrumb'),
+    cat: 'Layout',
+    icon: 'folder',
+    desc: tl('ins', 'Where this page sits in the workspace'),
+    aliases: ['breadcrumb', 'path', 'location'],
+    md: '\n[BREADCRUMB]\n',
+    run: (e) => placeBlock(e, { type: 'breadcrumb' }),
+  },
+  {
+    id: 'page-break',
+    label: tl('ins', 'Page break'),
+    cat: 'Layout',
+    icon: 'divider',
+    key: 'Mod+Alt+Enter',
+    desc: tl('ins', 'Starts a new page when printed or exported'),
+    aliases: ['page break', 'new page', 'break', 'pagebreak'],
+    md: '\n<div class="page-break"></div>\n',
+    run: (e) => placeBlock(e, { type: 'pageBreak' }),
+  },
+  database(false),
+  database(true),
+  {
+    id: 'synced',
+    label: tl('ins', 'Synced block'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'copy',
+    desc: tl('ins', 'Show a block from another page; edit it there'),
+    aliases: ['synced', 'mirror', 'transclusion', 'reuse block'],
+    run: async (e, c) => {
+      const t = await c.pickRef?.({ kind: 'embed' });
+      if (t) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: t }] });
+    },
+  },
+  {
+    id: 'link',
+    label: tl('ins', 'Link to a document'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'link',
+    key: 'Mod+Shift+K',
+    desc: '[[Document]], a heading, a cell',
+    aliases: ['[[', 'wiki', 'page', 'mention', 'reference'],
+    run: async (e, c) => {
+      const t = await c.pickRef?.({ kind: 'link' });
+      if (t) e.chain().focus().insertContent({ type: 'text', text: t }).run();
+    },
+  },
+  {
+    id: 'value',
+    label: tl('ins', 'Live value'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'sheet',
+    desc: '{{Budget.sheet#Costs!H6}}',
+    aliases: ['{{', 'cell', 'number', 'formula result'],
+    run: async (e, c) => {
+      const t = await c.pickRef?.({ kind: 'value' });
+      if (t) e.chain().focus().insertContent({ type: 'text', text: t }).run();
+    },
+  },
+  {
+    id: 'template',
+    label: tl('ins', 'Template'),
+    cat: 'Advanced',
+    icon: 'doc',
+    desc: tl('ins', 'Insert a page from Templates/'),
+    aliases: ['template', 'meeting notes', 'decision', 'brief', 'status report', 'boilerplate', 'snippet'],
+    md: '',
+    run: (e, c) => c.appCommand?.('template'),
+  },
+  {
+    id: 'help',
+    label: tl('ins', 'Help'),
+    cat: 'Advanced',
+    icon: 'doc',
+    desc: tl('ins', 'Shortcuts and syntax cheat sheet'),
+    aliases: ['help', 'shortcuts', 'cheat sheet', 'syntax', 'keyboard'],
+    md: '',
+    run: (e, c) => c.appCommand?.('help'),
+  },
+  {
+    id: 'template-button',
+    label: tl('ins', 'Template button'),
+    cat: 'Advanced',
+    icon: 'plus',
+    desc: tl('ins', 'A button that inserts a template (Notion)'),
+    aliases: ['button', 'template button', 'repeat'],
+    md: '```template-button\nlabel: New meeting\ntemplate: Meeting notes\n```',
+    run: (e, c) => c.appCommand?.('template-button'),
+  },
+  {
+    id: 'property',
+    label: tl('ins', 'Property'),
+    cat: 'Advanced',
+    icon: 'tag',
+    desc: tl('ins', 'A field above the title (front matter)'),
+    aliases: ['property', 'properties', 'front matter', 'yaml', 'metadata', 'field', 'tags'],
+    md: '',
+    run: (e, c) => c.addProperty?.(),
+  },
+  {
+    id: 'today',
+    label: tl('ins', 'Today'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'calendar',
+    desc: tl('ins', 'A link to today’s daily note'),
+    aliases: ['date', 'now', 'daily note', 'journal', 'day'],
+    get md() {
+      return dayLink(0);
+    },
+    run: (e) => putText(e, dayLink(0)),
+  },
+  {
+    id: 'tomorrow',
+    label: tl('ins', 'Tomorrow'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'calendar',
+    desc: tl('ins', 'A link to tomorrow’s daily note'),
+    aliases: ['date', 'next day', 'daily note', 'journal'],
+    get md() {
+      return dayLink(1);
+    },
+    run: (e) => putText(e, dayLink(1)),
+  },
+  {
+    id: 'status',
+    label: tl('ins', 'Status chip'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'status',
+    desc: '[status:: In progress], or type @status',
+    aliases: ['status', 'chip', 'badge', 'label', 'progress', 'done', 'inline field'],
+    md: '[status:: In progress]',
+    run: (e) => putText(e, '[status:: In progress]'),
+  },
+  {
+    id: 'ai-continue',
+    label: tr('writer.act-continue'),
+    cat: 'AI',
+    emptyOnly: true,
+    icon: 'sparkles',
+    desc: tr('writer.title'),
+    aliases: ['ai', 'write', 'continue', 'ai writer'],
+    run: (e, c) => c.writeAi?.('continue'),
+  },
+  {
+    id: 'ai-custom',
+    label: tr('writer.act-custom'),
+    cat: 'AI',
+    emptyOnly: true,
+    icon: 'sparkles',
+    desc: tr('writer.title'),
+    aliases: ['ai', 'ask', 'prompt', 'instruction', 'ai writer'],
+    run: (e, c) => c.writeAi?.('custom'),
+  },
+  {
+    id: 'embed',
+    label: tl('ins', 'Embed'),
+    cat: tl('ins', 'Links and embeds'),
+    icon: 'doc',
+    desc: tl('ins', 'Show part of another document'),
+    aliases: ['![[', 'transclude', 'synced block', 'include'],
+    run: async (e, c) => {
+      const t = await c.pickRef?.({ kind: 'embed' });
+      if (t) placeBlock(e, { type: 'paragraph', content: [{ type: 'text', text: t }] });
+    },
+  },
 ];
 export const CATEGORIES = ['Basic', 'Lists', 'Layout', tl('ins', 'Media and data'), 'Databases', 'Advanced', 'Callouts', tl('ins', 'Links and embeds'), 'AI'];
 

@@ -268,7 +268,14 @@ function escSummary(t, before, inColor) {
 const markKey = (m) => (m.type === 'link' ? `link ${m.attrs?.href || ''}` : m.type === 'folioColor' ? `color ${colorAttrs(m.attrs)}` : m.type);
 const kept = (n) => (n.marks || []).filter((m) => SUMMARY_RANK.has(m.type) && (m.type !== 'folioColor' || colorAttrs(m.attrs))).sort((a, b) => SUMMARY_RANK.get(a.type) - SUMMARY_RANK.get(b.type));
 // a link inside a colour span writes its brackets as entities, so the span's closing bracket is the first one after it
-const openTag = (m, inColor) => { const d = SUMMARY_MARKS[SUMMARY_RANK.get(m.type)]; if (m.type !== 'link') return d.length === 3 ? d[1] : `<${d[1]}>`; const h = String(m.attrs?.href || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;'); return `<a href="${inColor ? h.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;') : h}">`; };
+const openTag = (m, inColor) => {
+  const d = SUMMARY_MARKS[SUMMARY_RANK.get(m.type)];
+  if (m.type !== 'link') return d.length === 3 ? d[1] : `<${d[1]}>`;
+  const h = String(m.attrs?.href || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;');
+  return `<a href="${inColor ? h.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;') : h}">`;
+};
 const closeTag = (m) => { const d = SUMMARY_MARKS[SUMMARY_RANK.get(m.type)]; return m.type === 'folioColor' ? `]{${colorAttrs(m.attrs)}}` : d.length === 3 ? d[2] : `</${d[1]}>`; };
 /* a comment's or suggestion's words inside the raw <summary> HTML: `<` and an entity-looking `&` escaped, so `</summary>`
    or a tag in a comment stays text for every HTML reader; parseSummary decodes them */
@@ -514,4 +521,25 @@ export const PageImage = Image.extend({
   },
 });
 
-export const pageSyntax = () => [SoftBreak, Details.configure({ persist: true, HTMLAttributes: { class: 'rich-details' } }), DetailsSummary, DetailsContent, Columns, Column, Toc, Breadcrumb, PageBreak, SuperscriptMd, SubscriptMd, InlineMath, BlockMath, FootnoteRef, FootnoteInline, FootnoteDef, HiddenComment, FolioColor, Align, TextDir];
+export const pageSyntax = () => [
+  SoftBreak,
+  Details.configure({ persist: true, HTMLAttributes: { class: 'rich-details' } }),
+  DetailsSummary,
+  DetailsContent,
+  Columns,
+  Column,
+  Toc,
+  Breadcrumb,
+  PageBreak,
+  SuperscriptMd,
+  SubscriptMd,
+  InlineMath,
+  BlockMath,
+  FootnoteRef,
+  FootnoteInline,
+  FootnoteDef,
+  HiddenComment,
+  FolioColor,
+  Align,
+  TextDir,
+];

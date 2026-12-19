@@ -77,20 +77,79 @@ export default {
           const loadOf = (q) => { const ld = q.steps?.find((x) => x.op === 'load'); return !ld ? '' : ld.to === 'sheet' ? ` → ${ld.sheet}!${ld.cell || 'A1'}` : ld.to === 'table' ? ` → ${ld.name}` : ` → ${L('model')}`; };
           names = [...p.queries.map((q) => (p.queries.length === 1 && q.name === b.name ? L('Query') : q.name) + loadOf(q)), ...p.models.map((m) => L('model {name}', { name: m.name }))];
         } catch (e) { err = e.plain || e.message; }
-        return h('li.xs-item',
-          h('div.xs-item-main', h('div.xs-item-title', b.name || L('Untitled query')), h('div.xs-item-sub', err ? L('Error: {error}', { error: err }) : names.join(' · '))),
-          h('div.xs-item-actions',
+        return h(
+          'li.xs-item',
+          h(
+            'div.xs-item-main',
+            h('div.xs-item-title', b.name || L('Untitled query')),
+            h('div.xs-item-sub', err ? L('Error: {error}', { error: err }) : names.join(' · ')),
+          ),
+          h(
+            'div.xs-item-actions',
             button('', () => runOne(b, st), { quiet: true, icon: surface.icons.refresh, title: L('Run and load') }),
             button('', () => edit(b.name), { quiet: true, icon: surface.icons.code, title: L('Edit') }),
-            button('', async () => { if (await ctx.confirm?.({ title: L('Delete query {name}?', { name: b.name }), body: L('The data it loaded stays in the sheets.'), action: L('Delete') }) !== false) { surface.setFence('fql', b.name, null); list(); } }, { quiet: true, icon: surface.icons.deleteRows, title: L('Delete') })));
+            button(
+              '',
+              async () => {
+                if (
+                  (await ctx.confirm?.({
+                    title: L('Delete query {name}?', { name: b.name }),
+                    body: L('The data it loaded stays in the sheets.'),
+                    action: L('Delete'),
+                  })) !== false
+                ) {
+                  surface.setFence('fql', b.name, null);
+                  list();
+                }
+              },
+              { quiet: true, icon: surface.icons.deleteRows, title: L('Delete') },
+            ),
+          ),
+        );
       });
-      fill(root, 
-        tabs([['queries', L('Queries')], ['connections', L('Connections')]], opts.tab || 'queries', (id) => (id === 'queries'
-          ? h('div',
-            row(button(L('New query'), (e) => newMenu(e.currentTarget), { primary: true, icon: surface.icons.plus }), button(L('Refresh all'), async () => { st.busy(L('Refreshing…')); try { const n = await actions.refreshAll({ surface, ctx }); st.ok(L('{n} results loaded.', { n })); } catch (e) { st.error(e.message); } }, { icon: surface.icons.refresh })),
-            st,
-            blocks.length ? h('ul.xs-list', items) : h('div.xs-empty-state', h('p', L('No queries yet.')), hint(L('A query gets data from a sheet, a CSV, Excel, JSON or Parquet file, or SQL, transforms it step by step and loads the result into a sheet. Queries are saved in the workbook as readable FQL.'))))
-          : connections())),
+      fill(
+        root,
+        tabs(
+          [
+            ['queries', L('Queries')],
+            ['connections', L('Connections')],
+          ],
+          opts.tab || 'queries',
+          (id) =>
+            id === 'queries'
+              ? h(
+                  'div',
+                  row(
+                    button(L('New query'), (e) => newMenu(e.currentTarget), { primary: true, icon: surface.icons.plus }),
+                    button(
+                      L('Refresh all'),
+                      async () => {
+                        st.busy(L('Refreshing…'));
+                        try {
+                          const n = await actions.refreshAll({ surface, ctx });
+                          st.ok(L('{n} results loaded.', { n }));
+                        } catch (e) {
+                          st.error(e.message);
+                        }
+                      },
+                      { icon: surface.icons.refresh },
+                    ),
+                  ),
+                  st,
+                  blocks.length
+                    ? h('ul.xs-list', items)
+                    : h(
+                        'div.xs-empty-state',
+                        h('p', L('No queries yet.')),
+                        hint(
+                          L(
+                            'A query gets data from a sheet, a CSV, Excel, JSON or Parquet file, or SQL, transforms it step by step and loads the result into a sheet. Queries are saved in the workbook as readable FQL.',
+                          ),
+                        ),
+                      ),
+                )
+              : connections(),
+        ),
       );
       if (opts.source && !editing) { const s = opts.source; opts.source = null; create(s); }
     }
@@ -108,7 +167,13 @@ export default {
     async function create(kind) {
       let path = null;
       if (['csv', 'xlsx', 'json', 'parquet'].includes(kind)) {
-        path = await ctx.prompt({ title: L('File in this folder'), label: L('Path relative to this workbook'), value: { csv: 'data/sales.csv', xlsx: 'data/book.xlsx', json: 'data/items.json', parquet: 'data/events.parquet' }[kind], hint: L('Files must be inside the open folder.'), action: L('Next') });
+        path = await ctx.prompt({
+          title: L('File in this folder'),
+          label: L('Path relative to this workbook'),
+          value: { csv: 'data/sales.csv', xlsx: 'data/book.xlsx', json: 'data/items.json', parquet: 'data/events.parquet' }[kind],
+          hint: L('Files must be inside the open folder.'),
+          action: L('Next'),
+        });
         if (!path) return;
       }
       const names = surface.fences('fql').map((f) => f.name);
@@ -145,13 +210,34 @@ export default {
           else st.ok(L('Preview ready. Nothing was written to the sheets.'));
         } catch (e) { st.error(`${e.plain || e.message}${e.at ? ` (${where(e)})` : e.line ? ` (${L('line {line}', { line: e.line })})` : ''}`); }
       };
-      fill(root, 
-        row(button(L('Back to queries'), () => { save(); list(); }, { quiet: true, icon: surface.icons.undo })),
+      fill(
+        root,
+        row(
+          button(
+            L('Back to queries'),
+            () => {
+              save();
+              list();
+            },
+            { quiet: true, icon: surface.icons.undo },
+          ),
+        ),
         field(L('Name'), nameIn),
         h('div.field.xs-field', h('label', L('Steps (FQL)')), holder),
-        row(button(L('Preview'), () => run(false), { icon: surface.icons.play }), button(L('Save and load'), () => run(true), { primary: true })),
-        st, out,
-        h('details.xs-help', h('summary', L('FQL at a glance')), h('pre.xs-cheat', 'from sheet "Orders" range A1:F99 | csv "f.csv" | xlsx "f.xlsx" sheet "S" | json | parquet | sql "…" on "db.duckdb"\n| where Qty > 0 and Region in ("EU", "US")\n| derive Total = Qty * Price, Year = year(Date)\n| groupby Region | rollup Revenue = sum(Total), N = count()\n| join Other on Region = Code left\n| pivot Month by Total | unpivot Q1, Q2 as Quarter, Value\n| fill down Region | dedupe | type Qty as number | split Name by " " into First, Last\n| orderby -Revenue | limit 10\n| load to sheet "Summary" at B2')),
+        row(
+          button(L('Preview'), () => run(false), { icon: surface.icons.play }),
+          button(L('Save and load'), () => run(true), { primary: true }),
+        ),
+        st,
+        out,
+        h(
+          'details.xs-help',
+          h('summary', L('FQL at a glance')),
+          h(
+            'pre.xs-cheat',
+            'from sheet "Orders" range A1:F99 | csv "f.csv" | xlsx "f.xlsx" sheet "S" | json | parquet | sql "…" on "db.duckdb"\n| where Qty > 0 and Region in ("EU", "US")\n| derive Total = Qty * Price, Year = year(Date)\n| groupby Region | rollup Revenue = sum(Total), N = count()\n| join Other on Region = Code left\n| pivot Month by Total | unpivot Q1, Q2 as Quarter, Value\n| fill down Region | dedupe | type Qty as number | split Name by " " into First, Last\n| orderby -Revenue | limit 10\n| load to sheet "Summary" at B2',
+          ),
+        ),
       );
       ed = await codeEditor(holder, { value: draft, lang: 'fql', label: L('Query steps'), minLines: 10, onChange: (v) => { draft = v; } });
       void last;

@@ -28,7 +28,11 @@ export function parseMentions(text, files) {
   return { paths: paths.slice(0, LIMITS.mentions), unresolved, skipped: paths.slice(LIMITS.mentions) }; // skipped: named beyond the limit, said so in the chat
 }
 
-const STOP = new Set('the and for with that this from have what which about into your please could would should there their then than them they note notes file files folder make write create show give tell find look read need want just also some more only like does when where while how why who all any can you are was were been being has had its our out not but now one two new una uno che per con del della delle dei degli gli non sono come questo questa quali quale fare fammi dammi dimmi nota note file cartella'.split(' '));
+const STOP = new Set(
+  'the and for with that this from have what which about into your please could would should there their then than them they note notes file files folder make write create show give tell find look read need want just also some more only like does when where while how why who all any can you are was were been being has had its our out not but now one two new una uno che per con del della delle dei degli gli non sono come questo questa quali quale fare fammi dammi dimmi nota note file cartella'.split(
+    ' ',
+  ),
+);
 /** the words of a question worth matching against note names and text */
 export const keywords = (text) => [...new Set(String(text || '').toLowerCase().replace(/@\[\[[^\]]*\]\]|@"[^"]*"|@\S+/g, ' ').match(/[\p{L}\p{N}]{3,}/gu) || [])].filter((w) => !STOP.has(w)).slice(0, 12);
 

@@ -207,8 +207,18 @@ function elkLayout(graph, { dir = 'LR', parentOf, anchors, dirOf } = {}) {
   const edges = graph.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to && !ancestor(e.from, e.to) && !ancestor(e.to, e.from))
     .map((e, i) => ({ id: `#e${i}`, sources: [e.from], targets: [e.to] }));
   const root = {
-    id: '#root', children: graph.nodes.filter((n) => !up(n.id)).map((n) => at.get(n.id)), edges,
-    layoutOptions: { 'elk.algorithm': 'layered', 'elk.direction': ELK_DIR[dir] || 'RIGHT', 'elk.hierarchyHandling': own ? 'SEPARATE_CHILDREN' : 'INCLUDE_CHILDREN', ...(anchors?.size ? INTERACTIVE : {}), 'elk.spacing.nodeNode': String(GAP), 'elk.layered.spacing.nodeNodeBetweenLayers': String(RANK), 'elk.padding': '[top=40,left=40,bottom=40,right=40]' },
+    id: '#root',
+    children: graph.nodes.filter((n) => !up(n.id)).map((n) => at.get(n.id)),
+    edges,
+    layoutOptions: {
+      'elk.algorithm': 'layered',
+      'elk.direction': ELK_DIR[dir] || 'RIGHT',
+      'elk.hierarchyHandling': own ? 'SEPARATE_CHILDREN' : 'INCLUDE_CHILDREN',
+      ...(anchors?.size ? INTERACTIVE : {}),
+      'elk.spacing.nodeNode': String(GAP),
+      'elk.layered.spacing.nodeNodeBetweenLayers': String(RANK),
+      'elk.padding': '[top=40,left=40,bottom=40,right=40]',
+    },
   };
   const out = new Map();
   const walk = (list, ox, oy) => {

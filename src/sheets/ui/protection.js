@@ -7,7 +7,8 @@ import { toRange } from '../core/a1.js';
 import { L } from './i18n.js';
 
 const READ_ONLY = /^(sheet\.operation\.|sheet\.command\.(copy|set-selections|set-zoom|scroll|set-worksheet-activate|set-scroll)|formula\.|ui\.|doc\.operation|sidebar\.|data-validation\.operation|sheet\.command\.set-format-painter)/;
-const STRUCTURE = /^sheet\.command\.(insert-row|insert-col|remove-row|remove-col|move-rows|move-cols|set-row-height|set-col-width|set-worksheet-row-height|set-worksheet-col-width|delete-range|insert-range|set-row-hidden|set-col-hidden|set-specific-rows-visible|set-specific-cols-visible|remove-sheet|set-worksheet-name|insert-sheet|set-tab-color|set-worksheet-hide|set-worksheet-order)/;
+const STRUCTURE =
+  /^sheet\.command\.(insert-row|insert-col|remove-row|remove-col|move-rows|move-cols|set-row-height|set-col-width|set-worksheet-row-height|set-worksheet-col-width|delete-range|insert-range|set-row-hidden|set-col-hidden|set-specific-rows-visible|set-specific-cols-visible|remove-sheet|set-worksheet-name|insert-sheet|set-tab-color|set-worksheet-hide|set-worksheet-order)/;
 
 const inside = (r, a) => r.startRow >= a.startRow && r.endRow <= a.endRow && r.startColumn >= a.startColumn && r.endColumn <= a.endColumn;
 

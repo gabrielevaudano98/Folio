@@ -44,14 +44,22 @@ export function mountProps(page, { icons, get, set, tags = async () => [], onLin
     if (p.readOnly) return `<code class="prop-raw" title="${tr('props.nested-values-are-edited-in-the-source')}">${esc(String(p.value).trim())}</code>`;
     if (p.type === 'checkbox') return `<input type="checkbox" class="prop-check" id="${id}" ${p.value ? 'checked' : ''} aria-label="${esc(p.key)}">`;
     if (p.type === 'list' || p.type === 'tags') {
-      const chips = (p.value || []).map((x, i) => `<span class="prop-chip${p.type === 'tags' ? ' is-tag' : ''}"><button type="button" class="prop-chip-text" data-chip="${i}"${p.type === 'tags' ? ` data-tag="${esc(String(x).replace(/^#/, ''))}"` : ''}>${p.type === 'tags' ? '#' : ''}${esc(String(x).replace(/^#/, ''))}</button><button type="button" class="prop-chip-x" data-remove="${i}" aria-label="Remove ${esc(x)}">${ic('close')}</button></span>`).join('');
+      const chips = (p.value || [])
+        .map(
+          (x, i) =>
+            `<span class="prop-chip${p.type === 'tags' ? ' is-tag' : ''}"><button type="button" class="prop-chip-text" data-chip="${i}"${p.type === 'tags' ? ` data-tag="${esc(String(x).replace(/^#/, ''))}"` : ''}>${p.type === 'tags' ? '#' : ''}${esc(String(x).replace(/^#/, ''))}</button><button type="button" class="prop-chip-x" data-remove="${i}" aria-label="Remove ${esc(x)}">${ic('close')}</button></span>`,
+        )
+        .join('');
       return `<div class="prop-chips">${chips}<input class="prop-add-chip" id="${id}" type="text" placeholder="${p.value?.length ? '' : p.type === 'tags' ? 'Add a tag' : 'Add a value'}" aria-label="Add to ${esc(p.key)}" spellcheck="false"${p.type === 'tags' ? ' list="prop-tag-list"' : ''}></div>`;
     }
     const bell = p.value ? remindHtml(p, remind) : '';
     if (p.type === 'date') return `<div class="prop-date-row"><input type="date" class="prop-input" id="${id}" value="${esc(String(p.value || '').slice(0, 10))}" aria-label="${esc(p.key)}">${bell}</div>`;
     if (p.type === 'datetime') return `<div class="prop-date-row"><input type="datetime-local" class="prop-input" id="${id}" value="${esc(String(p.value || '').replace(' ', 'T').slice(0, 16))}" aria-label="${esc(p.key)}">${bell}</div>`;
     if (p.type === 'number') return `<input type="number" class="prop-input" id="${id}" value="${esc(p.value)}" aria-label="${esc(p.key)}" step="any">`;
-    if (p.type === 'link') { const v = String(p.value || '').replace(/^\[\[|\]\]$/g, ''); return `<div class="prop-link-row">${v ? `<button type="button" class="prop-link" data-link="${esc(v)}" title="${tr('props.ctrl-or-click-to-open')}">${esc(v)}</button>` : ''}<input type="text" class="prop-input prop-link-input" id="${id}" value="${esc(v)}" placeholder="${tr('props.page-name')}" aria-label="${esc(p.key)}" spellcheck="false"${v ? ' hidden' : ''}></div>`; }
+    if (p.type === 'link') {
+      const v = String(p.value || '').replace(/^\[\[|\]\]$/g, '');
+      return `<div class="prop-link-row">${v ? `<button type="button" class="prop-link" data-link="${esc(v)}" title="${tr('props.ctrl-or-click-to-open')}">${esc(v)}</button>` : ''}<input type="text" class="prop-input prop-link-input" id="${id}" value="${esc(v)}" placeholder="${tr('props.page-name')}" aria-label="${esc(p.key)}" spellcheck="false"${v ? ' hidden' : ''}></div>`;
+    }
     return `<input type="text" class="prop-input" id="${id}" value="${esc(p.value)}" placeholder="${tr('props.empty')}" aria-label="${esc(p.key)}">`;
   };
 
@@ -63,13 +71,21 @@ export function mountProps(page, { icons, get, set, tags = async () => [], onLin
     box.classList.toggle('is-empty', !p.props.length && !adding);
     box.classList.toggle('has-icon', !!iconProp);
     box.classList.toggle('has-cover', !!cover);
-    box.innerHTML = `${cover ? `<div class="page-cover${repo ? ' is-repositioning' : ''}" data-kind="${cover.kind}"${repo ? ` title="${esc(tr('cover.drag-hint'))}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ap.coverY}" aria-label="${esc(tr('cover.drag-hint'))}"` : ''}>
-        <div class="page-cover-actions"><button type="button" class="page-cover-btn" data-cover="change">${esc(tr('cover.change'))}</button>${cover.kind === 'asset' ? `<button type="button" class="page-cover-btn" data-cover="reposition" aria-pressed="${repo}">${esc(tr(repo ? 'cover.done' : 'cover.reposition'))}</button>` : ''}<button type="button" class="page-cover-btn" data-cover="remove">${esc(tr('cover.remove'))}</button></div></div>` : ''}${iconProp ? `<button type="button" class="page-icon" aria-label="${esc(tr('icon.change'))}" title="${esc(tr('icon.change'))}">${esc(iconProp.value.trim())}</button>` : ''}
+    box.innerHTML = `${
+      cover
+        ? `<div class="page-cover${repo ? ' is-repositioning' : ''}" data-kind="${cover.kind}"${repo ? ` title="${esc(tr('cover.drag-hint'))}" tabindex="0" role="slider" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${ap.coverY}" aria-label="${esc(tr('cover.drag-hint'))}"` : ''}>
+        <div class="page-cover-actions"><button type="button" class="page-cover-btn" data-cover="change">${esc(tr('cover.change'))}</button>${cover.kind === 'asset' ? `<button type="button" class="page-cover-btn" data-cover="reposition" aria-pressed="${repo}">${esc(tr(repo ? 'cover.done' : 'cover.reposition'))}</button>` : ''}<button type="button" class="page-cover-btn" data-cover="remove">${esc(tr('cover.remove'))}</button></div></div>`
+        : ''
+    }${iconProp ? `<button type="button" class="page-icon" aria-label="${esc(tr('icon.change'))}" title="${esc(tr('icon.change'))}">${esc(iconProp.value.trim())}</button>` : ''}
       <div class="page-head-actions">${cover ? '' : `<button type="button" class="props-cover-add">${ic('image') || ic('plus')}<span>${esc(tr('cover.add'))}</span></button>`}${iconProp ? '' : `<button type="button" class="props-icon-add">${ic('smile') || ic('plus')}<span>${esc(tr('icon.add'))}</span></button>`}</div>
       ${p.props.length ? `<button type="button" class="props-head" aria-expanded="${open}">${ic('chevron')}<span>${tr('props.properties')}</span><span class="props-count">${p.props.length}</span></button>` : ''}
-      <div class="props-rows"${open ? '' : ' hidden'}>${p.props.map((x) => `<div class="prop-row" data-key="${esc(x.key)}" data-type="${x.type}">
+      <div class="props-rows"${open ? '' : ' hidden'}>${p.props
+        .map(
+          (x) => `<div class="prop-row" data-key="${esc(x.key)}" data-type="${x.type}">
         <button type="button" class="prop-key" aria-haspopup="menu" aria-label="${esc(x.key)}: ${TYPE_LABEL[x.type]}. Change type, rename or remove" data-tip="${TYPE_LABEL[x.type]}">${ic(TYPE_ICON[x.type])}<span>${esc(x.key)}</span></button>
-        <div class="prop-value">${valueHtml(x, remindOf(x.key))}</div></div>`).join('')}
+        <div class="prop-value">${valueHtml(x, remindOf(x.key))}</div></div>`,
+        )
+        .join('')}
         ${adding ? `<div class="prop-row is-new"><span class="prop-key">${ic('plus')}<input class="prop-new-key" type="text" value="${esc(adding)}" aria-label="${tr('props.property-name')}" spellcheck="false"></span><div class="prop-value prop-hint">${tr('props.enter-to-add-esc-to-cancel')}</div></div>` : ''}
       </div>
       <button type="button" class="props-add"${open || !p.props.length ? '' : ' hidden'}>${ic('plus')}<span>${tr('props.add-property')}</span></button>
@@ -111,7 +127,23 @@ export function mountProps(page, { icons, get, set, tags = async () => [], onLin
       return;
     }
     const pi = e.target.closest('.page-icon, .props-icon-add');
-    if (pi) { const had = !!e.target.closest('.page-icon'); const back = () => box.querySelector('.page-icon, .props-icon-add')?.focus(); openEmojiPicker(pi, { onPick: (em) => { commit((t) => setProp(t, ICON_KEY, em, 'text')); back(); }, onRemove: had ? () => { commit((t) => removeProp(t, ICON_KEY)); back(); } : null }); return; }
+    if (pi) {
+      const had = !!e.target.closest('.page-icon');
+      const back = () => box.querySelector('.page-icon, .props-icon-add')?.focus();
+      openEmojiPicker(pi, {
+        onPick: (em) => {
+          commit((t) => setProp(t, ICON_KEY, em, 'text'));
+          back();
+        },
+        onRemove: had
+          ? () => {
+              commit((t) => removeProp(t, ICON_KEY));
+              back();
+            }
+          : null,
+      });
+      return;
+    }
     if (e.target.closest('.props-add')) { if (locked()) return; open = true; adding = newKey(get()); render(); return; }
     const rm = e.target.closest('[data-remove]');
     if (rm) { const key = keyOf(rm); const p = propOf(key); const list = p.value.filter((_, i) => i !== +rm.dataset.remove); commit((t) => setProp(t, key, list, p.type)); return; }
@@ -176,9 +208,23 @@ export function mountProps(page, { icons, get, set, tags = async () => [], onLin
 
   function openMenu(btn) {
     const key = btn.closest('.prop-row').dataset.key; const p = propOf(key); if (!p) return;
-    const items = [{ head: tr('props.type') }, ...(p.readOnly ? [{ label: TYPE_LABEL.object, icon: ic('source'), checked: true, disabled: true, run() {} }] : TYPES.map((t) => ({ label: TYPE_LABEL[t], icon: ic(TYPE_ICON[t]), checked: p.type === t, run: () => { commit((x) => setProp(x, key, convert(p.value, t), t)); onType?.(key, t); } }))), '-',
+    const items = [
+      { head: tr('props.type') },
+      ...(p.readOnly
+        ? [{ label: TYPE_LABEL.object, icon: ic('source'), checked: true, disabled: true, run() {} }]
+        : TYPES.map((t) => ({
+            label: TYPE_LABEL[t],
+            icon: ic(TYPE_ICON[t]),
+            checked: p.type === t,
+            run: () => {
+              commit((x) => setProp(x, key, convert(p.value, t), t));
+              onType?.(key, t);
+            },
+          }))),
+      '-',
       { label: tr('props.rename'), icon: ic('rename'), run: () => renameInline(key) },
-      { label: tr('props.remove-property'), icon: ic('trash'), danger: true, run: () => commit((x) => removeProp(x, key)) }];
+      { label: tr('props.remove-property'), icon: ic('trash'), danger: true, run: () => commit((x) => removeProp(x, key)) },
+    ];
     popupMenu(btn, items, { label: tr('props.property-key', { key }) });
   }
   function renameInline(key) {

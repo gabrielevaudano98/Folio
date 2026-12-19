@@ -74,11 +74,16 @@ export const CalloutUI = Extension.create({
       const node = view.state.doc.nodeAt(pos); const first = node?.firstChild; if (!first) return;
       const c = parseCallout(first.textContent.split('\n')[0]); if (!c) return;
       menu = document.createElement('div'); menu.className = 'block-menu callout-menu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', tl('pui', 'Callout'));
-      const types = Object.entries(CALLOUT_TYPES).map(([k, t]) => `<button type="button" role="menuitemradio" aria-checked="${k === c.type}" class="block-mi block-turn callout-c-${t.color}" data-kind="${k}"><span class="block-mi-ic callout-ic" aria-hidden="true">${opts.icons[t.icon] || ''}</span>${t.label}</button>`).join('');
+      const types = Object.entries(CALLOUT_TYPES)
+        .map(
+          ([k, t]) =>
+            `<button type="button" role="menuitemradio" aria-checked="${k === c.type}" class="block-mi block-turn callout-c-${t.color}" data-kind="${k}"><span class="block-mi-ic callout-ic" aria-hidden="true">${opts.icons[t.icon] || ''}</span>${t.label}</button>`,
+        )
+        .join('');
       const folds = [['', tl('pui', 'Not foldable')], ['+', tl('pui', 'Foldable, open')], ['-', 'Folded']].map(([f, l]) => `<button type="button" role="menuitemradio" aria-checked="${c.fold === f}" class="block-mi" data-fold="${f}"><span>${l}</span></button>`).join('');
       const PAL = ['gray', 'brown', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'red'];
       const swatches = `<div class="callout-swatches" role="group" aria-label="${tr('icon.colour')}"><button type="button" class="callout-sw is-default" data-color="" aria-pressed="${!c.metaColor}" aria-label="${tr('icon.colour-default')}"></button>${PAL.map((k) => `<button type="button" class="callout-sw callout-c-${k}" data-color="${k}" aria-pressed="${c.metaColor === k}" aria-label="${k}"></button>`).join('')}</div>`;
-      const emo = `<button type="button" class="block-mi" data-emoji="pick"><span class="block-mi-ic" aria-hidden="true">${c.emoji ? esc(c.emoji) : (opts.icons.smile || '')}</span><span>${tr('icon.emoji')}</span></button>${c.emoji ? `<button type="button" class="block-mi" data-emoji="none"><span class="block-mi-ic" aria-hidden="true"></span><span>${tr('icon.use-type-icon')}</span></button>` : ''}`;
+      const emo = `<button type="button" class="block-mi" data-emoji="pick"><span class="block-mi-ic" aria-hidden="true">${c.emoji ? esc(c.emoji) : opts.icons.smile || ''}</span><span>${tr('icon.emoji')}</span></button>${c.emoji ? `<button type="button" class="block-mi" data-emoji="none"><span class="block-mi-ic" aria-hidden="true"></span><span>${tr('icon.use-type-icon')}</span></button>` : ''}`;
       menu.innerHTML = `<div class="block-mh">${tr('pui.type')}</div><div class="block-turns" role="group" aria-label="${tr('pui.type')}">${types}</div><div class="block-sep" role="separator"></div>${emo}<div class="block-mh">${tr('icon.colour')}</div>${swatches}<div class="block-sep" role="separator"></div><div class="block-mh">${tr('pui.fold')}</div>${folds}`;
       document.body.append(menu);
       const r = anchor.getBoundingClientRect();

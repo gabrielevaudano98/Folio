@@ -78,7 +78,21 @@ export async function exportPdf(surface, { print: viaPrint = false } = {}) {
   const disp = ws.getRange(a1).getDisplayValues();
   const colWidths = Object.fromEntries(Object.entries(sh.columnData || {}).filter(([, o]) => o?.w).map(([c, o]) => [c, o.hd ? 0 : o.w]));
   const rowHeights = Object.fromEntries(Object.entries(sh.rowData || {}).filter(([, o]) => o?.h).map(([r, o]) => [r, o.h]));
-  const html = buildPrintHtml({ title: `${(surface.path() || '').split('/').pop()?.replace(/\.sheet\.md$/, '')} — ${ws.getSheetName()}`, cells: sh.cellData || {}, styles: snap.styles || {}, merges: sh.mergeData || [], colWidths, rowHeights, range, print: p, defaultWidth: sh.defaultColumnWidth || 104, display: (i, j) => disp[i - range.startRow]?.[j - range.startColumn] ?? '' });
+  const html = buildPrintHtml({
+    title: `${(surface.path() || '')
+      .split('/')
+      .pop()
+      ?.replace(/\.sheet\.md$/, '')} — ${ws.getSheetName()}`,
+    cells: sh.cellData || {},
+    styles: snap.styles || {},
+    merges: sh.mergeData || [],
+    colWidths,
+    rowHeights,
+    range,
+    print: p,
+    defaultWidth: sh.defaultColumnWidth || 104,
+    display: (i, j) => disp[i - range.startRow]?.[j - range.startColumn] ?? '',
+  });
   const out = await surface.ctx.exportPdf(html, { suffix: ws.getSheetName().toLowerCase().replace(/[^a-z-]+/g, '-').slice(0, 20) || 'sheet' });
   if (out) surface.ctx.toast(viaPrint ? L('PDF saved. Open it to print.') : L('PDF saved.'));
   return out;

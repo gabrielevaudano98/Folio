@@ -42,7 +42,13 @@ const COMMANDS = {
     const src = readDoc(text).workbook?.source; const source = src ? await fs.readFile(path.join(path.dirname(file), src)).catch(() => null) : null;
     const { H, wb, loaded } = await open(text);
     const values = {};
-    for (const id of loaded.data.sheetOrder) { const ws = loaded.data.sheets[id]; const vals = wb.fwb.getSheetBySheetId(id).getDataRange().getRawValues(); values[ws.name] = {}; for (const [r, row] of Object.entries(ws.cellData || {})) for (const c of Object.keys(row || {})) if (row[c]?.f) (values[ws.name][r] ||= {})[c] = vals[r]?.[c]; }
+    for (const id of loaded.data.sheetOrder) {
+      const ws = loaded.data.sheets[id];
+      const vals = wb.fwb.getSheetBySheetId(id).getDataRange().getRawValues();
+      values[ws.name] = {};
+      for (const [r, row] of Object.entries(ws.cellData || {}))
+        for (const c of Object.keys(row || {})) if (row[c]?.f) (values[ws.name][r] ||= {})[c] = vals[r]?.[c];
+    }
     await fs.writeFile(out, await exportXlsx(text, { source, values })); H.dispose();
   },
   async import() {
@@ -59,7 +65,19 @@ const COMMANDS = {
       const files = {}; for (const x of ins.files) { const p = path.join(path.dirname(file), x.path); files[x.path] = x.kind === 'xlsx' ? { bytes: await fs.readFile(p) } : { text: await fs.readFile(p, 'utf8') }; }
       const sheets = {}; for (const s of ins.sheets) sheets[s.range ? `${s.sheet}!${s.range}` : s.sheet] = s.range ? wb.values(s.sheet, s.range) : all[s.sheet];
       const res = await runFql(program, { sheets, files }, { name: f.name });
-      for (const ld of res.loads) if (ld.to === 'sheet') { const s = wb.fwb.getSheetByName(ld.sheet) || wb.fwb.insertSheet(ld.sheet); const g = res.results[ld.query]; const p = toRange(ld.cell || 'A1'); s.getRange(p.startRow, p.startColumn, g.length, g.reduce((m, r) => Math.max(m, r.length), 0)).setValues(g.map((r) => r.map((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : v ?? null)))); console.error(`${f.name}/${ld.query} → ${ld.sheet}!${ld.cell || 'A1'} (${g.length - 1} rows)`); }
+      for (const ld of res.loads)
+        if (ld.to === 'sheet') {
+          const s = wb.fwb.getSheetByName(ld.sheet) || wb.fwb.insertSheet(ld.sheet);
+          const g = res.results[ld.query];
+          const p = toRange(ld.cell || 'A1');
+          s.getRange(
+            p.startRow,
+            p.startColumn,
+            g.length,
+            g.reduce((m, r) => Math.max(m, r.length), 0),
+          ).setValues(g.map((r) => r.map((v) => (v instanceof Date ? v.toISOString().slice(0, 10) : (v ?? null)))));
+          console.error(`${f.name}/${ld.query} → ${ld.sheet}!${ld.cell || 'A1'} (${g.length - 1} rows)`);
+        }
     }
     await wb.settle();
     text = fromUniver(wb.save(), loaded); await fs.writeFile(file, text); H.dispose();
@@ -72,7 +90,18 @@ const COMMANDS = {
   async check() {
     const { H, wb } = await open(await fs.readFile(file, 'utf8'));
     const formulas = {}, errors = [];
-    for (const s of wb.fwb.getSheets()) { const r = s.getDataRange(); const fs_ = r.getFormulas(); const v = r.getRawValues(); fs_.forEach((row, i) => row.forEach((f, j) => { const k = `${s.getSheetName()}!${addr(i, j)}`; if (f) formulas[k] = f; if (typeof v[i][j] === 'string' && /^#[A-Z/0!?]+/.test(v[i][j])) errors.push(`${k} ${v[i][j]}`); })); }
+    for (const s of wb.fwb.getSheets()) {
+      const r = s.getDataRange();
+      const fs_ = r.getFormulas();
+      const v = r.getRawValues();
+      fs_.forEach((row, i) =>
+        row.forEach((f, j) => {
+          const k = `${s.getSheetName()}!${addr(i, j)}`;
+          if (f) formulas[k] = f;
+          if (typeof v[i][j] === 'string' && /^#[A-Z/0!?]+/.test(v[i][j])) errors.push(`${k} ${v[i][j]}`);
+        }),
+      );
+    }
     const cycles = findCycles(formulas);
     for (const e of errors) console.log(`error     ${e}`); for (const c of cycles) console.log(`circular  ${c.join(' → ')}`);
     console.log(`${Object.keys(formulas).length} formulas, ${errors.length} errors, ${cycles.length} circular references`);
@@ -84,7 +113,20 @@ const COMMANDS = {
     const ws = rest[1] ? wb.fwb.getSheetByName(rest[1]) : wb.fwb.getSheets()[0]; const snap = wb.save(); const sh = snap.sheets[ws.getSheetId()];
     const print = readDoc(text).workbook?.print || {}; const a1 = print.area ? splitRef(print.area).range : ws.getDataRange().getA1Notation(); const range = toRange(a1);
     const disp = ws.getRange(a1).getDisplayValues();
-    const html = buildPrintHtml({ title: `${path.basename(file).replace(/\.sheet\.md$/, '')} — ${ws.getSheetName()}`, cells: sh.cellData || {}, styles: snap.styles || {}, merges: sh.mergeData || [], colWidths: Object.fromEntries(Object.entries(sh.columnData || {}).filter(([, o]) => o?.w).map(([c, o]) => [c, o.w])), range, print, display: (i, j) => disp[i - range.startRow]?.[j - range.startColumn] ?? '' });
+    const html = buildPrintHtml({
+      title: `${path.basename(file).replace(/\.sheet\.md$/, '')} — ${ws.getSheetName()}`,
+      cells: sh.cellData || {},
+      styles: snap.styles || {},
+      merges: sh.mergeData || [],
+      colWidths: Object.fromEntries(
+        Object.entries(sh.columnData || {})
+          .filter(([, o]) => o?.w)
+          .map(([c, o]) => [c, o.w]),
+      ),
+      range,
+      print,
+      display: (i, j) => disp[i - range.startRow]?.[j - range.startColumn] ?? '',
+    });
     H.dispose(); void loaded; void quoteSheet;
     const executablePath = process.env.CHROME_PATH; if (!executablePath) die('Set CHROME_PATH to a Chrome or Chromium executable for PDF output.');
     const puppeteer = (await import('puppeteer-core')).default;

@@ -37,7 +37,8 @@ function ensureCss() {
   document.head.append(link);
 }
 /** mutations that do not change the document: formula results, view state */
-const NOT_A_CHANGE = /^(formula\.|sheet\.mutation\.set-worksheet-row-is-auto-height|sheet\.mutation\.set-worksheet-row-auto-height|sheet\.mutation\.set-zoom|sheet\.mutation\.set-selections|sheet\.mutation\.set-worksheet-activate|sheet\.mutation\.set-scroll|sheet\.mutation\.toggle-gridlines-color|sheet\.mutation\.set-float-dom|sheet\.mutation\.remove-float-dom)/;
+const NOT_A_CHANGE =
+  /^(formula\.|sheet\.mutation\.set-worksheet-row-is-auto-height|sheet\.mutation\.set-worksheet-row-auto-height|sheet\.mutation\.set-zoom|sheet\.mutation\.set-selections|sheet\.mutation\.set-worksheet-activate|sheet\.mutation\.set-scroll|sheet\.mutation\.toggle-gridlines-color|sheet\.mutation\.set-float-dom|sheet\.mutation\.remove-float-dom)/;
 
 export function mountSheet(host, ctx) {
   ensureCss();
@@ -61,7 +62,18 @@ export function mountSheet(host, ctx) {
   const incrementalOff = (() => { try { return localStorage.getItem('folio.sheets.incremental') === 'off'; } catch { return false; } })();
   let udfImpl = null; // set below, once the surface exists
   // before Univer starts: its own window listener must see these keys after ours (Alt+= is one it handles itself)
-  const unbindShortcuts = bindShortcuts(gridEl, { run: (c) => cmds.run(c), isEditing: () => !!wb()?.isCellEditing?.(), activeCell: () => { const r = wb()?.getActiveRange?.(); const c = r?.getCurrentCell?.(); return r && ws().getRange(c?.actualRow ?? r.getRow(), c?.actualColumn ?? r.getColumn()); }, autoSum: (f) => autoSum(f), onUse: () => U.releaseAutoFocus(), mac: /Mac/.test(navigator.platform) });
+  const unbindShortcuts = bindShortcuts(gridEl, {
+    run: (c) => cmds.run(c),
+    isEditing: () => !!wb()?.isCellEditing?.(),
+    activeCell: () => {
+      const r = wb()?.getActiveRange?.();
+      const c = r?.getCurrentCell?.();
+      return r && ws().getRange(c?.actualRow ?? r.getRow(), c?.actualColumn ?? r.getColumn());
+    },
+    autoSum: (f) => autoSum(f),
+    onUse: () => U.releaseAutoFocus(),
+    mac: /Mac/.test(navigator.platform),
+  });
   const U = startUniver(gridEl, { lang: locale(), dark: !!ctx.isDark?.(), worker: !workerOff, incremental: !incrementalOff, udf: (name, args) => udfImpl?.(name, args) ?? '#NAME?',
     onWorkerFailed: () => { try { localStorage.setItem('folio.sheets.worker', 'off'); } catch { /* private storage */ } ctx.toast(L('Formulas could not be computed in the background. Close and reopen the workbook to compute them here.'), { kind: 'error' }); } });
   const { api } = U;
@@ -70,7 +82,16 @@ export function mountSheet(host, ctx) {
   // that folds, it could keep an old size and draw an empty hatched zone, or paint over the ribbon (#496). Measure it again then.
   let remeasureFrame = 0;
   let dprPending = false;
-  const remeasure = ({ dpr = false } = {}) => { if (dpr === true) dprPending = true; if (remeasureFrame) return; remeasureFrame = requestAnimationFrame(() => { remeasureFrame = 0; const d = dprPending; dprPending = false; if (unitId && !host.hidden && gridEl.offsetWidth > 0) U.remeasure(unitId, { dpr: d }); }); };
+  const remeasure = ({ dpr = false } = {}) => {
+    if (dpr === true) dprPending = true;
+    if (remeasureFrame) return;
+    remeasureFrame = requestAnimationFrame(() => {
+      remeasureFrame = 0;
+      const d = dprPending;
+      dprPending = false;
+      if (unitId && !host.hidden && gridEl.offsetWidth > 0) U.remeasure(unitId, { dpr: d });
+    });
+  };
   remeasure.now = () => U.remeasure(unitId);
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => remeasure()) : null; ro?.observe(gridEl);
   const onFocus = () => remeasure();
@@ -247,7 +268,30 @@ export function mountSheet(host, ctx) {
   surface.extensions = extensions;
   udfImpl = (name, args) => extensions.callFunction(name, args);
   const cmds = createCommands({ api, commands: U.commands, host, ctx, panels, surface });
-  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); }, onPanelBuilt: () => setTimeout(() => { syncRibbon(); try { press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false); } catch { /* no workbook yet */ } }, 0), focusDocument: () => surface.focusGrid() });
+  const ribbon = wireRibbon(ribbonEl, {
+    run: (cmd, el) => {
+      if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.'));
+      setTimeout(syncRibbon, 0);
+      setTimeout(() => contextChanged(), 200);
+    },
+    modeKey: 'folio.ribbon.sheet',
+    defaultMode: 'full',
+    describe: numberPreview,
+    onModeChange: () => {
+      remeasure();
+      setTimeout(() => remeasure(), 120);
+    },
+    onPanelBuilt: () =>
+      setTimeout(() => {
+        syncRibbon();
+        try {
+          press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false);
+        } catch {
+          /* no workbook yet */
+        }
+      }, 0),
+    focusDocument: () => surface.focusGrid(),
+  });
   void ribbon;
 
   /* ---------- load and save ---------- */
@@ -553,7 +597,10 @@ export function mountSheet(host, ctx) {
 
   host.__surface = surface; // tests and the developer console reach the API through the surface element
   return {
-    setText(t) { if (t === text && (ctx.docKey?.() || null) === docTab) return; open(t); },
+    setText(t) {
+      if (t === text && (ctx.docKey?.() || null) === docTab) return;
+      open(t);
+    },
     /** the app closed this document's tab */
     forget,
     /** write what is pending now, a cell being typed in included (the app calls this before the tab or the view changes,
@@ -562,16 +609,42 @@ export function mountSheet(host, ctx) {
       if (!unitId) return;
       const was = commitEditor();
       if (pending || sliced) surface.saveNow();
-      if (was && keepEditing) { try { wb().startEditing(); } catch { /* the cell stays committed */ } }
+      if (was && keepEditing) {
+        try {
+          wb().startEditing();
+        } catch {
+          /* the cell stays committed */
+        }
+      }
     },
-    setMode() { /* one view */ },
-    focus() { surface.focusGrid(); },
+    setMode() {
+      /* one view */
+    },
+    focus() {
+      surface.focusGrid();
+    },
     /** "Costs!B7" from a reference or a search result */
-    gotoCell(part) { if (part) gotoRef(part); },
+    gotoCell(part) {
+      if (part) gotoRef(part);
+    },
     selectAtLine() {},
-    setDark(on) { U.setDark(on); charts.refresh(); },
+    setDark(on) {
+      U.setDark(on);
+      charts.refresh();
+    },
     surface,
-    dispose() { ro?.disconnect(); cancelAnimationFrame(remeasureFrame); window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onVisible); dprQuery?.removeEventListener?.('change', onDpr); clearTimeout(settleTimer); kept.clear(); a11y.disconnect(); unbindShortcuts(); U.dispose(); },
+    dispose() {
+      ro?.disconnect();
+      cancelAnimationFrame(remeasureFrame);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+      dprQuery?.removeEventListener?.('change', onDpr);
+      clearTimeout(settleTimer);
+      kept.clear();
+      a11y.disconnect();
+      unbindShortcuts();
+      U.dispose();
+    },
   };
 }
 

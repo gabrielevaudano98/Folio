@@ -83,17 +83,67 @@ export function sampler(dist, rand) {
   const [kind, ...p] = Array.isArray(dist) ? dist : [dist.kind, ...(dist.params || [])];
   const P = p.map(Number);
   switch (String(kind).toLowerCase()) {
-    case 'uniform': return () => P[0] + (P[1] - P[0]) * rand();
-    case 'normal': return () => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return P[0] + P[1] * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
-    case 'lognormal': { const s = sampler(['normal', P[0], P[1]], rand); return () => Math.exp(s()); }
-    case 'triangular': return () => { const [a, m, b] = P; const u = rand(), c = (m - a) / (b - a); return u < c ? a + Math.sqrt(u * (b - a) * (m - a)) : b - Math.sqrt((1 - u) * (b - a) * (b - m)); };
-    case 'pert': return () => { const [a, m, b] = P; const al = 1 + 4 * (m - a) / (b - a), be = 1 + 4 * (b - m) / (b - a); return a + betaSample(al, be, rand) * (b - a); };
-    case 'discrete': { const vals = p.filter((_, i) => i % 2 === 0).map(Number), w = p.filter((_, i) => i % 2 === 1).map(Number); const tot = w.reduce((s, x) => s + x, 0); return () => { let u = rand() * tot; for (let i = 0; i < vals.length; i++) { u -= w[i]; if (u <= 0) return vals[i]; } return vals.at(-1); }; }
-    default: throw new Error(`Unknown distribution ${kind}: use uniform, normal, lognormal, triangular, pert or discrete.`);
+    case 'uniform':
+      return () => P[0] + (P[1] - P[0]) * rand();
+    case 'normal':
+      return () => {
+        let u = 0,
+          v = 0;
+        while (!u) u = rand();
+        while (!v) v = rand();
+        return P[0] + P[1] * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
+      };
+    case 'lognormal': {
+      const s = sampler(['normal', P[0], P[1]], rand);
+      return () => Math.exp(s());
+    }
+    case 'triangular':
+      return () => {
+        const [a, m, b] = P;
+        const u = rand(),
+          c = (m - a) / (b - a);
+        return u < c ? a + Math.sqrt(u * (b - a) * (m - a)) : b - Math.sqrt((1 - u) * (b - a) * (b - m));
+      };
+    case 'pert':
+      return () => {
+        const [a, m, b] = P;
+        const al = 1 + (4 * (m - a)) / (b - a),
+          be = 1 + (4 * (b - m)) / (b - a);
+        return a + betaSample(al, be, rand) * (b - a);
+      };
+    case 'discrete': {
+      const vals = p.filter((_, i) => i % 2 === 0).map(Number),
+        w = p.filter((_, i) => i % 2 === 1).map(Number);
+      const tot = w.reduce((s, x) => s + x, 0);
+      return () => {
+        let u = rand() * tot;
+        for (let i = 0; i < vals.length; i++) {
+          u -= w[i];
+          if (u <= 0) return vals[i];
+        }
+        return vals.at(-1);
+      };
+    }
+    default:
+      throw new Error(`Unknown distribution ${kind}: use uniform, normal, lognormal, triangular, pert or discrete.`);
   }
 }
 const std = (rand) => { let u = 0, v = 0; while (!u) u = rand(); while (!v) v = rand(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); };
-function gammaSample(k, rand) { if (k < 1) return gammaSample(k + 1, rand) * rand() ** (1 / k); const d = k - 1 / 3, c = 1 / Math.sqrt(9 * d); for (;;) { let x, v; do { x = std(rand); v = 1 + c * x; } while (v <= 0); v = v ** 3; const u = rand(); if (u < 1 - 0.0331 * x ** 4 || Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v; } }
+function gammaSample(k, rand) {
+  if (k < 1) return gammaSample(k + 1, rand) * rand() ** (1 / k);
+  const d = k - 1 / 3,
+    c = 1 / Math.sqrt(9 * d);
+  for (;;) {
+    let x, v;
+    do {
+      x = std(rand);
+      v = 1 + c * x;
+    } while (v <= 0);
+    v = v ** 3;
+    const u = rand();
+    if (u < 1 - 0.0331 * x ** 4 || Math.log(u) < 0.5 * x * x + d * (1 - v + Math.log(v))) return d * v;
+  }
+}
 function betaSample(a, b, rand) { const x = gammaSample(a, rand), y = gammaSample(b, rand); return x / (x + y); }
 
 export function summarise(xs, bins = 20) {

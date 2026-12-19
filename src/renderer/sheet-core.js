@@ -111,7 +111,17 @@ function cleanMeta(m) {
 }
 
 /* ---------- evaluation ---------- */
-const num = (v) => { if (typeof v === 'number') return v; if (v === '' || v == null) return v; const s = String(v).trim().replace(/^([-+]?)[€$£]\s?/, '$1').replace(/,(?=\d{3}\b)/g, ''); if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?%?$/i.test(s)) return s.endsWith('%') ? parseFloat(s) / 100 : parseFloat(s); if (/^(true|false)$/i.test(s)) return /^true$/i.test(s); return v; };
+const num = (v) => {
+  if (typeof v === 'number') return v;
+  if (v === '' || v == null) return v;
+  const s = String(v)
+    .trim()
+    .replace(/^([-+]?)[€$£]\s?/, '$1')
+    .replace(/,(?=\d{3}\b)/g, '');
+  if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?%?$/i.test(s)) return s.endsWith('%') ? parseFloat(s) / 100 : parseFloat(s);
+  if (/^(true|false)$/i.test(s)) return /^true$/i.test(s);
+  return v;
+};
 
 function extraFunctions(p) {
   const flat2 = (r) => (Array.isArray(r) ? (Array.isArray(r[0]) ? r : r.map((x) => [x])) : [[r]]);

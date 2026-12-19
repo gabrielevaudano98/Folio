@@ -69,9 +69,27 @@ export default {
       const verify = async () => {
         try {
           const v = await surface.call('crypto.verify', { text: surface.saveNow() });
-          fill(out, h('div.xs-card', h('div.xs-card-head', h('strong', v.valid ? L('Valid signature') : L('No valid signature')), h('span.xs-badge', v.valid ? L('Verified') : L('Not verified'))),
-            v.signer || v.date ? h('dl.info-list', h('div', h('dt', L('Signed by')), h('dd', v.signer || '—')), h('div', h('dt', L('Date')), h('dd', v.date ? new Date(v.date).toLocaleString() : '—')), h('div', h('dt', L('Key')), h('dd', v.fingerprint || '—')), h('div', h('dt', L('Your key')), h('dd', v.mine ? L('Yes') : L('No')))) : null,
-            v.reason ? h('p.xs-hint', v.reason) : null));
+          fill(
+            out,
+            h(
+              'div.xs-card',
+              h(
+                'div.xs-card-head',
+                h('strong', v.valid ? L('Valid signature') : L('No valid signature')),
+                h('span.xs-badge', v.valid ? L('Verified') : L('Not verified')),
+              ),
+              v.signer || v.date
+                ? h(
+                    'dl.info-list',
+                    h('div', h('dt', L('Signed by')), h('dd', v.signer || '—')),
+                    h('div', h('dt', L('Date')), h('dd', v.date ? new Date(v.date).toLocaleString() : '—')),
+                    h('div', h('dt', L('Key')), h('dd', v.fingerprint || '—')),
+                    h('div', h('dt', L('Your key')), h('dd', v.mine ? L('Yes') : L('No'))),
+                  )
+                : null,
+              v.reason ? h('p.xs-hint', v.reason) : null,
+            ),
+          );
         } catch (e) { st.error(e.message); }
       };
       queueMicrotask(verify);

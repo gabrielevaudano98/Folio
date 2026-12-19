@@ -69,9 +69,56 @@ export function createFloats({ api, surface, ctx }) {
     };
     const inRange = (v) => spec.kind === 'timeline' && spec.selected?.length && v >= spec.selected[0] && v <= spec.selected.at(-1);
     const fmtMonth = (m) => { const [y, mo] = m.split('-'); return new Intl.DateTimeFormat(undefined, { month: 'short' }).format(new Date(Date.UTC(+y, +mo - 1, 1))) + (mo === '01' || m === items[0] ? ` ${y}` : ''); };
-    return E('div', { className: `xs-slicer xs-${spec.kind}`, role: 'group', 'aria-label': spec.title || spec.column, onMouseDown: (e) => { if (e.target.closest('button')) e.stopPropagation(); } },
-      E('div', { className: 'xs-slicer-head' }, E('span', null, spec.title || spec.column), E('button', { type: 'button', className: 'xs-slicer-clear', disabled: !sel.size, 'aria-label': L('Clear filter'), title: L('Clear filter'), onClick: () => { spec.selected = []; surface.protection.unguarded(() => apply(sid, spec)); surface.save(); force((n) => n + 1); } }, L('Clear'))),
-      E('div', { className: 'xs-slicer-items' }, items.length ? items.map((v) => E('button', { key: v, type: 'button', 'aria-pressed': String(spec.kind === 'timeline' ? !!inRange(v) : sel.has(v)), onClick: (e) => toggle(v, e.ctrlKey || e.metaKey || e.shiftKey) }, spec.kind === 'timeline' ? fmtMonth(v) : v)) : E('p', { className: 'xs-hint' }, L('No values in {column}.', { column: spec.column }))),
+    return E(
+      'div',
+      {
+        className: `xs-slicer xs-${spec.kind}`,
+        role: 'group',
+        'aria-label': spec.title || spec.column,
+        onMouseDown: (e) => {
+          if (e.target.closest('button')) e.stopPropagation();
+        },
+      },
+      E(
+        'div',
+        { className: 'xs-slicer-head' },
+        E('span', null, spec.title || spec.column),
+        E(
+          'button',
+          {
+            type: 'button',
+            className: 'xs-slicer-clear',
+            disabled: !sel.size,
+            'aria-label': L('Clear filter'),
+            title: L('Clear filter'),
+            onClick: () => {
+              spec.selected = [];
+              surface.protection.unguarded(() => apply(sid, spec));
+              surface.save();
+              force((n) => n + 1);
+            },
+          },
+          L('Clear'),
+        ),
+      ),
+      E(
+        'div',
+        { className: 'xs-slicer-items' },
+        items.length
+          ? items.map((v) =>
+              E(
+                'button',
+                {
+                  key: v,
+                  type: 'button',
+                  'aria-pressed': String(spec.kind === 'timeline' ? !!inRange(v) : sel.has(v)),
+                  onClick: (e) => toggle(v, e.ctrlKey || e.metaKey || e.shiftKey),
+                },
+                spec.kind === 'timeline' ? fmtMonth(v) : v,
+              ),
+            )
+          : E('p', { className: 'xs-hint' }, L('No values in {column}.', { column: spec.column })),
+      ),
     );
   }
   function MacroButton({ data }) {

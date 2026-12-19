@@ -46,7 +46,13 @@ export default {
         actions(button(L('Compute'), async () => {
           st.busy(L('Computing…'));
           try {
-            const r = await call('whatif.dataTable', { colInput: cellOf(surface, colIn.control.value), colValues: listOf(colVals.value), rowInput: rowIn.control.value ? cellOf(surface, rowIn.control.value) : null, rowValues: listOf(rowVals.value), outputs: listOf(outs.value).map((c) => cellOf(surface, c)) });
+            const r = await call('whatif.dataTable', {
+              colInput: cellOf(surface, colIn.control.value),
+              colValues: listOf(colVals.value),
+              rowInput: rowIn.control.value ? cellOf(surface, rowIn.control.value) : null,
+              rowValues: listOf(rowVals.value),
+              outputs: listOf(outs.value).map((c) => cellOf(surface, c)),
+            });
             fill(out, preview(r.grid));
             if (at.value.trim()) { const p = splitRef(at.value.trim()); surface.protection.unguarded(() => surface.write(p.sheet || surface.sheetName(), p.range || 'A1', r.grid)); st.ok(L('Table written to {ref}.', { ref: at.value.trim() })); } else st.ok(L('Done.'));
           } catch (e) { st.error(e.message); }
@@ -67,15 +73,93 @@ export default {
         vals.forEach((row, i) => row.forEach((v, j) => { o[`${sname}!${addr(r0 + i, c0 + j)}`] = v; }));
         return o;
       };
-      return h('div', hint(L('Named sets of input values you can switch between and compare, as Excel’s Scenario Manager.')),
-        list.length ? h('ul.xs-list', list.map((s, i) => h('li.xs-item', h('div.xs-item-main', h('div.xs-item-title', s.name), h('div.xs-item-sub', Object.entries(s.cells).map(([k, v]) => `${k} = ${v}`).join(', '))),
-          h('div.xs-item-actions', button(L('Show'), () => { surface.applyOps(Object.entries(s.cells).map(([k, v]) => ({ op: 'values', ...refOp(k), values: [[v]] }))); st.ok(L('Scenario {name} applied. Undo puts the previous values back.', { name: s.name })); }, { quiet: true }), button(L('Delete'), () => { save(list.filter((_, k) => k !== i)); t.show('scenarios'); }, { quiet: true }))))) : h('p.xs-empty', L('No scenarios yet.')),
-        section(L('Add a scenario'), field(L('Name'), name), cells, actions(button(L('Add'), () => { try { if (!name.value.trim()) return; save([...list, { name: name.value.trim(), cells: take() }]); t.show('scenarios'); } catch (e) { st.error(e.message); } }))),
-        section(L('Summary'), field(L('Result cells'), results), actions(button(L('Compare scenarios'), async () => {
-          st.busy(L('Computing…'));
-          try { const r = await call('whatif.scenarios', { list, results: listOf(results.value).map((c) => cellOf(surface, c)) }); fill(out, preview(r.grid), actions(button(L('Write the summary to a new sheet'), () => surface.protection.unguarded(() => surface.write('Scenario summary', 'A1', r.grid))))); st.ok(L('Done.')); }
-          catch (e) { st.error(e.message); }
-        }, { primary: true, disabled: !list.length }))), st, out);
+      return h(
+        'div',
+        hint(L('Named sets of input values you can switch between and compare, as Excel’s Scenario Manager.')),
+        list.length
+          ? h(
+              'ul.xs-list',
+              list.map((s, i) =>
+                h(
+                  'li.xs-item',
+                  h(
+                    'div.xs-item-main',
+                    h('div.xs-item-title', s.name),
+                    h(
+                      'div.xs-item-sub',
+                      Object.entries(s.cells)
+                        .map(([k, v]) => `${k} = ${v}`)
+                        .join(', '),
+                    ),
+                  ),
+                  h(
+                    'div.xs-item-actions',
+                    button(
+                      L('Show'),
+                      () => {
+                        surface.applyOps(Object.entries(s.cells).map(([k, v]) => ({ op: 'values', ...refOp(k), values: [[v]] })));
+                        st.ok(L('Scenario {name} applied. Undo puts the previous values back.', { name: s.name }));
+                      },
+                      { quiet: true },
+                    ),
+                    button(
+                      L('Delete'),
+                      () => {
+                        save(list.filter((_, k) => k !== i));
+                        t.show('scenarios');
+                      },
+                      { quiet: true },
+                    ),
+                  ),
+                ),
+              ),
+            )
+          : h('p.xs-empty', L('No scenarios yet.')),
+        section(
+          L('Add a scenario'),
+          field(L('Name'), name),
+          cells,
+          actions(
+            button(L('Add'), () => {
+              try {
+                if (!name.value.trim()) return;
+                save([...list, { name: name.value.trim(), cells: take() }]);
+                t.show('scenarios');
+              } catch (e) {
+                st.error(e.message);
+              }
+            }),
+          ),
+        ),
+        section(
+          L('Summary'),
+          field(L('Result cells'), results),
+          actions(
+            button(
+              L('Compare scenarios'),
+              async () => {
+                st.busy(L('Computing…'));
+                try {
+                  const r = await call('whatif.scenarios', { list, results: listOf(results.value).map((c) => cellOf(surface, c)) });
+                  fill(
+                    out,
+                    preview(r.grid),
+                    actions(
+                      button(L('Write the summary to a new sheet'), () => surface.protection.unguarded(() => surface.write('Scenario summary', 'A1', r.grid))),
+                    ),
+                  );
+                  st.ok(L('Done.'));
+                } catch (e) {
+                  st.error(e.message);
+                }
+              },
+              { primary: true, disabled: !list.length },
+            ),
+          ),
+        ),
+        st,
+        out,
+      );
     }
 
     function simulation() {
@@ -109,7 +193,24 @@ export default {
     }
     function histogram(title, s) {
       const max = Math.max(1, ...s.hist.map((b) => b.count));
-      return h('figure.xs-hist', h('figcaption', title), h('div.xs-hist-bars', { role: 'img', 'aria-label': L('Distribution of {cell}: from {min} to {max}, median {p50}', { cell: title, min: fmtNum(s.min), max: fmtNum(s.max), p50: fmtNum(s.p50) }) }, s.hist.map((b) => h('span', { style: { height: `${(b.count / max) * 100}%` }, title: `${fmtNum(b.from)} – ${fmtNum(b.to)}: ${b.count}` }))), h('div.xs-hist-axis', h('span', fmtNum(s.min)), h('span', fmtNum(s.max))));
+      return h(
+        'figure.xs-hist',
+        h('figcaption', title),
+        h(
+          'div.xs-hist-bars',
+          {
+            role: 'img',
+            'aria-label': L('Distribution of {cell}: from {min} to {max}, median {p50}', {
+              cell: title,
+              min: fmtNum(s.min),
+              max: fmtNum(s.max),
+              p50: fmtNum(s.p50),
+            }),
+          },
+          s.hist.map((b) => h('span', { style: { height: `${(b.count / max) * 100}%` }, title: `${fmtNum(b.from)} – ${fmtNum(b.to)}: ${b.count}` })),
+        ),
+        h('div.xs-hist-axis', h('span', fmtNum(s.min)), h('span', fmtNum(s.max))),
+      );
     }
     void ctx;
     return { update(o) { if (o.tab) t.show(o.tab); } };

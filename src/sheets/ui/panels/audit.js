@@ -12,7 +12,19 @@ export default {
     const root = h('div.xs-panel'); body.append(root);
     const sheetName = (id) => surface.wb().getSheetBySheetId(id)?.getSheetName() || id;
     const link = (ref, label = ref) => h('button.xs-link', { type: 'button', on: { click: () => surface.activate(ref) } }, label);
-    const t = tabs([['precedents', L('Precedents')], ['dependents', L('Dependents')], ['formulas', L('Formulas')], ['errors', L('Errors')], ['circular', L('Circular')], ['evaluate', L('Evaluate')], ['notes', L('Notes')]], opts.tab || 'precedents', (id) => ({ precedents, dependents, formulas, errors, circular, evaluate, notes })[id]());
+    const t = tabs(
+      [
+        ['precedents', L('Precedents')],
+        ['dependents', L('Dependents')],
+        ['formulas', L('Formulas')],
+        ['errors', L('Errors')],
+        ['circular', L('Circular')],
+        ['evaluate', L('Evaluate')],
+        ['notes', L('Notes')],
+      ],
+      opts.tab || 'precedents',
+      (id) => ({ precedents, dependents, formulas, errors, circular, evaluate, notes })[id](),
+    );
     root.append(t);
     const sel = () => { const r = surface.range(); return r ? { row: r.getRow(), col: r.getColumn(), a1: r.getA1Notation(), ref: `${quoteSheet(surface.sheetName())}!${addr(r.getRow(), r.getColumn())}` } : null; };
     const fapi = () => surface.formulaApi();
@@ -41,7 +53,19 @@ export default {
         try {
           const deps = await fapi().getRangeDependents([{ unitId: surface.unitId(), sheetId: surface.sheetId(), range: { startRow: s.row, endRow: s.row, startColumn: s.col, endColumn: s.col } }]);
           const list = (deps || []).filter((d) => !(d.subUnitId === surface.sheetId() && d.row === s.row && d.column === s.col));
-          fill(out, h('p', L('Formulas that use {cell}:', { cell: s.ref })), list.length ? h('ul.xs-list.xs-compact', list.map((d) => { const r = `${quoteSheet(sheetName(d.subUnitId))}!${addr(d.row, d.column)}`; return h('li', link(r), h('code.xs-item-sub', ` ${d.formula}`)); })) : hint(L('No formula uses this cell.')));
+          fill(
+            out,
+            h('p', L('Formulas that use {cell}:', { cell: s.ref })),
+            list.length
+              ? h(
+                  'ul.xs-list.xs-compact',
+                  list.map((d) => {
+                    const r = `${quoteSheet(sheetName(d.subUnitId))}!${addr(d.row, d.column)}`;
+                    return h('li', link(r), h('code.xs-item-sub', ` ${d.formula}`));
+                  }),
+                )
+              : hint(L('No formula uses this cell.')),
+          );
         } catch (e) { st.error(e.message); }
       })();
       return h('div', out, st);
@@ -67,12 +91,40 @@ export default {
         const r = sh.getDataRange(); const v = r.getRawValues(); const r0 = r.getRow(), c0 = r.getColumn();
         v.forEach((row, i) => row.forEach((x, j) => { if (typeof x === 'string' && /^#(DIV\/0!|N\/A|NAME\?|NULL!|NUM!|REF!|VALUE!|SPILL!|CALC!|ERROR)/.test(x)) list.push([`${quoteSheet(sh.getSheetName())}!${addr(r0 + i, c0 + j)}`, x]); }));
       }
-      const why = { '#DIV/0!': L('A division by zero or by an empty cell.'), '#N/A': L('A lookup found no match.'), '#NAME?': L('An unknown function or name.'), '#REF!': L('A reference to a cell that no longer exists.'), '#VALUE!': L('Text where a number was expected.'), '#NUM!': L('A number out of range.'), '#SPILL!': L('A dynamic array has no room to spill.') };
+      const why = {
+        '#DIV/0!': L('A division by zero or by an empty cell.'),
+        '#N/A': L('A lookup found no match.'),
+        '#NAME?': L('An unknown function or name.'),
+        '#REF!': L('A reference to a cell that no longer exists.'),
+        '#VALUE!': L('Text where a number was expected.'),
+        '#NUM!': L('A number out of range.'),
+        '#SPILL!': L('A dynamic array has no room to spill.'),
+      };
       return list.length ? h('ul.xs-list', list.map(([c, e]) => h('li.xs-item', h('div.xs-item-main', h('div.xs-item-title', link(c), ` ${e}`), h('div.xs-item-sub', why[e] || ''))))) : h('p.xs-empty', L('No errors in this workbook.'));
     }
     function circular() {
       const cycles = findCycles(Object.fromEntries(Object.entries(allFormulas()).map(([k, v]) => [k.replace(/^'(.*)'!/, (m, n) => `${n.replace(/''/g, "'")}!`), v])));
-      return cycles.length ? h('div', h('p', L('{n} circular references: these formulas depend on themselves, so they cannot be computed.', { n: cycles.length })), h('ul.xs-list', cycles.map((c) => h('li', c.map((x, i) => [i ? ' → ' : '', link(x.replace(/^(.*?)!/, (m, n) => `${quoteSheet(n)}!`), x)]))))) : h('p.xs-empty', L('No circular references.'));
+      return cycles.length
+        ? h(
+            'div',
+            h('p', L('{n} circular references: these formulas depend on themselves, so they cannot be computed.', { n: cycles.length })),
+            h(
+              'ul.xs-list',
+              cycles.map((c) =>
+                h(
+                  'li',
+                  c.map((x, i) => [
+                    i ? ' → ' : '',
+                    link(
+                      x.replace(/^(.*?)!/, (m, n) => `${quoteSheet(n)}!`),
+                      x,
+                    ),
+                  ]),
+                ),
+              ),
+            ),
+          )
+        : h('p.xs-empty', L('No circular references.'));
     }
     function evaluate() {
       const s = sel(); const f = surface.ws().getRange(s.row, s.col).getFormula();

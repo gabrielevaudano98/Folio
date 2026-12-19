@@ -201,7 +201,12 @@ export const SuggestMode = Extension.create({
         // a tag whose change is gone (you deleted your own suggested text) goes too
         const orphans = []; state.doc.descendants((n, p) => {
           if (!n.isTextblock) return true;
-          n.forEach((ch, off, i) => { if (ch.type.name !== 'criticComment' || !isSuggestedTag(parseComment(ch.attrs.body))) return; const b = i > 0 ? n.child(i - 1) : null; if (!b || !(b.type.name === 'criticSub' || (b.isText && b.marks.some((m) => m.type.name === 'criticIns' || m.type.name === 'criticDel')))) orphans.push(p + 1 + off); });
+          n.forEach((ch, off, i) => {
+            if (ch.type.name !== 'criticComment' || !isSuggestedTag(parseComment(ch.attrs.body))) return;
+            const b = i > 0 ? n.child(i - 1) : null;
+            if (!b || !(b.type.name === 'criticSub' || (b.isText && b.marks.some((m) => m.type.name === 'criticIns' || m.type.name === 'criticDel'))))
+              orphans.push(p + 1 + off);
+          });
           return false;
         });
         for (const p of orphans.reverse()) tr.delete(p, p + 1);

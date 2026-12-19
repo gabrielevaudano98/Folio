@@ -22,7 +22,16 @@ export function parseTfstate(source) {
     if (r.module) data.module = safe(r.module);
     if (typeof r.provider === 'string') data.provider = safe(/\/([^/"'\]]+)["']?\]/.exec(r.provider)?.[1] || r.provider);
     if (count > 1) data.instances = String(count);
-    nodes.push({ id, shape: r.mode === 'data' ? 'rounded' : 'rect', label: `${r.type}.${r.name}`, parent: null, tags: [r.type.replace(/[^\w-]+/g, '_')], data, dataKeys: ['type', 'mode', 'module', 'provider', 'instances'], deps: [...new Set((r.instances || []).flatMap((i) => (Array.isArray(i?.dependencies) ? i.dependencies : [])))] });
+    nodes.push({
+      id,
+      shape: r.mode === 'data' ? 'rounded' : 'rect',
+      label: `${r.type}.${r.name}`,
+      parent: null,
+      tags: [r.type.replace(/[^\w-]+/g, '_')],
+      data,
+      dataKeys: ['type', 'mode', 'module', 'provider', 'instances'],
+      deps: [...new Set((r.instances || []).flatMap((i) => (Array.isArray(i?.dependencies) ? i.dependencies : [])))],
+    });
   }
   for (const n of nodes) {
     for (const d of n.deps) {
