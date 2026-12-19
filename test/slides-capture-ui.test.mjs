@@ -26,6 +26,9 @@ const tiles = "[...document.querySelectorAll('.cap-tile')].map((b) => [b.textCon
 const hasShot = "!!document.querySelector('.sl-frame .sl-image img')";
 const assets = (x) => { const d = path.join(x.ws, '.asset'); return fs.existsSync(d) ? fs.readdirSync(d).sort() : []; };
 
+// `1/2` runs the first app session, `2/2` the other two, so the halves run side by side in CI; no argument runs all.
+const part = process.argv[2] || 'all';
+if (part !== '2/2') {
 const r = await runApp(w, [
   { size: [1500, 950], wait: 1200 }, open,
   // (a) the app page's whole capture API: it can ask for the picker and withdraw a grant, nothing else
@@ -87,7 +90,9 @@ assert.equal(assets(w).filter((f) => /screenshot/.test(f)).length, 1, 'only the 
 const rec = text.match(/^::: media #media-1 src=(\.asset\/[0-9a-f]{8}-screen-recording-[\d-]+\.webm) poster=(\.asset\/[0-9a-f]{8}-screen-recording-[\d-]+\.png) x=\d+ y=\d+ w=640 h=\d+ :::$/m); assert(rec, text);
 const webm = fs.readFileSync(path.join(w.ws, rec[1])); assert(webm.length > 1000, `${webm.length} bytes`); assert.deepEqual([...webm.subarray(0, 4)], [0x1a, 0x45, 0xdf, 0xa3], 'a WebM file');
 PNG.sync.read(fs.readFileSync(path.join(w.ws, rec[2]))); console.log('  ✓ (b) a recording started in the picker saves a WebM in .asset and inserts a media object with a poster picture; the bar goes away; a cancelled one records nothing');
+}
 
+if (part !== '1/2') { // (c) and the recording that cannot be saved
 // (c) the display-media handler, with the real handler and the real screens: no pick recorded by main, no capture
 const dm = "navigator.mediaDevices.getDisplayMedia({ video: true }).then((s) => { s.getTracks().forEach((t) => t.stop()); return 'granted'; }, (e) => e.name)";
 const ask = "window.__r = 'pending'; folio.capture.pick('record', 'Capture.slides.md').then((r) => { window.__r = r; }, (e) => { window.__r = 'ERR ' + e.message; }); 1";
@@ -147,3 +152,4 @@ assert.match(again, /could not be saved|ENOTDIR|EEXIST|not a directory|exists/i)
 assert.equal(fixed, 'savedtrue'); assert.deepEqual(placed, [false, 1]); assert.deepEqual(errs3, []);
 assert(fs.readdirSync(path.join(w3.ws, '.asset')).some((f) => /screen-recording-.*\.webm$/.test(f)));
 console.log('  ✓ a recording that cannot be saved is kept in memory; closing the window again retries and, once it works, saves and places it');
+}

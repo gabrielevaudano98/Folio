@@ -1568,6 +1568,8 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
     /** the visual editor state of this document, with its undo history; `md` says which text it matches */
     snapshot() { return { state: editor.view.state, md: api.getMarkdown(), model }; },
     flush: flushEmit,
+    /** a change still waiting for its 220 ms pause (tests wait on this instead of a fixed time) */
+    pending: () => !!emitTimer,
     restore(snap) {
       model = snap.model; silent = true;
       try { editor.view.updateState(snap.state); } finally { silent = false; }

@@ -34,6 +34,14 @@ UI tests start the real app with `FOLIO_SHOT` pointing to a JSON list of steps; 
   `{ dark }`, `{ metrics }`, `{ quit }` (see `devShot` in `main.js`); helpers `open(file)`, `step(expr)`, `log(expr)`,
   `errors` (console errors seen by the page) and, for slides, `pick(id)` (select an object on the canvas).
 
+Prefer conditions to fixed times. A step with `until` (an expression run in the window) goes on as soon as it is
+truthy, `wait` being then only the most to wait (a timeout prints `[folio-error] shot until timed out`), and `settle`
+an optional pause after it. `window.__folioIdle()` is true when nothing is waiting to be read or written: no file being
+opened, no change waiting for the page editor's pause or autosave, no save on its way, every tab saved, and the shown
+document's editor loaded; `window.__folioActive` is the path shown. Opening a document is then
+`{ js: click, until: "__folioActive === 'pages/a.md' && __folioIdle()", wait: 8000 }`. A fixed wait stays where no
+condition says the app is done (a surface's own pause before it reports a change, an animation).
+
 A good UI test does the gesture, then reads **the file on disk** (`w.read('Name.md')`), because the file is the
 document. Give each test file its own port so they can run in parallel.
 

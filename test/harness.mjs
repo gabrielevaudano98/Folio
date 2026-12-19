@@ -19,7 +19,9 @@ export function runApp(w, steps, env = {}, timeoutMs = 180000) {
     child.on('exit', () => { clearTimeout(timer); resolve({ log, js: log.split('\n').filter((l) => l.startsWith('js ')).map((l) => { try { return JSON.parse(l.slice(3)); } catch { return l.slice(3); } }) }); });
   });
 }
-export const open = (f) => ({ js: `document.querySelector('[data-file="${f}"]').click();1`, wait: 1800 });
+// open a document from the sidebar and go on once it is shown and loaded (at most 8 s); `settle` covers what an editor
+// draws after its text is in (a sheet's grid, a deck's thumbnails)
+export const open = (f) => ({ js: `document.querySelector('[data-file="${f}"]').click();1`, until: `__folioActive === ${JSON.stringify(f)} && __folioIdle()`, settle: 500, wait: 8000 });
 export const fire = "window.__fire=(t,x,y)=>{const tg=t=='mousemove'||t=='mouseup'?document:document.elementFromPoint(x,y);tg.dispatchEvent(new MouseEvent(t,{bubbles:true,cancelable:true,clientX:x,clientY:y,button:0,buttons:t=='mouseup'?0:1,view:window}))};";
 /** select a placed object on the canvas by id */
 export const pick = (id) => ({ js: `${fire}{const r=document.querySelector('.sl-frame .sl-obj[data-id="${id}"]').getBoundingClientRect();const c=[r.x+r.width/2,r.y+r.height/2];__fire('mousedown',...c);__fire('mouseup',...c);setTimeout(()=>document.elementFromPoint(...c).dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,clientX:c[0],clientY:c[1]})),60);}1`, wait: 500 });
