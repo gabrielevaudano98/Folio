@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { workspace, runApp, errors, log, step } from './harness.mjs';
 
 console.log('\nproject in a conversation (in the app)');
-const seen = [];
+const seen = []; const lasts = [];
 const server = http.createServer((req, res) => {
   let body = ''; req.on('data', (c) => (body += c)); req.on('end', () => {
-    const msgs = JSON.parse(body).messages; seen.push(String(msgs[0]?.content || ''));
+    const msgs = JSON.parse(body).messages; seen.push(String(msgs[0]?.content || '')); lasts.push(String(msgs[msgs.length - 1].content));
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     for (const e of [{ choices: [{ delta: { content: 'Ok.' }, finish_reason: 'stop' }] }, { choices: [], usage: { prompt_tokens: 50, completion_tokens: 2 } }]) res.write(`data: ${JSON.stringify(e)}\n\n`);
     res.end();
@@ -30,6 +30,8 @@ const r = await runApp(w, [
   log("[...document.querySelectorAll('[data-plus=project]')].map((b)=>b.dataset.path)"),
   step("document.querySelector('[data-plus=project]').click()", 300),
   log(chips),
+  step("const dt=new DataTransfer();dt.setData('application/x-folio-note','Alpha/Plan.md');document.querySelector('#chat-form').dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))", 300),
+  log(chips),
   send('hello'),
   step("document.querySelector('.chat-chip[data-kind=project] .chat-chip-x').click()", 200),
   log(chips),
@@ -40,8 +42,10 @@ server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
 const j = r.js;
 assert.deepEqual(j[0], ['Alpha'], 'only project folders are offered');
 assert.deepEqual(j[1], ['project'], 'the chosen project is a chip');
+assert.deepEqual(j[2], ['note', 'project'], 'a page dragged onto the composer becomes a note chip');
+assert.match(lasts[0], /<note path="Alpha\/Plan\.md"/, 'and is attached to the message');
 assert.match(seen[0], /project "Alpha plan"[^]*Always answer in Latin\./, 'the project instructions reach the model');
-assert.deepEqual(j[2], [], 'the chip is removed with its ×');
+assert.deepEqual(j[3], [], 'the chip is removed with its ×');
 assert.ok(!/Always answer in Latin/.test(seen[1]), 'without the chip the next message has no project instructions');
 console.log('  ✓ project menu, chip, instructions in the prompt, removal');
 console.log('project in a conversation (in the app): all passed');
