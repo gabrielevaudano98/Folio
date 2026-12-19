@@ -217,7 +217,7 @@ export default {
   'chat.tools-h': 'Strumenti',
   'chat.tools-note': 'Cosa può usare la chat. Uno strumento spento non viene offerto al modello e viene rifiutato se lo chiede lo stesso.',
   'chat.tools-find': 'Cerca uno strumento',
-  'chat.tools-count': '{on} strumenti su {all} attivi',
+  'chat.tools-count': 'Strumenti attivi: {on} su {all}',
   'chat.tool-writes': 'modifica file',
   'chat.tool-internet': 'internet',
   'chat.project-h': 'Progetto',

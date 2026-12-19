@@ -221,7 +221,7 @@ export default {
   'chat.tools-h': 'Tools',
   'chat.tools-note': 'What the chat may use. A tool that is off is not offered to the model and is refused if it asks anyway.',
   'chat.tools-find': 'Find a tool',
-  'chat.tools-count': '{on} of {all} tools on',
+  'chat.tools-count': 'Tools on: {on} of {all}',
   'chat.tool-writes': 'changes files',
   'chat.tool-internet': 'internet',
   'chat.project-h': 'Project',

@@ -37,7 +37,7 @@ const r = await runApp(w, [
 ], {}, 120000);
 server.close(); fs.rmSync(w.tmp, { recursive: true, force: true });
 const j = r.js;
-assert.ok(j[0].rows > 20, 'every tool is listed'); assert.match(j[0].sum, /of \d+ tools on/);
+assert.ok(j[0].rows > 20, 'every tool is listed'); assert.match(j[0].sum, /Tools on: \d+ of \d+/);
 assert.deepEqual(j[1], ['create_note'], 'switching a tool off is saved');
 assert.notEqual(j[2], j[0].sum, 'and the count follows');
 assert.ok(offered[0].length > 10 && !offered[0].includes('create_note'), 'the model is not offered the tool that is off');

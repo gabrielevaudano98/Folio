@@ -789,7 +789,7 @@ async function renderPlan(el, { folio, st, reload }) {
 /* ---------- Settings → AI chat ---------- */
 /** Settings → AI → Tools (#504 phase 7): every tool the chat can use, each one on or off; an off tool is not offered and is refused */
 async function renderTools(el, { folio }) {
-  const st = await folio.chat.state(), off = new Set(st.config.toolsOff || []);
+  const st = await folio.chat.state(), known = new Set(st.tools.map((t) => t.name)), off = new Set((st.config.toolsOff || []).filter((n) => known.has(n))); // a name that no longer exists is not counted
   const rows = st.tools.map((t) => `<label class="row chat-tool" data-name="${esc(t.name)}"><span class="row-main"><span class="row-title">${esc(t.title)}</span><span class="row-sub">${esc(t.name)}${t.write ? ' · ' + esc(tr('chat.tool-writes')) : ''}${t.network ? ' · ' + esc(tr('chat.tool-internet')) : ''}</span></span><input type="checkbox" data-tool="${esc(t.name)}" ${off.has(t.name) ? '' : 'checked'}></label>`).join('');
   el.innerHTML = `<h3>${esc(tr('chat.tools-h'))}</h3><p class="group-note">${esc(tr('chat.tools-note'))}</p>
     <details class="chat-tools"><summary id="cs-tools-sum"></summary><input class="input" id="cs-tools-find" type="search" placeholder="${esc(tr('chat.tools-find'))}" aria-label="${esc(tr('chat.tools-find'))}" autocomplete="off"><div class="rows chat-tools-list">${rows}</div></details>`;
