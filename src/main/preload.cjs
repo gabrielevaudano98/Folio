@@ -151,6 +151,7 @@ contextBridge.exposeInMainWorld('folio', {
     newChat: () => call('chat:new'),
     open: (id) => call('chat:open', id),
     current: () => call('chat:current'),
+    fork: (index) => call('chat:fork', index),
     delete: (id) => call('chat:delete', id),
     list: (p) => call('chat:list', p),
     rename: (id, title) => call('chat:rename', id, title),

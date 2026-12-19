@@ -224,6 +224,8 @@ export default {
   'chat.tools-count': 'Tools on: {on} of {all}',
   'chat.tool-writes': 'changes files',
   'chat.tool-internet': 'internet',
+  'chat.branch': 'Branch from here',
+  'chat.branched': 'New conversation made from here.',
   'chat.project-h': 'Project',
   'chat.chip-project': 'Project: {name}',
   'app.copy-link': 'Copy link',

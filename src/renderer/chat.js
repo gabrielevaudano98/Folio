@@ -123,7 +123,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       const latest = a === answers[answers.length - 1] && !!lastUser && !!(lastUser.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING);
       const row = document.createElement('div'); row.className = 'chat-ai-actions'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', tr('chat.answer-actions'));
       const btn = (k, label) => `<button class="chat-link chat-ai-act" type="button" data-ai-act="${k}" data-label="${esc(label)}">${esc(label)}</button>`;
-      row.innerHTML = btn('md', tr('chat.copy-md')) + btn('text', tr('chat.copy-text')) + (latest ? btn('regen', tr('chat.regenerate')) : '') + btn('note', tr('chat.save-note'));
+      row.innerHTML = btn('md', tr('chat.copy-md')) + btn('text', tr('chat.copy-text')) + (latest ? btn('regen', tr('chat.regenerate')) : '') + btn('note', tr('chat.save-note')) + btn('branch', tr('chat.branch'));
       a.after(row);
     }
   }
@@ -670,6 +670,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     else if (t.closest('[data-ai-act]')) {
       const b = t.closest('[data-ai-act]'), a = b.closest('.chat-ai-actions').previousElementSibling, k = b.dataset.aiAct;
       if (k === 'md') copy(a.dataset.md, b); else if (k === 'text') copy(plain(a), b); else if (k === 'note') saveAsNote(a.dataset.md);
+      else if (k === 'branch') { let u = a; while (u && !u.matches('.chat-user[data-index]')) u = u.previousElementSibling; if (u && !busy) folio.chat.fork(Number(u.dataset.index)).then(async (c) => { await showConversation(c); refresh().catch(() => {}); toast(tr('chat.branched')); }, (e) => toast(e.message, { kind: 'error' })); }
       else if (k === 'regen') { const u = [...log.querySelectorAll('.chat-user[data-index]')].pop(); if (u && !busy) send(u.dataset.text || '', { index: Number(u.dataset.index) }); }
     }
     else if (t.closest('[data-retry]')) { const i = Number(t.closest('[data-retry]').dataset.retry); send(log.querySelector(`.chat-user[data-index="${i}"]`)?.dataset.text || '', { index: i }); }

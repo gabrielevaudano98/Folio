@@ -251,6 +251,18 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   h('chat:rename', (id, title) => { if (typeof title !== 'string' || !title.trim()) throw new Error('Give the conversation a name.'); return mark(id, { title }); });
   h('chat:pin', (id, on) => mark(id, { pinned: on === true }));
   h('chat:archive', (id, on) => mark(id, { archived: on === true }));
+  /** a new conversation made of this one up to the end of the turn that starts at user message `index` (Branch from here); the open one is left as it is */
+  h('chat:fork', async (index) => {
+    if (run) throw new Error('Wait for the answer to finish, or stop it.');
+    if (!cur) throw new Error('There is no conversation open.');
+    const src = cur, m = Number.isInteger(index) ? src.messages[index] : null;
+    if (!m || m.role !== 'user') throw new Error('A branch starts from one of your messages.');
+    const next = src.messages.findIndex((x, i) => i > index && x.role === 'user'), end = next < 0 ? src.messages.length : next;
+    const c = store.create(); c.title = src.title || ''; c.messages = structuredClone(src.messages.slice(0, end));
+    for (const k of ['select', 'instructions', 'project']) if (src[k]) c[k] = structuredClone(src[k]);
+    await media.copy(src.id, c.id, c.messages.flatMap((x) => (x.role === 'user' && Array.isArray(x.files) ? x.files : [])));
+    await store.save(c); cur = c; return view(c);
+  });
   h('chat:current', async () => (cur ? view(cur) : null));
   h('chat:delete', async (id) => { if (run && cur?.id === id) throw new Error('Stop the answer first.'); await store.remove(id); if (cur?.id === id) cur = null; return state(); });
 
