@@ -1,7 +1,8 @@
 name: Tests
 
-# Reusable: the whole suite split over parallel shards (see FOLIO_SHARD in test/run.mjs).
-# Called by ci.yml and release.yml. Raise `shards` only together with the matrix below.
+# Reusable: the whole suite split over parallel shards, three steps at a time on each (see FOLIO_SHARD and FOLIO_JOBS
+# in test/run.mjs). Shards are packed by the durations in test/timings.json; refresh it with scripts/test-timings.mjs.
+# Called by ci.yml and release.yml. Change the shard count in both places below.
 on:
   workflow_call:
 
@@ -10,28 +11,34 @@ permissions:
 
 jobs:
   shard:
-    name: Shard ${{ matrix.shard }}/4
+    name: Shard ${{ matrix.shard }}/12
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: npm
-      - name: Electron download cache
+      # node_modules itself (Electron's binary included), keyed by the lockfile: a hit skips npm ci entirely.
+      - name: node_modules cache
+        id: nm
         uses: actions/cache@v6
         with:
-          path: ~/.cache/electron
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-      - run: npm ci --prefer-offline --no-audit --no-fund
-      - name: Virtual display for the UI tests
-        run: command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
-      - name: Run shard ${{ matrix.shard }} of 4
+          path: node_modules
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+      - if: steps.nm.outputs.cache-hit != 'true'
+        run: npm ci --no-audit --no-fund
+      - name: Virtual display and per-test network namespaces
+        run: |
+          command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
+          # Ubuntu blocks unprivileged user namespaces by default; test/run.mjs uses one per test so ports never clash.
+          sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
+      - name: Run shard ${{ matrix.shard }} of 12
         run: xvfb-run -a npm test
         env:
-          FOLIO_SHARD: ${{ matrix.shard }}/4
+          FOLIO_SHARD: ${{ matrix.shard }}/12
+          FOLIO_JOBS: 3

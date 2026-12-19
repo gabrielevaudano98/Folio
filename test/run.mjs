@@ -1,10 +1,16 @@
 // Runs every Folio test. Format tests are bundled because the cores import CSS-free browser modules.
 //
-// Sharding (CI): FOLIO_SHARD=2/4 runs every 4th step starting at the 2nd, so four machines share the suite.
-// Steps are dealt out round-robin, which mixes the slow UI tests with the fast ones. FOLIO_SHARD unset runs all.
-// FOLIO_LIST=1 prints the steps of the selected shard and exits.
+// Sharding (CI): FOLIO_SHARD=2/12 runs the 2nd of 12 parts. Steps are packed by their measured duration
+// (test/timings.json, longest first onto the least loaded part), so every part takes about the same time.
+// A step missing from test/timings.json gets a default estimate; `node scripts/test-timings.mjs` refreshes the file
+// from a CI run. FOLIO_SHARD unset runs all. FOLIO_LIST=1 prints the steps of the selected shard and exits.
+//
+// Lanes: FOLIO_JOBS=3 runs three steps at a time. On Linux each step then gets its own network namespace (so two
+// tests can use the same port) and each lane its own Xvfb display; without `unshare` it falls back to one at a time.
+// Steps in EXCLUSIVE measure timings, so they run alone, before the others.
 import * as esbuild from 'esbuild';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
 
 const display = process.env.FOLIO_SKIP_UI !== '1' && (process.platform !== 'linux' || process.env.DISPLAY);
 const enabled = { always: true, ui: display, visual: display && process.platform === 'linux' };
@@ -196,19 +202,81 @@ const RAW = [
 // ['file', 'kind'] and ['file', 'argument', 'kind'] both work; every step becomes [file, argument | undefined, kind]
 const STEPS = RAW.map(([f, a, k]) => (k === undefined && KINDS.includes(a) && a !== 'always' ? [f, undefined, a] : [f, a, k ?? 'always']));
 
+const EXCLUSIVE = new Set(['test/perf-budget.test.mjs', 'test/perf.test.mjs', 'test/visual.test.mjs']);
+const keyOf = ([f, a]) => (a ? `${f} ${a}` : f);
+const TIMINGS = (() => { try { return JSON.parse(fs.readFileSync(new URL('./timings.json', import.meta.url), 'utf8')); } catch { return {}; } })();
+const estimate = (s) => TIMINGS[keyOf(s)] ?? (s[2] === 'always' ? 5 : 30);
+
 const [shard, shards] = (process.env.FOLIO_SHARD || '1/1').split('/').map(Number);
 if (!(Number.isInteger(shard) && Number.isInteger(shards) && shards >= 1 && shard >= 1 && shard <= shards)) throw new Error(`FOLIO_SHARD must look like 2/4, got ${process.env.FOLIO_SHARD}`);
-const mine = STEPS.map((s, i) => [s, i]).filter(([, i]) => i % shards === shard - 1).map(([s]) => s);
-if (process.env.FOLIO_LIST === '1') { for (const [f, a = '', k = ''] of mine) console.log(f, a, k); process.exit(0); }
+let jobs = Math.max(1, Number(process.env.FOLIO_JOBS) || 1);
 
-const run = (f, ...args) => execFileSync(process.execPath, [f, ...args], { stdio: 'inherit' });
+// Longest first onto the least loaded shard. An exclusive step holds the whole machine, so it weighs `jobs` times more.
+// Deterministic: every shard computes the same packing from the same list and timings.
+const weight = (s) => estimate(s) * (EXCLUSIVE.has(s[0]) ? jobs : 1);
+const runnable = STEPS.filter((s) => enabled[s[2]]);
+const load = Array(shards).fill(0), parts = Array.from({ length: shards }, () => []);
+for (const s of [...runnable].sort((a, b) => weight(b) - weight(a) || keyOf(a).localeCompare(keyOf(b)))) {
+  const p = load.indexOf(Math.min(...load)); load[p] += weight(s); parts[p].push(s);
+}
+const mine = parts[shard - 1];
+if (process.env.FOLIO_LIST === '1') { for (const s of mine) console.log(keyOf(s), s[2], `~${estimate(s)}s`); console.log(`~${Math.round(load[shard - 1] / jobs)}s with ${jobs} lane(s)`); process.exit(0); }
+
 if (mine.some(([f]) => f.startsWith('dist/test/'))) {
   await esbuild.build({ entryPoints: ['test/formats.test.mjs', 'test/slides-template-import.test.mjs', 'test/board-corpus.test.mjs', 'test/board-layout.test.mjs', 'test/mcp-gating.test.mjs', 'test/sheets.test.mjs', 'test/fql.test.mjs', 'test/sheets-engine.test.mjs'], alias: { jquery: './src/sheets/core/jquery-lite.cjs' }, bundle: true, platform: 'node', format: 'esm', outdir: 'dist/test', outExtension: { '.js': '.mjs' }, logLevel: 'error', loader: { '.md': 'text' }, banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" } });
 }
-if (shards > 1) console.log(`shard ${shard}/${shards}: ${mine.length} of ${STEPS.length} steps`);
-let skipped = 0;
-for (const [f, a, kind = 'always'] of mine) {
-  if (!enabled[kind]) { skipped++; continue; }
-  run(f, ...(a ? [a] : []));
+const skipped = STEPS.length - runnable.length;
+if (shards > 1) console.log(`shard ${shard}/${shards}: ${mine.length} of ${runnable.length} steps, ~${Math.round(load[shard - 1] / jobs)}s estimated with ${jobs} lane(s)`);
+
+// Isolation for parallel lanes (Linux): a user + network namespace per step, its own loopback, so fixed ports never clash.
+let isolate = false;
+if (jobs > 1 && process.platform === 'linux') {
+  isolate = spawnSync('unshare', ['-rn', 'sh', '-c', 'ip link set lo up'], { stdio: 'ignore' }).status === 0;
+  if (!isolate) { console.log('FOLIO_JOBS ignored: `unshare -rn` with `ip` is not available here, so steps run one at a time'); jobs = 1; }
 }
-if (skipped) console.log(`\n${skipped} UI test(s) skipped (no display; run under xvfb-run)`);
+// One Xvfb per lane, so windows of different tests never share focus or a screen.
+const servers = [];
+const displays = [];
+if (jobs > 1 && enabled.ui && process.platform === 'linux') {
+  for (let l = 0; l < jobs; l++) {
+    const n = 140 + l + 10 * (shard % 10);
+    servers.push(spawn('Xvfb', [`:${n}`, '-screen', '0', '1280x1024x24', '-nolisten', 'tcp'], { stdio: 'ignore' }));
+    displays.push(`:${n}`);
+  }
+  for (const d of displays) { const sock = `/tmp/.X11-unix/X${d.slice(1)}`; for (let t = 0; t < 100 && !fs.existsSync(sock); t++) await new Promise((r) => setTimeout(r, 50)); }
+}
+const stopServers = () => { for (const s of servers) s.kill(); };
+process.on('exit', stopServers);
+
+const timings = {};
+const failed = [];
+function runStep(s, lane) {
+  const [f, a] = s, args = [f, ...(a ? [a] : [])];
+  const env = { ...process.env, ...(displays[lane] ? { DISPLAY: displays[lane] } : {}) };
+  const [cmd, argv] = isolate ? ['unshare', ['-rn', 'sh', '-c', 'ip link set lo up && exec "$@"', 'sh', process.execPath, ...args]] : [process.execPath, args];
+  const t0 = Date.now();
+  return new Promise((resolve) => {
+    const child = spawn(cmd, argv, { env, stdio: jobs > 1 ? ['ignore', 'pipe', 'pipe'] : 'inherit' });
+    let out = '';
+    if (jobs > 1) { child.stdout.on('data', (d) => (out += d)); child.stderr.on('data', (d) => (out += d)); }
+    child.on('close', (code, signal) => {
+      const secs = (Date.now() - t0) / 1000; timings[keyOf(s)] = Math.round(secs * 10) / 10;
+      const ok = code === 0;
+      if (!ok) failed.push(keyOf(s));
+      if (jobs > 1) process.stdout.write(`\n── ${keyOf(s)} (${secs.toFixed(1)} s${ok ? '' : `, FAILED ${signal || code}`})\n${out}`);
+      else if (!ok) console.log(`\n${keyOf(s)} FAILED (${signal || code})`);
+      resolve();
+    });
+  });
+}
+const t0 = Date.now();
+const exclusive = mine.filter(([f]) => EXCLUSIVE.has(f)), rest = mine.filter(([f]) => !EXCLUSIVE.has(f));
+for (const s of exclusive) await runStep(s, 0);
+const queue = [...rest].sort((a, b) => estimate(b) - estimate(a));
+await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async (_, lane) => { while (queue.length) await runStep(queue.shift(), lane); }));
+stopServers();
+
+console.log(`\nFOLIO_TIMINGS ${JSON.stringify(timings)}`);
+console.log(`${mine.length - failed.length} of ${mine.length} steps passed in ${((Date.now() - t0) / 1000).toFixed(1)} s${shards > 1 ? ` (shard ${shard}/${shards})` : ''}`);
+if (skipped) console.log(`${skipped} UI test(s) skipped (no display; run under xvfb-run)`);
+if (failed.length) { console.log(`failed: ${failed.join(', ')}`); process.exit(1); }
