@@ -215,7 +215,7 @@ export function autoLayout(model, { dir = 'LR', all = false, engine = 'dagre', k
   const free = new Set(need.map((n) => n.id));
   const byId = new Map(model.nodes.map((n) => [n.id, n]));
   const parentOf = containerMap(model.nodes);
-  const below = (n) => { if (!n.label || (['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id)) return 0; const b = labelBox(n); return b.y + b.h - n.h; }; // how far the label reaches under the shape
+  const below = (n) => { if (!n.label || (['initial', 'final', 'fork'].includes(n.shape) && n.label === n.id)) return 0; return labelDrop(n) - n.h; }; // how far the label reaches under the shape
   const set = (n, x, y) => { n.x = Math.round(x / 10) * 10; n.y = Math.round(y / 10) * 10; if (all) n.auto = false; };
   // fixed: shapes that stay where they are but take part (an engine that anchors uses their places as hints, and the
   // free shapes are then shifted so the fixed ones sit where they already are)
@@ -844,6 +844,32 @@ function shapeBody(n, cls) {
     case 'swimlane': return `<rect class="b-container" x="0" y="0" width="${w}" height="${h}"${s.fill ? ` style="fill:${s.fill}"` : ''}/>` + `<rect ${a} x="0" y="0" width="34" height="${h}"/>`;
     default: return r(0, 0, w, h);
   }
+}
+// average advance of common characters at 1px font size (system sans): good enough to wrap labels the same everywhere
+const NARROW = new Set('iljtfI.,:;\'!|()[] '), WIDE = new Set('mwMW@%&');
+export function charWidth(text, size = 13, bold = false) {
+  let w = 0;
+  for (const ch of String(text)) w += NARROW.has(ch) ? 0.3 : WIDE.has(ch) ? 0.85 : /[A-Z0-9]/.test(ch) ? 0.64 : /[^\x00-\x7f]/.test(ch) ? 0.9 : 0.53;
+  return w * size * (bold ? 1.06 : 1);
+}
+export function wrapText(text, width, size = 13, bold = false, measure = charWidth) {
+  const out = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const word of para.split(/\s+/)) {
+      const t = line ? line + ' ' + word : word;
+      if (measure(t, size, bold) > width && line) { out.push(line); line = word; } else line = t;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+/** how far a label drawn under its shape reaches below the top of the label box: its wrapped lines at their size (#516), at least the box */
+export function labelDrop(n) {
+  const b = labelBox(n), sz = String(n.style?.size ?? ''), fs = /^\d{1,4}(\.\d{1,3})?$/.test(sz) && Number(sz) > 0 ? Number(sz) : 13; // as the renderer reads a size (cleanStyle)
+  const lines = wrapText(String(n.label || ''), Math.max(20, b.w), fs, !!n.style?.bold).length;
+  return b.y + Math.max(b.h, Math.ceil(lines * fs * 1.3) + 4);
 }
 /** where the label goes, relative to the shape */
 export function labelBox(n) {

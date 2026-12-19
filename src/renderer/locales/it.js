@@ -729,6 +729,8 @@ export default {
   'board.one-or-many': 'Uno o molti',
   'board.zero-or-many': 'Zero o molti',
   'board.in-code': 'Nel codice',
+  'board.open-code': 'Apri il codice',
+  'board.close-code': 'Chiudi',
   'board.interface': '«interface»',
   'board.label': 'Etichetta',
   'board.left': 'Sinistra',
