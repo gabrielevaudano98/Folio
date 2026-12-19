@@ -366,3 +366,4 @@ the PR description what you changed and what is left.
 - #502: unmoved Sheets charts are placed right of the used columns (charts.js place), not at a fixed x. #500 and #531 were already fixed; closed.
 - #532: Ctrl+P preview draws a board as SVG (search-window.js); slides and sheets still show text.
 - #525: Board ribbon Sketch look and Ranking have tooltips; Present only in View. Insert tab still lacks Connector/Text/Note/Data table (needs engine commands).
+- #501: page embeds of sheet ranges, boards and slides show their content (app.js previewHtml uses resolveRef).
