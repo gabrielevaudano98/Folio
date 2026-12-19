@@ -5,7 +5,7 @@
 // A step missing from test/timings.json gets a default estimate; `node scripts/test-timings.mjs` refreshes the file
 // from a CI run. FOLIO_SHARD unset runs all. FOLIO_LIST=1 prints the steps of the selected shard and exits.
 //
-// Lanes: FOLIO_JOBS=3 runs three steps at a time. On Linux each step then gets its own network namespace (so two
+// Lanes: FOLIO_JOBS=2 runs two steps at a time. On Linux each step then gets its own network namespace (so two
 // tests can use the same port) and each lane its own Xvfb display; without `unshare` it falls back to one at a time.
 // Steps in EXCLUSIVE measure timings, so they run alone, before the others.
 import * as esbuild from 'esbuild';
