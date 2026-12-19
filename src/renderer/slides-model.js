@@ -122,7 +122,7 @@ export async function mountModel(el, { bytes, orbit, autorotate = false, onChang
   controls.addEventListener('end', () => onChange?.(api.getOrbit()));
   // a removed slide is freed by events, not a timer: its parent changes, or it is cut loose with an ancestor and its size drops to 0
   const gone = () => { if (!el.isConnected) api.dispose(); };
-  const ro = new ResizeObserver(() => { gone(); size(); }); ro.observe(el);
+  const ro = new ResizeObserver(() => { if (el.isConnected) size(); else api.dispose(); }); ro.observe(el);
   const gc = new MutationObserver(gone); if (el.parentNode) gc.observe(el.parentNode, { childList: true });
   const api = {
     get moved() { return moved; },
