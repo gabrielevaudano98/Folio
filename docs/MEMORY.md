@@ -364,3 +364,4 @@ the PR description what you changed and what is left.
 - #518: top-bar Undo/Redo hidden when a ribbon with its own Undo is visible (app.js updateHistoryButtons).
 - #503: board connector labels are drawn in their own layer above the shapes (canvas .bd-elabels, export last group).
 - #502: unmoved Sheets charts are placed right of the used columns (charts.js place), not at a fixed x. #500 and #531 were already fixed; closed.
+- #532: Ctrl+P preview draws a board as SVG (search-window.js); slides and sheets still show text.
