@@ -47,13 +47,14 @@ export function isSafe(n) {
     default: return false;
   }
 }
-const HTML_SINK = (n) => (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression' && /^(innerHTML|outerHTML)$/.test(n.left.property.name) && n.right)
-  || (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && n.callee.property.name === 'insertAdjacentHTML' && n.arguments[1]);
+const prop = (m) => (m.computed ? (m.property.type === 'Literal' ? String(m.property.value) : '') : m.property.name);
+const HTML_SINK = (n) => (n.type === 'AssignmentExpression' && n.left.type === 'MemberExpression' && /^(innerHTML|outerHTML)$/.test(prop(n.left)) && n.right)
+  || (n.type === 'CallExpression' && n.callee.type === 'MemberExpression' && prop(n.callee) === 'insertAdjacentHTML' && n.arguments[1]);
 
 export function unsafeHtml(root = 'src') {
   const out = [];
   const files = [];
-  const walkDir = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walkDir(p); else if (/\.js$/.test(f.name)) files.push(p); } };
+  const walkDir = (d) => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.posix.join(d.replace(/\\/g, '/'), f.name); if (f.isDirectory()) walkDir(p); else if (/\.js$/.test(f.name)) files.push(p); } };
   walkDir(root);
   for (const file of files) {
     const src = fs.readFileSync(file, 'utf8');
