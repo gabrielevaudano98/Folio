@@ -52,6 +52,10 @@ export const tabs = () => [
     { label: 'Tools', items: [big('b:pen', 'Pen', 'compose', null, { pressable: true }), big('b:highlighter', 'Highlighter', 'highlighter', null, { pressable: true }), big('b:eraser', 'Eraser', 'close', null, { pressable: true }), [[txt('b:eraser-area', 'Area eraser', 'close', null, { pressable: true })], [txt('b:lasso', 'Lasso', 'focus', null, { pressable: true })]]] },
     { label: 'Pen', rank: 1, items: [[[txt('b:ink-smaller', 'Thinner', 'minus')], [txt('b:ink-bigger', 'Thicker', 'plus')], [txt('b:autoshape', 'Ink to shape', 'brush')]]] },
   ] },
+  { id: 'review', label: 'Review', groups: [
+    { label: 'Changes', items: [big('cmd:board-changes-version', 'Since saved version', 'back', null, { tip: 'Show what changed on the board since the last saved version' }), big('cmd:board-changes-commit', 'Since last commit', 'check', null, { tip: 'Show what changed on the board since the last commit' })] },
+    { label: 'History', rank: 1, items: [big('cmd:history', 'Version history', 'back'), big('cmd:name-version', 'Name version', 'tag')] },
+  ] },
   { id: 'view', label: 'View', groups: [
     { label: 'Zoom', items: [[[B('b:zoom-out', 'Zoom out', 'zoomOut'), B('b:fit', 'Fit to screen', null, null, { label100: true }), B('b:zoom-in', 'Zoom in', 'zoomIn')]]] },
     { label: 'Show', rank: 2, items: [[[txt('b:panel-format', 'Format pane', 'sidebar', null, { pressable: true })], [txt('b:minimap', 'Minimap', 'embed', null, { pressable: true })], [txt('b:rulers', 'Rulers', 'width', null, { pressable: true })]], [[txt('b:legend', 'Legend', 'status', null, { pressable: true })], [txt('b:sketch', 'Sketch look', 'compose', null, { pressable: true })], [txt('b:ranking', 'Ranking', 'sortDesc', null, { pressable: true })]]] },

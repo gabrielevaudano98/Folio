@@ -44,6 +44,10 @@ const steps = [
   // 8: a ribbon button drives the engine control (Pen), then the ribbon shows its state (the observer runs after the click)
   { js: "document.querySelector('.bd-ribbon [data-cmd=\"b:pen\"]:not([hidden])').click(); 1", wait: 300 },
   { js: "JSON.stringify([document.querySelector('[data-b=\"pen\"]').getAttribute('aria-pressed'), [...document.querySelectorAll('.bd-ribbon .rb-panel [data-cmd=\"b:pen\"]')].every((b) => b.getAttribute('aria-pressed') === 'true')])", log: true, wait: 100 },
+  // the board Review tab: its buttons run palette commands (Version history opens the history view)
+  { js: "document.querySelector('.bd-ribbon .rb-tab[data-tab=\"review\"]').click(); 1", wait: 300 },
+  { js: "document.querySelector('.bd-ribbon .rb-panel [data-cmd=\"cmd:history\"]').click(); 1", wait: 1200 },
+  { js: "window.__bh = document.querySelector('#workspace').dataset.history; document.querySelector('.bd-ribbon .rb-panel [data-cmd=\"cmd:history\"]').click(); 1", wait: 600 },
   // 12: Pages: a `cmd:` ribbon button reaches the palette command (View > Split changes the page's view)
   { js: "document.querySelector('[data-file=\"Onboarding.md\"]').click();1", wait: 2200 },
   { js: "const r = [...document.querySelectorAll('.ribbon')].find((x) => x.offsetParent); r.dispatchEvent(new Event('ribbon:build')); r.querySelector('.rb-panel [data-cmd=\"cmd:mode-split\"]').click(); 1", wait: 600 },
@@ -52,7 +56,7 @@ const steps = [
   { js: "{ const pm = document.querySelector('.ProseMirror'); pm.focus(); document.querySelectorAll('.ribbon').forEach((x) => x.dispatchEvent(new Event('ribbon:build'))); const got = ['paste', 'cut', 'copy'].map((c) => !!document.querySelector('.ribbon .rb-panel [data-cmd=\"' + c + '\"]')); document.querySelector('.ribbon .rb-panel [data-cmd=\"copy\"]').click(); window.__clipBtns = got; } 1", wait: 400 },
   { js: "window.__clipBtns", log: true, wait: 100 },
   { js: "const b = document.querySelector('.ribbon .rb-search'); window.__srch = b.scrollWidth <= b.clientWidth + 1; b.click(); 1", wait: 400 },
-  { js: "[!document.querySelector('#palette').hidden, window.__srch, window.__tr]", log: true, wait: 100 },
+  { js: "[!document.querySelector('#palette').hidden, window.__srch, window.__tr, window.__bh]", log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -84,7 +88,7 @@ child.on('close', () => {
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
   assert.equal(logs[12], 'split');
-  assert.deepEqual(j(logs[14]), [true, true, ['fade', 'fade']]); // the palette opens and the label fits; the Transitions tab kept Fade
+  assert.deepEqual(j(logs[14]), [true, true, ['fade', 'fade'], 'true']); // the palette opens and the label fits; the Transitions tab kept Fade
   console.log('  ✓ the ribbon\'s Search commands button opens the command palette');
   assert.deepEqual(j(logs[13]), [true, true, true], 'Home has Paste, Cut and Copy');
   console.log('  ✓ Pages: Home has Paste, Cut and Copy, and a click on Copy raises no error');
