@@ -42,7 +42,11 @@ const cid = z.string().regex(/^[A-Za-z_][\w-]*$/).describe('Connector id, writte
 const style = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional();
 const data = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()])).optional().describe('Key/value data (owner, status, link…); null removes a key');
 const cellValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-const port = z.union([z.enum(['top', 'right', 'bottom', 'left']), z.string().regex(/^(0(\.\d{1,3})?|1(\.0{1,3})?),(0(\.\d{1,3})?|1(\.0{1,3})?)$/)]).describe('A side (top, right, bottom, left), or a point of the shape\'s box as fractions "x,y" from 0 to 1, e.g. "0.25,1" (a quarter along the bottom edge)');
+const port = z
+  .union([z.enum(['top', 'right', 'bottom', 'left']), z.string().regex(/^(0(\.\d{1,3})?|1(\.0{1,3})?),(0(\.\d{1,3})?|1(\.0{1,3})?)$/)])
+  .describe(
+    'A side (top, right, bottom, left), or a point of the shape\'s box as fractions "x,y" from 0 to 1, e.g. "0.25,1" (a quarter along the bottom edge)',
+  );
 const baseRev = z.string().optional().describe('The revision returned by your last read or write; if the board changed since, nothing is written and the changes are listed');
 const force = z.boolean().optional().describe('Also move, resize or remove locked shapes');
 const tags = z.array(z.string()).optional();
@@ -123,105 +127,533 @@ EXAMPLE 4, one change, one line
 {"op":"update","id":"ok","label":"Email valid?"} rewrites only the line of ok.`;
 
 export const BOARD_TOOLS = [
-  { name: 'get_board_reference', title: 'Board reference', write: false, annotations: ro,
-    description: 'The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards.',
-    input: {} },
-  { name: 'get_board', title: 'Get board', write: false, annotations: ro,
-    description: 'Read a .board.md note. detail "full" (default): shapes with id, shape (the kind), label, in (the container), tags, data, x, y, w, h, auto, style, locked and body; connectors with id, from, fromPort, to, toPort, op, label, style, data, via and labelAt; plus rules, notes, the ranking (only when a shape has `votes` data: most votes first; set votes with set_data), the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": id, shape, label, in, tags and data for shapes, from, to, op, label and id for connectors (no positions, styles, rules, notes or legend). Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
-    input: { path: bpath, page, detail: z.enum(['concise', 'full']).optional(), ids: z.array(z.string()).optional(), tag: z.string().optional(), around: z.string().optional(), depth: z.number().int().min(1).max(5).optional() } },
-  { name: 'describe_board', title: 'Describe board', write: false, annotations: ro,
-    description: 'A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.',
-    input: { path: bpath } },
-  { name: 'find_shapes', title: 'Find shapes', write: false, annotations: ro,
-    description: 'Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth). With scope "folder" (path left out) it searches every .board.md note of the workspace, every page, and each hit carries its path; at most 200 boards are read, results come in pages (limit up to 200, default 50, offset) with the total.',
-    input: { path: bpath.optional(), scope: z.enum(['board', 'folder']).optional(), limit: z.number().int().min(1).max(200).optional(), offset: z.number().int().min(0).max(100000).optional(), text: z.string().optional(), kind: z.string().optional(), tag: z.string().optional(), data: z.union([z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))]).optional(), in: z.string().optional() } },
-  { name: 'list_shape_kinds', title: 'List shape kinds', write: false, annotations: ro,
-    description: 'The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), the icon names (kind icon or data key icon), and the connector operators. query filters by name.',
-    input: { query: z.string().optional() } },
-  { name: 'get_board_issues', title: 'Board issues', write: false, annotations: ro,
-    description: 'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors); accessibility (a label below 4.5:1 against what it is drawn on, 3:1 when large; a shape whose outline and fill are both below 3:1 against what is around it; a connector below 3:1 against the board), in the light and the dark theme, with the shape id; only plain colours are measured.',
-    input: { path: bpath, page, layout: z.boolean().optional().describe('Include layout checks (default true)') } },
-  { name: 'render_board', title: 'Render board', write: false, annotations: ro,
-    description: 'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
-    input: { path: bpath, page, format: z.enum(['svg', 'text']).optional(), ids: z.array(z.string()).optional(), region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(), scale: z.number().min(0.1).max(4).optional(), maxSize: z.number().int().min(64).max(4096).optional(), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional() } },
-  { name: 'export_board', title: 'Export board', write: false, annotations: ro,
-    description: 'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) "bpmn" (BPMN 2.0 XML: the BPMN kinds, swimlanes as lanes, dashed arrows as message flows or associations) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); "csv" (one row per shape: id, label, kind, in, tags, data columns; a tree of arrows as a parent column); "sql" (CREATE TABLE for each table shape, foreign keys from connectors labelled with a column); "outline" (an indented Markdown list: each shape under its first parent by arrows); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
-    input: { path: bpath, page, format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'bpmn', 'excalidraw', 'structurizr', 'csv', 'sql', 'outline', 'svg']), theme: z.enum(['light', 'dark']).optional(), view: z.string().max(100).optional(), redact: z.array(z.enum(REDACT)).max(3).optional().describe('Parts to mask: labels, data, notes') } },
-  { name: 'apply_board_ops', title: 'Apply board operations', write: true, annotations: { ...rw, destructiveHint: true },
-    description: 'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, pin, unpin, layout, collapse, draw, update_drawing, erase, autoshape, add_note, resolve_note, remove_note, set_status, guides, layer, sequence); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
-    input: { path: bpath, page, ops: z.array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough()).min(1).max(1000), dry_run: z.boolean().optional(), base_revision: baseRev, force, title: oneLineTitle.describe('Title for a new board') } },
-  { name: 'create_flow', title: 'Create flow', write: true, annotations: rw,
-    description: 'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
-    input: { path: bpath, title: oneLineTitle, direction: z.enum(['LR', 'TB']).optional(), steps: z.array(z.object({ id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().max(500), kind: z.string().optional(), lane: z.string().optional() })).min(1).max(500), lanes: z.array(z.string().max(100)).max(30).optional(), transitions: z.array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() })).max(2000).optional(), replace: z.boolean().optional() } },
-  { name: 'create_board', title: 'Create board from template', write: true, annotations: rw,
+  {
+    name: 'get_board_reference',
+    title: 'Board reference',
+    write: false,
+    annotations: ro,
+    description:
+      'The board-md grammar, the apply_board_ops operations and four worked examples, in under 1,500 tokens. Read it once before building or editing boards.',
+    input: {},
+  },
+  {
+    name: 'get_board',
+    title: 'Get board',
+    write: false,
+    annotations: ro,
+    description:
+      'Read a .board.md note. detail "full" (default): shapes with id, shape (the kind), label, in (the container), tags, data, x, y, w, h, auto, style, locked and body; connectors with id, from, fromPort, to, toPort, op, label, style, data, via and labelAt; plus rules, notes, the ranking (only when a shape has `votes` data: most votes first; set votes with set_data), the legend (one entry per look the board uses: a shape kind with its fill, stroke and line, or a connector style, named by a tag its members share, else their label or kind), unreadable lines, warnings and the revision. detail "concise": id, shape, label, in, tags and data for shapes, from, to, op, label and id for connectors (no positions, styles, rules, notes or legend). Scope it with ids, tag, or around (an id and its neighbours, depth hops).',
+    input: {
+      path: bpath,
+      page,
+      detail: z.enum(['concise', 'full']).optional(),
+      ids: z.array(z.string()).optional(),
+      tag: z.string().optional(),
+      around: z.string().optional(),
+      depth: z.number().int().min(1).max(5).optional(),
+    },
+  },
+  {
+    name: 'describe_board',
+    title: 'Describe board',
+    write: false,
+    annotations: ro,
+    description:
+      'A compact outline of a board: ids, kinds, labels, containment, tags, data and connectors, without positions or styling. Much smaller than get_board on large boards.',
+    input: { path: bpath },
+  },
+  {
+    name: 'find_shapes',
+    title: 'Find shapes',
+    write: false,
+    annotations: ro,
+    description:
+      'Shapes matching every filter given: text (in id, label, body or data values), kind, tag, data (a key, or {key: value}), in (inside a container, at any depth). With scope "folder" (path left out) it searches every .board.md note of the workspace, every page, and each hit carries its path; at most 200 boards are read, results come in pages (limit up to 200, default 50, offset) with the total.',
+    input: {
+      path: bpath.optional(),
+      scope: z.enum(['board', 'folder']).optional(),
+      limit: z.number().int().min(1).max(200).optional(),
+      offset: z.number().int().min(0).max(100000).optional(),
+      text: z.string().optional(),
+      kind: z.string().optional(),
+      tag: z.string().optional(),
+      data: z.union([z.string(), z.record(z.string(), z.union([z.string(), z.number(), z.boolean()]))]).optional(),
+      in: z.string().optional(),
+    },
+  },
+  {
+    name: 'list_shape_kinds',
+    title: 'List shape kinds',
+    write: false,
+    annotations: ro,
+    description:
+      'The shape kinds a board can use, by library (general, flowchart, UML, entity relation, architecture, containers), the icon names (kind icon or data key icon), and the connector operators. query filters by name.',
+    input: { query: z.string().optional() },
+  },
+  {
+    name: 'get_board_issues',
+    title: 'Board issues',
+    write: false,
+    annotations: ro,
+    description:
+      'Lint a board: unreadable lines, unknown kinds, view lines for missing ids, duplicate or self connectors, shapes named only by connectors, unconnected shapes, decisions with fewer than two exits, shapes outside their container; layout checks (overlaps, labels that do not fit, crossings, shapes no path from the start reaches); review basics (missing title, unlabeled connectors); accessibility (a label below 4.5:1 against what it is drawn on, 3:1 when large; a shape whose outline and fill are both below 3:1 against what is around it; a connector below 3:1 against the board), in the light and the dark theme, with the shape id; only plain colours are measured.',
+    input: { path: bpath, page, layout: z.boolean().optional().describe('Include layout checks (default true)') },
+  },
+  {
+    name: 'render_board',
+    title: 'Render board',
+    write: false,
+    annotations: ro,
+    description:
+      'Draw a board to check your work: format "svg" returns an SVG image as text (light or dark theme; the whole board, some ids, or a region; scale; capped at maxSize pixels). With view, either format holds only the shapes and connectors a named view of the board shows, at the places of the main view; format "text" returns every shape with its drawn box and every connector, for checking a layout without an image.',
+    input: {
+      path: bpath,
+      page,
+      format: z.enum(['svg', 'text']).optional(),
+      ids: z.array(z.string()).optional(),
+      region: z.object({ x: z.number(), y: z.number(), w: z.number().positive(), h: z.number().positive() }).optional(),
+      scale: z.number().min(0.1).max(4).optional(),
+      maxSize: z.number().int().min(64).max(4096).optional(),
+      theme: z.enum(['light', 'dark']).optional(),
+      view: z.string().max(100).optional(),
+    },
+  },
+  {
+    name: 'export_board',
+    title: 'Export board',
+    write: false,
+    annotations: ro,
+    description:
+      'Export a board as text: "mermaid" (a flowchart), "d2" (D2) or "dot" (Graphviz), which hold the code only (positions and styles are dropped and listed in warnings); "canvas" (JSON Canvas, as Obsidian opens it), "drawio" (a .drawio file), "drawio_svg" (an image draw.io can open and edit) "bpmn" (BPMN 2.0 XML: the BPMN kinds, swimlanes as lanes, dashed arrows as message flows or associations) or "excalidraw" (an Excalidraw scene), which keep every shape at its place and size; "structurizr" (Structurizr DSL: the board read as a C4 model, its named views as views); "csv" (one row per shape: id, label, kind, in, tags, data columns; a tree of arrows as a parent column); "sql" (CREATE TABLE for each table shape, foreign keys from connectors labelled with a column); "outline" (an indented Markdown list: each shape under its first parent by arrows); or "svg" (a standalone image with the board source embedded, so opening it in Folio gives the board back). With view, only the shapes a named view of the board shows (front matter board → views).',
+    input: {
+      path: bpath,
+      page,
+      format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'drawio_svg', 'bpmn', 'excalidraw', 'structurizr', 'csv', 'sql', 'outline', 'svg']),
+      theme: z.enum(['light', 'dark']).optional(),
+      view: z.string().max(100).optional(),
+      redact: z.array(z.enum(REDACT)).max(3).optional().describe('Parts to mask: labels, data, notes'),
+    },
+  },
+  {
+    name: 'apply_board_ops',
+    title: 'Apply board operations',
+    write: true,
+    annotations: { ...rw, destructiveHint: true },
+    description:
+      'Change a board with a batch of operations on ids (add, update, remove, connect, update_connector, disconnect, move, align, distribute, tidy, resize, set_parent, lock, set_data, front, back, pin, unpin, layout, collapse, draw, update_drawing, erase, autoshape, add_note, resolve_note, remove_note, set_status, guides, layer, sequence); see get_board_reference. All or nothing: if any op fails nothing is written and the error names the op and the nearest valid ids. Later ops can refer to ids created earlier in the batch. dry_run returns the diff and issues without writing. One batch is one change, one undo step and one entry in the review. The board file is created when it does not exist.',
+    input: {
+      path: bpath,
+      page,
+      ops: z
+        .array(z.object({ op: z.enum(OP_NAMES.filter((o) => o !== 'restore')) }).passthrough())
+        .min(1)
+        .max(1000),
+      dry_run: z.boolean().optional(),
+      base_revision: baseRev,
+      force,
+      title: oneLineTitle.describe('Title for a new board'),
+    },
+  },
+  {
+    name: 'create_flow',
+    title: 'Create flow',
+    write: true,
+    annotations: rw,
+    description:
+      'Create a laid-out flowchart from steps, optional lanes and transitions; you give no coordinates. steps: [{id?, label, kind? (start, end, process, decision, io, document, data, subprocess, or any shape kind), lane?}]; lanes: names, drawn as swimlanes in order; transitions: [{from, to, label?}]. Writes a new board (replace: true to overwrite an existing one).',
+    input: {
+      path: bpath,
+      title: oneLineTitle,
+      direction: z.enum(['LR', 'TB']).optional(),
+      steps: z
+        .array(
+          z.object({
+            id: z
+              .string()
+              .regex(/^[A-Za-z_][\w-]*$/)
+              .optional(),
+            label: z.string().max(500),
+            kind: z.string().optional(),
+            lane: z.string().optional(),
+          }),
+        )
+        .min(1)
+        .max(500),
+      lanes: z.array(z.string().max(100)).max(30).optional(),
+      transitions: z
+        .array(z.object({ from: z.string(), to: z.string(), label: z.string().max(200).optional() }))
+        .max(2000)
+        .optional(),
+      replace: z.boolean().optional(),
+    },
+  },
+  {
+    name: 'create_board',
+    title: 'Create board from template',
+    write: true,
+    annotations: rw,
     description: `Create a board from a starter template, ready to edit with apply_board_ops: ${boardTemplateNames().join(', ')}. Shapes are placed by auto layout. Refuses an existing board unless replace is true.`,
-    input: { path: bpath, template: z.string().max(40), title: oneLineTitle, replace: z.boolean().optional(), force: force.describe('With replace: also replace a board that has locked shapes or layers') } },
-  { name: 'set_layer', title: 'Set board layer', write: true, annotations: rw,
-    description: 'Set a layer of the board: hidden (not drawn or exported), locked (its shapes do not move, resize or go unless force). Both false clears the layer. ids puts those shapes on the layer (their data layer); remove: true deletes the layer and takes its shapes off it.',
-    input: { path: bpath, page, name: z.string().regex(/^[A-Za-z0-9_-]+$/).max(60), hidden: z.boolean().optional(), locked: z.boolean().optional(), ids: z.array(sid).max(1000).optional(), remove: z.boolean().optional(), base_revision: baseRev, force } },
-  { name: 'set_rules', title: 'Set style rules', write: true, annotations: rw,
-    description: 'Replace the style rules of the board view (the whole list; [] clears): {tag: "critical", style: {fill: "#fdd"}} colours every shape or connector with that tag, {when: {key: "status", op: "=", value: "blocked"}, style: {...}} those whose data matches (key may be connections; op = != > >= < <=). Later rules win. Nothing in the code lines changes, and removing a rule restores the look.',
-    input: { path: bpath, page, rules: z.array(z.object({ tag: z.string().max(60).optional(), when: z.object({ key: z.string().max(60), op: z.enum(['=', '!=', '>', '>=', '<', '<=']), value: z.union([z.string(), z.number()]) }).optional(), style: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])) })).max(50), base_revision: baseRev } },
-  { name: 'get_board_rules', title: 'Get board rules', write: false, annotations: ro,
-    description: 'The house rules of a board for AI output: its style rules, its layers (hidden, locked, shapes on each), its forbid rules (checked by get_board_issues) and the review status.',
-    input: { path: bpath, page } },
-  { name: 'import_diagram', title: 'Import diagram', write: true, annotations: rw,
-    description: 'Import a diagram into a board: Mermaid (a flowchart, or a class, ER, state or sequence diagram), D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), BPMN 2.0 XML (.bpmn; its diagram bounds give the places), Terraform state (terraform.tfstate JSON: a shape for each resource tagged with its type, a connector for each dependency), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), CSV/TSV (format "csv": one row per shape; an id column is the identity, so a re-import updates rows and never duplicates them; a parent column draws a tree; other columns are data), SQL DDL (CREATE TABLE and foreign keys become ER tables and connectors), an outline (format "outline": an indented Markdown list or a Mermaid mindmap; each item a shape, an arrow from its parent, laid out as a mind map), or an SVG exported by Folio (which carries its board); format is detected when left out, except CSV and TSV, which need format "csv". Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
-    input: { path: bpath, source: z.string().max(500000), format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'bpmn', 'tfstate', 'excalidraw', 'csv', 'sql', 'outline', 'svg']).optional(), mode: z.enum(['new', 'merge', 'replace']).optional(), base_revision: baseRev } },
-  { name: 'add_shape', title: 'Add board shape', write: true, annotations: rw,
+    input: {
+      path: bpath,
+      template: z.string().max(40),
+      title: oneLineTitle,
+      replace: z.boolean().optional(),
+      force: force.describe('With replace: also replace a board that has locked shapes or layers'),
+    },
+  },
+  {
+    name: 'set_layer',
+    title: 'Set board layer',
+    write: true,
+    annotations: rw,
+    description:
+      'Set a layer of the board: hidden (not drawn or exported), locked (its shapes do not move, resize or go unless force). Both false clears the layer. ids puts those shapes on the layer (their data layer); remove: true deletes the layer and takes its shapes off it.',
+    input: {
+      path: bpath,
+      page,
+      name: z
+        .string()
+        .regex(/^[A-Za-z0-9_-]+$/)
+        .max(60),
+      hidden: z.boolean().optional(),
+      locked: z.boolean().optional(),
+      ids: z.array(sid).max(1000).optional(),
+      remove: z.boolean().optional(),
+      base_revision: baseRev,
+      force,
+    },
+  },
+  {
+    name: 'set_rules',
+    title: 'Set style rules',
+    write: true,
+    annotations: rw,
+    description:
+      'Replace the style rules of the board view (the whole list; [] clears): {tag: "critical", style: {fill: "#fdd"}} colours every shape or connector with that tag, {when: {key: "status", op: "=", value: "blocked"}, style: {...}} those whose data matches (key may be connections; op = != > >= < <=). Later rules win. Nothing in the code lines changes, and removing a rule restores the look.',
+    input: {
+      path: bpath,
+      page,
+      rules: z
+        .array(
+          z.object({
+            tag: z.string().max(60).optional(),
+            when: z.object({ key: z.string().max(60), op: z.enum(['=', '!=', '>', '>=', '<', '<=']), value: z.union([z.string(), z.number()]) }).optional(),
+            style: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])),
+          }),
+        )
+        .max(50),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'get_board_rules',
+    title: 'Get board rules',
+    write: false,
+    annotations: ro,
+    description:
+      'The house rules of a board for AI output: its style rules, its layers (hidden, locked, shapes on each), its forbid rules (checked by get_board_issues) and the review status.',
+    input: { path: bpath, page },
+  },
+  {
+    name: 'import_diagram',
+    title: 'Import diagram',
+    write: true,
+    annotations: rw,
+    description:
+      'Import a diagram into a board: Mermaid (a flowchart, or a class, ER, state or sequence diagram), D2, Graphviz DOT, JSON Canvas, a draw.io file (.drawio, plain or compressed, or .drawio.svg), BPMN 2.0 XML (.bpmn; its diagram bounds give the places), Terraform state (terraform.tfstate JSON: a shape for each resource tagged with its type, a connector for each dependency), an Excalidraw scene (freehand becomes pen strokes; the last three keep places and sizes), CSV/TSV (format "csv": one row per shape; an id column is the identity, so a re-import updates rows and never duplicates them; a parent column draws a tree; other columns are data), SQL DDL (CREATE TABLE and foreign keys become ER tables and connectors), an outline (format "outline": an indented Markdown list or a Mermaid mindmap; each item a shape, an arrow from its parent, laid out as a mind map), or an SVG exported by Folio (which carries its board); format is detected when left out, except CSV and TSV, which need format "csv". Constructs a board cannot hold are listed in the report. mode "new" writes a new board; "merge" (default when the board exists) updates shapes with the same ids and connectors with the same =id (or, without one, the same ends in the same order), adds the rest, and keeps positions and styles; "replace" also removes code elements missing from the import. Returns a fidelity report with one line per construct that could not be mapped.',
+    input: {
+      path: bpath,
+      source: z.string().max(500000),
+      format: z.enum(['mermaid', 'd2', 'dot', 'canvas', 'drawio', 'bpmn', 'tfstate', 'excalidraw', 'csv', 'sql', 'outline', 'svg']).optional(),
+      mode: z.enum(['new', 'merge', 'replace']).optional(),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'add_shape',
+    title: 'Add board shape',
+    write: true,
+    annotations: rw,
     description: `Add a shape to a board. shape: ${SHAPES.join(', ')}. Leave x and y out to have the shape placed by auto layout. body lines are used by class, interface, table and note shapes. in puts it inside a container.`,
-    input: { path: bpath, id: sid, shape: z.string().optional().describe('Defaults to rect'), label: z.string().optional(), in: z.string().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string().max(500)).max(200).optional(), base_revision: baseRev } },
-  { name: 'update_shape', title: 'Update board shape', write: true, annotations: rw,
-    description: 'Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it), or its id (new_id: connectors, shapes inside it and notes anchored to it follow). Give only what changes. A locked shape does not move unless force is true.',
-    input: { path: bpath, id: sid, new_id: z.string().regex(/^[A-Za-z_][\w-]*$/).optional(), label: z.string().optional(), shape: z.string().optional(), in: z.string().nullable().optional(), tags, data, x: z.number().optional(), y: z.number().optional(), w: z.number().positive().optional(), h: z.number().positive().optional(), style, body: z.array(z.string()).optional(), locked: z.boolean().optional(), base_revision: baseRev, force } },
-  { name: 'remove_shape', title: 'Remove board shape', write: true, annotations: { ...rw, destructiveHint: true },
+    input: {
+      path: bpath,
+      id: sid,
+      shape: z.string().optional().describe('Defaults to rect'),
+      label: z.string().optional(),
+      in: z.string().optional(),
+      tags,
+      data,
+      x: z.number().optional(),
+      y: z.number().optional(),
+      w: z.number().positive().optional(),
+      h: z.number().positive().optional(),
+      style,
+      body: z.array(z.string().max(500)).max(200).optional(),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'update_shape',
+    title: 'Update board shape',
+    write: true,
+    annotations: rw,
+    description:
+      'Change a shape: label, position, size, shape type, container, tags, data, body, lock, or style (a value sets a style key, null removes it), or its id (new_id: connectors, shapes inside it and notes anchored to it follow). Give only what changes. A locked shape does not move unless force is true.',
+    input: {
+      path: bpath,
+      id: sid,
+      new_id: z
+        .string()
+        .regex(/^[A-Za-z_][\w-]*$/)
+        .optional(),
+      label: z.string().optional(),
+      shape: z.string().optional(),
+      in: z.string().nullable().optional(),
+      tags,
+      data,
+      x: z.number().optional(),
+      y: z.number().optional(),
+      w: z.number().positive().optional(),
+      h: z.number().positive().optional(),
+      style,
+      body: z.array(z.string()).optional(),
+      locked: z.boolean().optional(),
+      base_revision: baseRev,
+      force,
+    },
+  },
+  {
+    name: 'remove_shape',
+    title: 'Remove board shape',
+    write: true,
+    annotations: { ...rw, destructiveHint: true },
     description: 'Remove a shape and every connector attached to it. Shapes inside it stay, outside any container.',
-    input: { path: bpath, id: sid, base_revision: baseRev, force } },
-  { name: 'connect', title: 'Connect board shapes', write: true, annotations: rw,
+    input: { path: bpath, id: sid, base_revision: baseRev, force },
+  },
+  {
+    name: 'connect',
+    title: 'Connect board shapes',
+    write: true,
+    annotations: rw,
     description: `Add a connector between two shapes that exist on the board. op: ${Object.keys(ARROWS).join('  ')}. fromPort and toPort pick a side (top, right, bottom, left). id names the connector (=id in the file).`,
-    input: { path: bpath, from: sid, to: sid, op: z.enum(Object.keys(ARROWS)).optional().describe('Defaults to ->'), label: z.string().optional(), id: cid.optional(), fromPort: port.optional(), toPort: port.optional(), style, base_revision: baseRev } },
-  { name: 'update_connector', title: 'Update board connector', write: true, annotations: rw,
-    description: 'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), the label place along the line (labelAt 0 to 1), ports (a side, or a point of the shape as fractions 0.25,1), start and end labels (data startLabel, endLabel), looks (style: jumps and flow are on/off, underline for the label), reverse, reconnect an end (new_from, new_to), or give it an id.',
-    input: { path: bpath, id: z.string().optional(), from: z.string().optional(), to: z.string().optional(), index: z.number().int().min(0).optional(), label: z.string().optional(), op: z.enum(Object.keys(ARROWS)).optional(), fromPort: port.nullable().optional(), toPort: port.nullable().optional(), style, data, reverse: z.boolean().optional(), new_id: z.string().optional(), new_from: sid.optional(), new_to: sid.optional(), via: z.array(z.tuple([z.number(), z.number()])).max(50).nullable().optional(), labelAt: z.number().min(0).max(1).nullable().optional().describe('How far along the connector its label sits, 0 (start) to 1 (end); null puts it back in the middle'), base_revision: baseRev } },
-  { name: 'disconnect', title: 'Remove board connector', write: true, annotations: { ...rw, destructiveHint: true },
+    input: {
+      path: bpath,
+      from: sid,
+      to: sid,
+      op: z.enum(Object.keys(ARROWS)).optional().describe('Defaults to ->'),
+      label: z.string().optional(),
+      id: cid.optional(),
+      fromPort: port.optional(),
+      toPort: port.optional(),
+      style,
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'update_connector',
+    title: 'Update board connector',
+    write: true,
+    annotations: rw,
+    description:
+      'Change a connector, named by id or by from and to (index picks one of several): label, operator, ports, style (route, stroke, width), data, waypoints (via: [[x,y], …], null clears them), the label place along the line (labelAt 0 to 1), ports (a side, or a point of the shape as fractions 0.25,1), start and end labels (data startLabel, endLabel), looks (style: jumps and flow are on/off, underline for the label), reverse, reconnect an end (new_from, new_to), or give it an id.',
+    input: {
+      path: bpath,
+      id: z.string().optional(),
+      from: z.string().optional(),
+      to: z.string().optional(),
+      index: z.number().int().min(0).optional(),
+      label: z.string().optional(),
+      op: z.enum(Object.keys(ARROWS)).optional(),
+      fromPort: port.nullable().optional(),
+      toPort: port.nullable().optional(),
+      style,
+      data,
+      reverse: z.boolean().optional(),
+      new_id: z.string().optional(),
+      new_from: sid.optional(),
+      new_to: sid.optional(),
+      via: z
+        .array(z.tuple([z.number(), z.number()]))
+        .max(50)
+        .nullable()
+        .optional(),
+      labelAt: z
+        .number()
+        .min(0)
+        .max(1)
+        .nullable()
+        .optional()
+        .describe('How far along the connector its label sits, 0 (start) to 1 (end); null puts it back in the middle'),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'disconnect',
+    title: 'Remove board connector',
+    write: true,
+    annotations: { ...rw, destructiveHint: true },
     description: 'Remove the connector(s) from one shape to another, or one connector by id.',
-    input: { path: bpath, from: sid.optional(), to: sid.optional(), id: z.string().optional(), base_revision: baseRev } },
-  { name: 'add_note', title: 'Add board note', write: true, annotations: rw,
-    description: 'Add a note under the board (## Notes): a comment, question, task (with owner) or decision, anchored to the shapes or connectors it is about (on: ids). The canvas marks those shapes. kind: note (default), question, task, decision, open.',
-    input: { path: bpath, text: z.string().min(1).max(2000).regex(/^[^\r\n]*$/, 'A note is one line'), on: z.array(z.string()).max(50).optional(), kind: z.enum(['note', 'question', 'task', 'decision', 'open']).optional(), owner: z.string().regex(/^[\w.-]+$/).optional().describe('Written as @owner in the note'), base_revision: baseRev } },
-  { name: 'resolve_note', title: 'Resolve board note', write: true, annotations: rw,
+    input: { path: bpath, from: sid.optional(), to: sid.optional(), id: z.string().optional(), base_revision: baseRev },
+  },
+  {
+    name: 'add_note',
+    title: 'Add board note',
+    write: true,
+    annotations: rw,
+    description:
+      'Add a note under the board (## Notes): a comment, question, task (with owner) or decision, anchored to the shapes or connectors it is about (on: ids). The canvas marks those shapes. kind: note (default), question, task, decision, open.',
+    input: {
+      path: bpath,
+      text: z
+        .string()
+        .min(1)
+        .max(2000)
+        .regex(/^[^\r\n]*$/, 'A note is one line'),
+      on: z.array(z.string()).max(50).optional(),
+      kind: z.enum(['note', 'question', 'task', 'decision', 'open']).optional(),
+      owner: z
+        .string()
+        .regex(/^[\w.-]+$/)
+        .optional()
+        .describe('Written as @owner in the note'),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'resolve_note',
+    title: 'Resolve board note',
+    write: true,
+    annotations: rw,
     description: 'Mark a note under the board done (note: its number, 1 for the first, as get_board lists them); resolved: false opens it again.',
-    input: { path: bpath, note: z.number().int().min(1), resolved: z.boolean().optional(), base_revision: baseRev } },
-  { name: 'set_status', title: 'Set board status', write: true, annotations: rw,
-    description: 'Set the review status of shapes (ids; written as their data status) or, without ids, of the whole board (front matter). status: Draft, In review, Approved, Blocked, or null to clear it.',
-    input: { path: bpath, ids: z.array(sid).max(500).optional(), status: z.enum(['Draft', 'In review', 'Approved', 'Blocked']).nullable(), base_revision: baseRev } },
-  { name: 'diff_board_versions', title: 'Diff board versions', write: false, annotations: ro,
-    description: 'What changed on a board between two versions, as a list of changes (added, removed, moved, resized, relabelled, status, changed; connected, disconnected, connector; notes; board status) and a one-paragraph summary. from and to: "current" (default for to), a version id from list_versions, a revision you read, or git:<commit> (git:HEAD for the last commit).',
-    input: { path: bpath, from: z.string(), to: z.string().optional() } },
-  { name: 'align_shapes', title: 'Align shapes', write: true, annotations: rw,
-    description: 'Line up two or more placed shapes by an edge or their centres: to left, center, right, top, middle or bottom. Locked shapes and shapes with no position yet are refused (lay the board out first).',
-    input: { path: bpath, ids: z.array(z.string()).min(2).max(500), to: z.enum(['left', 'center', 'right', 'top', 'middle', 'bottom']), base_revision: baseRev } },
-  { name: 'distribute_shapes', title: 'Distribute shapes', write: true, annotations: rw,
-    description: 'Space two or more placed shapes evenly along an axis (horizontal or vertical), inside the span they take; with gap, that many pixels apart from the first one on.',
-    input: { path: bpath, ids: z.array(z.string()).min(2).max(500), axis: z.enum(['horizontal', 'vertical']).optional(), gap: z.number().min(0).max(5000).optional(), base_revision: baseRev } },
-  { name: 'tidy_board', title: 'Tidy board', write: true, annotations: rw,
-    description: 'Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it.',
-    input: { path: bpath, ids: z.array(z.string()).max(1000).optional(), base_revision: baseRev } },
-  { name: 'layout_board', title: 'Lay out board', write: true, annotations: rw,
-    description: 'Lay a board out with an engine (dagre, elk, tree, org, radial, mindmap, circle, grid; route only re-routes the connectors) in a direction, and pin the result. scope all (default) lays out everything and records the engine; scope auto places only the shapes without a position (with elk, among the pinned ones) and leaves every other shape where it is; container lays out only what is in that container, inside it. dirs gives containers their own direction (elk only). preview: true writes nothing and returns each shape that would move (from, to) and the diff; send the same call without it to apply. pin and unpin (ids), given alone, only pin shapes where they are drawn or hand them back to auto layout. Locked shapes stay unless force is true.',
-    input: { path: bpath, engine: z.enum(['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid', 'route']).optional(), dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), scope: z.enum(['all', 'auto']).optional(), container: z.string().optional().describe('Lay out only the shapes in this container'), dirs: z.record(z.string(), z.enum(['LR', 'TB', 'RL', 'BT'])).optional().describe('Container id to its own direction (elk)'), preview: z.boolean().optional(), pin: z.array(z.string()).max(1000).optional(), unpin: z.array(z.string()).max(1000).optional(), base_revision: baseRev, force } },
-  { name: 'get_frames', title: 'Get frames', write: false, annotations: ro,
+    input: { path: bpath, note: z.number().int().min(1), resolved: z.boolean().optional(), base_revision: baseRev },
+  },
+  {
+    name: 'set_status',
+    title: 'Set board status',
+    write: true,
+    annotations: rw,
+    description:
+      'Set the review status of shapes (ids; written as their data status) or, without ids, of the whole board (front matter). status: Draft, In review, Approved, Blocked, or null to clear it.',
+    input: {
+      path: bpath,
+      ids: z.array(sid).max(500).optional(),
+      status: z.enum(['Draft', 'In review', 'Approved', 'Blocked']).nullable(),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'diff_board_versions',
+    title: 'Diff board versions',
+    write: false,
+    annotations: ro,
+    description:
+      'What changed on a board between two versions, as a list of changes (added, removed, moved, resized, relabelled, status, changed; connected, disconnected, connector; notes; board status) and a one-paragraph summary. from and to: "current" (default for to), a version id from list_versions, a revision you read, or git:<commit> (git:HEAD for the last commit).',
+    input: { path: bpath, from: z.string(), to: z.string().optional() },
+  },
+  {
+    name: 'align_shapes',
+    title: 'Align shapes',
+    write: true,
+    annotations: rw,
+    description:
+      'Line up two or more placed shapes by an edge or their centres: to left, center, right, top, middle or bottom. Locked shapes and shapes with no position yet are refused (lay the board out first).',
+    input: {
+      path: bpath,
+      ids: z.array(z.string()).min(2).max(500),
+      to: z.enum(['left', 'center', 'right', 'top', 'middle', 'bottom']),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'distribute_shapes',
+    title: 'Distribute shapes',
+    write: true,
+    annotations: rw,
+    description:
+      'Space two or more placed shapes evenly along an axis (horizontal or vertical), inside the span they take; with gap, that many pixels apart from the first one on.',
+    input: {
+      path: bpath,
+      ids: z.array(z.string()).min(2).max(500),
+      axis: z.enum(['horizontal', 'vertical']).optional(),
+      gap: z.number().min(0).max(5000).optional(),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'tidy_board',
+    title: 'Tidy board',
+    write: true,
+    annotations: rw,
+    description:
+      'Snap placed shapes to the 10 px grid and line up the ones whose centres nearly line up (within 12 px), for a hand-drawn board that looks a little off. Locked, unplaced and container shapes stay; ids limits it.',
+    input: { path: bpath, ids: z.array(z.string()).max(1000).optional(), base_revision: baseRev },
+  },
+  {
+    name: 'layout_board',
+    title: 'Lay out board',
+    write: true,
+    annotations: rw,
+    description:
+      'Lay a board out with an engine (dagre, elk, tree, org, radial, mindmap, circle, grid; route only re-routes the connectors) in a direction, and pin the result. scope all (default) lays out everything and records the engine; scope auto places only the shapes without a position (with elk, among the pinned ones) and leaves every other shape where it is; container lays out only what is in that container, inside it. dirs gives containers their own direction (elk only). preview: true writes nothing and returns each shape that would move (from, to) and the diff; send the same call without it to apply. pin and unpin (ids), given alone, only pin shapes where they are drawn or hand them back to auto layout. Locked shapes stay unless force is true.',
+    input: {
+      path: bpath,
+      engine: z.enum(['dagre', 'elk', 'tree', 'org', 'radial', 'mindmap', 'circle', 'grid', 'route']).optional(),
+      dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(),
+      scope: z.enum(['all', 'auto']).optional(),
+      container: z.string().optional().describe('Lay out only the shapes in this container'),
+      dirs: z
+        .record(z.string(), z.enum(['LR', 'TB', 'RL', 'BT']))
+        .optional()
+        .describe('Container id to its own direction (elk)'),
+      preview: z.boolean().optional(),
+      pin: z.array(z.string()).max(1000).optional(),
+      unpin: z.array(z.string()).max(1000).optional(),
+      base_revision: baseRev,
+      force,
+    },
+  },
+  {
+    name: 'get_frames',
+    title: 'Get frames',
+    write: false,
+    annotations: ro,
     description: 'List the frames of a board (frame shapes, in board order) with their label, box and the shapes directly in each.',
-    input: { path: bpath } },
-  { name: 'set_frames', title: 'Set frames', write: true, annotations: rw,
-    description: 'Put shapes into frames in one reviewable change: for each frame, its id, an optional label and the ids that go in it. A missing frame is made; a shape named in two frames is refused. Shapes keep their places; frames that are new are laid out around them.',
-    input: { path: bpath, frames: z.array(z.object({ id: z.string(), label: z.string().max(200).optional(), ids: z.array(z.string()).max(1000) })).min(1).max(100), base_revision: baseRev } },
-  { name: 'check_board_consistency', title: 'Check board consistency', write: false, annotations: ro,
-    description: 'Check a board against the folder around it: links from the board (in its text, labels, member lines and data) to a page, heading, sheet or another board\'s shape that is not there; links in other notes that name a shape this board does not have; and shapes that name source paths ({src: services/orders}) that are gone or changed after the board was last edited (git times in a repository).',
-    input: { path: bpath } },
-  { name: 'auto_layout_board', title: 'Auto-layout board', write: true, annotations: rw,
-    description: 'Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true.',
-    input: { path: bpath, dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), all: z.boolean().optional(), base_revision: baseRev, force } },
+    input: { path: bpath },
+  },
+  {
+    name: 'set_frames',
+    title: 'Set frames',
+    write: true,
+    annotations: rw,
+    description:
+      'Put shapes into frames in one reviewable change: for each frame, its id, an optional label and the ids that go in it. A missing frame is made; a shape named in two frames is refused. Shapes keep their places; frames that are new are laid out around them.',
+    input: {
+      path: bpath,
+      frames: z
+        .array(z.object({ id: z.string(), label: z.string().max(200).optional(), ids: z.array(z.string()).max(1000) }))
+        .min(1)
+        .max(100),
+      base_revision: baseRev,
+    },
+  },
+  {
+    name: 'check_board_consistency',
+    title: 'Check board consistency',
+    write: false,
+    annotations: ro,
+    description:
+      "Check a board against the folder around it: links from the board (in its text, labels, member lines and data) to a page, heading, sheet or another board's shape that is not there; links in other notes that name a shape this board does not have; and shapes that name source paths ({src: services/orders}) that are gone or changed after the board was last edited (git times in a repository).",
+    input: { path: bpath },
+  },
+  {
+    name: 'auto_layout_board',
+    title: 'Auto-layout board',
+    write: true,
+    annotations: rw,
+    description:
+      'Lay out a board with dagre and pin the result, so a later library upgrade never moves it. By default only the shapes that have no position yet are placed (to the right of the rest) and pinned; all: true lays out everything and records the engine and its version. Locked shapes stay unless force is true.',
+    input: { path: bpath, dir: z.enum(['LR', 'TB', 'RL', 'BT']).optional(), all: z.boolean().optional(), base_revision: baseRev, force },
+  },
 ];
 export const SHEET_TOOLS = [
   { name: 'set_cells', title: 'Set sheet cells', write: true, annotations: rw,
@@ -319,7 +751,13 @@ async function boardWriteNow(notes, a, wrote, verb, make, { create = false, titl
   catch (e) { if (e instanceof BoardOpError) throw new Error(e.message); throw e; }
   const outPage = writeBoardDoc(doc, res.model), out = slice.join(outPage);
   // a change that writes outside the page (the board status goes to the front matter, which only the first page has) would turn the heading into something else
-  if (slice.i) { const back = splitPages(out); if (back.length !== slice.pages.length || back.some((p, k) => p.text !== (k === slice.i ? outPage : slice.pages[k].text))) throw new Error(`This change cannot be written on page “${slice.pages[slice.i].name}”: board-wide settings such as the status belong to the first page; make it there.`); }
+  if (slice.i) {
+    const back = splitPages(out);
+    if (back.length !== slice.pages.length || back.some((p, k) => p.text !== (k === slice.i ? outPage : slice.pages[k].text)))
+      throw new Error(
+        `This change cannot be written on page “${slice.pages[slice.i].name}”: board-wide settings such as the status belong to the first page; make it there.`,
+      );
+  }
   const afterDoc = parseBoardDoc(outPage), after = boardModel(afterDoc);
   const was = new Set(boardIssues(doc, before).map(issueKey));
   const issues = boardIssues(afterDoc, after).filter((i) => !was.has(issueKey(i)));
@@ -443,77 +881,181 @@ async function folderFind(notes, a) {
     }
   }
   const total = hits.length;
-  return { scope: 'folder', boards: scanned, total, offset, limit, shapes: hits.slice(offset, offset + limit), ...(offset + limit < total ? { next_offset: offset + limit } : {}), ...(stoppedBy ? { partial: true, note: `Search stopped at ${stoppedBy}; boards after that were not read. Narrow the filters.` } : {}) };
+  return {
+    scope: 'folder',
+    boards: scanned,
+    total,
+    offset,
+    limit,
+    shapes: hits.slice(offset, offset + limit),
+    ...(offset + limit < total ? { next_offset: offset + limit } : {}),
+    ...(stoppedBy ? { partial: true, note: `Search stopped at ${stoppedBy}; boards after that were not read. Narrow the filters.` } : {}),
+  };
 }
 
 export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) {
   switch (name) {
-    case 'add_note': return single(boardWrite)(notes, a, wrote, 'Added a note to', () => [{ op: 'add_note', text: a.text, on: a.on || [], kind: a.kind, owner: a.owner }]);
-    case 'resolve_note': return single(boardWrite)(notes, a, wrote, a.resolved === false ? 'Reopened a note in' : 'Resolved a note in', () => [{ op: 'resolve_note', note: a.note, resolved: a.resolved }]);
-    case 'set_status': return single(boardWrite)(notes, a, wrote, 'Set the status in', () => [{ op: 'set_status', ...(a.ids?.length ? { id: a.ids } : {}), status: a.status }]);
+    case 'add_note':
+      return single(boardWrite)(notes, a, wrote, 'Added a note to', () => [{ op: 'add_note', text: a.text, on: a.on || [], kind: a.kind, owner: a.owner }]);
+    case 'resolve_note':
+      return single(boardWrite)(notes, a, wrote, a.resolved === false ? 'Reopened a note in' : 'Resolved a note in', () => [
+        { op: 'resolve_note', note: a.note, resolved: a.resolved },
+      ]);
+    case 'set_status':
+      return single(boardWrite)(notes, a, wrote, 'Set the status in', () => [{ op: 'set_status', ...(a.ids?.length ? { id: a.ids } : {}), status: a.status }]);
     case 'diff_board_versions': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
-      const at = async (ref) => (ref && seen.has(ref) ? seen.get(ref) : textAt ? textAt(a.path, ref) : ref && ref !== 'current' ? Promise.reject(new Error('Versions are not available.')) : notes.read(a.path));
+      const at = async (ref) =>
+        ref && seen.has(ref)
+          ? seen.get(ref)
+          : textAt
+            ? textAt(a.path, ref)
+            : ref && ref !== 'current'
+              ? Promise.reject(new Error('Versions are not available.'))
+              : notes.read(a.path);
       const [x, y] = [await at(a.from), await at(a.to || 'current')];
-      refuseDiagram(a.path, x); refuseDiagram(a.path, y);
+      refuseDiagram(a.path, x);
+      refuseDiagram(a.path, y);
       const { changes, summary } = diffBoards(boardModel(parseBoardDoc(x)), boardModel(parseBoardDoc(y)));
       return { path: a.path, from: a.from, to: a.to || 'current', identical: x === y, count: changes.length, summary, changes };
     }
-    case 'get_board_reference': return REFERENCE;
-    case 'set_layer': return single(boardWrite)(notes, a, wrote, 'Set a layer in', (m) => {
-      const ops = [];
-      if (a.ids?.length && !a.force && layerState(m, a.name)?.locked) throw new Error(`layer ${a.name} is locked; unlock it first, or pass force: true to change its shapes`);
-      if (a.ids?.length && a.remove) throw new Error('Give ids to put shapes on the layer, or remove: true to delete it, not both');
-      for (const id of a.ids || []) ops.push({ op: 'set_data', id, data: { layer: a.name } });
-      ops.push({ op: 'layer', name: a.name, ...(a.hidden != null ? { hidden: a.hidden } : {}), ...(a.locked != null ? { locked: a.locked } : {}), ...(a.remove ? { remove: true } : {}) });
-      return ops;
-    });
-    case 'set_rules': return single(boardWrite)(notes, a, wrote, 'Set the style rules in', () => [{ op: 'rules', rules: a.rules.map((r) => {
-      if (!!r.tag === !!r.when) throw new Error('A rule has either tag or when, not both and not neither');
-      return r.when ? { when: r.when, style: r.style } : { tag: r.tag, style: r.style };
-    }) }]);
+    case 'get_board_reference':
+      return REFERENCE;
+    case 'set_layer':
+      return single(boardWrite)(notes, a, wrote, 'Set a layer in', (m) => {
+        const ops = [];
+        if (a.ids?.length && !a.force && layerState(m, a.name)?.locked)
+          throw new Error(`layer ${a.name} is locked; unlock it first, or pass force: true to change its shapes`);
+        if (a.ids?.length && a.remove) throw new Error('Give ids to put shapes on the layer, or remove: true to delete it, not both');
+        for (const id of a.ids || []) ops.push({ op: 'set_data', id, data: { layer: a.name } });
+        ops.push({
+          op: 'layer',
+          name: a.name,
+          ...(a.hidden != null ? { hidden: a.hidden } : {}),
+          ...(a.locked != null ? { locked: a.locked } : {}),
+          ...(a.remove ? { remove: true } : {}),
+        });
+        return ops;
+      });
+    case 'set_rules':
+      return single(boardWrite)(notes, a, wrote, 'Set the style rules in', () => [
+        {
+          op: 'rules',
+          rules: a.rules.map((r) => {
+            if (!!r.tag === !!r.when) throw new Error('A rule has either tag or when, not both and not neither');
+            return r.when ? { when: r.when, style: r.style } : { tag: r.tag, style: r.style };
+          }),
+        },
+      ]);
     case 'get_board_rules': {
-      const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), doc = parseBoardDoc(slice.text), model = boardModel(doc);
+      const whole = await readBoard(notes, a.path),
+        slice = pageOf(whole, a.page),
+        doc = parseBoardDoc(slice.text),
+        model = boardModel(doc);
       const names = layerNames(model);
-      return { revision: remember(whole), rules: model.rules || [], layers: [...names].sort().map((name) => ({ name, hidden: !!model.layers?.[name]?.hidden, locked: !!model.layers?.[name]?.locked, shapes: model.nodes.filter((n) => layerOf(n) === name).map((n) => n.id) })),
-        forbid: (model.forbids || []), status: (slice.i ? parseBoardDoc(slice.pages[0].text).settings : doc.settings).status ?? null };
+      return {
+        revision: remember(whole),
+        rules: model.rules || [],
+        layers: [...names]
+          .sort()
+          .map((name) => ({
+            name,
+            hidden: !!model.layers?.[name]?.hidden,
+            locked: !!model.layers?.[name]?.locked,
+            shapes: model.nodes.filter((n) => layerOf(n) === name).map((n) => n.id),
+          })),
+        forbid: model.forbids || [],
+        status: (slice.i ? parseBoardDoc(slice.pages[0].text).settings : doc.settings).status ?? null,
+      };
     }
     case 'create_board': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
       const t = Object.hasOwn(BOARD_TEMPLATES, a.template) ? BOARD_TEMPLATES[a.template] : null;
-      if (!t) { const near = nearest(a.template, boardTemplateNames()); throw new Error(`No template "${a.template}"; templates: ${boardTemplateNames().join(', ')}${near.length ? `; did you mean ${near.join(', ')}?` : ''}`); }
-      let old = null; try { old = await notes.read(a.path); } catch { old = null; }
+      if (!t) {
+        const near = nearest(a.template, boardTemplateNames());
+        throw new Error(`No template "${a.template}"; templates: ${boardTemplateNames().join(', ')}${near.length ? `; did you mean ${near.join(', ')}?` : ''}`);
+      }
+      let old = null;
+      try {
+        old = await notes.read(a.path);
+      } catch {
+        old = null;
+      }
       refuseDiagram(a.path, old);
       const exists = old != null;
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
-      if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
+      if (exists && parseBoardDoc(old).readOnly)
+        throw new Error(
+          `${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`,
+        );
       // replacing is a rewrite of the whole file: nothing locked may be lost, in any page, unless force
-      if (exists && !a.force) for (const pg of splitPages(old)) { const om = boardModel(parseBoardDoc(pg.text)); const lockedShape = om.nodes.find((n) => isLocked(om, n)), lockedLayer = Object.entries(om.layers || {}).find(([, l]) => l.locked), lockedDrawing = (om.drawings || []).find((d) => d.locked); if (lockedShape || lockedLayer || lockedDrawing) throw new Error(`${a.path} has ${lockedShape ? `a locked shape (${lockedShape.id})` : lockedLayer ? `a locked layer (${lockedLayer[0]})` : `a locked drawing (${lockedDrawing.id})`}; replace would remove it. Unlock it, or pass force: true`); }
+      if (exists && !a.force)
+        for (const pg of splitPages(old)) {
+          const om = boardModel(parseBoardDoc(pg.text));
+          const lockedShape = om.nodes.find((n) => isLocked(om, n)),
+            lockedLayer = Object.entries(om.layers || {}).find(([, l]) => l.locked),
+            lockedDrawing = (om.drawings || []).find((d) => d.locked);
+          if (lockedShape || lockedLayer || lockedDrawing)
+            throw new Error(
+              `${a.path} has ${lockedShape ? `a locked shape (${lockedShape.id})` : lockedLayer ? `a locked layer (${lockedLayer[0]})` : `a locked drawing (${lockedDrawing.id})`}; replace would remove it. Unlock it, or pass force: true`,
+            );
+        }
       const fm = `---\nboard: { version: 1, direction: ${t.direction} }\n---\n\n# ${oneLine(a.title) || t.title}\n\n\`\`\`board\n\`\`\`\n`;
-      const doc = parseBoardDoc(fm), res = applyOps(boardModel(doc), JSON.parse(JSON.stringify(t.ops)));
+      const doc = parseBoardDoc(fm),
+        res = applyOps(boardModel(doc), JSON.parse(JSON.stringify(t.ops)));
       const out = writeBoardDoc(doc, res.model);
-      const afterDoc = parseBoardDoc(out), issues = boardIssues(afterDoc, boardModel(afterDoc));
+      const afterDoc = parseBoardDoc(out),
+        issues = boardIssues(afterDoc, boardModel(afterDoc));
       const message = await wrote(await notes.write(a.path, out, exists ? { expect: old } : { overwrite: false }), exists ? 'Replaced' : 'Created'); // expect: refuses the write when the board changed since it was checked
-      return { message, template: a.template, revision: remember(out), created: res.created, issues, next: 'apply_board_ops changes it; render_board shows it' };
+      return {
+        message,
+        template: a.template,
+        revision: remember(out),
+        created: res.created,
+        issues,
+        next: 'apply_board_ops changes it; render_board shows it',
+      };
     }
     case 'list_shape_kinds': {
       const q = a.query?.toLowerCase();
-      const libs = LIBRARY.map(([lib, list]) => ({ library: lib, kinds: list.filter(([k, n]) => !q || k.includes(q) || n.toLowerCase().includes(q) || lib.toLowerCase().includes(q)).map(([kind, label]) => ({ kind, label, ...(CONTAINERS.includes(kind) ? { container: true } : {}) })) })).filter((l) => l.kinds.length);
-      return { libraries: libs, icons: iconNames().filter((i) => !q || i.includes(q) || 'icon'.includes(q)), connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })) };
+      const libs = LIBRARY.map(([lib, list]) => ({
+        library: lib,
+        kinds: list
+          .filter(([k, n]) => !q || k.includes(q) || n.toLowerCase().includes(q) || lib.toLowerCase().includes(q))
+          .map(([kind, label]) => ({ kind, label, ...(CONTAINERS.includes(kind) ? { container: true } : {}) })),
+      })).filter((l) => l.kinds.length);
+      return {
+        libraries: libs,
+        icons: iconNames().filter((i) => !q || i.includes(q) || 'icon'.includes(q)),
+        connectors: Object.entries(ARROWS).map(([op, k]) => ({ op, line: k.line, start: k.start || null, end: k.end || null })),
+      };
     }
-    case 'get_board': case 'describe_board': case 'find_shapes': case 'get_board_issues': case 'render_board': case 'export_board': {
+    case 'get_board':
+    case 'describe_board':
+    case 'find_shapes':
+    case 'get_board_issues':
+    case 'render_board':
+    case 'export_board': {
       if (name === 'find_shapes' && a.scope === 'folder') return folderFind(notes, a);
       if (!a.path) throw new Error('Give the path of a .board.md note' + (name === 'find_shapes' ? ', or scope "folder" to search every board' : ''));
-      const whole = await readBoard(notes, a.path), slice = pageOf(whole, a.page), text = slice.text;
-      const doc = parseBoardDoc(text), revision = remember(whole); let model = boardModel(doc);
+      const whole = await readBoard(notes, a.path),
+        slice = pageOf(whole, a.page),
+        text = slice.text;
+      const doc = parseBoardDoc(text),
+        revision = remember(whole);
+      let model = boardModel(doc);
       // a named view (front matter board → views): the shapes it shows, with their containers and connectors
       let viewFilter = null;
       if (a.view != null && (name === 'render_board' || name === 'export_board')) {
         const views = doc.settings.views && typeof doc.settings.views === 'object' ? doc.settings.views : {};
-        if (!Object.hasOwn(views, a.view) || typeof views[a.view] !== 'string') throw new Error(`No view “${a.view}” on this board${Object.keys(views).length ? `; its views: ${Object.keys(views).join(', ')}` : ' (views are named in the front matter: board → views → name: filter)'}`);
+        if (!Object.hasOwn(views, a.view) || typeof views[a.view] !== 'string')
+          throw new Error(
+            `No view “${a.view}” on this board${Object.keys(views).length ? `; its views: ${Object.keys(views).join(', ')}` : ' (views are named in the front matter: board → views → name: filter)'}`,
+          );
         viewFilter = views[a.view];
         // laid out whole first: the view shows its shapes at the main view's places
-        const whole = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(whole);
+        const whole = { ...model, nodes: model.nodes.map((n) => ({ ...n })) };
+        autoLayout(whole);
         model = viewModel(whole, viewFilter);
       }
       // an image of a view carries no source: the full board would give the hidden shapes back
@@ -521,60 +1063,209 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       if (redact) model = redactModel(model, redact);
       const embedded = viewFilter == null && !redact ? (slice.i ? text.replace(/^## Page:.*\r?\n?/, '') : text) : undefined; // a later page is embedded as a board of its own, without its heading
       if (name === 'describe_board') return describeBoard(model) + `\n(revision ${revision})`;
-      if (name === 'find_shapes') return { revision, shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })) };
-      if (name === 'get_board_issues') { const issues = boardIssues(slice.i && !doc.title ? { ...doc, title: parseBoardDoc(slice.pages[0].text).title } : doc, model, { layout: a.layout !== false }); return { revision, count: issues.length, issues }; }
+      if (name === 'find_shapes')
+        return {
+          revision,
+          shapes: findShapes(model, a).map((n) => ({ id: n.id, kind: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data })),
+        };
+      if (name === 'get_board_issues') {
+        const issues = boardIssues(slice.i && !doc.title ? { ...doc, title: parseBoardDoc(slice.pages[0].text).title } : doc, model, {
+          layout: a.layout !== false,
+        });
+        return { revision, count: issues.length, issues };
+      }
       if (name === 'export_board') {
-        if (a.format === 'structurizr') { const r = boardToStructurizr(model, { title: redact ? model.title : doc.title, views: a.view != null || redact ? {} : doc.settings.views || {} }); return { format: a.format, text: r.text, warnings: r.warnings }; }
-        const writer = { outline: boardToOutline, csv: boardToCsv, sql: boardToSql, mermaid: boardToMermaid, d2: boardToD2, dot: boardToDot, canvas: boardToCanvas, drawio: boardToDrawio, bpmn: boardToBpmn, excalidraw: boardToExcalidraw }[a.format];
-        if (writer) { const r = writer(model); return { format: a.format, text: r.text, warnings: r.warnings }; }
-        if (a.format === 'drawio_svg') { const r = boardToDrawio(model); return { format: a.format, svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: embedded, title: redact ? model.title : doc.title }), r.text), warnings: r.warnings }; }
+        if (a.format === 'structurizr') {
+          const r = boardToStructurizr(model, { title: redact ? model.title : doc.title, views: a.view != null || redact ? {} : doc.settings.views || {} });
+          return { format: a.format, text: r.text, warnings: r.warnings };
+        }
+        const writer = {
+          outline: boardToOutline,
+          csv: boardToCsv,
+          sql: boardToSql,
+          mermaid: boardToMermaid,
+          d2: boardToD2,
+          dot: boardToDot,
+          canvas: boardToCanvas,
+          drawio: boardToDrawio,
+          bpmn: boardToBpmn,
+          excalidraw: boardToExcalidraw,
+        }[a.format];
+        if (writer) {
+          const r = writer(model);
+          return { format: a.format, text: r.text, warnings: r.warnings };
+        }
+        if (a.format === 'drawio_svg') {
+          const r = boardToDrawio(model);
+          return {
+            format: a.format,
+            svg: drawioSvg(renderBoardSvg(model, { theme: a.theme, source: embedded, title: redact ? model.title : doc.title }), r.text),
+            warnings: r.warnings,
+          };
+        }
         return { format: 'svg', svg: renderBoardSvg(model, { theme: a.theme, source: embedded, title: redact ? model.title : doc.title }) };
       }
-      const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; if (viewFilter == null) autoLayout(drawn); // a view was laid out whole
+      const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) };
+      if (viewFilter == null) autoLayout(drawn); // a view was laid out whole
       if (name === 'render_board') {
-        if (a.format === 'text') return { revision, shapes: drawn.nodes.filter((n) => !a.ids || a.ids.includes(n.id)).map((n) => ({ id: n.id, kind: n.shape, label: n.label, box: [n.x, n.y, n.w, n.h], auto: !!n.auto, in: n.parent || null })), connectors: model.edges.filter((e) => !a.ids || (a.ids.includes(e.from) && a.ids.includes(e.to))).map((e) => `${e.from} ${e.op} ${e.to}${e.label ? ` "${e.label}"` : ''}`) };
-        return renderBoardSvg(drawn, { theme: a.theme, ids: a.ids, region: a.region, scale: a.scale, maxSize: a.maxSize || 2048, title: redact ? model.title : doc.title });
+        if (a.format === 'text')
+          return {
+            revision,
+            shapes: drawn.nodes
+              .filter((n) => !a.ids || a.ids.includes(n.id))
+              .map((n) => ({ id: n.id, kind: n.shape, label: n.label, box: [n.x, n.y, n.w, n.h], auto: !!n.auto, in: n.parent || null })),
+            connectors: model.edges
+              .filter((e) => !a.ids || (a.ids.includes(e.from) && a.ids.includes(e.to)))
+              .map((e) => `${e.from} ${e.op} ${e.to}${e.label ? ` "${e.label}"` : ''}`),
+          };
+        return renderBoardSvg(drawn, {
+          theme: a.theme,
+          ids: a.ids,
+          region: a.region,
+          scale: a.scale,
+          maxSize: a.maxSize || 2048,
+          title: redact ? model.title : doc.title,
+        });
       }
       const scoped = scopeModel(drawn, a);
       const concise = a.detail === 'concise';
       return {
-        path: a.path, revision, ...(slice.pages.length > 1 ? { page: pageLabel(slice.pages[slice.i]), pages: slice.pages.map(pageLabel) } : {}), mode: doc.mode, title: doc.title || undefined, settings: doc.settings,
-        shapes: scoped.nodes.map((n) => concise ? { id: n.id, shape: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.tags?.length ? { tags: n.tags } : {}), ...(Object.keys(n.data || {}).length ? { data: n.data } : {}) }
-          : { id: n.id, shape: n.shape, label: n.label, in: n.parent || null, tags: n.tags, data: n.data, x: n.x, y: n.y, w: n.w, h: n.h, auto: !!n.auto, style: n.style, locked: !!n.locked, body: n.body }),
-        connectors: scoped.edges.map((e) => concise ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
-          : { id: e.id, from: e.from, fromPort: e.fromPort, to: e.to, toPort: e.toPort, op: e.op, label: e.label, style: e.style, data: e.data, ...(e.via?.length ? { via: e.via } : {}), ...(e.labelAt != null ? { labelAt: e.labelAt } : {}) }),
-        ...(concise ? {} : { rules: model.rules, notes: model.notes, legend: boardLegend(model), ...(rankByVotes(scoped).length ? { ranking: rankByVotes(scoped) } : {}), ...(model.drawings.length ? { drawings: model.drawings } : {}), ...(model.directives?.length ? { sequence: structureOf(model) } : {}) }),
-        unreadable: doc.errors, warnings: doc.warnings,
+        path: a.path,
+        revision,
+        ...(slice.pages.length > 1 ? { page: pageLabel(slice.pages[slice.i]), pages: slice.pages.map(pageLabel) } : {}),
+        mode: doc.mode,
+        title: doc.title || undefined,
+        settings: doc.settings,
+        shapes: scoped.nodes.map((n) =>
+          concise
+            ? {
+                id: n.id,
+                shape: n.shape,
+                label: n.label,
+                ...(n.parent ? { in: n.parent } : {}),
+                ...(n.tags?.length ? { tags: n.tags } : {}),
+                ...(Object.keys(n.data || {}).length ? { data: n.data } : {}),
+              }
+            : {
+                id: n.id,
+                shape: n.shape,
+                label: n.label,
+                in: n.parent || null,
+                tags: n.tags,
+                data: n.data,
+                x: n.x,
+                y: n.y,
+                w: n.w,
+                h: n.h,
+                auto: !!n.auto,
+                style: n.style,
+                locked: !!n.locked,
+                body: n.body,
+              },
+        ),
+        connectors: scoped.edges.map((e) =>
+          concise
+            ? { from: e.from, to: e.to, op: e.op, ...(e.label ? { label: e.label } : {}), ...(e.id ? { id: e.id } : {}) }
+            : {
+                id: e.id,
+                from: e.from,
+                fromPort: e.fromPort,
+                to: e.to,
+                toPort: e.toPort,
+                op: e.op,
+                label: e.label,
+                style: e.style,
+                data: e.data,
+                ...(e.via?.length ? { via: e.via } : {}),
+                ...(e.labelAt != null ? { labelAt: e.labelAt } : {}),
+              },
+        ),
+        ...(concise
+          ? {}
+          : {
+              rules: model.rules,
+              notes: model.notes,
+              legend: boardLegend(model),
+              ...(rankByVotes(scoped).length ? { ranking: rankByVotes(scoped) } : {}),
+              ...(model.drawings.length ? { drawings: model.drawings } : {}),
+              ...(model.directives?.length ? { sequence: structureOf(model) } : {}),
+            }),
+        unreadable: doc.errors,
+        warnings: doc.warnings,
       };
     }
-    case 'apply_board_ops': return boardWrite(notes, a, wrote, 'Changed', () => a.ops, { create: true, title: a.title, dryRun: !!a.dry_run });
+    case 'apply_board_ops':
+      return boardWrite(notes, a, wrote, 'Changed', () => a.ops, { create: true, title: a.title, dryRun: !!a.dry_run });
     case 'create_flow': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
-      let old = null; try { old = await notes.read(a.path); } catch { old = null; }
+      let old = null;
+      try {
+        old = await notes.read(a.path);
+      } catch {
+        old = null;
+      }
       refuseDiagram(a.path, old);
       const exists = old != null;
       if (exists && !a.replace) throw new Error(`${a.path} exists; pass replace: true to overwrite it, or use apply_board_ops to add to it.`);
       // a board from a newer Folio is never replaced by an older format
-      if (exists && parseBoardDoc(old).readOnly) throw new Error(`${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`);
+      if (exists && parseBoardDoc(old).readOnly)
+        throw new Error(
+          `${a.path} was written by a newer version of Folio (format version ${parseBoardDoc(old).settings.version}); it is read-only here and is not replaced.`,
+        );
       const { ops, dir } = flowOps(a);
-      const fm = `---\nboard: { version: 1, direction: ${dir} }\n---\n\n# ${oneLine(a.title) || a.path.split('/').pop().replace(/\.board\.md$/i, '')}\n\n\`\`\`board\n\`\`\`\n`;
+      const fm = `---\nboard: { version: 1, direction: ${dir} }\n---\n\n# ${
+        oneLine(a.title) ||
+        a.path
+          .split('/')
+          .pop()
+          .replace(/\.board\.md$/i, '')
+      }\n\n\`\`\`board\n\`\`\`\n`;
       const doc = parseBoardDoc(fm);
       const res = applyOps(boardModel(doc), ops);
       res.model.layout = { engine: LAYOUT_ENGINE.engine, version: LAYOUT_ENGINE.version, dir };
       const out = writeBoardDoc(doc, res.model);
-      const afterDoc = parseBoardDoc(out), issues = boardIssues(afterDoc, boardModel(afterDoc));
+      const afterDoc = parseBoardDoc(out),
+        issues = boardIssues(afterDoc, boardModel(afterDoc));
       const message = await wrote(await notes.write(a.path, out, exists ? undefined : { overwrite: false }), exists ? 'Replaced' : 'Created');
-      return { message, revision: remember(out), created: res.created, issues, next: issues.length ? 'get_board_issues lists the issues' : 'render_board shows the result' };
+      return {
+        message,
+        revision: remember(out),
+        created: res.created,
+        issues,
+        next: issues.length ? 'get_board_issues lists the issues' : 'render_board shows the result',
+      };
     }
     case 'import_diagram': {
       need(a.path, /\.board\.md$/i, '.board.md notes');
-      let src = a.source, report = [];
+      let src = a.source,
+        report = [];
       // detection is strict (paste must not turn prose into shapes); a tool call brings a diagram, so plain
       // key: label lines that Mermaid cannot read are D2
-      const fmt = a.format || detectDiagram(src) || (/<svg[\s>]/.test(src) ? 'svg' : (parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2'));
-      if (fmt === 'svg') { const s = sourceFromSvg(src); if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).'); src = s; }
-      const reader = { outline: parseOutline, csv: parseCsv, sql: parseSql, d2: parseD2, dot: parseDot, canvas: parseCanvas, drawio: readDrawio, bpmn: parseBpmn, tfstate: parseTfstate, excalidraw: parseExcalidraw }[fmt];
-      let existing = null; try { existing = await notes.read(a.path); } catch { /* new note */ }
+      const fmt =
+        a.format || detectDiagram(src) || (/<svg[\s>]/.test(src) ? 'svg' : parseMermaid(src).nodes.length || !parseD2(src).nodes.length ? 'mermaid' : 'd2');
+      if (fmt === 'svg') {
+        const s = sourceFromSvg(src);
+        if (!s) throw new Error('This SVG has no Folio board inside (only SVGs exported from a Folio board do).');
+        src = s;
+      }
+      const reader = {
+        outline: parseOutline,
+        csv: parseCsv,
+        sql: parseSql,
+        d2: parseD2,
+        dot: parseDot,
+        canvas: parseCanvas,
+        drawio: readDrawio,
+        bpmn: parseBpmn,
+        tfstate: parseTfstate,
+        excalidraw: parseExcalidraw,
+      }[fmt];
+      let existing = null;
+      try {
+        existing = await notes.read(a.path);
+      } catch {
+        /* new note */
+      }
       refuseDiagram(a.path, existing);
       const exists = existing != null;
       const mode = a.mode || (exists ? 'merge' : 'new');
@@ -582,8 +1273,25 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
         if (exists) throw new Error(`${a.path} exists; use mode "merge" or "replace", or another path.`);
         let text;
         if (fmt === 'svg') text = src;
-        else if (reader) { const r = boardFromImport(await reader(src), { title: a.path.split('/').pop().replace(/\.board\.md$/i, '') }); text = r.text; report = r.report; }
-        else { const r = boardFromMermaid(src, { title: a.path.split('/').pop().replace(/\.board\.md$/i, '') }); text = r.text; report = r.report; }
+        else if (reader) {
+          const r = boardFromImport(await reader(src), {
+            title: a.path
+              .split('/')
+              .pop()
+              .replace(/\.board\.md$/i, ''),
+          });
+          text = r.text;
+          report = r.report;
+        } else {
+          const r = boardFromMermaid(src, {
+            title: a.path
+              .split('/')
+              .pop()
+              .replace(/\.board\.md$/i, ''),
+          });
+          text = r.text;
+          report = r.report;
+        }
         const message = await wrote(await notes.write(a.path, text, { overwrite: false }), 'Imported');
         return { message, revision: remember(text), report, mode };
       }
@@ -592,91 +1300,215 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const r = await boardWrite(notes, a, wrote, 'Imported into', (model) => mergeOpsFromMermaid(model, parsed, { replace: mode === 'replace' }));
       return { ...r, report, mode };
     }
-    case 'add_shape': return single(boardWrite)(notes, a, wrote, 'Added a shape to', () => [{ op: 'add', id: a.id, kind: a.shape, label: a.label, in: a.in, tags: a.tags, data: a.data, x: a.x, y: a.y, w: a.w, h: a.h, style: a.style, body: a.body }]);
-    case 'update_shape': return single(boardWrite)(notes, a, wrote, 'Updated a shape in', (m) => {
-      const n = m.nodes.find((x) => x.id === a.id);
-      const op = { op: 'update', id: a.id };
-      for (const k of ['new_id', 'label', 'tags', 'data', 'style', 'body', 'locked', 'x', 'y', 'w', 'h']) if (a[k] !== undefined) op[k] = a[k];
-      if (a.shape) op.kind = a.shape;
-      if (a.in !== undefined) op.in = a.in;
-      // a shape placed by auto layout that gets only x or only y keeps its drawn value for the other one
-      if (n && n.auto && (a.x == null) !== (a.y == null)) { const d = { ...m, nodes: m.nodes.map((q) => ({ ...q })) }; autoLayout(d); const q = d.nodes.find((x) => x.id === a.id); op.x ??= q.x; op.y ??= q.y; }
-      return [op];
-    });
-    case 'remove_shape': return single(boardWrite)(notes, a, wrote, 'Removed a shape from', () => [{ op: 'remove', id: a.id }]);
-    case 'connect': return single(boardWrite)(notes, a, wrote, 'Connected shapes in', () => [{ op: 'connect', from: a.from, to: a.to, arrow: a.op || '->', label: a.label, id: a.id, fromPort: a.fromPort, toPort: a.toPort, style: a.style }]);
-    case 'update_connector': return single(boardWrite)(notes, a, wrote, 'Updated a connector in', () => [{ op: 'update_connector', id: a.id, from: a.from, to: a.to, index: a.index, label: a.label, arrow: a.op, fromPort: a.fromPort, toPort: a.toPort, style: a.style, data: a.data, reverse: a.reverse, new_id: a.new_id, new_from: a.new_from, new_to: a.new_to, via: a.via, labelAt: a.labelAt }]);
-    case 'disconnect': return single(boardWrite)(notes, a, wrote, 'Removed a connector from', () => [{ op: 'disconnect', id: a.id, from: a.from, to: a.to }]);
-    case 'auto_layout_board': return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', scope: a.all ? 'all' : 'auto' }]);
-    case 'align_shapes': return single(boardWrite)(notes, a, wrote, 'Aligned', () => [{ op: 'align', ids: a.ids, to: a.to }]);
-    case 'distribute_shapes': return single(boardWrite)(notes, a, wrote, 'Distributed', () => [{ op: 'distribute', ids: a.ids, axis: a.axis || 'horizontal', ...(a.gap != null ? { gap: a.gap } : {}) }]);
-    case 'tidy_board': return single(boardWrite)(notes, a, wrote, 'Tidied', () => [{ op: 'tidy', ...(a.ids ? { ids: a.ids } : {}) }]);
+    case 'add_shape':
+      return single(boardWrite)(notes, a, wrote, 'Added a shape to', () => [
+        {
+          op: 'add',
+          id: a.id,
+          kind: a.shape,
+          label: a.label,
+          in: a.in,
+          tags: a.tags,
+          data: a.data,
+          x: a.x,
+          y: a.y,
+          w: a.w,
+          h: a.h,
+          style: a.style,
+          body: a.body,
+        },
+      ]);
+    case 'update_shape':
+      return single(boardWrite)(notes, a, wrote, 'Updated a shape in', (m) => {
+        const n = m.nodes.find((x) => x.id === a.id);
+        const op = { op: 'update', id: a.id };
+        for (const k of ['new_id', 'label', 'tags', 'data', 'style', 'body', 'locked', 'x', 'y', 'w', 'h']) if (a[k] !== undefined) op[k] = a[k];
+        if (a.shape) op.kind = a.shape;
+        if (a.in !== undefined) op.in = a.in;
+        // a shape placed by auto layout that gets only x or only y keeps its drawn value for the other one
+        if (n && n.auto && (a.x == null) !== (a.y == null)) {
+          const d = { ...m, nodes: m.nodes.map((q) => ({ ...q })) };
+          autoLayout(d);
+          const q = d.nodes.find((x) => x.id === a.id);
+          op.x ??= q.x;
+          op.y ??= q.y;
+        }
+        return [op];
+      });
+    case 'remove_shape':
+      return single(boardWrite)(notes, a, wrote, 'Removed a shape from', () => [{ op: 'remove', id: a.id }]);
+    case 'connect':
+      return single(boardWrite)(notes, a, wrote, 'Connected shapes in', () => [
+        { op: 'connect', from: a.from, to: a.to, arrow: a.op || '->', label: a.label, id: a.id, fromPort: a.fromPort, toPort: a.toPort, style: a.style },
+      ]);
+    case 'update_connector':
+      return single(boardWrite)(notes, a, wrote, 'Updated a connector in', () => [
+        {
+          op: 'update_connector',
+          id: a.id,
+          from: a.from,
+          to: a.to,
+          index: a.index,
+          label: a.label,
+          arrow: a.op,
+          fromPort: a.fromPort,
+          toPort: a.toPort,
+          style: a.style,
+          data: a.data,
+          reverse: a.reverse,
+          new_id: a.new_id,
+          new_from: a.new_from,
+          new_to: a.new_to,
+          via: a.via,
+          labelAt: a.labelAt,
+        },
+      ]);
+    case 'disconnect':
+      return single(boardWrite)(notes, a, wrote, 'Removed a connector from', () => [{ op: 'disconnect', id: a.id, from: a.from, to: a.to }]);
+    case 'auto_layout_board':
+      return single(boardWrite)(notes, a, wrote, 'Laid out', () => [{ op: 'layout', dir: a.dir || 'LR', scope: a.all ? 'all' : 'auto' }]);
+    case 'align_shapes':
+      return single(boardWrite)(notes, a, wrote, 'Aligned', () => [{ op: 'align', ids: a.ids, to: a.to }]);
+    case 'distribute_shapes':
+      return single(boardWrite)(notes, a, wrote, 'Distributed', () => [
+        { op: 'distribute', ids: a.ids, axis: a.axis || 'horizontal', ...(a.gap != null ? { gap: a.gap } : {}) },
+      ]);
+    case 'tidy_board':
+      return single(boardWrite)(notes, a, wrote, 'Tidied', () => [{ op: 'tidy', ...(a.ids ? { ids: a.ids } : {}) }]);
     case 'layout_board': {
       if (a.pin?.length === 0 || a.unpin?.length === 0) throw new Error('pin and unpin need at least one id; leave them out for a plain layout');
       if (a.container === '') throw new Error('container is the id of a container; leave it out to lay out the whole board');
-      const pins = a.pin?.length || a.unpin?.length, wantsLayout = !pins || a.engine || a.scope || a.container || a.dir || a.dirs;
-      return single(boardWrite)(notes, a, wrote, 'Laid out', () => [
-        ...(a.unpin?.length ? [{ op: 'unpin', ids: a.unpin }] : []), ...(a.pin?.length ? [{ op: 'pin', ids: a.pin }] : []),
-        ...(wantsLayout ? [{ op: 'layout', dir: a.dir || 'LR', engine: a.engine || 'dagre', scope: a.container ? 'container' : a.scope || 'all', ...(a.container ? { container: a.container } : {}), ...(a.dirs ? { dirs: a.dirs } : {}) }] : []),
-      ], { dryRun: !!a.preview });
+      const pins = a.pin?.length || a.unpin?.length,
+        wantsLayout = !pins || a.engine || a.scope || a.container || a.dir || a.dirs;
+      return single(boardWrite)(
+        notes,
+        a,
+        wrote,
+        'Laid out',
+        () => [
+          ...(a.unpin?.length ? [{ op: 'unpin', ids: a.unpin }] : []),
+          ...(a.pin?.length ? [{ op: 'pin', ids: a.pin }] : []),
+          ...(wantsLayout
+            ? [
+                {
+                  op: 'layout',
+                  dir: a.dir || 'LR',
+                  engine: a.engine || 'dagre',
+                  scope: a.container ? 'container' : a.scope || 'all',
+                  ...(a.container ? { container: a.container } : {}),
+                  ...(a.dirs ? { dirs: a.dirs } : {}),
+                },
+              ]
+            : []),
+        ],
+        { dryRun: !!a.preview },
+      );
     }
     case 'check_board_consistency': {
       await readBoard(notes, a.path);
       // the notes of the folder, as many as the listing gives: a folder past its cap is checked in part, and says so
       const listed = notes.notePaths ? await notes.notePaths() : { paths: await notes.allFiles(), capped: false };
       const { issues } = await boardConsistency(notes.root(), a.path, listed.paths, (p) => notes.read(p), undefined, { capped: !!listed.capped });
-      return { count: issues.length, issues, ...(listed.capped ? { capped: true, note: `The folder has more notes than Folio lists (${listed.paths.length}); links in the rest were not checked.` } : {}), ...(issues.length ? {} : { message: 'The board matches the folder: every link lands, every src path is there and older than the board.' }) };
+      return {
+        count: issues.length,
+        issues,
+        ...(listed.capped
+          ? { capped: true, note: `The folder has more notes than Folio lists (${listed.paths.length}); links in the rest were not checked.` }
+          : {}),
+        ...(issues.length ? {} : { message: 'The board matches the folder: every link lands, every src path is there and older than the board.' }),
+      };
     }
     case 'get_frames': {
-      const text = await readBoard(notes, a.path), model = boardModel(parseBoardDoc(text));
-      const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) }; autoLayout(drawn);
-      return { revision: remember(text), frames: drawn.nodes.filter((n) => n.shape === 'frame').map((f) => ({ id: f.id, label: f.label, box: [f.x, f.y, f.w, f.h], ids: drawn.nodes.filter((n) => n.parent === f.id).map((n) => n.id) })) };
+      const text = await readBoard(notes, a.path),
+        model = boardModel(parseBoardDoc(text));
+      const drawn = { ...model, nodes: model.nodes.map((n) => ({ ...n })) };
+      autoLayout(drawn);
+      return {
+        revision: remember(text),
+        frames: drawn.nodes
+          .filter((n) => n.shape === 'frame')
+          .map((f) => ({ id: f.id, label: f.label, box: [f.x, f.y, f.w, f.h], ids: drawn.nodes.filter((n) => n.parent === f.id).map((n) => n.id) })),
+      };
     }
-    case 'set_frames': return single(boardWrite)(notes, a, wrote, 'Framed', (model) => {
-      const seen = new Map(), have = new Map(model.nodes.map((n) => [n.id, n])), ops = [];
-      const named = new Set(), finals = new Map(); // finals: the box each frame or container ends with
-      for (const f of a.frames) { if (named.has(f.id)) throw new Error(`frame ${f.id} is listed twice; give it one entry with all its ids`); named.add(f.id); }
-      for (const f of a.frames) for (const id of f.ids) {
-        if (seen.has(id) && seen.get(id) !== f.id) throw new Error(`${id} is named in frames ${seen.get(id)} and ${f.id}`); seen.set(id, f.id);
-        // a frame in a frame grows with its own shapes: nest frames in a call of their own, so every box is computed from the final one
-        if (named.has(id)) throw new Error(`frame ${id} is put into frame ${f.id} in the same call; nest frames in a separate set_frames call`);
-      }
-      for (const f of a.frames) {
-        const h = have.get(f.id);
-        // a new frame is drawn around the placed shapes it gets (40 px for its title, 20 around), an old one grows to hold them
-        const placed = f.ids.map((id) => have.get(id)).filter((n) => n && !n.auto && n.x != null && n.y != null);
-        const box = placed.length ? [Math.min(...placed.map((n) => n.x)) - 20, Math.min(...placed.map((n) => n.y)) - 40, Math.max(...placed.map((n) => n.x + n.w)) + 20, Math.max(...placed.map((n) => n.y + n.h)) + 20] : null;
-        if (h && h.shape !== 'frame') throw new Error(`${f.id} is a ${h.shape}, not a frame`);
-        // the box the frame ends with: around its shapes when new or unplaced, grown to hold them when placed
-        const old = h && !h.auto && h.x != null ? [h.x, h.y, h.x + h.w, h.y + h.h] : null;
-        const fin = box && old ? [Math.min(old[0], box[0]), Math.min(old[1], box[1]), Math.max(old[2], box[2]), Math.max(old[3], box[3])] : box;
-        if (fin && (fin[2] - fin[0] > LIMITS.maxW || fin[3] - fin[1] > LIMITS.maxW)) throw new Error(`frame ${f.id} would be ${fin[2] - fin[0]}×${fin[3] - fin[1]} px, more than ${LIMITS.maxW}; its shapes are too far apart for one frame`);
-        const grows = fin && (!old || fin.some((v, i) => v !== old[i]));
-        if (grows && h?.locked) throw new Error(`frame ${f.id} is locked and cannot grow to hold its shapes`);
-        if (!h) ops.push({ op: 'add', id: f.id, kind: 'frame', label: f.label ?? f.id, ...(fin ? { x: fin[0], y: fin[1], w: fin[2] - fin[0], h: fin[3] - fin[1] } : {}) });
-        else if (grows) ops.push({ op: 'move', id: f.id, x: fin[0], y: fin[1] }, { op: 'resize', id: f.id, w: fin[2] - fin[0], h: fin[3] - fin[1] });
-        if (h && f.label != null && f.label !== h.label) ops.push({ op: 'update', id: f.id, label: f.label });
-        for (const id of f.ids) if (have.get(id)?.parent !== f.id) ops.push({ op: 'set_parent', id, parent: f.id });
-        if (grows) finals.set(f.id, fin);
-      }
-      // a frame that grew may now stick out of the container it is in: each placed container up the chain grows to hold it
-      for (const [id, fin] of [...finals]) {
-        let child = fin, p = have.get(id)?.parent;
-        for (let k = 0; p && k < 64; k++) {
-          const ph = have.get(p); if (!ph || !CONTAINERS.includes(ph.shape)) break;
-          const cur = finals.get(p) || (!ph.auto && ph.x != null ? [ph.x, ph.y, ph.x + ph.w, ph.y + ph.h] : null);
-          // an unplaced container is laid out around what it holds (with its own padding); the ones above it still grow
-          if (!cur) { child = [child[0] - 20, child[1] - 40, child[2] + 20, child[3] + 20]; p = ph.parent; continue; }
-          const u = [Math.min(cur[0], child[0] - 20), Math.min(cur[1], child[1] - 40), Math.max(cur[2], child[2] + 20), Math.max(cur[3], child[3] + 20)];
-          if (u.every((v, i) => v === cur[i])) break;
-          if (ph.locked) throw new Error(`${p} is locked and cannot grow to hold frame ${id}`);
-          if (u[2] - u[0] > LIMITS.maxW || u[3] - u[1] > LIMITS.maxW) throw new Error(`${p} would grow past ${LIMITS.maxW} px to hold frame ${id}`);
-          finals.set(p, u); ops.push({ op: 'move', id: p, x: u[0], y: u[1] }, { op: 'resize', id: p, w: u[2] - u[0], h: u[3] - u[1] });
-          child = u; p = ph.parent;
+    case 'set_frames':
+      return single(boardWrite)(notes, a, wrote, 'Framed', (model) => {
+        const seen = new Map(),
+          have = new Map(model.nodes.map((n) => [n.id, n])),
+          ops = [];
+        const named = new Set(),
+          finals = new Map(); // finals: the box each frame or container ends with
+        for (const f of a.frames) {
+          if (named.has(f.id)) throw new Error(`frame ${f.id} is listed twice; give it one entry with all its ids`);
+          named.add(f.id);
         }
-      }
-      return ops;
-    });
+        for (const f of a.frames)
+          for (const id of f.ids) {
+            if (seen.has(id) && seen.get(id) !== f.id) throw new Error(`${id} is named in frames ${seen.get(id)} and ${f.id}`);
+            seen.set(id, f.id);
+            // a frame in a frame grows with its own shapes: nest frames in a call of their own, so every box is computed from the final one
+            if (named.has(id)) throw new Error(`frame ${id} is put into frame ${f.id} in the same call; nest frames in a separate set_frames call`);
+          }
+        for (const f of a.frames) {
+          const h = have.get(f.id);
+          // a new frame is drawn around the placed shapes it gets (40 px for its title, 20 around), an old one grows to hold them
+          const placed = f.ids.map((id) => have.get(id)).filter((n) => n && !n.auto && n.x != null && n.y != null);
+          const box = placed.length
+            ? [
+                Math.min(...placed.map((n) => n.x)) - 20,
+                Math.min(...placed.map((n) => n.y)) - 40,
+                Math.max(...placed.map((n) => n.x + n.w)) + 20,
+                Math.max(...placed.map((n) => n.y + n.h)) + 20,
+              ]
+            : null;
+          if (h && h.shape !== 'frame') throw new Error(`${f.id} is a ${h.shape}, not a frame`);
+          // the box the frame ends with: around its shapes when new or unplaced, grown to hold them when placed
+          const old = h && !h.auto && h.x != null ? [h.x, h.y, h.x + h.w, h.y + h.h] : null;
+          const fin = box && old ? [Math.min(old[0], box[0]), Math.min(old[1], box[1]), Math.max(old[2], box[2]), Math.max(old[3], box[3])] : box;
+          if (fin && (fin[2] - fin[0] > LIMITS.maxW || fin[3] - fin[1] > LIMITS.maxW))
+            throw new Error(
+              `frame ${f.id} would be ${fin[2] - fin[0]}×${fin[3] - fin[1]} px, more than ${LIMITS.maxW}; its shapes are too far apart for one frame`,
+            );
+          const grows = fin && (!old || fin.some((v, i) => v !== old[i]));
+          if (grows && h?.locked) throw new Error(`frame ${f.id} is locked and cannot grow to hold its shapes`);
+          if (!h)
+            ops.push({
+              op: 'add',
+              id: f.id,
+              kind: 'frame',
+              label: f.label ?? f.id,
+              ...(fin ? { x: fin[0], y: fin[1], w: fin[2] - fin[0], h: fin[3] - fin[1] } : {}),
+            });
+          else if (grows) ops.push({ op: 'move', id: f.id, x: fin[0], y: fin[1] }, { op: 'resize', id: f.id, w: fin[2] - fin[0], h: fin[3] - fin[1] });
+          if (h && f.label != null && f.label !== h.label) ops.push({ op: 'update', id: f.id, label: f.label });
+          for (const id of f.ids) if (have.get(id)?.parent !== f.id) ops.push({ op: 'set_parent', id, parent: f.id });
+          if (grows) finals.set(f.id, fin);
+        }
+        // a frame that grew may now stick out of the container it is in: each placed container up the chain grows to hold it
+        for (const [id, fin] of [...finals]) {
+          let child = fin,
+            p = have.get(id)?.parent;
+          for (let k = 0; p && k < 64; k++) {
+            const ph = have.get(p);
+            if (!ph || !CONTAINERS.includes(ph.shape)) break;
+            const cur = finals.get(p) || (!ph.auto && ph.x != null ? [ph.x, ph.y, ph.x + ph.w, ph.y + ph.h] : null);
+            // an unplaced container is laid out around what it holds (with its own padding); the ones above it still grow
+            if (!cur) {
+              child = [child[0] - 20, child[1] - 40, child[2] + 20, child[3] + 20];
+              p = ph.parent;
+              continue;
+            }
+            const u = [Math.min(cur[0], child[0] - 20), Math.min(cur[1], child[1] - 40), Math.max(cur[2], child[2] + 20), Math.max(cur[3], child[3] + 20)];
+            if (u.every((v, i) => v === cur[i])) break;
+            if (ph.locked) throw new Error(`${p} is locked and cannot grow to hold frame ${id}`);
+            if (u[2] - u[0] > LIMITS.maxW || u[3] - u[1] > LIMITS.maxW) throw new Error(`${p} would grow past ${LIMITS.maxW} px to hold frame ${id}`);
+            finals.set(p, u);
+            ops.push({ op: 'move', id: p, x: u[0], y: u[1] }, { op: 'resize', id: p, w: u[2] - u[0], h: u[3] - u[1] });
+            child = u;
+            p = ph.parent;
+          }
+        }
+        return ops;
+      });
     case 'set_cells': {
       need(a.path, /\.sheet\.md$/i, '.sheet.md notes');
       const { text: src, back } = lf(await notes.read(a.path));
@@ -685,31 +1517,53 @@ export async function runBoardSheetTool(notes, name, a, wrote, { textAt } = {}) 
       const sh = a.sheet ? sheets.find((b) => b.name.toLowerCase() === a.sheet.toLowerCase()) : sheets[0];
       if (!sh) throw new Error(`No sheet named ${a.sheet}. Sheets: ${sheets.map((b) => b.name).join(', ')}.`);
       for (const [ref, v] of Object.entries(a.cells)) {
-        const rc = parseAddr(ref); if (!rc) throw new Error(`"${ref}" is not a cell address like B7.`);
-        const [r, c] = rc; if (r < 0 || c < 0 || r >= MAX_ROWS || c >= MAX_COLS) throw new Error(`"${ref}" is not a usable cell address (like B7; rows 1 to ${MAX_ROWS}, columns A to ${addr(0, MAX_COLS - 1).replace(/\d+/, '')}).`);
+        const rc = parseAddr(ref);
+        if (!rc) throw new Error(`"${ref}" is not a cell address like B7.`);
+        const [r, c] = rc;
+        if (r < 0 || c < 0 || r >= MAX_ROWS || c >= MAX_COLS)
+          throw new Error(`"${ref}" is not a usable cell address (like B7; rows 1 to ${MAX_ROWS}, columns A to ${addr(0, MAX_COLS - 1).replace(/\d+/, '')}).`);
         while (sh.rows.length <= r) sh.rows.push([]);
-        const row = sh.rows[r]; while (row.length <= c) row.push('');
+        const row = sh.rows[r];
+        while (row.length <= c) row.push('');
         row[c] = cellText(v);
       }
       const width = Math.max(...sh.rows.map((r) => r.length));
       for (const r of sh.rows) while (r.length < width) r.push('');
-      return wrote(await notes.write(a.path, back(serializeWorkbook(blocks))), `Set ${Object.keys(a.cells).length} cell${Object.keys(a.cells).length === 1 ? '' : 's'} (${addr(0, 0)}…) in`);
+      return wrote(
+        await notes.write(a.path, back(serializeWorkbook(blocks))),
+        `Set ${Object.keys(a.cells).length} cell${Object.keys(a.cells).length === 1 ? '' : 's'} (${addr(0, 0)}…) in`,
+      );
     }
     case 'add_sheet': {
       need(a.path, /\.sheet\.md$/i, '.sheet.md notes');
       if (/[\r\n]/.test(a.name)) throw new Error('A sheet name is one line.');
-      a.name = a.name.trim(); if (!a.name) throw new Error('A sheet needs a name.');
-      if (a.rows && (a.rows.length > MAX_ROWS || a.rows.some((r) => r.length > MAX_COLS))) throw new Error(`A sheet is limited to ${MAX_ROWS} rows and ${MAX_COLS} columns.`);
-      let existing = null; try { existing = await notes.read(a.path); } catch { /* new note */ }
+      a.name = a.name.trim();
+      if (!a.name) throw new Error('A sheet needs a name.');
+      if (a.rows && (a.rows.length > MAX_ROWS || a.rows.some((r) => r.length > MAX_COLS)))
+        throw new Error(`A sheet is limited to ${MAX_ROWS} rows and ${MAX_COLS} columns.`);
+      let existing = null;
+      try {
+        existing = await notes.read(a.path);
+      } catch {
+        /* new note */
+      }
       const { text: src, back } = lf(existing ?? '');
       const blocks = existing == null ? [] : parseWorkbook(src);
       const sheets = blocks.filter((b) => b.type === 'sheet' && !b.fresh);
       if (sheets.some((b) => b.name.toLowerCase() === a.name.toLowerCase())) throw new Error(`A sheet named ${a.name} already exists.`);
-      const rows = (a.rows?.length ? a.rows : [['A', 'B', 'C'], ['', '', '']]).map((r) => r.map(cellText));
+      const rows = (
+        a.rows?.length
+          ? a.rows
+          : [
+              ['A', 'B', 'C'],
+              ['', '', ''],
+            ]
+      ).map((r) => r.map(cellText));
       const kept = blocks.filter((b) => !b.fresh);
       kept.push({ type: 'sheet', name: a.name, named: true, headingLines: [], rows, align: [], meta: {} });
       return wrote(await notes.write(a.path, back(serializeWorkbook(kept))), 'Added a sheet to');
     }
-    default: throw new Error(`Unknown tool ${name}`);
+    default:
+      throw new Error(`Unknown tool ${name}`);
   }
 }
