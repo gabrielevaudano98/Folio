@@ -56,6 +56,7 @@
   "test/chat-limits.test.mjs": 1.7,
   "test/chat-local.test.mjs": 0.2,
   "test/chat-models-ui.test.mjs": 14.7,
+  "test/chat-panel-ui.test.mjs": 15,
   "test/chat-plan.test.mjs": 0.5,
   "test/chat-ui.test.mjs": 40,
   "test/chat-web.test.mjs": 0.5,

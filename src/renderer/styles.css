@@ -2960,3 +2960,15 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-pick-seg button:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }
 .chat-bar .chat-sel { overflow: visible; }
 .app[data-chat-layout="dock"] .chat-pick-menu { width: calc(var(--chat-dock-w) - 2 * var(--space-md)); }
+
+/* the document panel beside a full-screen chat (#504, phase 4) */
+.chat { --chat-panel-w: clamp(22rem, 36vw, 36rem); }
+.chat[data-panel="true"] { padding-right: var(--chat-panel-w); box-sizing: border-box; }
+.chat-panel { position: absolute; top: 0; right: 0; bottom: 0; width: var(--chat-panel-w); display: flex; flex-direction: column; min-width: 0; background: var(--color-paper); border-left: 0.5px solid var(--color-rule); }
+.chat-panel[hidden] { display: none; }
+.chat-panel-head { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-xs) var(--space-sm); border-bottom: 0.5px solid var(--color-rule); min-width: 0; }
+.chat-panel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--weight-medium); }
+.chat-panel-ver { max-width: 11rem; min-width: 0; border: 0; border-radius: var(--radius-pill); background: var(--color-hover); color: var(--color-muted); font: inherit; font-size: var(--text-sm); padding: 4px var(--space-sm); }
+.chat-panel-body { flex: 1; min-height: 0; overflow: auto; padding: var(--space-md); white-space: normal; }
+.chat-panel-body:not(.prose) { white-space: pre-wrap; font-family: var(--font-mono, monospace); font-size: var(--text-sm); }
+.chat-panel-body:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: -2px; }
