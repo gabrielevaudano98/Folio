@@ -3014,3 +3014,5 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-archive-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chat-archive-proj { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
 .chat-form.is-drop, .chat-composer.is-drop { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.chat-mic[aria-pressed="true"] { background: var(--color-ink); color: var(--color-paper); }
+.chat-mic[data-phase="starting"] { opacity: 0.6; }

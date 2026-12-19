@@ -142,6 +142,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `tokens.css` | design tokens | Every colour, font, radius, shadow and motion value. See [design system](../explanation/design-system.md). |
 | `styles.css` | styles | The shell's and the page editor's styles, built only on tokens. |
 | `chat.js` | surface | Chat mode in the window: conversation, approval cards, per-change review of a step, composer and the Settings → AI group. Loaded on demand. |
+| `chat-dictation.js` | surface | Dictation in the chat composer: microphone to the local speech worker (captions mode), phrases into the message box. |
 | `chat-route.js` | core | Whether chat mode is set up (a model and a way to answer) and where "Ask AI" goes: the chat agent, or the queue for an outside assistant. |
 | `chat-groups.js` | core | Which day group of the chat sidebar a conversation belongs to: pinned, today, yesterday, last 7 days, last 30 days, older. |
 | `chat-panel.js` | core | The chat artifact panel: a note, deck, board or sheet a step made, read beside the conversation, with its saved versions and Open in Folio. |

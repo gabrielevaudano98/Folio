@@ -83,6 +83,7 @@
   "test/gltf-check.test.mjs": 0,
   "test/help-ui.test.mjs": 22.3,
   "test/history.test.mjs": 0.1,
+  "test/chat-dictation.test.mjs": 0.2,
   "test/projects.test.mjs": 0.2,
   "test/chat-project-ui.test.mjs": 12,
   "test/project-ui.test.mjs": 10,
