@@ -26,13 +26,54 @@ import { compareDecks } from './slides-compare.js';
 import { albumSlides, buttonBlock, BUTTONS } from './slides-album.js';
 import { hydrateModels, orbitEdit } from './slides-model-ui.js';
 import { modelName, sameOrbit, formatOrbit, DEFAULT_ORBIT, isTrue as isTrueAttr } from './slides-model-core.js';
-import { pathBlock, polygonsBlock, simplify, parsePoints, pointsText, replaceImageSrc, parseFill, MASKS, SHADOWS, scanObjects, addObject, nextId, setMany, setObjectAttrs, setObjectBody, inlineSafe, listMarkers, keepMarkers, textStyle, removeObject, objectSource, retarget, alignPatches, distributePatches, zPatches, nextGroup, geometry, locked, groupOf } from './slides-objects.js';
+import {
+  pathBlock,
+  polygonsBlock,
+  simplify,
+  parsePoints,
+  pointsText,
+  replaceImageSrc,
+  parseFill,
+  MASKS,
+  SHADOWS,
+  scanObjects,
+  addObject,
+  nextId,
+  setMany,
+  setObjectAttrs,
+  setObjectBody,
+  inlineSafe,
+  listMarkers,
+  keepMarkers,
+  textStyle,
+  removeObject,
+  objectSource,
+  retarget,
+  alignPatches,
+  distributePatches,
+  zPatches,
+  nextGroup,
+  geometry,
+  locked,
+  groupOf,
+} from './slides-objects.js';
 
 import { esc } from '../shared/escape.js';
 
 /* WordArt-style presets of the format bar: one effect each, in author palette colours (#93) */
 const FX_PRESETS = { '': {}, outline: { outline: 'gray,2' }, glow: { glow: 'yellow,10' }, shadow: { 'text-shadow': 'medium' }, gradient: { gradient: 'blue,purple,90' } };
-const palName = (c) => ({ gray: tr('slides.palette-gray'), brown: tr('slides.palette-brown'), orange: tr('slides.palette-orange'), yellow: tr('slides.palette-yellow'), green: tr('slides.palette-green'), blue: tr('slides.palette-blue'), purple: tr('slides.palette-purple'), pink: tr('slides.palette-pink'), red: tr('slides.palette-red') })[c] || c;
+const palName = (c) =>
+  ({
+    gray: tr('slides.palette-gray'),
+    brown: tr('slides.palette-brown'),
+    orange: tr('slides.palette-orange'),
+    yellow: tr('slides.palette-yellow'),
+    green: tr('slides.palette-green'),
+    blue: tr('slides.palette-blue'),
+    purple: tr('slides.palette-purple'),
+    pink: tr('slides.palette-pink'),
+    red: tr('slides.palette-red'),
+  })[c] || c;
 const fxName = (k) => ({ '': tr('slides.fx-none'), outline: tr('slides.fx-outline'), glow: tr('slides.fx-glow'), shadow: tr('slides.fx-shadow'), gradient: tr('slides.fx-gradient') })[k];
 const fxPresetOf = (a = {}) => Object.keys(FX_PRESETS).find((k) => k && Object.entries(FX_PRESETS[k]).every(([x, v]) => a[x] === v) && EFFECT_KEYS.filter((x) => !(x in FX_PRESETS[k])).every((x) => !a[x])) ?? (EFFECT_KEYS.some((x) => a[x]) ? null : '');
 
@@ -61,8 +102,12 @@ export function mountSlides(host, ctx) {
       <label class="sf-field"><span>${tr('slides.layout')}</span><select class="rb-select" data-sl-layout>${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="sf-field"><span>${tr('slides.deck-title')}</span><input class="input" type="text" data-sl-title maxlength="200" autocomplete="off"></label>
       <label class="sf-field"><span>${tr('slides.theme')}</span><select class="rb-select sf-narrow" data-sl-theme>${THEMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
-      <label class="sf-field"><span>Transition</span><select class="rb-select" data-sl-transition aria-label="Transition">${Object.entries(TRANSITIONS).map(([v, [l]]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label><button class="btn" type="button" data-sl="trans-all">Apply to all slides</button>
-      <label class="sf-field"><span>${tr('slides.size')}</span><select class="rb-select sf-narrow" data-sl-size>${Object.keys(SIZES).map((k) => `<option value="${k}">${k.replace("-portrait", " portrait")}</option>`).join("")}</select></label>
+      <label class="sf-field"><span>Transition</span><select class="rb-select" data-sl-transition aria-label="Transition">${Object.entries(TRANSITIONS)
+        .map(([v, [l]]) => `<option value="${esc(v)}">${esc(l)}</option>`)
+        .join('')}</select></label><button class="btn" type="button" data-sl="trans-all">Apply to all slides</button>
+      <label class="sf-field"><span>${tr('slides.size')}</span><select class="rb-select sf-narrow" data-sl-size>${Object.keys(SIZES)
+        .map((k) => `<option value="${k}">${k.replace('-portrait', ' portrait')}</option>`)
+        .join('')}</select></label>
       <label class="sf-check"><input type="checkbox" data-sl-paginate> ${tr('slides.slide-numbers')}</label>
       <div class="sf-spacer"></div>
       <button class="btn" type="button" data-sl="export" aria-haspopup="menu">${icons.export} Export</button>
@@ -80,7 +125,11 @@ export function mountSlides(host, ctx) {
       <label class="sf-field"><span>${tr('slides.text')}</span><input class="sf-color" type="color" data-at="color" value="#1a1a1a" aria-label="${tr('slides.text-colour')}"></label>
       <label class="sf-field"><span>${tr('slides.fill')}</span><input class="sf-color" type="color" data-at="fill" value="#f2f2f2" aria-label="${tr('slides.fill-colour')}"></label>
       <label class="sf-field" title="${tr('slides.word-colour-hint')}"><span>${tr('slides.word-colour')}</span><select class="rb-select sf-narrow" data-tx-span="color"><option value="">${tr('slides.word-colour-none')}</option>${PALETTE.map((c) => `<option value="${c}">${palName(c)}</option>`).join('')}</select></label>
-      <label class="sf-field" title="${tr('slides.text-effect-hint')}"><span>${tr('slides.text-effect')}</span><select class="rb-select sf-narrow" data-tx-span="fx">${Object.keys(FX_PRESETS).map((k) => `<option value="${k}">${fxName(k)}</option>`).join('')}</select></label>
+      <label class="sf-field" title="${tr('slides.text-effect-hint')}"><span>${tr('slides.text-effect')}</span><select class="rb-select sf-narrow" data-tx-span="fx">${Object.keys(
+        FX_PRESETS,
+      )
+        .map((k) => `<option value="${k}">${fxName(k)}</option>`)
+        .join('')}</select></label>
       <div class="sf-sep"></div>
       <button class="rb" type="button" data-al="left" aria-label="${tr('slides.align-left')}" title="${tr('slides.align-left')}">${icons.alignLeft}</button><button class="rb" type="button" data-al="center" aria-label="${tr('slides.align-centre')}" title="${tr('slides.align-centre')}">${icons.alignCenter}</button><button class="rb" type="button" data-al="right" aria-label="${tr('slides.align-right')}" title="${tr('slides.align-right')}">${icons.alignRight}</button>
       <label class="sf-field"><span>${tr('slides.vertical')}</span><select class="rb-select sf-narrow" data-at="valign"><option value="">${tr('slides.top')}</option><option value="middle">${tr('slides.middle')}</option><option value="bottom">${tr('slides.bottom')}</option></select></label>
@@ -194,7 +243,15 @@ export function mountSlides(host, ctx) {
   function hydrate(root) {
     if (root.querySelector('.chart-block[data-spec]')) hydrateCharts(root, ctx.readNote);
     if (root.querySelector('.sl-icon-svg')) import('./slides-icons.js').then(({ hydrateIcons }) => hydrateIcons(root));
-    for (const m of root.querySelectorAll('.sl-media-el[data-src]')) { const src = m.dataset.src; const set = (u) => { if (u) m.src = u; }; if (/^(data:|blob:)/i.test(src)) set(src); else Promise.resolve(ctx.resolveImage(src)).then(set); if (m.dataset.poster) Promise.resolve(ctx.resolveImage(m.dataset.poster)).then((u) => u && (m.poster = u)); }
+    for (const m of root.querySelectorAll('.sl-media-el[data-src]')) {
+      const src = m.dataset.src;
+      const set = (u) => {
+        if (u) m.src = u;
+      };
+      if (/^(data:|blob:)/i.test(src)) set(src);
+      else Promise.resolve(ctx.resolveImage(src)).then(set);
+      if (m.dataset.poster) Promise.resolve(ctx.resolveImage(m.dataset.poster)).then((u) => u && (m.poster = u));
+    }
     if (root.querySelector('[data-ref]') && ctx.refEnv) import('./refs.js').then(({ hydrateRefs }) => hydrateRefs(root, ctx.refEnv()));
     // 3D models: the viewer (the lazy three.js chunk) only on the slide being edited or shown, never in thumbnails, the grid or the idea pane
     if (root === frame || root.classList?.contains('pr-layer')) { if (root.querySelector('.sl-model[data-model]')) hydrateModels(root, { live: root === frame ? 'edit' : 'show', readBytes: modelBytes }); }
@@ -290,11 +347,18 @@ export function mountSlides(host, ctx) {
     { const { fm, list } = chunks(); thumbList = list; thumbSig = `${fm}\u0000${deck.masters.filter((m) => !m.fromTemplate).map((m) => list[m.index]).join('\u0001')}\u0000${deck.template ? 'tpl' : ''}\u0000${deck.width}x${deck.height}`; }
     if (!deck) return;
     const tk = 176 / deck.width;
-    thumbs.innerHTML = deck.slides.map((s, i) => `${s.section ? `<li class="sl-section" data-sec="${i}" role="presentation"><span>${esc(s.section)}</span><button type="button" class="sl-sec-btn" data-sec-menu="${i}" aria-label="Section ${esc(s.section)} options">…</button></li>` : ''}
+    thumbs.innerHTML = deck.slides
+      .map(
+        (
+          s,
+          i,
+        ) => `${s.section ? `<li class="sl-section" data-sec="${i}" role="presentation"><span>${esc(s.section)}</span><button type="button" class="sl-sec-btn" data-sec-menu="${i}" aria-label="Section ${esc(s.section)} options">…</button></li>` : ''}
       <li class="sl-thumb${s.master ? ' is-master' : ''}${s.hidden ? ' is-hidden' : ''}" data-i="${i}" draggable="true" aria-current="${i === cur}" tabindex="0" aria-label="${s.master ? `Master slide${s.master !== 'all' ? ' for ' + esc(s.master) + ' slides' : ''}` : `Slide ${s.number}`}${s.title ? ': ' + esc(s.title) : ''}">
-        <span class="sl-thumb-n">${s.master ? 'M' : s.number}${s.hidden ? '<span class="sl-badge" title="Hidden in the presentation">hidden</span>' : ''}${s.comments.length ? `<span class="sl-badge" title="${s.comments.length} ${s.comments.length === 1 ? 'comment' : 'comments'}">${s.comments.length} ${s.comments.length === 1 ? "comment" : "comments"}</span>` : ''}</span>
+        <span class="sl-thumb-n">${s.master ? 'M' : s.number}${s.hidden ? '<span class="sl-badge" title="Hidden in the presentation">hidden</span>' : ''}${s.comments.length ? `<span class="sl-badge" title="${s.comments.length} ${s.comments.length === 1 ? 'comment' : 'comments'}">${s.comments.length} ${s.comments.length === 1 ? 'comment' : 'comments'}</span>` : ''}</span>
         <div class="sl-thumb-box" style="width:176px;height:${deck.height * tk}px"><div class="sl-scale" style="transform:scale(${tk})">${thumbHtml(s, i)}</div></div>
-      </li>`).join('');
+      </li>`,
+      )
+      .join('');
     watchThumbs();
     loadFonts();
     const s = deck.slides[cur];
@@ -692,14 +756,58 @@ export function mountSlides(host, ctx) {
     const tabs = `<div class="fp-head rv-tabs"><button type="button" data-rt="comments" aria-pressed="${reviewTab === 'comments'}">${tr('slides.comments')}</button><button type="button" data-rt="a11y" aria-pressed="${reviewTab === 'a11y'}">${tr('slides.accessibility')}</button><button type="button" data-rt="compare" aria-pressed="${reviewTab === 'compare'}">${tr('slides.compare')}</button><button type="button" class="dp-x rv-close" data-rt="close" aria-label="${tr('slides.close-review-pane')}">${tr('slides.close')}</button></div>`;
     if (reviewTab === 'comments') {
       const all = deck.slides.flatMap((sl) => sl.comments.map((c, k) => ({ ...c, k, sl })));
-      rpane.innerHTML = tabs + `<div class="fp-btns"><button class="btn" type="button" data-rv="add">${tr('slides.add-comment-to-this-slide')}</button></div>` + (all.length ? `<ul class="rv-list">${all.map((c) => `<li class="${c.sl.index === cur ? 'is-cur' : ''}"><a href="#" data-go="${c.sl.index}">${c.sl.master ? 'Master' : 'Slide ' + c.sl.number}</a>${c.author || c.date ? ` <span class="rv-meta">${esc(c.author)}${c.date ? ' · ' + esc(c.date) : ''}</span>` : ''}<p>${esc(c.text)}</p><button class="dp-x" type="button" data-resolve="${c.sl.index}:${c.k}">${tr('slides.resolve')}</button></li>`).join('')}</ul>` : '<p class="fp-note">' + tr('slides.no-comments-comments-are-saved-in-the') + '</p>');
+      rpane.innerHTML =
+        tabs +
+        `<div class="fp-btns"><button class="btn" type="button" data-rv="add">${tr('slides.add-comment-to-this-slide')}</button></div>` +
+        (all.length
+          ? `<ul class="rv-list">${all.map((c) => `<li class="${c.sl.index === cur ? 'is-cur' : ''}"><a href="#" data-go="${c.sl.index}">${c.sl.master ? 'Master' : 'Slide ' + c.sl.number}</a>${c.author || c.date ? ` <span class="rv-meta">${esc(c.author)}${c.date ? ' · ' + esc(c.date) : ''}</span>` : ''}<p>${esc(c.text)}</p><button class="dp-x" type="button" data-resolve="${c.sl.index}:${c.k}">${tr('slides.resolve')}</button></li>`).join('')}</ul>`
+          : '<p class="fp-note">' + tr('slides.no-comments-comments-are-saved-in-the') + '</p>');
     } else if (reviewTab === 'compare') {
       if (cmp && cmp.at !== ctx.getPath?.()) cmp = null; // a comparison belongs to the deck it was made for
       const c = cmp && { name: cmp.name, res: compareDecks(cmp.other, text) }, LAB = { same: tr('slides.cmp-same'), changed: tr('slides.cmp-changed'), moved: tr('slides.cmp-moved'), added: tr('slides.cmp-added'), removed: tr('slides.cmp-removed') }, st = (s) => LAB[s];
-      rpane.innerHTML = tabs + `<div class="fp-btns"><button class="btn" type="button" data-cmp="deck">${tr('slides.compare-deck')}</button><button class="btn" type="button" data-cmp="version">${tr('slides.compare-version')}</button></div>` + (!c ? `<p class="fp-note">${tr('slides.compare-hint')}</p>` : `<p class="fp-note">${tr('slides.cmp-vs', { name: esc(c.name) })}</p>` + (c.res.identical ? `<p class="fp-note">${tr('slides.cmp-none')}</p>` : `<p class="fp-note">${['changed', 'moved', 'added', 'removed', 'same'].filter((k) => c.res[k]).map((k) => `${c.res[k]} ${st(k)}`).join(' · ')}</p>`) + `<ul class="rv-list cmp-list">${c.res.rows.filter((r) => r.status !== 'same').map((r) => `<li class="cmp-${r.status}">${r.b != null ? `<a href="#" data-go="${r.b}">` : '<span>'}<b class="cmp-chip">${st(r.status)}</b> ${r.b != null ? `${r.b + 1}. ` : ''}${esc(r.bTitle || r.aTitle || '…')}${r.b != null ? '</a>' : '</span>'}${r.status === 'changed' || r.status === 'moved' ? `<span class="fp-note">${r.status === 'moved' ? `${r.a + 1} → ${r.b + 1}` : `${r.removed.slice(0, 3).map((l) => `<del>${esc(l)}</del>`).join('<br>')}${r.removed.length && r.added.length ? '<br>' : ''}${r.added.slice(0, 3).map((l) => `<ins>${esc(l)}</ins>`).join('<br>')}`}</span>` : ''}</li>`).join('')}</ul>`);
+      rpane.innerHTML =
+        tabs +
+        `<div class="fp-btns"><button class="btn" type="button" data-cmp="deck">${tr('slides.compare-deck')}</button><button class="btn" type="button" data-cmp="version">${tr('slides.compare-version')}</button></div>` +
+        (!c
+          ? `<p class="fp-note">${tr('slides.compare-hint')}</p>`
+          : `<p class="fp-note">${tr('slides.cmp-vs', { name: esc(c.name) })}</p>` +
+            (c.res.identical
+              ? `<p class="fp-note">${tr('slides.cmp-none')}</p>`
+              : `<p class="fp-note">${['changed', 'moved', 'added', 'removed', 'same']
+                  .filter((k) => c.res[k])
+                  .map((k) => `${c.res[k]} ${st(k)}`)
+                  .join(' · ')}</p>`) +
+            `<ul class="rv-list cmp-list">${c.res.rows
+              .filter((r) => r.status !== 'same')
+              .map(
+                (r) =>
+                  `<li class="cmp-${r.status}">${r.b != null ? `<a href="#" data-go="${r.b}">` : '<span>'}<b class="cmp-chip">${st(r.status)}</b> ${r.b != null ? `${r.b + 1}. ` : ''}${esc(r.bTitle || r.aTitle || '…')}${r.b != null ? '</a>' : '</span>'}${
+                    r.status === 'changed' || r.status === 'moved'
+                      ? `<span class="fp-note">${
+                          r.status === 'moved'
+                            ? `${r.a + 1} → ${r.b + 1}`
+                            : `${r.removed
+                                .slice(0, 3)
+                                .map((l) => `<del>${esc(l)}</del>`)
+                                .join('<br>')}${r.removed.length && r.added.length ? '<br>' : ''}${r.added
+                                .slice(0, 3)
+                                .map((l) => `<ins>${esc(l)}</ins>`)
+                                .join('<br>')}`
+                        }</span>`
+                      : ''
+                  }</li>`,
+              )
+              .join('')}</ul>`);
     } else {
       const sev = { error: 'Error', warning: 'Warning', tip: tr('slides.tip') };
-      rpane.innerHTML = tabs + (a11yIssues.length ? `<p class="fp-note">${a11yIssues.filter((x) => x.severity === 'error').length} errors, ${a11yIssues.filter((x) => x.severity === 'warning').length} warnings.</p><ul class="rv-list">${a11yIssues.map((x, n) => `<li class="rv-${x.severity}"><span class="rv-sev">${sev[x.severity]}</span><p>${esc(x.message)}</p><span class="fp-btns"><button class="btn" type="button" data-go="${x.slide}" data-go-obj="${x.object ?? ''}">${tr('slides.go-to-slide')}</button>${x.kind === 'alt' && x.object != null ? `<button class="btn" type="button" data-fix="${n}">${tr('slides.add-description')}</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="fp-note">' + tr('slides.no-problems-found-titles-picture-descr') + '</p>') + '<div class="fp-btns"><button class="btn" type="button" data-rv="recheck">' + tr('slides.check-again') + '</button></div>';
+      rpane.innerHTML =
+        tabs +
+        (a11yIssues.length
+          ? `<p class="fp-note">${a11yIssues.filter((x) => x.severity === 'error').length} errors, ${a11yIssues.filter((x) => x.severity === 'warning').length} warnings.</p><ul class="rv-list">${a11yIssues.map((x, n) => `<li class="rv-${x.severity}"><span class="rv-sev">${sev[x.severity]}</span><p>${esc(x.message)}</p><span class="fp-btns"><button class="btn" type="button" data-go="${x.slide}" data-go-obj="${x.object ?? ''}">${tr('slides.go-to-slide')}</button>${x.kind === 'alt' && x.object != null ? `<button class="btn" type="button" data-fix="${n}">${tr('slides.add-description')}</button>` : ''}</span></li>`).join('')}</ul>`
+          : '<p class="fp-note">' + tr('slides.no-problems-found-titles-picture-descr') + '</p>') +
+        '<div class="fp-btns"><button class="btn" type="button" data-rv="recheck">' +
+        tr('slides.check-again') +
+        '</button></div>';
     }
   }
   let cmp = null; // { name, other }: the other deck's text, compared with the open deck each time the pane draws, against another deck or a version from history (#443)
@@ -715,7 +823,23 @@ export function mountSlides(host, ctx) {
   async function compareWithVersion(anchor) {
     const at = ctx.getPath?.(); const list = ((await ctx.deckVersions?.()) || []).slice(0, 20); if (ctx.getPath?.() !== at) return;
     if (!list.length) return ctx.toast(tr('slides.cmp-no-versions'));
-    ctx.showMenu(anchor, list.map((v) => { const when = new Date(v.t).toLocaleString(); return { label: v.name ? `${when} · ${v.name}` : when, run: async () => { try { const other = await ctx.deckVersion(v.id); if (ctx.getPath?.() === at) setCompare(when, other, at); } catch (e) { ctx.toast(e.message, { kind: 'error' }); } } }; }));
+    ctx.showMenu(
+      anchor,
+      list.map((v) => {
+        const when = new Date(v.t).toLocaleString();
+        return {
+          label: v.name ? `${when} · ${v.name}` : when,
+          run: async () => {
+            try {
+              const other = await ctx.deckVersion(v.id);
+              if (ctx.getPath?.() === at) setCompare(when, other, at);
+            } catch (e) {
+              ctx.toast(e.message, { kind: 'error' });
+            }
+          },
+        };
+      }),
+    );
   }
   async function runA11y() { const { checkDeck } = await import('./slides-a11y.js'); a11yIssues = checkDeck(deck); showReview('a11y'); }
   rpane.addEventListener('click', async (e) => {
@@ -756,7 +880,19 @@ export function mountSlides(host, ctx) {
     if (b.dataset.fb === 'next' || b.dataset.fb === 'prev') return gotoHit(b.dataset.fb === 'next' ? 1 : -1);
     if (!re) return;
     if (b.dataset.fb === 'all') { findAll(); const n = hits.length; if (!n) return; const { fm, list } = chunks(); commit(joinDeck(fm, list.map((c) => c.replace(re, () => rep)))); findAll(); return ctx.toast(tr('slides.replaced-n-matches', { n: n })); }
-    if (b.dataset.fb === 'one') { findAll(); if (!hits.length) return; const h = hits[Math.max(0, hit)] || hits[0]; const { fm, list } = chunks(); const c = list[h.i]; const m = new RegExp(re.source, re.flags.replace('g', '')).exec(c.slice(h.at)); if (!m) return; list[h.i] = c.slice(0, h.at) + rep + c.slice(h.at + m[0].length); commit(joinDeck(fm, list)); hit -= 1; gotoHit(1); }
+    if (b.dataset.fb === 'one') {
+      findAll();
+      if (!hits.length) return;
+      const h = hits[Math.max(0, hit)] || hits[0];
+      const { fm, list } = chunks();
+      const c = list[h.i];
+      const m = new RegExp(re.source, re.flags.replace('g', '')).exec(c.slice(h.at));
+      if (!m) return;
+      list[h.i] = c.slice(0, h.at) + rep + c.slice(h.at + m[0].length);
+      commit(joinDeck(fm, list));
+      hit -= 1;
+      gotoHit(1);
+    }
   });
 
   /* reuse slides from another deck (copies) */
@@ -849,8 +985,10 @@ export function mountSlides(host, ctx) {
     const g = deck.global; const s0 = deck.slides[cur]; const d = s0.directives;
     const fileFonts = String(g.fonts || '').split(',').map((x) => x.trim()).filter(Boolean);
     const fams = [...new Set([...fileFonts.map((f) => f.split('/').pop().split(/[-_.]/)[0]), ...FONT_CHOICES])];
-    const fontSel = (k) => `<select class="rb-select fp-sel" data-dk="${k}"><option value="">${tr('slides.theme-default')}</option>${fams.map((f) => `<option${g[k] === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}${g[k] && !fams.includes(g[k]) ? `<option selected>${esc(g[k])}</option>` : ''}</select>`;
-    const colour = (k, label, d0) => `<label class="fp-row"><span>${label}</span><span class="dp-col"><input class="sf-color" type="color" data-dk="${k}" value="${hex(g[k], d0)}">${g[k] ? `<button class="dp-x" type="button" data-dreset="${k}" aria-label="Reset ${label}">${tr('slides.reset')}</button>` : ''}</span></label>`;
+    const fontSel = (k) =>
+      `<select class="rb-select fp-sel" data-dk="${k}"><option value="">${tr('slides.theme-default')}</option>${fams.map((f) => `<option${g[k] === f ? ' selected' : ''}>${esc(f)}</option>`).join('')}${g[k] && !fams.includes(g[k]) ? `<option selected>${esc(g[k])}</option>` : ''}</select>`;
+    const colour = (k, label, d0) =>
+      `<label class="fp-row"><span>${label}</span><span class="dp-col"><input class="sf-color" type="color" data-dk="${k}" value="${hex(g[k], d0)}">${g[k] ? `<button class="dp-x" type="button" data-dreset="${k}" aria-label="Reset ${label}">${tr('slides.reset')}</button>` : ''}</span></label>`;
     const bgc = d._backgroundColor ?? d.backgroundColor, bgi = d._backgroundImage ?? d.backgroundImage;
     const gm = String(bgi || '').match(/^linear-gradient\((-?\d+)deg,\s*([^,]+),\s*([^)]+)\)$/);
     const bt = gm ? 'gradient' : s0.bgs.some((b) => !b.side) ? 'image' : bgc ? 'colour' : '';
@@ -939,7 +1077,10 @@ export function mountSlides(host, ctx) {
     }
     if (a === 'master-all' || a === 'master-layout') {
       const which = a === 'master-all' ? '' : `: ${deck.slides[cur].layout}`;
-      const { fm, list } = chunks(); list.unshift(`\n<!-- master${which} -->\n## Master${which ? ' for ' + which.slice(2) + ' slides' : ''}\n\nObjects placed here appear on every ${which ? which.slice(2) : ''} slide. Text in the flow is a note for you.\n\n::: box #footer x=88 y=650 w=500 h=40 size=18 color=#666666\nYour company\n:::\n`);
+      const { fm, list } = chunks();
+      list.unshift(
+        `\n<!-- master${which} -->\n## Master${which ? ' for ' + which.slice(2) + ' slides' : ''}\n\nObjects placed here appear on every ${which ? which.slice(2) : ''} slide. Text in the flow is a note for you.\n\n::: box #footer x=88 y=650 w=500 h=40 size=18 color=#666666\nYour company\n:::\n`,
+      );
       cur = 0; commit(joinDeck(fm, list)); return ctx.toast(tr('slides.master-added-place-a-logo-or-footer-on'));
     }
   });
@@ -966,16 +1107,37 @@ export function mountSlides(host, ctx) {
     const ft = fill.kind === 'solid' ? (fill.color === 'none' ? 'none' : 'solid') : fill.kind;
     const adj = adjOf(a); const crop = (a.crop || '0,0,1,1').split(',').map(Number);
     let h = `<div class="fp-head">${tr('slides.format')} <span class="fp-sub">${picked.length > 1 ? `${picked.length} objects` : esc(o.id || o.kind)}</span></div>`;
-    if (picked.length === 1 && o.kind !== 'line') h += `<section class="fp-sec"><h3>${tr('slides.position-and-size')}</h3><div class="fp-grid">${fRow('X', num('x', g.x))}${fRow('Y', num('y', g.y))}${fRow(tl('slides', 'Width'), num('w', g.w, 1, 1))}${fRow(tl('slides', 'Height'), num('h', g.h, 1, 1))}${fRow(tl('slides', 'Rotate'), num('rotate', g.rotate || 0, 1, -360, 360))}</div></section>`;
+    if (picked.length === 1 && o.kind !== 'line')
+      h += `<section class="fp-sec"><h3>${tr('slides.position-and-size')}</h3><div class="fp-grid">${fRow('X', num('x', g.x))}${fRow('Y', num('y', g.y))}${fRow(tl('slides', 'Width'), num('w', g.w, 1, 1))}${fRow(tl('slides', 'Height'), num('h', g.h, 1, 1))}${fRow(tl('slides', 'Rotate'), num('rotate', g.rotate || 0, 1, -360, 360))}</div></section>`;
     if ([...kinds].some((k) => k === 'box' || k === 'shape' || k === 'path')) {
       h += `<section class="fp-sec"><h3>${tr('slides.fill')}</h3>${fRow(tl('slides', 'Type'), sel('fill-type', ft, [['none', tl('slides', 'None')], ['solid', tl('slides', 'Solid')], ['linear', tl('slides', 'Linear gradient')], ['radial', tl('slides', 'Radial gradient')]]))}`;
       if (ft === 'solid') h += fRow(tl('slides', 'Colour'), col('fill-1', fill.color, '#f2f2f2'));
-      if (ft === 'linear' || ft === 'radial') h += `<div class="fp-grid">${fRow(tl('slides', 'From'), col('fill-1', fill.stops[0], '#111111'))}${fRow('To', col('fill-2', fill.stops.at(-1), '#888888'))}${ft === 'linear' ? fRow(tl('slides', 'Angle'), num('fill-angle', fill.angle, 15, -360, 360)) : ''}</div>`;
+      if (ft === 'linear' || ft === 'radial')
+        h += `<div class="fp-grid">${fRow(tl('slides', 'From'), col('fill-1', fill.stops[0], '#111111'))}${fRow('To', col('fill-2', fill.stops.at(-1), '#888888'))}${ft === 'linear' ? fRow(tl('slides', 'Angle'), num('fill-angle', fill.angle, 15, -360, 360)) : ''}</div>`;
       h += '</section>';
     }
     if ([...kinds].some((k) => ['box', 'shape', 'image', 'line', 'path'].includes(k))) {
       h += `<section class="fp-sec"><h3>${only('line') ? 'Line' : 'Border'}</h3><div class="fp-grid">${fRow(tl('slides', 'Colour'), col('stroke', a.stroke, '#1a1a1a'))}${fRow(tl('slides', 'Width'), num(only('line') ? 'width' : 'border', a[only('line') ? 'width' : 'border'] ?? '', 0.5, 0, 40))}</div>${fRow(tl('slides', 'Dashed'), `<input type="checkbox" data-fk="dash"${a.dash === 'true' ? ' checked' : ''}>`)}`;
-      if (only('line')) h += `<div class="fp-grid">${fRow(tl('slides', 'Start'), sel('tail', a.tail || '', [['', tl('slides', 'None')], ['arrow', tl('slides', 'Arrow')]]))}${fRow('End', sel('head', a.head || '', [['', tl('slides', 'None')], ['arrow', tl('slides', 'Arrow')]]))}</div>${fRow(tl('slides', 'Route'), sel('route', a.route || '', [['', tl('slides', 'Straight')], ['elbow', tl('slides', 'Elbow')]]))}`;
+      if (only('line'))
+        h += `<div class="fp-grid">${fRow(
+          tl('slides', 'Start'),
+          sel('tail', a.tail || '', [
+            ['', tl('slides', 'None')],
+            ['arrow', tl('slides', 'Arrow')],
+          ]),
+        )}${fRow(
+          'End',
+          sel('head', a.head || '', [
+            ['', tl('slides', 'None')],
+            ['arrow', tl('slides', 'Arrow')],
+          ]),
+        )}</div>${fRow(
+          tl('slides', 'Route'),
+          sel('route', a.route || '', [
+            ['', tl('slides', 'Straight')],
+            ['elbow', tl('slides', 'Elbow')],
+          ]),
+        )}`;
       if (kinds.has('box') || kinds.has('image')) h += fRow(tl('slides', 'Corners'), num('radius', a.radius ?? '', 1, 0, 400));
       h += '</section>';
     }
@@ -987,36 +1149,72 @@ export function mountSlides(host, ctx) {
       const pal = (k, v) => { const hexv = /^#[0-9a-f]{3,8}$/i.test(v || '') ? v : ''; return sel(k, PALETTE.includes(v) || hexv ? v : '', [['', tr('slides.word-colour-none')], ...PALETTE.map((c) => [c, palName(c)]), ...(hexv ? [[esc(hexv), esc(hexv)]] : [])]); };
       const [olC, olW] = String(a.outline || '').split(','); const [glC, glR] = String(a.glow || '').split(',');
       const gr = String(a.gradient || '').split(','); const grA = gr.length > 2 && /^-?\d+(\.\d+)?$/.test(gr.at(-1)) ? gr.pop() : '';
-      h += `<section class="fp-sec"><h3>${tr('slides.text-effects')}</h3><div class="fp-grid">${fRow(tr('slides.fx-outline'), pal('tfx-ol-c', olC))}${fRow(tr('slides.width'), num('tfx-ol-w', olW ?? '', 0.5, 0.5, 20))}${fRow(tr('slides.fx-glow'), pal('tfx-gl-c', glC))}${fRow(tr('slides.size'), num('tfx-gl-r', glR ?? '', 1, 1, 60))}</div>`
-        + fRow(tr('slides.fx-shadow'), sel('text-shadow', a['text-shadow'] || '', [['', tr('slides.word-colour-none')], ['soft', tr('slides.shadow-soft')], ['medium', tr('slides.shadow-medium')], ['hard', tr('slides.shadow-hard')]]))
-        + `<div class="fp-grid">${fRow(tr('slides.fx-gradient'), pal('tfx-gr-1', gr[0] || ''))}${fRow(tr('slides.to'), pal('tfx-gr-2', gr.at(-1) && gr.length > 1 ? gr.at(-1) : ''))}${fRow(tr('slides.angle'), num('tfx-gr-a', grA, 15, -360, 360))}</div>`
-        + `<div class="fp-grid">${fRow(tr('slides.columns'), num('columns', a.columns ?? '', 1, 1, 6))}${fRow(tr('slides.column-gap'), num('gap', a.gap ?? '', 4, 0, 400))}</div>`
-        + `<p class="fp-note">${tr('slides.text-effects-note')}</p></section>`;
+      h +=
+        `<section class="fp-sec"><h3>${tr('slides.text-effects')}</h3><div class="fp-grid">${fRow(tr('slides.fx-outline'), pal('tfx-ol-c', olC))}${fRow(tr('slides.width'), num('tfx-ol-w', olW ?? '', 0.5, 0.5, 20))}${fRow(tr('slides.fx-glow'), pal('tfx-gl-c', glC))}${fRow(tr('slides.size'), num('tfx-gl-r', glR ?? '', 1, 1, 60))}</div>` +
+        fRow(
+          tr('slides.fx-shadow'),
+          sel('text-shadow', a['text-shadow'] || '', [
+            ['', tr('slides.word-colour-none')],
+            ['soft', tr('slides.shadow-soft')],
+            ['medium', tr('slides.shadow-medium')],
+            ['hard', tr('slides.shadow-hard')],
+          ]),
+        ) +
+        `<div class="fp-grid">${fRow(tr('slides.fx-gradient'), pal('tfx-gr-1', gr[0] || ''))}${fRow(tr('slides.to'), pal('tfx-gr-2', gr.at(-1) && gr.length > 1 ? gr.at(-1) : ''))}${fRow(tr('slides.angle'), num('tfx-gr-a', grA, 15, -360, 360))}</div>` +
+        `<div class="fp-grid">${fRow(tr('slides.columns'), num('columns', a.columns ?? '', 1, 1, 6))}${fRow(tr('slides.column-gap'), num('gap', a.gap ?? '', 4, 0, 400))}</div>` +
+        `<p class="fp-note">${tr('slides.text-effects-note')}</p></section>`;
     }
     if (only('image')) {
       h += `<section class="fp-sec"><h3>${tr('slides.picture')}</h3>${fRow(tl('slides', 'Crop to shape'), sel('mask', a.mask || '', [['', tl('slides', 'None')], ...Object.keys(MASKS).map((k) => [k, k[0].toUpperCase() + k.slice(1)])]))}
         <div class="fp-grid">${fRow(tl('slides', 'Crop left %'), num('crop-l', Math.round(crop[0] * 100), 1, 0, 95))}${fRow(tl('slides', 'Crop top %'), num('crop-t', Math.round(crop[1] * 100), 1, 0, 95))}${fRow(tl('slides', 'Crop right %'), num('crop-r', Math.round((1 - crop[0] - crop[2]) * 100), 1, 0, 95))}${fRow(tl('slides', 'Crop bottom %'), num('crop-b', Math.round((1 - crop[1] - crop[3]) * 100), 1, 0, 95))}</div>
         ${fRow(tl('slides', 'Brightness'), range('adj-brightness', adj.brightness ?? 1, 0, 2, 0.05))}${fRow(tl('slides', 'Contrast'), range('adj-contrast', adj.contrast ?? 1, 0, 2, 0.05))}${fRow(tl('slides', 'Saturation'), range('adj-saturate', adj.saturate ?? 1, 0, 2, 0.05))}${fRow(tl('slides', 'Greyscale'), range('adj-grayscale', adj.grayscale ?? 0, 0, 1, 0.05))}${fRow(tl('slides', 'Blur'), range('adj-blur', adj.blur ?? 0, 0, 20, 0.5))}
-        ${fRow(tl('slides', 'Fit'), sel('fit', a.fit || '', [['', tl('slides', 'Fill the frame')], ['contain', tl('slides', 'Show all')]]))}
+        ${fRow(
+          tl('slides', 'Fit'),
+          sel('fit', a.fit || '', [
+            ['', tl('slides', 'Fill the frame')],
+            ['contain', tl('slides', 'Show all')],
+          ]),
+        )}
         <label class="fp-row fp-wide"><span>${tr('slides.alt-text')}</span><input class="input" type="text" data-fk="alt" value="${esc(a.alt ?? o.alt ?? '')}" placeholder="${tr('slides.describe-the-picture-for-screen-reader')}"></label>
         <div class="fp-btns"><button class="btn" type="button" data-fa="replace">${tr('slides.replace')}</button><button class="btn" type="button" data-fa="natural">${tr('slides.reset-size')}</button>${ctx.matting ? `<button class="btn" type="button" data-fa="matting">${tr('slides.remove-background')}</button>` : ''}<button class="btn" type="button" data-fa="compress">${tr('slides.compress')}</button><button class="btn" type="button" data-fa="reset-adjust">${tr('slides.reset-adjustments')}</button></div>
-        <div class="fp-row"><span>${tr('slides.effects')}</span><span class="fp-art">${Object.keys(ART_PRESETS).map((k) => `<button class="btn" type="button" data-fa="art" data-art="${k}">${artLabel[k]}</button>`).join('')}</span></div></section>`;
+        <div class="fp-row"><span>${tr('slides.effects')}</span><span class="fp-art">${Object.keys(ART_PRESETS)
+          .map((k) => `<button class="btn" type="button" data-fa="art" data-art="${k}">${artLabel[k]}</button>`)
+          .join('')}</span></div></section>`;
     }
-    if (only('path') && a.points) h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}</h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
-    if (only('icon')) h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}</h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
-    if (only('model')) h += `<section class="fp-sec"><h3>${tr('slides.3d-model-title')}</h3><label class="fp-row fp-wide"><span>${tr('slides.alt-text')}</span><input class="input" type="text" data-fk="alt" value="${esc(a.alt ?? o.alt ?? '')}" placeholder="${tr('slides.describe-the-picture-for-screen-reader')}"></label>${fRow(tr('model.auto-rotate'), `<input type="checkbox" data-fk="autorotate"${isTrueAttr(a.autorotate) ? ' checked' : ''}>`)}<p class="fp-note">${tr('model.pane-note')}</p><div class="fp-btns"><button class="btn" type="button" data-fa="model-reset">${tr('model.default-view')}</button></div></section>`;
-    if (only('smartart')) h += `<section class="fp-sec"><h3>Diagram</h3>${fRow(tl('slides', 'Type'), sel('type', a.type || 'process', SMART_TYPES))}${fRow(tl('slides', 'Colour'), col('fill', a.fill, '#1f1f1f'))}<p class="fp-note">Double-click the diagram to edit its list. Indent an item to make a sub-item.</p><div class="fp-btns"><button class="btn" type="button" data-fa="explode">Convert to shapes</button><button class="btn" type="button" data-fa="sm-box">Convert to text box</button></div></section>`;
+    if (only('path') && a.points)
+      h += `<section class="fp-sec"><h3>${tr('slides.free-shape')}</h3>${fRow(tl('slides', 'Closed'), `<input type="checkbox" data-fk="closed"${a.closed === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Smooth'), `<input type="checkbox" data-fk="smooth"${a.smooth === 'true' ? ' checked' : ''}>`)}<p class="fp-note">Drag the square handles to move points. Double-click one to remove it.</p></section>`;
+    if (only('icon'))
+      h += `<section class="fp-sec"><h3>${tr('slides.icon-2')}</h3>${fRow(tl('slides', 'Colour'), col('color', a.color, '#1a1a1a'))}${fRow(tl('slides', 'Line weight'), range('weight', a.weight || 2, 0.5, 4, 0.25))}<div class="fp-btns"><button class="btn" type="button" data-fa="icon">Change icon…</button></div></section>`;
+    if (only('model'))
+      h += `<section class="fp-sec"><h3>${tr('slides.3d-model-title')}</h3><label class="fp-row fp-wide"><span>${tr('slides.alt-text')}</span><input class="input" type="text" data-fk="alt" value="${esc(a.alt ?? o.alt ?? '')}" placeholder="${tr('slides.describe-the-picture-for-screen-reader')}"></label>${fRow(tr('model.auto-rotate'), `<input type="checkbox" data-fk="autorotate"${isTrueAttr(a.autorotate) ? ' checked' : ''}>`)}<p class="fp-note">${tr('model.pane-note')}</p><div class="fp-btns"><button class="btn" type="button" data-fa="model-reset">${tr('model.default-view')}</button></div></section>`;
+    if (only('smartart'))
+      h += `<section class="fp-sec"><h3>Diagram</h3>${fRow(tl('slides', 'Type'), sel('type', a.type || 'process', SMART_TYPES))}${fRow(tl('slides', 'Colour'), col('fill', a.fill, '#1f1f1f'))}<p class="fp-note">Double-click the diagram to edit its list. Indent an item to make a sub-item.</p><div class="fp-btns"><button class="btn" type="button" data-fa="explode">Convert to shapes</button><button class="btn" type="button" data-fa="sm-box">Convert to text box</button></div></section>`;
     if (only('box') && /^\s*[-*+]\s/m.test(o.body || '')) h += `<section class="fp-sec"><h3>List</h3><div class="fp-btns"><button class="btn" type="button" data-fa="to-smartart">Convert to diagram…</button></div></section>`;
     { // link: where a click goes when presenting
       const L = String(a.link || ''); const kind = !L ? '' : ['next', 'prev', 'first', 'last', 'end', 'back'].includes(L) ? L : /^slide:/.test(L) ? 'slide' : /^\[\[/.test(L) ? 'doc' : 'url';
       const val = kind === 'slide' ? L.slice(6) : kind === 'doc' ? L.replace(/^\[\[|\]\]$/g, '') : kind === 'url' ? L : '';
-      h += `<section class="fp-sec"><h3>${tr('slides.link')}</h3>${fRow('Goes to', sel('link-kind', kind, [['', 'Nothing'], ['next', 'Next slide'], ['prev', 'Previous slide'], ['first', 'First slide'], ['last', 'Last slide'], ['slide', 'Slide number…'], ['back', 'Last slide viewed'], ['end', 'End of show'], ['url', 'Web address…'], ['doc', 'Folio document…']]))}${['slide', 'url', 'doc'].includes(kind) ? fRow(kind === 'slide' ? 'Slide' : kind === 'url' ? 'Address' : 'Document', `<input class="input" data-fk="link-value" value="${esc(val)}" placeholder="${kind === 'slide' ? '3' : kind === 'url' ? 'https://…' : 'Budget or Budget#Totals'}">`) : ''}<p class="fp-note">Links work when presenting and in PowerPoint.</p></section>`;
+      h += `<section class="fp-sec"><h3>${tr('slides.link')}</h3>${fRow(
+        'Goes to',
+        sel('link-kind', kind, [
+          ['', 'Nothing'],
+          ['next', 'Next slide'],
+          ['prev', 'Previous slide'],
+          ['first', 'First slide'],
+          ['last', 'Last slide'],
+          ['slide', 'Slide number…'],
+          ['back', 'Last slide viewed'],
+          ['end', 'End of show'],
+          ['url', 'Web address…'],
+          ['doc', 'Folio document…'],
+        ]),
+      )}${['slide', 'url', 'doc'].includes(kind) ? fRow(kind === 'slide' ? 'Slide' : kind === 'url' ? 'Address' : 'Document', `<input class="input" data-fk="link-value" value="${esc(val)}" placeholder="${kind === 'slide' ? '3' : kind === 'url' ? 'https://…' : 'Budget or Budget#Totals'}">`) : ''}<p class="fp-note">Links work when presenting and in PowerPoint.</p></section>`;
     }
     if (only('zoom')) {
       const list = deck.slides.filter((x) => !x.master); const secs = [...new Set(list.map((x) => x.section).filter(Boolean))];
       h += `<section class="fp-sec"><h3>Zoom</h3>${fRow('Shows', sel('zoom-to', a.section ? 'section:' + a.section : 'slide:' + (a.slide || ''), [...list.map((x) => ['slide:' + x.number, `Slide ${x.number}${x.title ? ' · ' + x.title.slice(0, 30) : ''}`]), ...secs.map((n) => ['section:' + n, `Section ${n}`])]))}${fRow('Return here', `<input type="checkbox" data-fk="return"${a.return === 'false' ? '' : ' checked'}>`)}<p class="fp-note">When presenting, a click on the zoom opens the slide or section, then comes back.</p></section>`;
     }
-    if (only('media')) h += `<section class="fp-sec"><h3>${tr('slides.playback')}</h3>${fRow(tl('slides', 'Loop'), `<input type="checkbox" data-fk="loop"${a.loop === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Muted'), `<input type="checkbox" data-fk="muted"${a.muted === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Start when the slide shows'), `<input type="checkbox" data-fk="autoplay"${a.autoplay === 'true' ? ' checked' : ''}>`)}</section>`;
+    if (only('media'))
+      h += `<section class="fp-sec"><h3>${tr('slides.playback')}</h3>${fRow(tl('slides', 'Loop'), `<input type="checkbox" data-fk="loop"${a.loop === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Muted'), `<input type="checkbox" data-fk="muted"${a.muted === 'true' ? ' checked' : ''}>`)}${fRow(tl('slides', 'Start when the slide shows'), `<input type="checkbox" data-fk="autoplay"${a.autoplay === 'true' ? ' checked' : ''}>`)}</section>`;
     const focusKey = document.activeElement?.closest?.('.sl-format') ? document.activeElement.dataset.fk : null;
     fpane.innerHTML = h;
     if (focusKey) fpane.querySelector(`[data-fk="${focusKey}"]`)?.focus();
@@ -1074,7 +1272,14 @@ export function mountSlides(host, ctx) {
     const k = el.dataset.fk; const v = parseFloat(el.value);
     for (const i of selected) { const node = frame.querySelector(`.sl-obj[data-obj="${i}"]`); if (!node) continue;
       if (k === 'opacity') node.style.opacity = v;
-      else if (k.startsWith('adj-')) { const img = node.querySelector('img') || node; const cur = adjOf(objsNow()[i].attrs); cur[k.slice(4)] = v; img.style.filter = Object.entries(cur).map(([n, x]) => (n === 'blur' ? `blur(${x}px)` : n === 'hue-rotate' ? `hue-rotate(${x}deg)` : `${n}(${x})`)).join(' '); }
+      else if (k.startsWith('adj-')) {
+        const img = node.querySelector('img') || node;
+        const cur = adjOf(objsNow()[i].attrs);
+        cur[k.slice(4)] = v;
+        img.style.filter = Object.entries(cur)
+          .map(([n, x]) => (n === 'blur' ? `blur(${x}px)` : n === 'hue-rotate' ? `hue-rotate(${x}deg)` : `${n}(${x})`))
+          .join(' ');
+      }
     }
   });
   fpane.addEventListener('click', async (e) => {
@@ -1115,8 +1320,10 @@ export function mountSlides(host, ctx) {
       try {
         const r = await compressImage(ctx, o.src, String(o.src || 'picture').split('/').pop());
         if (!r) ctx.toast(tr('slides.compress-none'));
-        else if (ctx.workspace?.() === at.ws && ctx.getPath?.() === at.path && cur === at.cur && objsNow()[at.i]?.src === at.src) { editChunk2((c) => replaceImageSrc(c, at.i, r.path)); ctx.toast(tr('slides.compress-done', { before: Math.round(r.before / 1024), after: Math.round(r.after / 1024) })); }
-        else ctx.toast(tr('slides.compress-moved'));
+        else if (ctx.workspace?.() === at.ws && ctx.getPath?.() === at.path && cur === at.cur && objsNow()[at.i]?.src === at.src) {
+          editChunk2((c) => replaceImageSrc(c, at.i, r.path));
+          ctx.toast(tr('slides.compress-done', { before: Math.round(r.before / 1024), after: Math.round(r.after / 1024) }));
+        } else ctx.toast(tr('slides.compress-moved'));
       } catch (e) { ctx.toast(e.message, { kind: 'error' }); } finally { b.disabled = false; }
     }
     if (act === 'natural') {
@@ -1252,15 +1459,38 @@ export function mountSlides(host, ctx) {
     const colour = (el) => { const c = getComputedStyle(el).fill; const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return '#e8e8e8'; const [r, gg, b] = m[1].split(',').map((v) => parseFloat(v)); return '#' + [r, gg, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join(''); };
     for (const el of node.querySelectorAll('.sm-svg > *')) {
       const t = el.tagName.toLowerCase(); const N = (k) => parseFloat(el.getAttribute(k)) || 0;
-      if (t === 'rect') blocks.push(`::: shape #${id()} type=${N('rx') ? 'rounded' : 'rect'} x=${Math.round(g.x + N('x'))} y=${Math.round(g.y + N('y'))} w=${Math.round(N('width'))} h=${Math.round(N('height'))} fill=${colour(el)} border=0\n\n\n:::`);
-      else if (t === 'circle') { const r = N('r'); blocks.push(`::: shape #${id()} type=ellipse x=${Math.round(g.x + N('cx') - r)} y=${Math.round(g.y + N('cy') - r)} w=${Math.round(r * 2)} h=${Math.round(r * 2)} fill=${colour(el)} border=0\n\n\n:::`); }
-      else if (t === 'polygon' && !el.classList.contains('sm-head')) { const pts = el.getAttribute('points').trim().split(/\s+/).map((p) => p.split(',').map(Number)).map(([x, y]) => [g.x + x, g.y + y]); blocks.push(pathBlock(id(), pts, ` closed=true fill=${colour(el)} border=0`)); }
-      else if (t === 'line') { const x1 = g.x + N('x1'), y1 = g.y + N('y1'), x2 = g.x + N('x2'), y2 = g.y + N('y2'); const head = el.nextElementSibling?.classList.contains('sm-head') ? ' head=arrow' : ''; blocks.push(`::: line #${id()} x=${Math.round(x1)} y=${Math.round(y1)} w=${Math.round(x2 - x1)} h=${Math.round(y2 - y1)}${head} :::`); }
+      if (t === 'rect')
+        blocks.push(
+          `::: shape #${id()} type=${N('rx') ? 'rounded' : 'rect'} x=${Math.round(g.x + N('x'))} y=${Math.round(g.y + N('y'))} w=${Math.round(N('width'))} h=${Math.round(N('height'))} fill=${colour(el)} border=0\n\n\n:::`,
+        );
+      else if (t === 'circle') {
+        const r = N('r');
+        blocks.push(
+          `::: shape #${id()} type=ellipse x=${Math.round(g.x + N('cx') - r)} y=${Math.round(g.y + N('cy') - r)} w=${Math.round(r * 2)} h=${Math.round(r * 2)} fill=${colour(el)} border=0\n\n\n:::`,
+        );
+      } else if (t === 'polygon' && !el.classList.contains('sm-head')) {
+        const pts = el
+          .getAttribute('points')
+          .trim()
+          .split(/\s+/)
+          .map((p) => p.split(',').map(Number))
+          .map(([x, y]) => [g.x + x, g.y + y]);
+        blocks.push(pathBlock(id(), pts, ` closed=true fill=${colour(el)} border=0`));
+      } else if (t === 'line') {
+        const x1 = g.x + N('x1'),
+          y1 = g.y + N('y1'),
+          x2 = g.x + N('x2'),
+          y2 = g.y + N('y2');
+        const head = el.nextElementSibling?.classList.contains('sm-head') ? ' head=arrow' : '';
+        blocks.push(`::: line #${id()} x=${Math.round(x1)} y=${Math.round(y1)} w=${Math.round(x2 - x1)} h=${Math.round(y2 - y1)}${head} :::`);
+      }
     }
     for (const lb of node.querySelectorAll('.sm-label')) {
       const st = lb.style; const html = lb.firstElementChild;
       const md = [...html.childNodes].map((c) => (c.nodeName === 'UL' ? '\n' + [...c.children].map((li) => `- ${li.textContent}`).join('\n') : c.nodeName === 'B' ? `**${c.textContent}**` : c.nodeName === 'BR' ? '\n' : c.textContent)).join('').trim();
-      blocks.push(`::: box #${id()} x=${Math.round(g.x + parseFloat(st.left))} y=${Math.round(g.y + parseFloat(st.top))} w=${Math.round(parseFloat(st.width))} h=${Math.round(parseFloat(st.height))} align=${st.textAlign || 'center'} valign=middle${st.fontSize ? ` size=${parseFloat(st.fontSize)}` : ''}${/var\(--sl-bg\)/.test(st.color) ? ' color=#ffffff' : ''}\n${md}\n:::`);
+      blocks.push(
+        `::: box #${id()} x=${Math.round(g.x + parseFloat(st.left))} y=${Math.round(g.y + parseFloat(st.top))} w=${Math.round(parseFloat(st.width))} h=${Math.round(parseFloat(st.height))} align=${st.textAlign || 'center'} valign=middle${st.fontSize ? ` size=${parseFloat(st.fontSize)}` : ''}${/var\(--sl-bg\)/.test(st.color) ? ' color=#ffffff' : ''}\n${md}\n:::`,
+      );
     }
     const grp = nextGroup(objsNow());
     editChunk2((c) => { let t = removeObject(c, i); const start = scanObjects(t).length; for (const b of blocks) t = addObject(t, b); const all = scanObjects(t); selected = all.map((_, k) => k).filter((k) => k >= start); return setMany(t, selected.map((k) => [k, { group: grp }])); });
@@ -1302,7 +1532,14 @@ export function mountSlides(host, ctx) {
 
   function shapeGallery() {
     const seen = new Set(); const groups = LIBRARY.filter(([g]) => ['General', 'Flowchart', 'Architecture'].includes(g)).map(([g, items]) => [g, items.filter(([sh]) => !seen.has(sh) && seen.add(sh))]);
-    gallery.innerHTML = `<div class="slg-head">${tr('slides.shapes')}</div>` + groups.map(([g, items]) => `<div class="slg-group">${esc(g)}</div><div class="slg-grid">${items.map(([sh, label]) => `<button type="button" class="slg-item" data-shape="${sh}" title="${esc(label)}" aria-label="${esc(label)}"><svg viewBox="-4 -4 ${defaultSize(sh)[0] + 8} ${defaultSize(sh)[1] + 8}">${shapeSvg({ shape: sh, w: defaultSize(sh)[0], h: defaultSize(sh)[1], style: {} }, 'slg-shape')}</svg></button>`).join('')}</div>`).join('');
+    gallery.innerHTML =
+      `<div class="slg-head">${tr('slides.shapes')}</div>` +
+      groups
+        .map(
+          ([g, items]) =>
+            `<div class="slg-group">${esc(g)}</div><div class="slg-grid">${items.map(([sh, label]) => `<button type="button" class="slg-item" data-shape="${sh}" title="${esc(label)}" aria-label="${esc(label)}"><svg viewBox="-4 -4 ${defaultSize(sh)[0] + 8} ${defaultSize(sh)[1] + 8}">${shapeSvg({ shape: sh, w: defaultSize(sh)[0], h: defaultSize(sh)[1], style: {} }, 'slg-shape')}</svg></button>`).join('')}</div>`,
+        )
+        .join('');
     gallery.hidden = false; gallery.querySelector('button')?.focus();
     gallery.onclick = (e) => {
       const b = e.target.closest('[data-shape]'); if (!b) return; const sh = b.dataset.shape; closeGallery();
@@ -1458,13 +1695,15 @@ export function mountSlides(host, ctx) {
       { label: tr('slides.text-box'), run: () => addObjectBlock('box') },
       { label: tr('slides.shape'), run: shapeGallery },
       { label: tr('slides.icon'), run: () => iconGallery() },
-      { label: 'Diagram (SmartArt)…', run: insertSmart }, '-',
+      { label: 'Diagram (SmartArt)…', run: insertSmart },
+      '-',
       { label: tr('slides.freeform-draw'), run: () => startDraw() },
       { label: tr('slides.ink-pen'), run: () => startDraw('ink') },
       { label: tr('slides.ink-to-shape'), run: () => startDraw('shape') },
       { label: tr('slides.line'), run: () => line('', 320, 0) },
       { label: tr('slides.arrow'), run: () => line(' head=arrow', 320, 0) },
-      { label: tr('slides.connector-between-two-objects'), run: connectSelected, disabled: selected.length !== 2 }, '-',
+      { label: tr('slides.connector-between-two-objects'), run: connectSelected, disabled: selected.length !== 2 },
+      '-',
       { label: tr('slides.image'), run: insertImage },
       { label: tr('slides.photo-album'), run: () => insertAlbum(1), disabled: !ctx.pickImages },
       { label: tr('slides.photo-album-grid'), run: () => insertAlbum(4), disabled: !ctx.pickImages },
@@ -1476,9 +1715,19 @@ export function mountSlides(host, ctx) {
       { label: tr('slides.table'), run: () => box('| Item | Value |\n| --- | --- |\n| One | 1 |\n| Two | 2 |', 560, 220) },
       { label: tr('slides.chart-from-a-sheet'), run: insertChart },
       { label: tr('slides.equation'), run: () => box('$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$', 480, 160, ' align=center valign=middle') },
-      { label: tr('slides.code'), run: () => box('```js\nconst answer = 42;\n```', 520, 200) }, '-',
-      { label: 'Zoom to a slide', run: () => { const list = deck.slides.filter((x) => !x.master); const me = deck.slides[cur]; const t = list.find((x) => x.number > (me?.number || 0)) || list[0]; placeBlock(({ x, y, id }) => `::: zoom #${id('zoom')} x=${x} y=${y} w=384 h=216 slide=${t?.number || 1} :::`, 384, 216); } },
-      { label: 'Summary zoom (one per section)', run: summaryZoom, disabled: !deck.slides.some((x) => x.section) }, '-',
+      { label: tr('slides.code'), run: () => box('```js\nconst answer = 42;\n```', 520, 200) },
+      '-',
+      {
+        label: 'Zoom to a slide',
+        run: () => {
+          const list = deck.slides.filter((x) => !x.master);
+          const me = deck.slides[cur];
+          const t = list.find((x) => x.number > (me?.number || 0)) || list[0];
+          placeBlock(({ x, y, id }) => `::: zoom #${id('zoom')} x=${x} y=${y} w=384 h=216 slide=${t?.number || 1} :::`, 384, 216);
+        },
+      },
+      { label: 'Summary zoom (one per section)', run: summaryZoom, disabled: !deck.slides.some((x) => x.section) },
+      '-',
       { label: tr('slides.live-value-from-another-document'), run: () => insertRefBox('value') },
       { label: tr('slides.embed-from-another-document'), run: () => insertRefBox('embed') },
     ]);
@@ -1605,7 +1854,17 @@ export function mountSlides(host, ctx) {
     flushNotes();
     if (textEdit) { if (keepEditing) textEdit.flush(); else textEdit.end(); }
   }
-  host.querySelector('[data-sl="add"]').addEventListener('click', (e) => ctx.showMenu(e.currentTarget, [...LAYOUTS.map(([v, l]) => ({ label: l, run: () => addSlide(v) })), '-', { label: tr('slides.synced-copy-of-a-slide'), run: reuseSlide }, '-', ...BLOCKS.map(([id, l, body]) => ({ label: `Building block: ${l}`, run: () => addBlock(body) }))]));
+  host
+    .querySelector('[data-sl="add"]')
+    .addEventListener('click', (e) =>
+      ctx.showMenu(e.currentTarget, [
+        ...LAYOUTS.map(([v, l]) => ({ label: l, run: () => addSlide(v) })),
+        '-',
+        { label: tr('slides.synced-copy-of-a-slide'), run: reuseSlide },
+        '-',
+        ...BLOCKS.map(([id, l, body]) => ({ label: `Building block: ${l}`, run: () => addBlock(body) })),
+      ]),
+    );
   function addBlock(body) { const { fm, list } = chunks(); list.splice(cur + 1, 0, `\n${body}\n`); cur += 1; selected = []; commit(joinDeck(fm, list)); }
   host.querySelector('[data-sl="present"]').addEventListener('click', () => present(cur));
   host.querySelector('[data-sl="present-menu"]').addEventListener('click', async (e) => {
