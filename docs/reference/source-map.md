@@ -194,6 +194,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | File | Kind | Responsibility |
 |---|---|---|
 | `ribbon-bridge.js` | surface | Runs a shared-ribbon command on the hidden old-toolbar control that owns it, and mirrors that control's state back (Slides, Board). |
+| `ribbon-keytips.js` | surface | KeyTips of the shared ribbon (#480): Alt alone shows tab tips, a letter opens a tab, a control's letter runs it; `assignKeyTips` is pure. |
 | `board-ribbon.js` | ui | The Board ribbon (#484): tab and group data, and the command-to-control map of the hidden engine toolbar. |
 | `slides-core.js` | core | slides-md engine (Marp superset): split, directives, layouts, render a slide to HTML. |
 | `slides-objects.js` | core | Placed objects (`::: box #id x= y= …`): parse, serialise, geometry. |

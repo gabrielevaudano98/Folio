@@ -280,7 +280,8 @@ i18n test walks every ribbon definition (generalising `ribbonLabels()`).
   groups go to the overflow button. A group may set `sizes`; a one-control group never becomes a pop-up.
 - Keyboard: roving tabindex per panel (`role=toolbar`), Left/Right, Ctrl+Left/Right, Home/End, Up to the tab, Esc to
   `focusDocument`; Mod+F1 and double-click on a tab fold to tabs only. `aria-disabled` controls stay focusable and inert.
-- Open questions: `RIBBON_DEFAULTS` holds the proposed answers, one value each. Not yet built: KeyTips, search, live
+- KeyTips are built (`ribbon-keytips.js`, wired in `wireRibbon`): Alt alone, tab letters from `TAB_KEYS`, control tips from `assignKeyTips`.
+- Open questions: `RIBBON_DEFAULTS` holds the proposed answers, one value each. Not yet built: command search, live
   preview, `registerContextual` (steps 2 and 3); `setContext` from #552 is the contextual-tab mechanism meanwhile.
 
 ## 4. Behaviour rules
