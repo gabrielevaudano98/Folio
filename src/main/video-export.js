@@ -43,7 +43,7 @@ export function createVideoExport({ BrowserWindow, ipcMain, preloadPath, htmlPat
 
   async function finish(err, value) {
     const c = cur; if (!c) return; cur = null; clearTimeout(c.timer);
-    try { if (!c.win.isDestroyed()) c.win.destroy(); } catch {}
+    try { if (!c.win.isDestroyed()) c.win.destroy(); } catch { /* already gone */ }
     let io = null; // a disk error while flushing or closing means the file may be incomplete: never publish it
     try { await c.fh.sync(); } catch (e) { io ||= e; }
     try { await c.fh.close(); } catch (e) { io ||= e; }

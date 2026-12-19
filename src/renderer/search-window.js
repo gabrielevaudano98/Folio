@@ -24,7 +24,7 @@ const readJson = (k, d) => { try { return { ...d, ...JSON.parse(localStorage.get
 export function createSearchWindow(deps) {
   let root = null, st = null, seq = 0, previewSeq = 0, timer = 0;
   const prefs = readJson(PREFS_KEY, { preview: true, sort: 'best' });
-  const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ preview: prefs.preview, sort: prefs.sort })); } catch {} };
+  const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify({ preview: prefs.preview, sort: prefs.sort })); } catch { /* storage may be unavailable */ } };
 
   /* ---- recently opened pages, per folder: the store the sidebar's Recent list reads too (recents.js) ---- */
   const noteOpened = (p) => deps.recents.opened(p);

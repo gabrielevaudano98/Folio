@@ -940,7 +940,7 @@ export function mountBoard(host, ctx) {
     const note = ctx.getPath?.(), ws = ctx.workspace?.(); // the note this board belongs to, taken before the awaits: a tab switched meanwhile must not receive the file
     const bytes = new Uint8Array(await file.arrayBuffer());
     let w = 240, h = 160;
-    try { const bm = await createImageBitmap(new Blob([bytes], { type: file.type || 'image/png' })); const k = Math.min(1, 480 / bm.width); w = Math.max(8, Math.round(bm.width * k)); h = Math.max(8, Math.round(bm.height * k)); bm.close?.(); } catch {}
+    try { const bm = await createImageBitmap(new Blob([bytes], { type: file.type || 'image/png' })); const k = Math.min(1, 480 / bm.width); w = Math.max(8, Math.round(bm.width * k)); h = Math.max(8, Math.round(bm.height * k)); bm.close?.(); } catch { /* no size known: the default box is used */ }
     try { const name = file.name.replace(/[^\w.-]+/g, '-'); return { src: await (ctx.saveAssetFor && note ? ctx.saveAssetFor(note, name, bytes, ws) : ctx.saveAsset(name, bytes)), w, h }; } catch (e) { ctx.toast(e.message, { kind: 'error' }); return null; }
   }
   const viewPoint = () => { const [cx, cy] = center(); return [(cx - view.x) / view.k, (cy - view.y) / view.k]; };
@@ -1764,7 +1764,7 @@ export function mountBoard(host, ctx) {
     if (inside && !key && !inspector.contains(document.activeElement)) { const g = other && inspector.querySelector(other); (g || canvas).focus({ preventScroll: true }); }
     if (!was || was.sel !== [...sel].join('\u0001')) { if (key && document.activeElement === document.body) canvas.focus({ preventScroll: true }); return; }
     const g = inspector.querySelector(key); if (!g) return;
-    g.value = was.value; g.focus({ preventScroll: true }); try { g.setSelectionRange(was.a, was.b, was.dir); } catch {}
+    g.value = was.value; g.focus({ preventScroll: true }); try { g.setSelectionRange(was.a, was.b, was.dir); } catch { /* the field does not take a selection */ }
     const p = pendingFields.get(f); if (p) { pendingFields.delete(f); pendingFields.set(g, p); p.field = g; }
   }
   function drawInspector() {

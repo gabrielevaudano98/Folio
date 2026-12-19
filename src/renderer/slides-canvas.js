@@ -245,7 +245,7 @@ export function mountCanvas(o) {
     return best;
   }
   function dragEnd(e, el, which, h) {
-    e.preventDefault(); e.stopPropagation(); try { h.setPointerCapture(e.pointerId); } catch {}
+    e.preventDefault(); e.stopPropagation(); try { h.setPointerCapture(e.pointerId); } catch { /* capture refused: the drag goes on while the pointer stays over the handle */ }
     const i = indexOf(el); const rect = frame.getBoundingClientRect(); const kk = k();
     let pt = null;
     const move = (ev) => {

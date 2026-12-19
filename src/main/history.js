@@ -41,7 +41,7 @@ export function createHistory(getRoot, { now = () => Date.now(), policy = POLICY
 
   async function readIndex(rel) { try { return JSON.parse(await fs.readFile(indexPath(rel), 'utf8')); } catch { return { path: rel, versions: [] }; } }
   async function writeIndex(ix) { await fs.mkdir(path.dirname(indexPath(ix.path)), { recursive: true }); const tmp = indexPath(ix.path) + '.tmp'; await fs.writeFile(tmp, JSON.stringify(ix), 'utf8'); await fs.rename(tmp, indexPath(ix.path)); }
-  async function putObject(id, text) { const p = objectPath(id); try { await fs.access(p); return; } catch {} await fs.mkdir(path.dirname(p), { recursive: true }); await fs.writeFile(p, await gz(Buffer.from(text, 'utf8'))); }
+  async function putObject(id, text) { const p = objectPath(id); try { await fs.access(p); return; } catch { /* the file is not there */ } await fs.mkdir(path.dirname(p), { recursive: true }); await fs.writeFile(p, await gz(Buffer.from(text, 'utf8'))); }
   async function getObject(id) { return (await gunzip(await fs.readFile(objectPath(id)))).toString('utf8'); }
 
   /* snapshot(rel, text, { by, reason, force }): by is 'you' or an AI client's name.

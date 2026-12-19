@@ -31,7 +31,7 @@ export async function draftNotes({ serverBin, modelPath, lines, threads, context
     for (let i = 0; ; i++) {
       if (exited !== null) throw new Error(`The notes engine stopped (${exited}). ${stderr.split('\n').filter(Boolean).pop() || ''}`.trim());
       if (signal?.aborted) throw new Error('Cancelled.');
-      try { const r = await fetch(`${base}/health`); if (r.ok) break; } catch {}
+      try { const r = await fetch(`${base}/health`); if (r.ok) break; } catch { /* not up yet: try again */ }
       if (i > 240) throw new Error('The notes engine did not start within two minutes.');
       await sleep(500);
     }

@@ -64,6 +64,7 @@ const RAW = [
   ['test/video-timeline.test.mjs'],
   ['test/slides-targets.test.mjs'],
   ['test/target-size.test.mjs'],
+  ['test/no-silent-catch.test.mjs'],
   ['test/video-export.test.mjs'],
   ['test/importers.test.mjs'],
   ['test/background.test.mjs'],

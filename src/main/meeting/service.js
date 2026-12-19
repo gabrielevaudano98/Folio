@@ -252,7 +252,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
         language: state().language || '', threads: asrThreads(asr.threads, os.availableParallelism?.() || os.cpus().length), maxSegmentSec: asr.maxSegmentSec }, [port1]);
       session.port = port2;
     });
-    try { await ready; } catch (e) { const s = session; session = null; try { s.worker.kill(); } catch {} await fs.rm(workFile, { force: true }); sendState(null); throw e; }
+    try { await ready; } catch (e) { const s = session; session = null; try { s.worker.kill(); } catch { /* already gone */ } await fs.rm(workFile, { force: true }); sendState(null); throw e; }
     getWin()?.webContents.postMessage('meeting:port', { id }, [session.port]);
     session.port = null;
     phase('recording'); session.recordingAt = Date.now();
@@ -289,7 +289,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       const wait = Math.max(60000, (s.queueSec || 0) * 4000);
       result = await Promise.race([done, new Promise((r) => setTimeout(() => r(null), wait))]);
     }
-    try { s.worker.kill(); } catch {}
+    try { s.worker.kill(); } catch { /* already gone */ }
     const durationSec = (Date.now() - s.started.getTime() - (s.pausedMs || 0)) / 1000; // recorded time: pauses left out, like the clock
     const audio = Math.max(result?.audioSec?.me || 0, result?.audioSec?.them || 0);
     const base = { title: s.title, started: s.started, durationSec, asrModel: s.asrId, segments: s.segments,
@@ -349,7 +349,7 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   let captions = null; // { worker, pid, phase: 'starting' | 'on', port }
   const fakeCaptions = env.FOLIO_CAPTIONS_FAKE_WORKER || ''; // tests: a stand-in worker, so CI needs no model
   const captionsPublic = (extra = {}) => ({ phase: captions ? captions.phase : 'off', ...extra });
-  const captionsSend = (extra) => { try { send('captions:state', captionsPublic(extra)); } catch {} }; // the window may be gone (closing it stops captions)
+  const captionsSend = (extra) => { try { send('captions:state', captionsPublic(extra)); } catch { /* the window may be gone */ } }; // the window may be gone (closing it stops captions)
   /** whether captions can start now, and if not, why: 'unsupported', 'not-installed' or 'meeting' */
   async function captionsStatus() {
     const f = FEATURES[FEATURE];
@@ -408,8 +408,8 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
       return captionsPublic();
     } catch (e) {
       if (captions === mine) captions = null;
-      try { mine.worker?.kill(); } catch {}
-      try { mine.port?.close(); } catch {}
+      try { mine.worker?.kill(); } catch { /* already gone */ }
+      try { mine.port?.close(); } catch { /* already gone */ }
       captionsSend();
       throw e;
     }
@@ -418,8 +418,8 @@ export function createFeatures({ app, net, utilityProcess, MessageChannelMain, h
   function captionsStop() {
     if (!captions) return false;
     const c = captions; captions = null;
-    try { c.worker?.kill(); } catch {}
-    try { c.port?.close(); } catch {}
+    try { c.worker?.kill(); } catch { /* already gone */ }
+    try { c.port?.close(); } catch { /* already gone */ }
     captionsSend();
     return true;
   }

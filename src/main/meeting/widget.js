@@ -39,7 +39,7 @@ export function createWidget({ BrowserWindow, screen, ipcMain, nativeTheme, getW
     w.webContents.on('will-navigate', (e) => e.preventDefault());
     w.webContents.on('will-redirect', (e) => e.preventDefault());
     w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-    w.webContents.on('render-process-gone', () => { const old = w; w = null; try { old.destroy(); } catch {} sync(); });
+    w.webContents.on('render-process-gone', () => { const old = w; w = null; try { old.destroy(); } catch { /* already gone */ } sync(); });
     w.on('moved', () => {
       if (!w) return;
       bar = { ...bar, ...barOf(w.getBounds(), open && up, SIZE.height) };
