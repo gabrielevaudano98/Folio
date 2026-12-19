@@ -46,6 +46,8 @@ const steps = [
   { js: "[...document.querySelectorAll('.xs-field label')].some((l) => l.textContent.trim() === 'Horizontal axis title')", log: true, wait: 100 },
   { js: `(() => { document.querySelector('.surface-sheet:not([hidden])').__surface.save(true); return 1; })()`, wait: 800 },
   { js: read('Budget.sheet.md'), log: true, wait: 600 },
+  // #526: a chart over the data is flagged, and "Move right of data" clears it
+  { js: `(async () => { const s = document.querySelector('.surface-sheet:not([hidden])').__surface; const k = s.charts.list()[0]; const out = []; const spec = s.charts.specOf(k); spec.at = { x: 0, y: 40, w: 300, h: 200 }; s.charts.redraw(k); await new Promise((r) => setTimeout(r, 600)); out.push(s.charts.coversData(k), !!document.querySelector('.xs-chart-covers')); s.charts.moveRight(k); await new Promise((r) => setTimeout(r, 900)); out.push(s.charts.coversData(k), !!document.querySelector('.xs-chart-covers')); return out; })()`, log: true, wait: 1800 },
   { js: 'window.__folioErrors||[]', log: true, wait: 100 },
 ];
 
@@ -74,4 +76,6 @@ console.log('  ✓ sheet: a combo with two line series on a secondary axis, axis
 assert.equal(js[8], false);
 assert.equal(chartsOf(js[9])[0].type, 'donut', 'the donut is saved');
 console.log('  ✓ sheet: a donut hides the axis fields');
+assert.deepEqual(js.at(-2), [true, true, false, false], 'a chart over the data is detected and Move right clears it (#526)');
+console.log('  ✓ sheet: a chart covering data is detected; Move right of data puts it clear');
 fs.rmSync(tmp, { recursive: true, force: true });

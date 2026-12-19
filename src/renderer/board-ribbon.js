@@ -49,6 +49,11 @@ export const tabs = () => [
     { label: 'Media', rank: 2, items: [big('b:image', 'Picture', 'image')] },
     { label: 'Ink', rank: 3, items: [big('b:autoshape', 'Ink to shape', 'brush')] },
   ] },
+  { id: 'layout', label: 'Layout', groups: [
+    { label: 'Align', items: [[[txt('align:left', 'Align left', 'alignLeft'), txt('align:center', 'Align center', 'alignCenter'), txt('align:right', 'Align right', 'alignRight')], [txt('align:top', 'Align top', 'arrowUp'), txt('align:middle', 'Align middle', 'status'), txt('align:bottom', 'Align bottom', 'arrowDown')], [txt('align:hdist', 'Distribute horizontally', 'width'), txt('align:vdist', 'Distribute vertically', 'columns')]]] },
+    { label: 'Direction', rank: 1, items: [[[txt('lay:LR', 'Left to right', 'arrowDown')], [txt('lay:TB', 'Top to bottom', 'arrowDown')], [txt('b:layout', 'Auto-layout', 'columns', null, { menu: true })]]] },
+    { label: 'Order', rank: 2, items: [[[txt('z:1', 'To front', 'arrowUp')], [txt('z:-1', 'To back', 'arrowDown')]]] },
+  ] },
   { id: 'draw', label: 'Draw', groups: [
     { label: 'Tools', items: [big('b:pen', 'Pen', 'compose', null, { pressable: true }), big('b:highlighter', 'Highlighter', 'highlighter', null, { pressable: true }), big('b:eraser', 'Eraser', 'close', null, { pressable: true }), [[txt('b:eraser-area', 'Area eraser', 'close', null, { pressable: true })], [txt('b:lasso', 'Lasso', 'focus', null, { pressable: true })]]] },
     { label: 'Pen', rank: 1, items: [[[txt('b:ink-smaller', 'Thinner', 'minus')], [txt('b:ink-bigger', 'Thicker', 'plus')], [txt('b:autoshape', 'Ink to shape', 'brush')]]] },

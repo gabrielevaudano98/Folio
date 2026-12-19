@@ -157,6 +157,7 @@ export function createCommands(env) {
     'x:tableToRange': withTable((t, sheet) => sheet.removeTable(t.id)),
     'x:tableFilterButtons': withTable((t, sheet) => sheet.setTableFilterButtons(t.id, { showAutoFilter: t.showAutoFilter === false })),
     'x:chartEdit': withChart((k) => surface.panels?.open('chart', { key: k })),
+    'x:chartRight': withChart((k) => surface.charts.moveRight(k)),
     'x:chartDelete': withChart((k) => surface.charts.remove(k)),
     'x:pictureDelete': () => exec('sheet.command.delete-drawing'),
     'x:cellStyles': (b) => menu(b, CELL_STYLES.map(([label, st]) => ({ label, run: () => applyStyle(rg(), st) }))),
