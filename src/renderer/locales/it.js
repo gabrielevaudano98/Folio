@@ -1243,6 +1243,8 @@ export default {
   'rib.since-last-commit': "Dall'ultimo commit",
   'rib.show-what-changed-on-the-board-since-the-last-saved-version': "Mostra cosa è cambiato nella lavagna dall'ultima versione salvata",
   'rib.show-what-changed-on-the-board-since-the-last-commit': "Mostra cosa è cambiato nella lavagna dall'ultimo commit",
+  'rib.draw-shapes-and-connectors-with-a-hand-drawn-look-this-view-': 'Disegna forme e connettori con uno stile a mano libera (solo in questa vista e nelle esportazioni)',
+  'rib.show-the-shapes-with-votes-most-votes-first': 'Mostra le forme con voti, dalla più votata',
   'rib.format-painter': 'Copia formato',
   'rib.formatting': 'Formattazione',
   'rib.four': 'Quattro',

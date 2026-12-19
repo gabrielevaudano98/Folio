@@ -1247,6 +1247,8 @@ export default {
   'rib.since-last-commit': "Since last commit",
   'rib.show-what-changed-on-the-board-since-the-last-saved-version': "Show what changed on the board since the last saved version",
   'rib.show-what-changed-on-the-board-since-the-last-commit': "Show what changed on the board since the last commit",
+  'rib.draw-shapes-and-connectors-with-a-hand-drawn-look-this-view-': 'Draw shapes and connectors with a hand-drawn look (this view and exports only)',
+  'rib.show-the-shapes-with-votes-most-votes-first': 'Show the shapes with votes, most votes first',
   'rib.format-painter': 'Format painter',
   'rib.formatting': 'Formatting',
   'rib.four': 'Four',
