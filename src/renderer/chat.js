@@ -430,7 +430,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   }
   pickBtn.addEventListener('click', () => (pickMenu.hidden ? openPick() : closePick(true)));
   pickQ.addEventListener('input', paintPick);
-  pickMenu.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePick(true); } });
+  selEl.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePick(true); } });
   document.addEventListener('pointerdown', (e) => { if (!pickMenu.hidden && !selEl.contains(e.target)) closePick(); }, true);
   pickMenu.addEventListener('click', (e) => {
     const b = e.target.closest('[data-sel]'); if (!b) return; const k = b.dataset.sel, v = b.dataset.value;

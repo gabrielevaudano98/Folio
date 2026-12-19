@@ -2958,3 +2958,4 @@ dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overf
 .chat-pick-seg button { flex: 1; border: 0; background: transparent; padding: 4px var(--space-xs); border-radius: var(--radius-pill); color: var(--color-muted); font: inherit; font-size: var(--text-sm); cursor: pointer; }
 .chat-pick-seg button[aria-checked="true"] { background: var(--color-paper); color: var(--color-ink); box-shadow: var(--shadow-pop); }
 .chat-pick-seg button:focus-visible { outline: 2px solid var(--color-focus, currentColor); outline-offset: 1px; }
+.chat-bar .chat-sel { overflow: visible; }
