@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'folio-home-ui-'));
 const ws = path.join(tmp, 'ws'), ud = path.join(tmp, 'ud');
 fs.mkdirSync(ws, { recursive: true }); fs.mkdirSync(ud);
-fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], mcpPort: 47614 }));
+fs.writeFileSync(path.join(ud, 'settings.json'), JSON.stringify({ workspace: ws, openTabs: [], homeAtStart: true, mcpPort: 47614 }));
 fs.writeFileSync(path.join(ws, 'a.md'), '# Alpha\n'); fs.writeFileSync(path.join(ws, 'b.slides.md'), '# Deck\n'); fs.writeFileSync(path.join(ws, 'c.board.md'), '# Board\n');
 const rows = "[...document.querySelectorAll('#home-results .home-open')].map((e) => e.dataset.open).sort()";
 const steps = [

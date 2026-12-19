@@ -2075,6 +2075,7 @@ export default {
   'cmd.reject-all': 'Rifiuta tutti i suggerimenti',
   'cmd.insert-template': 'Inserisci modello…',
   'cmd.template-button': 'Inserisci pulsante modello',
+  'cmd.home': 'Home: tutti i file',
   'cmd.daily-note': 'Apri la nota di oggi',
   'cmd.new-folder': 'Nuova cartella',
   'cmd.open-folder': 'Apri cartella…',

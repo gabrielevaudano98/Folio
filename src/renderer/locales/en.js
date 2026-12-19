@@ -2079,6 +2079,7 @@ export default {
   'cmd.reject-all': 'Reject all suggestions',
   'cmd.insert-template': 'Insert template…',
   'cmd.template-button': 'Insert template button',
+  'cmd.home': 'Home: all files',
   'cmd.daily-note': 'Open today’s daily note',
   'cmd.new-folder': 'New folder',
   'cmd.open-folder': 'Open folder…',

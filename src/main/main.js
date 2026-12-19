@@ -318,7 +318,7 @@ const h = (ch, fn) => ipcMain.handle(ch, async (e, ...a) => {
 });
 h('app:init', () => ({
   settings: { ...settings, token: undefined }, platform: process.platform,
-  dark: nativeTheme.shouldUseDarkColors, accent: accent(), version: app.getVersion(),
+  dark: nativeTheme.shouldUseDarkColors, accent: accent(), version: app.getVersion(), scripted: !app.isPackaged && !!process.env.FOLIO_SHOT, // the dev test runner: no start screen unless a test asks for it
   mcp: mcpStatus(), defaults: Object.fromEntries(RESETTABLE.map((k) => [k, defaults[k]])),
 }));
 h('settings:set', async (patch) => {
