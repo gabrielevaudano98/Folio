@@ -573,7 +573,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const focusSearch = () => { if (side) { side.focus(); return true; } return false; };
   root.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey; if (!mod || e.altKey) return;
-    if (e.shiftKey && e.key.toLowerCase() === 'o') { e.preventDefault(); $('#chat-new').click(); }
+    if (e.shiftKey && e.key.toLowerCase() === 'n') { e.preventDefault(); $('#chat-new').click(); }
     else if (!e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); if (!focusSearch()) { const pop = document.querySelector('.chat-archive:not(.chat-side-list) #chat-q'); if (pop) pop.focus(); else $('#chat-history').click(); } }
   });
   root.addEventListener('click', async (e) => {
