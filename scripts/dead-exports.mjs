@@ -21,7 +21,7 @@ export function deadExports(root = '.') {
     for (const m of src.matchAll(/^export\s+(?:async\s+)?(?:function\*?|const|let|class)\s+([A-Za-z_$][\w$]*)/gm)) names.add(m[1]);
     for (const m of src.matchAll(/^export\s*\{([^}]*)\}/gm)) for (const part of m[1].split(',')) { const n = part.trim().split(/\s+as\s+/).pop(); if (n && n !== 'default') names.add(n); }
     for (const n of names) {
-      const re = new RegExp(`(?<![\\w$])${n.replace(/\$/g, '\\$')}(?![\\w$])`);
+      const re = new RegExp(`(?<![\\w$])${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`);
       let used = false;
       for (const [g, other] of text) { if (g !== f && re.test(other)) { used = true; break; } }
       // read inside its own file: an export nobody needs, but not dead code
