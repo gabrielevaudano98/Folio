@@ -16,7 +16,8 @@ const click = (f) => `document.querySelector(${lit(`[data-file="${f}"]`)}).click
 const show = (f, wait = 1500) => ({ js: `(async()=>{const t=performance.now(); ${click(f)}; await new Promise(r=>setTimeout(r,${wait})); return JSON.stringify({ms:Math.round(performance.now()-t)})})()`, wait: 100 });
 const state = (label) => ({ js: `(()=>{const s=${S}; return JSON.stringify({label:${lit(label)}, unit:s.unitId(), a2:s.read('S!A2')[0][0], b2:s.read('S!B2')[0][0], d1:s.read('S!D1')[0][0], sel:s.selectionRef(), charts:document.querySelectorAll('.surface-sheet:not([hidden]) .xs-chart, .surface-sheet:not([hidden]) [data-chart]').length, ops:s.oplog.ops().length})})()`, log: true, wait: 100 });
 const r = await runApp(w, [{ size: [1300, 900], wait: 1200 },
-  show('sheets/A.sheet.md', 2500), state('A first'),
+  // the first workbook loads Univer and runs onOpen, which writes D1: go on once it has (a busy machine needs longer)
+  { ...show('sheets/A.sheet.md', 0), until: `(()=>{try{return ${S}.read('S!D1')[0][0]!=null}catch{return false}})()`, settle: 300, wait: 15000 }, state('A first'),
   { js: `${S}.ws().getRange('A2').setValue(5); ${S}.ws().getRange('C3').activate(); 1`, wait: 1200 },
   state('A edited'),
   show('sheets/B.sheet.md'), state('B'),
