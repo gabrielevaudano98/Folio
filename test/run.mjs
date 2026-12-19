@@ -38,6 +38,7 @@ const RAW = [
   ['test/history.test.mjs'],
   ['test/projects.test.mjs'],
   ['test/chat-project-ui.test.mjs', 'ui'],
+  ['test/project-ui.test.mjs', 'ui'],
   ['test/assets.test.mjs'],
   ['test/duplicate.test.mjs'],
   ['test/i18n.test.mjs'],
