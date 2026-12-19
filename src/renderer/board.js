@@ -516,7 +516,7 @@ export function mountBoard(host, ctx) {
     const root = el.querySelector('.ribbon'); let mirror = null;
     const moved = MOVED.map((sel) => engine.querySelector(sel)).filter(Boolean);
     const ribbon = wireRibbon(root, { modeKey: 'folio.ribbon.board', defaultMode: 'full',
-      run: (cmd, b) => { if (cmd.startsWith('cmd:')) { ctx.runCommand?.(cmd.slice(4)); return; } if (cmd.startsWith('add:')) { if (!doc.readOnly) addShape(cmd.slice(4)); return; } if (cmd === 'b:connect') { if (!doc.readOnly) startLink(); return; } runBoardCmd(engine, cmd, undefined, b); },
+      run: (cmd, b) => { if (cmd.startsWith('cmd:')) { ctx.runCommand?.(cmd.slice(4)); return; } if (cmd.startsWith('add:')) { if (!doc.readOnly) addShape(cmd.slice(4)); return; } if (cmd === 'b:connect') { if (!doc.readOnly) { startLink(); if (linking) canvas.focus?.(); } return; } // the target is chosen with the arrow keys on the canvas runBoardCmd(engine, cmd, undefined, b); },
       onPanelBuilt: (id, p) => { mirror?.sync(); if (id === 'draw') p.querySelectorAll('.rb-g')[1]?.querySelector('.rb-g-body')?.append(...moved); },
       focusDocument: () => host.querySelector('.bd-stage, svg')?.focus?.() });
     mirror = boardMirror(engine, root, ribbon);
