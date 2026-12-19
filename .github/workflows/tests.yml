@@ -2,7 +2,8 @@ name: Tests
 
 # Reusable: the whole suite split over parallel shards, two steps at a time on each (see FOLIO_SHARD and FOLIO_JOBS
 # in test/run.mjs). Shards are packed by the durations in test/timings.json; refresh it with scripts/test-timings.mjs.
-# Called by ci.yml and release.yml. Change the shard count in both places below.
+# Called by ci.yml and release.yml. Change the shard count in both places below. 14 keeps a run (with CodeQL and
+# the other checks) under the account's limit of concurrent jobs, so no shard waits for a runner.
 on:
   workflow_call:
 
@@ -11,13 +12,13 @@ permissions:
 
 jobs:
   shard:
-    name: Shard ${{ matrix.shard }}/16
+    name: Shard ${{ matrix.shard }}/14
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -42,9 +43,9 @@ jobs:
           command -v xvfb-run >/dev/null || { sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb; }
           # Ubuntu blocks unprivileged user namespaces by default; test/run.mjs uses one per test so ports never clash.
           sudo sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0 || true
-      - name: Run shard ${{ matrix.shard }} of 16
+      - name: Run shard ${{ matrix.shard }} of 14
         run: xvfb-run -a npm test
         env:
-          FOLIO_SHARD: ${{ matrix.shard }}/16
+          FOLIO_SHARD: ${{ matrix.shard }}/14
           # Two, not more: many UI tests wait fixed times, and three Electron apps on 4 cores made some of them flaky.
           FOLIO_JOBS: 2

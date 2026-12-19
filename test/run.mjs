@@ -202,7 +202,9 @@ const RAW = [
 // ['file', 'kind'] and ['file', 'argument', 'kind'] both work; every step becomes [file, argument | undefined, kind]
 const STEPS = RAW.map(([f, a, k]) => (k === undefined && KINDS.includes(a) && a !== 'always' ? [f, undefined, a] : [f, a, k ?? 'always']));
 
-const EXCLUSIVE = new Set(['test/perf-budget.test.mjs', 'test/perf.test.mjs', 'test/visual.test.mjs']);
+// perf and visual measure; reminders-ui keeps the CPU busy enough to make a neighbour's fixed waits fail (seen twice
+// with turn-into-page-ui).
+const EXCLUSIVE = new Set(['test/perf-budget.test.mjs', 'test/perf.test.mjs', 'test/visual.test.mjs', 'test/reminders-ui.test.mjs']);
 const keyOf = ([f, a]) => (a ? `${f} ${a}` : f);
 const TIMINGS = (() => { try { return JSON.parse(fs.readFileSync(new URL('./timings.json', import.meta.url), 'utf8')); } catch { return {}; } })();
 const estimate = (s) => TIMINGS[keyOf(s)] ?? (s[2] === 'always' ? 5 : 30);
