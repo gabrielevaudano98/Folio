@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { collapseSteps, RIBBON_DEFAULTS, SIZE_ORDER } from '../src/renderer/ribbon.js';
 import { TABS, buildRibbon } from '../src/renderer/page-ribbon.js';
+import { assignKeyTips, TAB_KEYS } from '../src/renderer/ribbon-keytips.js';
 
 console.log('\nribbon (pure)');
 // R11: one level at a time (medium, small, popup), by rank, rightmost first on ties; the first group never shrinks to a pop-up
@@ -35,3 +36,14 @@ assert.deepEqual(TABS.filter((t) => !t.contextual).map((t) => t.id), ['home', 'i
 const cmds = new Set(TABS.flatMap((t) => t.groups.flatMap((gr) => (gr.items || []).flat(3).map((b) => b.cmd))));
 for (const c of ['ins:toc', 'footnote', 'cmd:history', 'cmd:ask-ai', 'cmd:write-ai', 'cmd:page-info', 'cmd:lock-page', 'cmd:export-pdf', 'cmd:export-docx', 'cmd:mode-split', 'cmd:toggle-sidebar']) assert.ok(cmds.has(c), `${c} is on the Pages ribbon`);
 console.log('  ✓ Pages has References and the page commands (history, AI, export, modes, lock) on its tabs');
+
+// R20-R23: KeyTips are unique, explicit ones win, J/Y/Z never start a command tip, labels give the letters
+{
+  const m = assignKeyTips([{ id: 'a', label: 'Bold' }, { id: 'b', label: 'Bullets' }, { id: 'c', label: 'Format painter' }, { id: 'd', label: 'Zoom' }, { id: 'e', label: 'Justify' }, { id: 'f', label: 'X', keytip: 'b' }]);
+  assert.equal(new Set(m.values()).size, 6, 'tips are unique');
+  assert.equal(m.get('f'), 'B', 'an explicit tip wins and is upper-cased');
+  assert.equal(m.get('a'), 'L', 'the first letter is taken, so the next consonant');
+  assert.equal(m.get('c'), 'F'); assert.ok(![...m.values()].some((t) => 'JYZ'.includes(t[0])), 'J, Y and Z never start a tip');
+  assert.equal(TAB_KEYS.home, 'H'); assert.equal(TAB_KEYS.insert, 'N');
+  console.log('  ✓ KeyTips: unique, explicit first, Office letters for tabs, no J, Y or Z at the start');
+}
