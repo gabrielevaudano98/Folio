@@ -25,6 +25,13 @@ assert.equal(pageOf(all, { offset: 60, limit: 30 }).items.length, 10);
 assert.equal(pageOf(all, { q: 'APPLES' }).total, 35, 'search looks in the messages, any case');
 assert.equal(pageOf(all, { q: 'number 7' }).total, 2, 'and in titles');
 ok('the archive lists 70 conversations in pages, skips a damaged file, searches titles and text');
+await fs.writeFile(path.join(dir, 'conv-0071.json'), JSON.stringify(conv(71, { project: 'Clients/Zeta' })));
+const withProject = await store.list();
+assert.equal(withProject.find((c) => c.id === 'conv-0071').project, 'Clients/Zeta', 'the summary carries the project of a conversation');
+assert.equal(withProject.find((c) => c.id === 'conv-0001').project, '');
+assert.equal(pageOf(withProject, { q: 'zeta' }).total, 1, 'and a search finds a conversation by its project');
+await fs.rm(path.join(dir, 'conv-0071.json'));
+ok('a conversation bound to a project shows it in the archive and is found by it');
 
 // 2 pin, rename, archive keep the activity time and survive a re-read
 const before = (await store.list()).find((c) => c.id === 'conv-0005').updated;
