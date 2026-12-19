@@ -97,6 +97,7 @@ function surfaceFor(type) {
 function surfaceCtx(type) {
   return {
     icons, keyLabel, toast, prompt, confirm: confirmSheet, showMenu,
+    runCommand: (id) => COMMANDS.find((x) => x.id === id)?.run(), // a palette command, for the ribbon's `cmd:` buttons
     openSettings: (which, o) => { openSettings(typeof which === 'string' ? which : undefined); if (o?.reveal) revealFeaturePart(o.reveal); },
     // every change a surface reports names the tab whose document it holds (the tab object, which a rename keeps; see
     // docKey): a change that lands after the tab changed (notes and labels wait for a pause) goes to its own tab, never
