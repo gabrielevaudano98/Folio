@@ -1,6 +1,7 @@
 // Exports that no other file of src, test or scripts reads (#564). `node scripts/dead-exports.mjs` prints them;
-// test/dead-exports.test.mjs fails when one appears that is not in test/dead-exports.baseline.json (new ones only).
-import fs from 'node:fs'; import path from 'node:path';
+// test/dead-exports.test.mjs fails when one appears that is not a listed entry point of the command line. A name that appears as text in
+// another file counts as read (a cheap scan, not a parser): it can miss a dead export, never invent one.
+import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL } from 'node:url';
 
 const ROOTS = ['src', 'test', 'scripts', 'build.mjs'];
 const walk = (p, out = []) => {
@@ -30,4 +31,4 @@ export function deadExports(root = '.') {
   }
   return found.sort();
 }
-if (import.meta.url === `file://${process.argv[1]}`) console.log(deadExports().join('\n'));
+if (import.meta.url === pathToFileURL(process.argv[1]).href) console.log(deadExports().join('\n'));
