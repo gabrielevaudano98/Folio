@@ -218,6 +218,8 @@ export default {
   'chat.task-remove-body': 'This scheduled task will be removed. Past answers stay in your conversations.',
   'chat.task-removed': 'Task removed.',
   'chat.tasks-due': 'Scheduled tasks due: {n}. Start them from the + menu.',
+  'chat.ctools-all': 'Tools in this chat: all on',
+  'chat.ctools-some': 'Tools in this chat: {off} off',
   'chat.tools-h': 'Tools',
   'chat.tools-note': 'What the chat may use. A tool that is off is not offered to the model and is refused if it asks anyway.',
   'chat.tools-find': 'Find a tool',

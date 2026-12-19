@@ -214,6 +214,8 @@ export default {
   'chat.task-remove-body': 'Questa attività pianificata verrà rimossa. Le risposte passate restano nelle conversazioni.',
   'chat.task-removed': 'Attività rimossa.',
   'chat.tasks-due': 'Attività pianificate da fare: {n}. Avviale dal menu +.',
+  'chat.ctools-all': 'Strumenti in questa chat: tutti attivi',
+  'chat.ctools-some': 'Strumenti in questa chat: {off} disattivati',
   'chat.tools-h': 'Strumenti',
   'chat.tools-note': 'Cosa può usare la chat. Uno strumento spento non viene offerto al modello e viene rifiutato se lo chiede lo stesso.',
   'chat.tools-find': 'Cerca uno strumento',

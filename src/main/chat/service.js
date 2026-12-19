@@ -52,7 +52,11 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const remoteOffered = () => (run?.readOnly ? [] : remote.tools().map((t) => ({ name: t.name, description: t.description, schema: t.schema, write: t.write, remoteTool: true, server: t.server, serverName: t.serverName, remote: t.remote })));
   /** tools the person switched off in Settings → AI: never offered, and refused if a model asks for one anyway (#504 phase 7) */
   const toolsOff = () => new Set(Array.isArray(settings.chat.toolsOff) ? settings.chat.toolsOff : []);
-  const offered = () => { const off = toolsOff(); return [...(webOn() ? wire : wire.filter((t) => !t.network)), ...remoteOffered()].filter((t) => !off.has(t.name)); }; // tools for the internet are not even offered while it is off
+  /** the names of tools that exist (built in, or a remote tool's wire name), deduplicated: what a saved or sent list may hold */
+  const cleanOff = (a) => [...new Set((Array.isArray(a) ? a : []).filter((n) => typeof n === 'string' && (all.some((t) => t.name === n) || /^mcp__[a-f0-9]{8}__[A-Za-z0-9_-]{1,50}$/.test(n))))].slice(0, 500);
+  /** off in Settings, or off for this conversation only */
+  const offNow = () => { const off = toolsOff(); for (const n of run?.convOff || []) off.add(n); return off; };
+  const offered = () => { const off = offNow(); return [...(webOn() ? wire : wire.filter((t) => !t.network)), ...remoteOffered()].filter((t) => !off.has(t.name)); }; // tools for the internet are not even offered while it is off
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map(), plans = new Set(); // plans: the ids whose answer is a list of steps
@@ -136,7 +140,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
 
   async function runTool(name, args, callId, opts = {}) {
     if (run?.root !== settings.workspace) throw new Error('The folder changed while the chat was working, so this step was not run.');
-    if (toolsOff().has(name) || (opts.create && name === 'write_note' && toolsOff().has('create_note'))) throw new Error('This tool is switched off in Settings → AI, so it was not run.');
+    const off = offNow(); if (off.has(name) || (opts.create && name === 'write_note' && off.has('create_note'))) throw new Error('This tool is switched off (in Settings → AI, or for this chat), so it was not run.');
     if (name.startsWith('mcp__')) { if (run.readOnly) throw new Error('A scheduled task only reads: it cannot use a remote server.'); return remote.call(name, args); }
     if (opts.create && name === 'write_note') name = 'create_note'; // judged as a new note: never replaces one that appeared meanwhile
     const chatTool = CHAT_TOOLS.find((t) => t.name === name);
@@ -222,7 +226,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) { if (base !== c.openaiBase) forget('openai'); c.openaiBase = base; }
     if (patch.web !== undefined) c.web = !!patch.web;
-    if (patch.toolsOff !== undefined) c.toolsOff = [...new Set((Array.isArray(patch.toolsOff) ? patch.toolsOff : []).filter((n) => typeof n === 'string' && (all.some((t) => t.name === n) || /^mcp__[a-f0-9]{8}__[A-Za-z0-9_-]{1,50}$/.test(n))))].slice(0, 500);
+    if (patch.toolsOff !== undefined) c.toolsOff = cleanOff(patch.toolsOff);
     if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });
@@ -245,7 +249,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return { ok: true, text: r.text.slice(0, 40) };
   });
 
-  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', project: await projectView(c.project), select: c.select || null, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
+  const view = async (c) => ({ id: c.id, title: c.title, instructions: c.instructions || '', toolsOff: cleanOff(c.toolsOff), project: await projectView(c.project), select: c.select || null, messages: c.messages, grants: c.grants, ...meter(c), changes: await turns.counts(c.id).catch(() => ({})) });
   h('chat:new', async () => { if (run) throw new Error('Wait for the answer to finish, or stop it.'); cur = null; return state(); });
   h('chat:open', async (id) => {
     if (run) throw new Error('Wait for the answer to finish, or stop it.');
@@ -266,7 +270,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!m || m.role !== 'user') throw new Error('A branch starts from one of your messages.');
     const next = src.messages.findIndex((x, i) => i > index && x.role === 'user'), end = next < 0 ? src.messages.length : next;
     const c = store.create(); c.title = src.title || ''; c.messages = structuredClone(src.messages.slice(0, end));
-    for (const k of ['select', 'instructions', 'project']) if (src[k]) c[k] = structuredClone(src[k]);
+    for (const k of ['select', 'instructions', 'project', 'toolsOff']) if (src[k]) c[k] = structuredClone(src[k]);
     await media.copy(src.id, c.id, c.messages.flatMap((x) => (x.role === 'user' && Array.isArray(x.files) ? x.files : [])));
     await store.save(c); cur = c; return view(c);
   });
@@ -301,7 +305,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, project, select, fresh = false, files = [], keep = [], readOnly = false, title = '' } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, toolsOff: convTools, project, select, fresh = false, files = [], keep = [], readOnly = false, title = '' } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null, readOnly }; // reserved before any await, so two sends cannot both start
@@ -319,6 +323,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       conv = cur = cur || store.create(); index = conv.messages.length; if (title && !conv.title) conv.title = title; // a task names its conversation before anything is announced
       if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
+      if (Array.isArray(convTools)) { const t = cleanOff(convTools); if (t.length) conv.toolsOff = t; else delete conv.toolsOff; } // tools off for this conversation only; saved with it
+      run.convOff = new Set(cleanOff(conv.toolsOff));
       if (typeof project === 'string') { if (!project) delete conv.project; else if (await projectOf(project)) conv.project = project; else throw new Error('That folder is not a project. Convert it from the folder menu first.'); } // saved with the conversation
       const proj = await projectOf(conv.project);
       const list = await notes.list({ limit: 2001 }).catch(() => []); // the whole list resolves @ names; the prompt shows the newest 300
@@ -391,7 +397,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     o = o && typeof o === 'object' ? o : {};
     const root = settings.workspace, also = await chips(o);
     if (root !== settings.workspace) throw new Error('The folder changed before the chat started, so nothing was sent.');
-    return startTurn(text, { also, files: o.files, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined, project: typeof o.project === 'string' ? o.project : undefined });
+    return startTurn(text, { also, files: o.files, select: o.select, instructions: typeof o.instructions === 'string' ? o.instructions : undefined, toolsOff: Array.isArray(o.toolsOff) ? o.toolsOff : undefined, project: typeof o.project === 'string' ? o.project : undefined });
   });
 
   /** "Ask AI" on a selection: the same agent, in the current conversation or a new one. Refused up front when the note is locked or editing is off,

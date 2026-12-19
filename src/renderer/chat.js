@@ -57,6 +57,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
           <div id="chat-plus-projects" role="group" aria-label="${esc(tr('chat.project-h'))}" hidden></div>
           <div id="chat-plus-tasks" role="group" aria-label="${esc(tr('chat.tasks-h'))}"></div>
+          <details id="chat-plus-tools" class="chat-plus-tools"><summary id="chat-plus-tools-sum"></summary><div class="chat-plus-tools-list" id="chat-plus-tools-list"></div></details>
           <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
         </div>
       </div>
@@ -67,7 +68,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   const $ = (s) => root.querySelector(s);
   const log = $('#chat-log'), scroll = $('#chat-scroll'), input = $('#chat-input');
   const drafts = new Map(); // conversation id ('' for a new chat) → { text, top }: what was typed and where it was scrolled to
-  const chips = [], media = []; let sel = {}; let convInstr = '', convProject = null, chipPick = false; // what the next message carries: { open } or { path }, and the instructions of this conversation
+  const chips = [], media = []; let sel = {}; let convInstr = '', convProject = null, chipPick = false; const convOff = new Set(); // what the next message carries: { open } or { path }, and the instructions of this conversation
   let turnSeq = 0, showing = Promise.resolve(), st = null, convId = null, changes = {}, busy = false, bubble = null, bubbleText = '', renderMd = null, raf = 0;
 
   let pinned = true; // the person is at the bottom: new text scrolls into view; otherwise a button offers the way down
@@ -334,7 +335,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; panel.close(); log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; convProject = c?.project || null; sel = { ...(c?.select || {}) }; if (was !== next) { chips.length = 0; clearMedia(); } paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
+    const mine = ++view; panel.close(); log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; convOff.clear(); for (const n of c?.toolsOff || []) convOff.add(n); convProject = c?.project || null; sel = { ...(c?.select || {}) }; if (was !== next) { chips.length = 0; clearMedia(); } paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -387,7 +388,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     if (again) { const old = log.querySelector(`.chat-user[data-index="${again.index}"]`); if (old) { oldFiles = old.querySelector('.chat-user-files')?.outerHTML || ''; while (old.nextSibling) old.nextSibling.remove(); old.remove(); } for (const k of Object.keys(changes)) if (Number(k) >= again.index) delete changes[k]; }
     log.querySelectorAll('.chat-turn-actions').forEach((e) => e.remove()); const el = userBubble(text, undefined, again ? undefined : media.map((x) => ({ name: x.file.name, kind: x.kind }))); if (oldFiles) el.insertAdjacentHTML('beforeend', oldFiles); // Retry and Edit send the files of the message again
     if (!again) { input.value = ''; grow(); drafts.delete(convId || ''); } bubble = null; closeMention();
-    const submitted = again ? [] : media.slice(); try { const sent = again ? null : { files: await Promise.all(submitted.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, project: convProject ? convProject.path : '', select: sel };
+    const submitted = again ? [] : media.slice(); try { const sent = again ? null : { files: await Promise.all(submitted.map(async (x) => ({ name: x.file.name, data: await b64(x.file) }))), attach: chips.filter((x) => x.path).map((x) => x.path), openNote: chips.some((x) => x.open), instructions: convInstr, toolsOff: [...convOff], project: convProject ? convProject.path : '', select: sel };
       const r = again ? await folio.chat.resend(again.index, again.text, { select: sel, project: convProject ? convProject.path : '' }) : await folio.chat.send(text, sent); if (!again) { chips.length = 0; for (const x of submitted) { const k = media.indexOf(x); if (k >= 0) media.splice(k, 1); if (x.url) URL.revokeObjectURL(x.url); } paintChips(); } convId = r.id; el.dataset.index = String(r.index); }
     catch (e) {
       if (again) { try { await showConversation(await folio.chat.current()); } catch { /* the card below stands */ } } // the log is redrawn first, so the card is drawn after it
@@ -518,6 +519,13 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     box.hidden = !list.length;
     box.innerHTML = list.length ? `<p class="chat-pick-h">${esc(tr('chat.project-h'))}</p>` + list.map((p) => `<button type="button" role="menuitemradio" aria-checked="${convProject?.path === p.path}" data-plus="project" data-path="${esc(p.path)}" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join('') : '';
   }
+  /** tools for this conversation only, in the + menu: the ones switched off in Settings are not listed; the choice is saved with the conversation */
+  function paintTools() {
+    const list = (st?.tools || []).filter((t) => !(st.config.toolsOff || []).includes(t.name)), box = $('#chat-plus-tools-list'), sum = $('#chat-plus-tools-sum');
+    const off = list.filter((t) => convOff.has(t.name)).length;
+    sum.textContent = tr(off ? 'chat.ctools-some' : 'chat.ctools-all', { off });
+    box.innerHTML = list.map((t) => `<label class="chat-ctool"><input type="checkbox" data-ctool="${esc(t.name)}" ${convOff.has(t.name) ? '' : 'checked'}> <span>${esc(t.title)}</span></label>`).join('');
+  }
   /** scheduled tasks in the + menu: a task is started by the person (it is read-only), "due" says it has not run today or this week */
   let taskSeq = 0, dueTold = false; // said once per window, not on every visit
   async function paintTasks() {
@@ -535,8 +543,14 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); }
   }
   const paintWeb = () => { const on = !!st?.config?.web, b = $('#chat-plus-web'); b.setAttribute('aria-checked', String(on)); b.textContent = tr(on ? 'chat.web-menu-on' : 'chat.web-menu-off'); };
-  plus.addEventListener('click', () => { paintWeb(); paintProjects(); paintTasks(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
+  plus.addEventListener('click', () => { paintWeb(); paintTools(); paintProjects(); paintTasks(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
   document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
+  plusMenu.addEventListener('change', (e) => {
+    const b = e.target.closest('[data-ctool]'); if (!b) return;
+    if (b.checked) convOff.delete(b.dataset.ctool); else convOff.add(b.dataset.ctool);
+    const off = [...$('#chat-plus-tools-list').querySelectorAll('[data-ctool]')].filter((x) => !x.checked).length;
+    $('#chat-plus-tools-sum').textContent = tr(off ? 'chat.ctools-some' : 'chat.ctools-all', { off });
+  });
   plusMenu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
     if (a === 'web') { if (webBusy) return; webBusy = true; try { await folio.chat.config({ web: !st.config.web }); await refresh(); plus.focus(); toast(tr(st.config.web ? 'chat.web-on' : 'chat.web-off')); } catch (er) { toast(er.message, { kind: 'error' }); } finally { webBusy = false; } return; }
@@ -706,7 +720,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { dictation.stop(); chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); panel.close(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { dictation.stop(); chips.length = 0; clearMedia(); convInstr = ''; convOff.clear(); sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); panel.close(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
