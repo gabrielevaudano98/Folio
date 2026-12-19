@@ -1122,7 +1122,7 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
   function flushEmit() { if (!emitTimer) return; clearTimeout(emitTimer); emitTimer = 0; onChange?.(api.getMarkdown()); }
 
   host.querySelector('.rich-unlock').addEventListener('click', () => onUnlock?.());
-  const LOCK_OK = /^(find|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note)|cmd:(history|page-info|mode-edit|mode-split|mode-preview|toggle-sidebar|export-(docx|pdf|html|md)))$/;
+  const LOCK_OK = /^(find|copy|writeAi|reviewPane|prevChange|nextChange|app:(focus|outline|help|link-health|daily-note)|cmd:(history|page-info|mode-edit|mode-split|mode-preview|toggle-sidebar|export-(docx|pdf|html|md)))$/;
   const run = (id, btn) => {
     if (!id) return false;
     if (editor.storage.pageLock?.on && !LOCK_OK.test(id)) return false; // a locked page changes through no command
@@ -1134,6 +1134,7 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
     const c = editor.chain().focus();
     switch (id) {
       case 'writeAi': return onWriteAi?.(null);
+      case 'cut': case 'copy': case 'paste': { editor.commands.focus(); return folio.editOp(id); } // the main window runs the native command, so the editor's own clipboard handlers (paste rules) run as for the keys
       case 'painter': return painter.toggle(false);
       case 'addProperty': return props.add();
       case 'comment': return review.comment();

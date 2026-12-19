@@ -703,6 +703,7 @@ h('fs:save-copy', async (rel) => {
 });
 h('shell:open-file', async (rel) => { const abs = notes.resolve(rel, { allowAsset: true }); if (!mayOpenWithSystem(abs)) throw new Error('Folio opens documents and media only, not programs or scripts.'); if (!(await fs.stat(abs)).isFile()) throw new Error('That is not a file.'); const err = await shell.openPath(abs); if (err) throw new Error(err); return true; });
 h('clipboard:write', (text) => clipboard.writeText(text));
+h('edit:op', (op) => { if (!['cut', 'copy', 'paste'].includes(op)) throw new Error('Unknown edit command.'); (BrowserWindow.getFocusedWindow() || win)?.webContents[op](); }); // the ribbon's Cut/Copy/Paste: the page's own clipboard handlers run as for the keys
 h('clipboard:read', async () => ({ text: await clipboard.readText(), html: typeof clipboard.readHTML === 'function' ? clipboard.readHTML() : '' })); // Electron 45: readText is async, readHTML is gone
 /* Word and HTML documents become pages: Word is read here with mammoth, the renderer turns the HTML into Markdown. Exports
    of other apps too (importers.js): WorkFlowy .opml, Evernote .enex, Notion .zip, Dropbox Paper and Quip .md */

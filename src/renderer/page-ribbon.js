@@ -22,7 +22,7 @@ const txt = (cmd, label, icon, key, opts) => B(cmd, label, icon, key, { ...opts,
 
 export const TABS = [
   { id: 'home', label: 'Home', groups: [
-    { label: 'Clipboard', rank: 2, items: [big('painter', 'Format painter', 'brush', 'Mod+Alt+C', { pressable: true, tip: 'Copy formatting, then select text to apply it. Double-click to keep it on.' })] },
+    { label: 'Clipboard', rank: 2, items: [big('paste', 'Paste', 'paste', 'Mod+V'), [[txt('cut', 'Cut', 'scissors', 'Mod+X')], [txt('copy', 'Copy', 'copy', 'Mod+C')]], big('painter', 'Format painter', 'brush', 'Mod+Alt+C', { pressable: true, tip: 'Copy formatting, then select text to apply it. Double-click to keep it on.' })] },
     { label: 'Font', items: [[
       [B('bold', 'Bold', 'bold', 'Mod+B'), B('italic', 'Italic', 'italic', 'Mod+I'), B('underline', 'Underline', 'underline', 'Mod+U'), B('strike', 'Strikethrough', 'strike', 'Mod+Shift+S'), B('code', 'Inline code', 'codeInline', 'Mod+E')],
       [B('superscript', 'Superscript', 'superscript', 'Mod+Shift+.'), B('subscript', 'Subscript', 'subscript', 'Mod+Shift+,'), B('highlight', 'Highlight', 'highlighter', 'Mod+Shift+H'), B('colour', 'Text colour', 'palette'), B('clear', 'Clear formatting', 'clear')],

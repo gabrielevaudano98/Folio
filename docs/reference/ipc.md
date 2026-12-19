@@ -66,6 +66,7 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `qa.stop` | request | `qa:stop` | `src/main/main.js` |
 | `openExternal` | request | `shell:open` | `src/main/main.js` |
 | `copy` | request | `clipboard:write` | `src/main/main.js` |
+| `editOp` | request | `edit:op` | `src/main/main.js` |
 | `projectGet` | request | `project:get` | `src/main/main.js` |
 | `projectCreate` | request | `project:create` | `src/main/main.js` |
 | `projectUpdate` | request | `project:update` | `src/main/main.js` |
