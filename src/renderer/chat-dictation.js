@@ -7,7 +7,7 @@ import { mic as sharedMic } from './shared-mic.js';
 /** the default audio path: a 16 kHz worklet that posts PCM blocks to `push`; returns what stops it */
 async function pipeAudio(stream, push) {
   const ctx = new AudioContext({ sampleRate: 16000 });
-  await ctx.audioWorklet.addModule('./meeting-worklet.js');
+  try { await ctx.audioWorklet.addModule('./meeting-worklet.js'); } catch (e) { ctx.close().catch(() => {}); throw e; }
   const sink = ctx.createGain(); sink.gain.value = 0; sink.connect(ctx.destination); // keeps the graph running without playing anything
   const node = new AudioWorkletNode(ctx, 'folio-pcm16');
   node.port.onmessage = (e) => push(e.data);

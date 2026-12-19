@@ -202,7 +202,7 @@ export default {
   'chat.dictate-stop': 'Stop dictating',
   'chat.dictate-unsupported': 'Dictation uses the Parakeet speech model, which runs on Windows only for now.',
   'chat.dictate-meeting': 'A meeting is being recorded. Dictation can start once the recording is saved.',
-  'chat.dictate-not-installed': 'Dictation needs the Parakeet speech model ({size}). Nothing is downloaded until you confirm it in Settings, Optional features.',
+  'chat.dictate-not-installed': 'Dictation needs the speech components, mainly the Parakeet model ({size}). Nothing is downloaded until you confirm it in Settings, Optional features.',
   'chat.dictate-mic': 'Dictation needs a microphone. {err}',
   'chat.dictate-error': 'Dictation stopped.',
   'chat.project-h': 'Project',
