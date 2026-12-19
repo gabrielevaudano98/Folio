@@ -234,6 +234,18 @@ export function createSearchWindow(deps) {
       const text = await deps.textOf(it.path).catch(() => '');
       if (mine !== previewSeq || !isOpen()) return;
       const tpl = document.createElement('template');
+      if (/\.board\.md$/i.test(it.path)) { // a board shows its drawing, not its code (#532)
+        try {
+          const [{ loadBoard }, { renderBoardSvg }] = await Promise.all([import('./board-doc.js'), import('./board-render.js')]);
+          if (mine !== previewSeq || !isOpen()) return;
+          const box = document.createElement('div'); box.className = 'search-preview-board'; box.setAttribute('inert', '');
+          const svg = new DOMParser().parseFromString(renderBoardSvg(loadBoard(text).model, { title: it.title, theme: document.documentElement.dataset.mode === 'dark' ? 'dark' : 'light', images: { get: () => '' } }), 'image/svg+xml').documentElement;
+          if (svg.localName !== 'svg') throw new Error('not drawn');
+          box.append(document.importNode(svg, true));
+          pane.replaceChildren(box); pane.dataset.path = it.path; pane.dataset.q = st.q?.raw || ''; pane.scrollTop = 0;
+          return;
+        } catch { if (mine !== previewSeq || !isOpen()) return; /* the text preview below takes over */ }
+      }
       try { tpl.innerHTML = deps.render(previewSlice(text, (st.q?.terms?.[0] ?? st.q?.raw ?? '').trim())); } catch { tpl.innerHTML = `<pre>${esc(text.slice(0, 4000))}</pre>`; }
       for (const el of tpl.content.querySelectorAll('[srcset]')) el.removeAttribute('srcset');
       for (const el of tpl.content.querySelectorAll('script, iframe, object, embed, .page-cover-read')) el.remove(); // the cover band is empty here: the preview shows the text only
