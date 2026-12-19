@@ -49,6 +49,12 @@ await Promise.all([store.patch('conv-0006', { pinned: true }), store.patch('conv
   await fs.rm(path.join(dir, 'conv-0099.json'), { force: true });
 }
 
+// day groups of the sidebar
+{ const { groupOf } = await import('../src/renderer/chat-groups.js');
+  { const now = new Date(2026, 11, 19, 15).getTime(), at = (d, h = 12) => new Date(2026, 11, 19 - d, h).getTime();
+    assert.equal(groupOf({ updated: at(0, 1) }, now), 'today'); assert.equal(groupOf({ updated: at(1, 23) }, now), 'yesterday'); assert.equal(groupOf({ updated: at(5) }, now), 'week');
+    assert.equal(groupOf({ updated: at(6) }, now), 'week'); assert.equal(groupOf({ updated: at(7) }, now), 'week'); assert.equal(groupOf({ updated: at(20) }, now), 'month'); assert.equal(groupOf({ updated: at(40) }, now), 'older'); assert.equal(groupOf({ updated: at(0), pinned: true }, now), 'pinned'); ok('sidebar groups: pinned, today, yesterday, 7 days, 30 days, older'); } }
+
 // 3 the window
 const w = workspace('chat-archive', 47397);
 fsSync.mkdirSync(path.join(w.ws, '.folio', 'chat'), { recursive: true });
@@ -58,7 +64,8 @@ const click = (sel, wait = 600) => ({ js: `document.querySelector(${JSON.stringi
 const rows = "document.querySelectorAll('.chat-archive-row').length";
 const steps = [{ wait: 2500 },
   { js: "document.querySelector('[data-set-mode=chat]').click();1", wait: 1500 },
-  click('#chat-history', 1000),
+  { js: "window.__side=!!document.querySelector('.chat-side-list');1", wait: 100 },
+  log("return [!!document.querySelector('.chat-side-list'), document.querySelector('#chat').dataset.side, document.querySelector('#chat-history').hidden, [...document.querySelectorAll('.chat-side-group')].map(g=>g.dataset.group)]"),
   log(`return [${rows}, !document.querySelector('.chat-archive-more').hidden, document.querySelector('.chat-archive-row .chat-archive-title').textContent]`),
   click('.chat-archive-more'), log(`return ${rows}`), click('.chat-archive-more'), log(`return [${rows}, document.querySelector('.chat-archive-more').hidden]`),
   { js: "(()=>{const q=document.querySelector('#chat-q');q.value='apples';q.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 900 },
@@ -66,17 +73,19 @@ const steps = [{ wait: 2500 },
   { js: "folio.chat.pin('conv-0001', true).then(()=>1)", wait: 300 }, { js: "folio.chat.archive('conv-0003', true).then(()=>1)", wait: 300 },
   click('[data-tab=archived]', 900), log("return [...document.querySelectorAll('.chat-archive-row')].map(r=>r.dataset.id)"),
   // a draft is kept per conversation: type here, open another, come back
-  click('#chat-history', 300), click('#chat-history', 800),
+  { js: "(()=>{const q=document.querySelector('#chat-q');q.value='';q.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 500 },
+  click('[data-tab=active]', 900),
   { js: "document.querySelector('.chat-archive-row[data-id=conv-0070] [data-conv]').click();1", wait: 1200 },
   { js: "(()=>{const i=document.querySelector('#chat-input');i.value='my draft in two';i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 200 },
-  click('#chat-history', 900), { js: "document.querySelector('.chat-archive-row[data-id=conv-0069] [data-conv]').click();1", wait: 1200 },
+  { js: "document.querySelector('.chat-archive-row[data-id=conv-0069] [data-conv]').click();1", wait: 1200 },
   log("return [document.querySelector('#chat-input').value, document.querySelectorAll('.chat-user').length]"),
-  click('#chat-history', 900), { js: "document.querySelector('.chat-archive-row[data-id=conv-0070] [data-conv]').click();1", wait: 1200 },
+  { js: "document.querySelector('.chat-archive-row[data-id=conv-0070] [data-conv]').click();1", wait: 1200 },
   log("return document.querySelector('#chat-input').value"),
   errors,
 ];
 const r = await runApp(w, steps);
-const [first, afterMore, last, found, archivedIds, draft69, draft70, errs] = r.js;
+const [side, first, afterMore, last, found, archivedIds, draft69, draft70, errs] = r.js;
+assert.deepEqual(side, [true, 'true', true, ['older']], JSON.stringify(side)); ok('full-screen chat shows the conversation sidebar with day groups, and the popover button is hidden');
 assert.deepEqual(first.slice(0, 2), [30, true], r.log.slice(-800)); assert.equal(afterMore, 60); assert.deepEqual(last, [70, true]); ok('the window shows the archive in pages of 30 with "show more"');
 assert.equal(found, 30); ok('search narrows the list (35 matches, first page of 30)');
 assert.deepEqual(archivedIds, ['conv-0003'], JSON.stringify(archivedIds)); ok('archived conversations are on their own tab');

@@ -2925,3 +2925,13 @@ dialog.bd-code-full[open] { display: flex; flex-direction: column; gap: var(--sp
 .bd-code-bar { display: flex; align-items: center; justify-content: space-between; }
 html[data-platform="win32"] dialog.bd-code-full .bd-code-bar, html[data-platform="linux"] dialog.bd-code-full .bd-code-bar { padding-right: 138px; } /* the window controls sit over the top right */
 dialog.bd-code-full .bd-cheat { user-select: text; flex: 1; min-height: 0; overflow: auto; font-size: var(--text-ui); resize: none; }
+
+/* the conversation sidebar (full-screen chat, wide windows): the archive list as a column on the left */
+.chat { --chat-side-w: 16.5rem; }
+.chat[data-side="true"] { padding-left: var(--chat-side-w); box-sizing: border-box; }
+.chat-archive.chat-side-list { position: absolute; top: 0; left: 0; bottom: 0; right: auto; width: var(--chat-side-w); max-height: none; border-radius: 0; box-shadow: none; border-right: 0.5px solid var(--color-rule); background: var(--color-paper); }
+.chat-side-new { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-xs); width: 100%; }
+.chat-side-new svg { width: 1em; height: 1em; }
+.chat-side-group { margin: var(--space-sm) 0 var(--space-3xs); padding: 0 var(--space-sm); font-size: var(--text-xs); color: var(--color-faint); }
+.chat-side-list .chat-archive-acts { gap: var(--space-3xs); }
+@media (prefers-reduced-motion: no-preference) { .chat-archive.chat-side-list { transition: none; } }
