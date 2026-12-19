@@ -1172,7 +1172,7 @@ export function mountSlides(host, ctx) {
     const esc2 = (e) => { if (e.key === 'Escape') { e.preventDefault(); stop(); } };
     addEventListener('keydown', esc2, true);
     veil.addEventListener('pointerdown', (e) => {
-      e.preventDefault(); try { veil.setPointerCapture(e.pointerId); } catch {} const r = frame.getBoundingClientRect();
+      e.preventDefault(); try { veil.setPointerCapture(e.pointerId); } catch { /* the pointer is gone: the drag still works */ } const r = frame.getBoundingClientRect();
       const at = (ev) => [(ev.clientX - r.left) / k(), (ev.clientY - r.top) / k()];
       pts = [at(e)];
       veil.onpointermove = (ev) => { pts.push(at(ev)); pl.setAttribute('points', pts.map((p) => p.map((v) => v * k()).join(',')).join(' ')); };
@@ -1212,7 +1212,7 @@ export function mountSlides(host, ctx) {
       const h = document.createElement('div'); h.className = 'sl-vtx'; h.title = tl('slides', 'Drag to move, double-click to remove');
       h.style.left = `${(g.x + px * g.w) * k}px`; h.style.top = `${(g.y + py * g.h) * k}px`;
       h.addEventListener('pointerdown', (e) => {
-        e.preventDefault(); e.stopPropagation(); try { h.setPointerCapture(e.pointerId); } catch {} const r = frame.getBoundingClientRect(); let last = null;
+        e.preventDefault(); e.stopPropagation(); try { h.setPointerCapture(e.pointerId); } catch { /* the pointer is gone: the drag still works */ } const r = frame.getBoundingClientRect(); let last = null;
         h.onpointermove = (ev) => { last = [(ev.clientX - r.left) / k, (ev.clientY - r.top) / k]; h.style.left = `${last[0] * k}px`; h.style.top = `${last[1] * k}px`; };
         h.onpointerup = () => {
           h.onpointermove = h.onpointerup = null; if (!last) return;

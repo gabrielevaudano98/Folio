@@ -42,7 +42,7 @@ const md = new MarkdownIt({
   html: true, linkify: true, typographer: true,
   highlight(code, lang) {
     if (lang === 'chart') return `<pre class="chart-host"><div class="chart-block" data-spec="${esc(encodeURIComponent(code))}"></div></pre>`;
-    if (lang && hljs.getLanguage(lang)) { try { return `<pre><code class="hljs">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch {} }
+    if (lang && hljs.getLanguage(lang)) { try { return `<pre><code class="hljs">${hljs.highlight(code, { language: lang, ignoreIllegals: true }).value}</code></pre>`; } catch { /* not highlightable: shown as plain text */ } }
     return `<pre><code class="hljs">${esc(code)}</code></pre>`;
   },
 }).use(taskLists).use(mark).use(katex.default || katex, { throwOnError: false });

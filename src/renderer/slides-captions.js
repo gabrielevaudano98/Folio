@@ -102,7 +102,7 @@ export function createCaptions({ openSettings, micSource = sharedMic, api = wind
   }
   function teardownAudio() {
     for (const u of off) u(); off = [];
-    if (node) { node.port.onmessage = null; try { node.disconnect(); } catch {} node = null; }
+    if (node) { node.port.onmessage = null; try { node.disconnect(); } catch { /* already gone */ } node = null; }
     ctx?.close().catch(() => {}); ctx = null;
     held?.release(); held = null;
   }

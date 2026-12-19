@@ -81,7 +81,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
       Promise.all(busy.map((a) => a.finished.catch(() => {}))).then(() => { from.l.remove(); busy = null; });
     } else from?.l.remove();
     layer = next; prep = next.prep; i = n; step = built; status();
-    for (const m of next.sec.querySelectorAll('[data-autoplay]')) { try { m.currentTime = 0; m.play()?.catch?.(() => {}); } catch {} }
+    for (const m of next.sec.querySelectorAll('[data-autoplay]')) { try { m.currentTime = 0; m.play()?.catch?.(() => {}); } catch { /* autoplay refused: the person starts it */ } }
     stage.appendChild(canvas); stage.appendChild(laser); redraw?.();
     schedule();
   };
@@ -165,7 +165,7 @@ export function startShow({ deck, order, start = 0, renderSlide, hydrate, onExit
   const at = (e) => { const r = canvas.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * deck.width, ((e.clientY - r.top) / r.height) * deck.height]; };
   const setTool = (t) => { tool = TOOLS[t] || t === 'eraser' || t === 'laser' ? t : null; ov.dataset.tool = tool || ''; canvas.style.pointerEvents = tool && tool !== 'laser' ? 'auto' : 'none'; laser.hidden = tool !== 'laser'; onChange?.({ i, step, slide: order[i], steps: prep?.steps.length || 0, tool }); return tool; };
   canvas.addEventListener('pointerdown', (e) => {
-    if (!tool) return; e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch {}
+    if (!tool) return; e.preventDefault(); try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer is gone: the drag still works */ }
     if (tool === 'eraser') { drawing = { erase: true }; erase(at(e)); return; }
     const t = TOOLS[tool]; drawing = { ...t, pts: [at(e)] }; (ink.get(i) || ink.set(i, []).get(i)).push(drawing);
   });

@@ -89,7 +89,7 @@ const RESETTABLE = ['language', 'keepRunning', 'openAtLogin', 'autoUpdate', 'the
   'spellcheck', 'smartTypography', 'pageBacklinks', 'remoteImages', 'dateStyle', 'weekStart', 'mcpEnabled', 'allowWrite', 'mcpPort'];
 /** Settings → Appearance → Interface size: the whole window's zoom, kept within 80–150 % */
 const uiScale = () => { const n = Number(settings.uiScale); return Number.isFinite(n) ? Math.min(1.5, Math.max(0.8, n)) : 1; };
-try { settings = { ...defaults, ...JSON.parse(fss.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch {}
+try { settings = { ...defaults, ...JSON.parse(fss.readFileSync(SETTINGS_FILE(), 'utf8')) }; } catch { /* missing or unreadable: the default stands */ }
 // settings change often (every tab switch records the last file), so writes are batched and done off the main thread;
 // quitting writes any pending change at once. It holds the MCP token (0600) and is atomic, so a crash cannot leave it half written.
 let settingsTimer = null, settingsWrite = Promise.resolve(), settingsInFlight = 0, settingsDirty = false;
@@ -419,7 +419,7 @@ h('fs:page-icons', async (rels) => {
       let fh; try {
         fh = await fs.open(notes.resolve(rel), 'r'); const buf = Buffer.alloc(2048); const { bytesRead } = await fh.read(buf, 0, 2048, 0);
         const icon = pageIconOf(buf.toString('utf8', 0, bytesRead)); if (icon) out[rel] = icon;
-      } catch {} finally { await fh?.close().catch(() => {}); }
+      } catch { /* already gone */ } finally { await fh?.close().catch(() => {}); }
     }));
   }
   return out;
@@ -435,7 +435,7 @@ async function writeNoteFile(rel, content, opts = {}) {
   const abs = notes.resolve(rel, { mustBeNote: true });
   ownWrites.set(abs, content);
   await fs.mkdir(path.dirname(abs), { recursive: true });
-  try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch {}
+  try { if (!(await history.list(rel)).length) { const was = await fs.readFile(abs, 'utf8').catch(() => null); if (was != null) await keep(rel, was, { reason: 'open', force: true }); } } catch { /* the first version is a courtesy: opening must not fail */ }
   if (opts.ai && typeof opts.expect === 'string') await keep(rel, opts.expect, { reason: 'before-ai', force: true }); // an AI edit is kept with the text it replaced, as for an assistant's edit
   try { opts.recheck?.(); /* an AI edit: editing may have been turned off, or the page locked, while the history was written */ await writeAtomic(abs, content, typeof opts?.expect === 'string' ? { expect: opts.expect } : {}); }
   catch (e) { if (ownWrites.get(abs) === content) ownWrites.delete(abs); throw e; }
@@ -646,7 +646,7 @@ const typesFile = () => path.join(notes.root(), '.folio', 'property-types.json')
 h('props:types', async () => { try { return JSON.parse(await fs.readFile(typesFile(), 'utf8')); } catch { return {}; } });
 h('props:set-type', async (key, type) => {
   if (typeof key !== 'string' || !/^[A-Za-z_][\w .-]{0,40}$/.test(key) || !['text', 'number', 'checkbox', 'date', 'datetime', 'list', 'tags', 'link'].includes(type)) throw new Error('Not a property type.');
-  let cur = {}; try { cur = JSON.parse(await fs.readFile(typesFile(), 'utf8')); } catch {}
+  let cur = {}; try { cur = JSON.parse(await fs.readFile(typesFile(), 'utf8')); } catch { /* missing or unreadable: the default stands */ }
   cur[key.toLowerCase()] = type; await fs.mkdir(path.dirname(typesFile()), { recursive: true }); await writeAtomic(typesFile(), JSON.stringify(cur, null, 1)); return cur;
 });
 h('assets:sync', async (noteRel, before, after) => ({ ...(await assets.heal(noteRel, after)), orphans: await assets.orphans(noteRel, before, after), refs: [...assets.refsOf(noteRel, after)] }));
@@ -1118,7 +1118,7 @@ h('connections:list', async () => {
   for (const [id, t] of Object.entries(TARGETS)) {
     // a pre-1.2.3 entry (no --mcp-stdio) still works but shows Connect, which rewrites it
     let installed = false, appPresent = fss.existsSync(path.dirname(t.file));
-    try { const cur = (await readJson(t.file))?.[t.key]?.folio; installed = !!cur && Array.isArray(cur.args) && (cur.args.includes('--mcp-stdio') || (isWin && cur.args.some((a) => /[\\/]mcp-stdio\.mjs$/.test(a)) && cur.env?.ELECTRON_RUN_AS_NODE === '1')); } catch {}
+    try { const cur = (await readJson(t.file))?.[t.key]?.folio; installed = !!cur && Array.isArray(cur.args) && (cur.args.includes('--mcp-stdio') || (isWin && cur.args.some((a) => /[\\/]mcp-stdio\.mjs$/.test(a)) && cur.env?.ELECTRON_RUN_AS_NODE === '1')); } catch { /* an unreadable config counts as not installed */ }
     list.push({ id, name: t.name, file: t.file, installed, appPresent, restart: tl('dlg', t.restart), snippet: JSON.stringify({ [t.key]: { folio: t.shape(entry) } }, null, 2) });
   }
   const cli = `claude mcp add folio --scope user${entry.env ? ' -e ELECTRON_RUN_AS_NODE=1' : ''} -- ${[entry.command, ...entry.args].map(quote).join(' ')}`;
@@ -1255,7 +1255,7 @@ const background = createBackground({ app, Tray, Menu, nativeImage, iconPath: pa
 app.whenReady().then(async () => {
   if (process.platform === 'win32') app.setAppUserModelId('com.folio.markdown'); // notifications carry the app's name
   lockDownSession();
-  try { fss.chmodSync(SETTINGS_FILE(), 0o600); } catch {} // settings from before 1.2.2 were readable by other users
+  try { fss.chmodSync(SETTINGS_FILE(), 0o600); } catch { /* best effort */ } // settings from before 1.2.2 were readable by other users
   fss.rmSync(undoRoot(), { recursive: true, force: true }); // leftovers from a crashed session
   nativeTheme.themeSource = settings.theme;
   setLocale(settings.language);
@@ -1282,7 +1282,7 @@ app.on('before-quit', (e) => { // a recording is saved before the app quits; a n
 app.on('before-quit', (e) => {
   if (!quitAgreed()) return; // the page saves (or asks) first
   if (settingsInFlight) { e.preventDefault(); settingsWrite.finally(() => app.quit()); return; } // let it land first, then flush
-  reminders.leave(); flushSettingsSync(); fss.rmSync(undoRoot(), { recursive: true, force: true }); if (win) win.__forceClose = true; try { const b = JSON.parse(fss.readFileSync(BRIDGE_FILE(), 'utf8')); b.port = null; writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch {} });
+  reminders.leave(); flushSettingsSync(); fss.rmSync(undoRoot(), { recursive: true, force: true }); if (win) win.__forceClose = true; try { const b = JSON.parse(fss.readFileSync(BRIDGE_FILE(), 'utf8')); b.port = null; writeAtomicSync(BRIDGE_FILE(), JSON.stringify(b, null, 2), { mode: 0o600 }); } catch { /* missing or unreadable: the default stands */ } });
 
 /* dev only: scripted steps for the UI tests live in dev-shot.js, a file of its own that the installers do not carry (#559) */
 let shotFailWrites = false; // the dev test runner can make every page write fail, to test what the app does then

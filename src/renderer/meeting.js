@@ -119,7 +119,7 @@ export function createMeeting(ui) {
   function disconnect(track) {
     const i = rec?.inputs[track]; if (!i) return;
     for (const t of i.stream.getTracks()) { t.onended = null; t.stop(); }
-    try { i.src.disconnect(); i.node.disconnect(); i.node.port.onmessage = null; } catch {}
+    try { i.src.disconnect(); i.node.disconnect(); i.node.port.onmessage = null; } catch { /* already gone */ }
     delete rec.inputs[track];
   }
   const getMic = () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } });
