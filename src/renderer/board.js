@@ -5,7 +5,31 @@ import { t as tr, tl } from './i18n.js';
 import { buildRibbon, wireRibbon } from './ribbon.js';
 import { tabs as boardTabs, COMPACT as BOARD_COMPACT, L as boardL, MOVED, run as runBoardCmd, mirror as boardMirror } from './board-ribbon.js';
 import { loadEngine } from './board-layout.js';
-import { LIBRARY, SHAPES, CUSTOM_SHAPE, customSvgSrc, CONTAINERS, MARKERS as MARKER_LIST, ER_MARKERS, autoLayout, edgePath, edgeAnchors, waypointIndex, nearestAlong, applySequence, seqSvg, applyCollapse, drawingBox, penCurveFromTrace, penPaths, shapeSvg, labelBox, defaultSize, fitAuto, ports } from './board-core.js';
+import {
+  LIBRARY,
+  SHAPES,
+  CUSTOM_SHAPE,
+  customSvgSrc,
+  CONTAINERS,
+  MARKERS as MARKER_LIST,
+  ER_MARKERS,
+  autoLayout,
+  edgePath,
+  edgeAnchors,
+  waypointIndex,
+  nearestAlong,
+  applySequence,
+  seqSvg,
+  applyCollapse,
+  drawingBox,
+  penCurveFromTrace,
+  penPaths,
+  shapeSvg,
+  labelBox,
+  defaultSize,
+  fitAuto,
+  ports,
+} from './board-core.js';
 import { splitPages, joinPages, partTarget, addPage, renamePage, removePage, pageIndex, pageLineOffset } from './board-pages.js';
 import { parseBoardDoc, boardModel, writeBoardDoc, separateLayout, loadBoard, STATUSES, statusOf, votesOf, rankByVotes, MAX_VOTES } from './board-doc.js';
 import { applyOps, LIMITS, restoreOp, textHunk, revertHunk } from './board-ops.js';
@@ -29,7 +53,19 @@ import { framesToPptx } from './board-pptx.js';
 import { reanchor } from './board-sequence.js';
 import { isLocked, layerOf, layerNames, withoutHiddenLayers } from './board-layers.js';
 import { rulerTicks, snapToGuides, guidesText, parseGuidesText, moveGuide, guideFits } from './board-guides.js';
-const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CSV'], sql: [parseSql, 'SQL'], d2: [parseD2, 'D2'], dot: [parseDot, 'Graphviz DOT'], canvas: [parseCanvas, 'JSON Canvas'], drawio: [readDrawio, 'draw.io'], excalidraw: [parseExcalidraw, 'Excalidraw'], bpmn: [parseBpmn, 'BPMN'], tfstate: [parseTfstate, 'Terraform state'], vsdx: [parseVsdx, 'Visio'] };
+const FORMAT_READERS = {
+  outline: [parseOutline, 'outline'],
+  csv: [parseCsv, 'CSV'],
+  sql: [parseSql, 'SQL'],
+  d2: [parseD2, 'D2'],
+  dot: [parseDot, 'Graphviz DOT'],
+  canvas: [parseCanvas, 'JSON Canvas'],
+  drawio: [readDrawio, 'draw.io'],
+  excalidraw: [parseExcalidraw, 'Excalidraw'],
+  bpmn: [parseBpmn, 'BPMN'],
+  tfstate: [parseTfstate, 'Terraform state'],
+  vsdx: [parseVsdx, 'Visio'],
+};
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -39,7 +75,20 @@ const snap = (v) => Math.round(v / GRID) * GRID;
 const INK_COLORS = ['', 'gray', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink']; // '' is the interface ink; the others are the content colour tokens (--content-*)
 const FILLS = ['', '#ffffff', '#f2f2f2', '#e3e3e3', '#cfcfcf', '#a8a8a8', '#6e6e6e', '#3a3a3a', '#1c1c1c'];
 const STROKES = ['', '#1c1c1c', '#5c5c5c', '#9a9a9a', '#d0d0d0', '#ffffff'];
-const MARKER_NAMES = { arrow: tl('board', 'Arrow'), open: tl('board', 'Open arrow'), triangle: tl('board', 'Hollow triangle'), diamond: tl('board', 'Filled diamond'), diamondOpen: tl('board', 'Hollow diamond'), circle: tl('board', 'Circle'), one: tl('board', 'One'), onlyOne: tl('board', 'Only one'), zeroOne: tl('board', 'Zero or one'), many: tl('board', 'Many'), oneMany: tl('board', 'One or many'), zeroMany: tl('board', 'Zero or many') };
+const MARKER_NAMES = {
+  arrow: tl('board', 'Arrow'),
+  open: tl('board', 'Open arrow'),
+  triangle: tl('board', 'Hollow triangle'),
+  diamond: tl('board', 'Filled diamond'),
+  diamondOpen: tl('board', 'Hollow diamond'),
+  circle: tl('board', 'Circle'),
+  one: tl('board', 'One'),
+  onlyOne: tl('board', 'Only one'),
+  zeroOne: tl('board', 'Zero or one'),
+  many: tl('board', 'Many'),
+  oneMany: tl('board', 'One or many'),
+  zeroMany: tl('board', 'Zero or many'),
+};
 const NO_END = tl('board', 'None');
 const MARKERS = [['', NO_END], ...MARKER_LIST.map((k) => [k, MARKER_NAMES[k]])];
 const HISTORY = 200;
@@ -68,7 +117,17 @@ const emptyModel = () => ({ mode: 'split', settings: {}, nodes: [], edges: [], r
 export function mountBoard(host, ctx) {
   const { icons } = ctx;
   let inkReady = false; // the pen gallery exists (set once its buttons are wired)
-  const inkName = { '': tr('board.ink-color-ink'), gray: tr('board.ink-color-gray'), red: tr('board.ink-color-red'), orange: tr('board.ink-color-orange'), yellow: tr('board.ink-color-yellow'), green: tr('board.ink-color-green'), blue: tr('board.ink-color-blue'), purple: tr('board.ink-color-purple'), pink: tr('board.ink-color-pink') };
+  const inkName = {
+    '': tr('board.ink-color-ink'),
+    gray: tr('board.ink-color-gray'),
+    red: tr('board.ink-color-red'),
+    orange: tr('board.ink-color-orange'),
+    yellow: tr('board.ink-color-yellow'),
+    green: tr('board.ink-color-green'),
+    blue: tr('board.ink-color-blue'),
+    purple: tr('board.ink-color-purple'),
+    pink: tr('board.ink-color-pink'),
+  };
   const uid = `bd${++boards}`; // ids for aria-activedescendant and aria-describedby, unique per board surface
   host.innerHTML = `
     <div class="sf-toolbar" role="toolbar" aria-label="${tr('board.board')}">
@@ -169,7 +228,13 @@ export function mountBoard(host, ctx) {
       } else if (c.type === 'removed' && c.box) h += `<rect class="bd-diff bd-diff-del" x="${c.box[0]}" y="${c.box[1]}" width="${c.box[2]}" height="${c.box[3]}" rx="6"/>`;
       else if (c.type === 'connected' || c.type === 'connector') {
         const e = drawnEdges.find((x) => x.key === c.key), a = e && vis.get(e.from), b = e && vis.get(e.to);
-        if (a && b && a.x != null && b.x != null) { try { h += `<path class="bd-diff ${c.type === 'connected' ? 'bd-diff-add' : 'bd-diff-chg'}" d="${edgePath(a, b, { ...e, style: effectiveStyle(model, e) }, obstacles).d}"/>`; } catch { /* a connector that cannot be drawn is listed in the summary only */ } }
+        if (a && b && a.x != null && b.x != null) {
+          try {
+            h += `<path class="bd-diff ${c.type === 'connected' ? 'bd-diff-add' : 'bd-diff-chg'}" d="${edgePath(a, b, { ...e, style: effectiveStyle(model, e) }, obstacles).d}"/>`;
+          } catch {
+            /* a connector that cannot be drawn is listed in the summary only */
+          }
+        }
       }
     }
     return `<g class="bd-diffs" aria-hidden="true">${h}</g>`;
@@ -216,7 +281,17 @@ export function mountBoard(host, ctx) {
     sel = new Set([...sel].filter((s) => (s.startsWith('e:') ? keys.has(s.slice(2)) : s.startsWith('d:') ? dids.has(s.slice(2)) : ids.has(s))));
   }
   // connectors without an id are known by their ends: a selection survives the re-read after a save
-  function selSig() { return [...sel].map((s) => { if (!s.startsWith('e:')) return s; const e = edge(s.slice(2)); if (!e) return null; const same = model.edges.filter((x) => x.from === e.from && x.to === e.to && x.op === e.op); return { e: [e.id, e.from, e.to, e.op, same.indexOf(e)] }; }).filter(Boolean); }
+  function selSig() {
+    return [...sel]
+      .map((s) => {
+        if (!s.startsWith('e:')) return s;
+        const e = edge(s.slice(2));
+        if (!e) return null;
+        const same = model.edges.filter((x) => x.from === e.from && x.to === e.to && x.op === e.op);
+        return { e: [e.id, e.from, e.to, e.op, same.indexOf(e)] };
+      })
+      .filter(Boolean);
+  }
   function restoreSel(sig) {
     sel = new Set(sig.map((s) => {
       if (typeof s === 'string' && s.startsWith('d:')) return model.drawings.some((d) => d.id === s.slice(2)) ? s : null;
@@ -300,7 +375,12 @@ export function mountBoard(host, ctx) {
   const libName = ([, name, key]) => (key ? tr(key) : name); // a library entry's shown name
   const typeName = (shape) => { const e = LIBRARY.flatMap(([, l]) => l).find(([x]) => x === shape); return e ? libName(e) : shape; };
   const nameOf = (n) => { const l = String(n.label || '').trim(); return l && l !== n.id ? tr('board.shape-name', { label: l, type: typeName(n.shape) }) : `${typeName(n.shape)} ${n.id}`; };
-  const edgeName = (e) => { const a = node(e.from), b = node(e.to); const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }) + (e.label ? `, ${e.label}` : ''); return ER_MARKERS.includes(e.start) || ER_MARKERS.includes(e.end) ? `${t} (${MARKER_NAMES[e.start] || NO_END} – ${MARKER_NAMES[e.end] || NO_END})` : t; };
+  const edgeName = (e) => {
+    const a = node(e.from),
+      b = node(e.to);
+    const t = tr('board.connector-name', { from: a ? nameOf(a) : e.from, to: b ? nameOf(b) : e.to }) + (e.label ? `, ${e.label}` : '');
+    return ER_MARKERS.includes(e.start) || ER_MARKERS.includes(e.end) ? `${t} (${MARKER_NAMES[e.start] || NO_END} – ${MARKER_NAMES[e.end] || NO_END})` : t;
+  };
   const live = host.querySelector('.bd-live');
   /** say something politely; the same words twice in a row are said again */
   function say(msg) { live.textContent = ''; requestAnimationFrame(() => { live.textContent = msg; }); }
@@ -346,14 +426,34 @@ export function mountBoard(host, ctx) {
   }
   const drawingOf = (s) => model.drawings.find((d) => d.id === String(s).replace(/^d:/, ''));
   /** the element id of a node or line, for aria-activedescendant */
-  const domId = (s) => { if (s == null) return null; if (s.startsWith('d:')) return `${uid}-d-${s.slice(2)}`; if (s.startsWith('e:')) { const i = model.edges.indexOf(edge(s.slice(2))); return i < 0 ? null : `${uid}-e${i}`; } const i = model.nodes.indexOf(node(s)); return i < 0 ? null : `${uid}-n${i}`; };
+  const domId = (s) => {
+    if (s == null) return null;
+    if (s.startsWith('d:')) return `${uid}-d-${s.slice(2)}`;
+    if (s.startsWith('e:')) {
+      const i = model.edges.indexOf(edge(s.slice(2)));
+      return i < 0 ? null : `${uid}-e${i}`;
+    }
+    const i = model.nodes.indexOf(node(s));
+    return i < 0 ? null : `${uid}-n${i}`;
+  };
   function newId(base) { const b = base.replace(/[^A-Za-z_]/g, '') || 'n'; let i = 1; while (node(b + i)) i++; return b + i; }
 
   /* ---------- render ---------- */
   const styleOf = (el) => effectiveStyle(model, el);
   function nodeMarkup(n) {
     const s = styleOf(n);
-    const cls = ['b-node', s.dashed || s.line === 'dashed' ? 'b-dashed' : '', s.line === 'dotted' ? 'b-dotted' : '', sel.has(n.id) ? 'selected' : '', CONTAINERS.includes(n.shape) ? 'b-is-container' : '', n.ghost ? 'b-ghost' : '', found.includes(n.id) ? 'b-found' : '', lk(n) ? 'b-locked' : ''].filter(Boolean).join(' ');
+    const cls = [
+      'b-node',
+      s.dashed || s.line === 'dashed' ? 'b-dashed' : '',
+      s.line === 'dotted' ? 'b-dotted' : '',
+      sel.has(n.id) ? 'selected' : '',
+      CONTAINERS.includes(n.shape) ? 'b-is-container' : '',
+      n.ghost ? 'b-ghost' : '',
+      found.includes(n.id) ? 'b-found' : '',
+      lk(n) ? 'b-locked' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     const cs = customSvgSrc(n);
     let inner = shapeSvg({ ...n, style: s, href: cs ? imageUrl(cs) : undefined });
     const fs = Number(s.size) || (n.shape === 'text' ? 15 : 13);
@@ -438,7 +538,11 @@ export function mountBoard(host, ctx) {
     // a named view shows only its shapes (with their containers) and the connectors between them
     const views = boardViews(doc.settings); if (activeView != null && !views.some((v) => v.name === activeView)) activeView = null;
     const shown = shownModel(); // a view, then the layers that are hidden
-    const drawn = { nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)), edges: shown.edges.map((e) => ({ ...e })), directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges) };
+    const drawn = {
+      nodes: [...shown.nodes, ...ghosts.nodes.map((n) => ({ ...n, ghost: true }))].map((n) => (n.shape === 'lifeline' || n.collapsed ? { ...n } : n)),
+      edges: shown.edges.map((e) => ({ ...e })),
+      directives: shown === model ? shown.directives : reanchor(shown.directives, model.edges, shown.edges),
+    };
     const edges0 = drawn.edges.slice();
     hiddenIds = applyCollapse(drawn) || new Set(); drawnEdges = drawn.edges;
     drawn.directives = reanchor(drawn.directives || [], edges0, drawn.edges); // connectors hidden in a collapsed container leave their lines at the connector before
@@ -500,8 +604,14 @@ export function mountBoard(host, ctx) {
     // inline style, so the board's own colours win over the swatch's defaults in the stylesheet
     const paint = (fill, stroke) => { const s = [fill && `fill:${fill}`, stroke && `stroke:${stroke}`].filter(Boolean).join(';'); return s ? ` style="${esc(s)}"` : ''; };
     legendEl.innerHTML = [
-      ...lg.shapes.map((s) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><rect class="bd-lg-shape" x="1" y="1" width="22" height="14" rx="${s.shape === 'rect' ? 0 : 4}"${dash(s.line)}${paint(s.fill, s.stroke)}/></svg><span>${esc(s.label)}</span><span class="bd-lg-n">${s.count}</span></div>`),
-      ...lg.connectors.map((c) => `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><path class="bd-lg-line" d="M1,8 H23"${dash(c.line)}${paint(null, c.stroke)}/></svg><span>${esc(c.label)}</span><span class="bd-lg-n">${c.count}</span></div>`),
+      ...lg.shapes.map(
+        (s) =>
+          `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><rect class="bd-lg-shape" x="1" y="1" width="22" height="14" rx="${s.shape === 'rect' ? 0 : 4}"${dash(s.line)}${paint(s.fill, s.stroke)}/></svg><span>${esc(s.label)}</span><span class="bd-lg-n">${s.count}</span></div>`,
+      ),
+      ...lg.connectors.map(
+        (c) =>
+          `<div class="bd-lg-row"><svg class="bd-lg-sw" viewBox="0 0 24 16" aria-hidden="true"><path class="bd-lg-line" d="M1,8 H23"${dash(c.line)}${paint(null, c.stroke)}/></svg><span>${esc(c.label)}</span><span class="bd-lg-n">${c.count}</span></div>`,
+      ),
     ].join('');
   }
   // the ranked view of the dot votes: the shapes of the board as drawn (a view, no hidden layer, nothing inside a collapsed container), most votes first
@@ -516,10 +626,52 @@ export function mountBoard(host, ctx) {
     engine.before(el);
     const root = el.querySelector('.ribbon'); let mirror = null;
     const moved = MOVED.map((sel) => engine.querySelector(sel)).filter(Boolean);
-    const ribbon = wireRibbon(root, { modeKey: 'folio.ribbon.board', defaultMode: 'full',
-      run: (cmd, b) => { if (cmd.startsWith('cmd:')) { ctx.runCommand?.(cmd.slice(4)); return; } if (cmd.startsWith('add:')) { if (!doc.readOnly) addShape(cmd.slice(4)); return; } if (cmd === 'b:check') { checkBoard(); return; } if (cmd.startsWith('align:')) { if (!doc.readOnly) align(cmd.slice(6)); return; } if (cmd.startsWith('lay:')) { if (!doc.readOnly) layoutPreview(cmd.slice(4)); return; } if (cmd.startsWith('z:')) { if (!doc.readOnly) zorder(Number(cmd.slice(2))); return; } if (cmd === 'b:connect') { if (!doc.readOnly) { startLink(); if (linking) canvas.focus?.(); } return; } /* the target is chosen with the arrow keys on the canvas */ runBoardCmd(engine, cmd, undefined, b); },
-      onPanelBuilt: (id, p) => { mirror?.sync(); if (id === 'draw') p.querySelectorAll('.rb-g')[1]?.querySelector('.rb-g-body')?.append(...moved); },
-      focusDocument: () => host.querySelector('.bd-stage, svg')?.focus?.() });
+    const ribbon = wireRibbon(root, {
+      modeKey: 'folio.ribbon.board',
+      defaultMode: 'full',
+      run: (cmd, b) => {
+        if (cmd.startsWith('cmd:')) {
+          ctx.runCommand?.(cmd.slice(4));
+          return;
+        }
+        if (cmd.startsWith('add:')) {
+          if (!doc.readOnly) addShape(cmd.slice(4));
+          return;
+        }
+        if (cmd === 'b:check') {
+          checkBoard();
+          return;
+        }
+        if (cmd.startsWith('align:')) {
+          if (!doc.readOnly) align(cmd.slice(6));
+          return;
+        }
+        if (cmd.startsWith('lay:')) {
+          if (!doc.readOnly) layoutPreview(cmd.slice(4));
+          return;
+        }
+        if (cmd.startsWith('z:')) {
+          if (!doc.readOnly) zorder(Number(cmd.slice(2)));
+          return;
+        }
+        if (cmd === 'b:connect') {
+          if (!doc.readOnly) {
+            startLink();
+            if (linking) canvas.focus?.();
+          }
+          return;
+        }
+        /* the target is chosen with the arrow keys on the canvas */ runBoardCmd(engine, cmd, undefined, b);
+      },
+      onPanelBuilt: (id, p) => {
+        mirror?.sync();
+        if (id === 'draw')
+          p.querySelectorAll('.rb-g')[1]
+            ?.querySelector('.rb-g-body')
+            ?.append(...moved);
+      },
+      focusDocument: () => host.querySelector('.bd-stage, svg')?.focus?.(),
+    });
     mirror = boardMirror(engine, root, ribbon);
     ribbon.build('draw'); // the ink presets, colours and sliders live there: reachable in every mode
     mirror.sync();
@@ -594,7 +746,11 @@ export function mountBoard(host, ctx) {
     for (const a of ['x', 'y']) for (const v of list(a)) {
       const p = Math.round(v * view.k + (a === 'x' ? view.x : view.y)) + 0.5;
       const d = a === 'x' ? `M${p},0 V${r.height}` : `M0,${p} H${r.width}`;
-      h += `<path class="bd-guide" d="${d}"/>` + (doc.readOnly ? '' : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="${-LIMITS.coord}" aria-valuemax="${LIMITS.coord}" aria-valuenow="${v}" aria-label="${esc(guideName(a, v))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
+      h +=
+        `<path class="bd-guide" d="${d}"/>` +
+        (doc.readOnly
+          ? ''
+          : `<path class="bd-guide-hit bd-guide-${a}" data-axis="${a}" data-v="${v}" d="${d}" tabindex="0" role="slider" aria-orientation="${a === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="${-LIMITS.coord}" aria-valuemax="${LIMITS.coord}" aria-valuenow="${v}" aria-label="${esc(guideName(a, v))}"><title>${esc(tr('board.guide-tip'))}</title></path>`);
     }
     const had = guidesG.contains(document.activeElement) ? document.activeElement.dataset : null; // a redraw keeps the focus on the guide
     guidesG.innerHTML = h;
@@ -708,7 +864,9 @@ export function mountBoard(host, ctx) {
       pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp-hit" data-i="${i}" x="${x - th / 2}" y="${y - th / 2}" width="${th}" height="${th}"/>`; });
       // the add handles come after the hit squares, so two close bends never cover the + between them
       for (let i = 0; i < pts.length - 1; i++) h += `<circle class="bd-wpadd" data-i="${i}" cx="${(pts[i][0] + pts[i + 1][0]) / 2}" cy="${(pts[i][1] + pts[i + 1][1]) / 2}" r="${r * 0.8}" style="${sw}"><title>${esc(tr('board.waypoint-add'))}</title></circle>`;
-      pts.slice(1, -1).forEach(([x, y], i) => { h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}" tabindex="0" role="button" aria-label="${esc(tr('board.waypoint-label', { i: i + 1, n: pts.length - 2, x: Math.round(x), y: Math.round(y) }))}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`; });
+      pts.slice(1, -1).forEach(([x, y], i) => {
+        h += `<rect class="bd-wp" data-i="${i}" x="${x - r}" y="${y - r}" width="${2 * r}" height="${2 * r}" style="${sw}" tabindex="0" role="button" aria-label="${esc(tr('board.waypoint-label', { i: i + 1, n: pts.length - 2, x: Math.round(x), y: Math.round(y) }))}"><title>${esc(tr('board.waypoint-move'))}</title></rect>`;
+      });
       for (const [end, [x, y]] of [['from', pts[0]], ['to', pts.at(-1)]]) h += `<circle class="bd-end" data-end="${end}" cx="${x}" cy="${y}" r="${r * 1.2}" style="${sw}"><title>${esc(tr('board.connector-reconnect'))}</title></circle>`;
     }
     const portFor = hoverId ? node(hoverId) : nodesSel.length === 1 ? nodesSel[0] : null;
@@ -784,7 +942,26 @@ export function mountBoard(host, ctx) {
     const [w, h] = defaultSize(shape);
     const [cx, cy] = at || (() => { const [x, y] = center(); return [(x - view.x) / view.k, (y - view.y) / view.k]; })();
     const name = LIBRARY.flatMap(([, l]) => l).find(([s]) => s === shape)?.[1] || shape;
-    const n = { id: newId(shape), kind: shape, shape, label: ['initial', 'final', 'fork'].includes(shape) ? '' : name, parent: null, tags: [], data: {}, x: snap(cx - w / 2), y: snap(cy - (h || 60) / 2), w, h, sized: false, auto: false, style: {}, codeStyle: {}, body: [], locked: false, src: { code: null, view: null } };
+    const n = {
+      id: newId(shape),
+      kind: shape,
+      shape,
+      label: ['initial', 'final', 'fork'].includes(shape) ? '' : name,
+      parent: null,
+      tags: [],
+      data: {},
+      x: snap(cx - w / 2),
+      y: snap(cy - (h || 60) / 2),
+      w,
+      h,
+      sized: false,
+      auto: false,
+      style: {},
+      codeStyle: {},
+      body: [],
+      locked: false,
+      src: { code: null, view: null },
+    };
     if (shape === 'class') { n.label = 'ClassName'; n.body = ['+ attribute: Type', '--', '+ operation(): void']; }
     if (shape === 'interface') { n.label = 'InterfaceName'; n.body = ['+ operation(): void']; }
     if (shape === 'table') { n.label = 'entity'; n.body = ['id uuid PK', 'name text', 'created_at timestamp']; }
@@ -843,7 +1020,26 @@ export function mountBoard(host, ctx) {
   const HIGHLIGHT = { stroke: '#9a9a9a', width: 14, opacity: 0.45 };
   // the pen gallery: three presets (a content colour token or '' for the ink, and a width) and the highlighter's look; a per-viewer choice kept in localStorage, never written to the file
   const INK_KEY = 'folio.board.ink';
-  let lassoOn = false, areaOn = false, inkSet = (() => { const d = { presets: [{ color: '', width: 2 }, { color: 'blue', width: 4 }, { color: 'red', width: 8 }], active: 0, hl: { color: '', width: 14, opacity: 0.45 } }; try { const j = JSON.parse(localStorage.getItem(INK_KEY) || 'null'); if (j && Array.isArray(j.presets) && j.presets.length === 3) return { ...d, ...j }; } catch { /* unset or unreadable */ } return d; })();
+  let lassoOn = false,
+    areaOn = false,
+    inkSet = (() => {
+      const d = {
+        presets: [
+          { color: '', width: 2 },
+          { color: 'blue', width: 4 },
+          { color: 'red', width: 8 },
+        ],
+        active: 0,
+        hl: { color: '', width: 14, opacity: 0.45 },
+      };
+      try {
+        const j = JSON.parse(localStorage.getItem(INK_KEY) || 'null');
+        if (j && Array.isArray(j.presets) && j.presets.length === 3) return { ...d, ...j };
+      } catch {
+        /* unset or unreadable */
+      }
+      return d;
+    })();
   const saveInk = () => { try { localStorage.setItem(INK_KEY, JSON.stringify(inkSet)); } catch { /* storage unavailable */ } };
   /** a colour token's value as the hex a stroke keeps in the file (the file cannot hold a token) */
   const hexOf = new Map(); // a token's computed value (it follows the theme) → its hex
@@ -886,7 +1082,14 @@ export function mountBoard(host, ctx) {
     }
   }
   // Esc or switching tools in the middle of a stroke or an erase drops that gesture
-  function cancelInk() { if (drag && (drag.type === 'erase' || drag.type === 'pen' || drag.type === 'lasso')) { overG.querySelector('.bd-tmp-pen')?.remove(); overG.querySelector('.bd-lasso')?.remove(); host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing')); drag = null; } }
+  function cancelInk() {
+    if (drag && (drag.type === 'erase' || drag.type === 'pen' || drag.type === 'lasso')) {
+      overG.querySelector('.bd-tmp-pen')?.remove();
+      overG.querySelector('.bd-lasso')?.remove();
+      host.querySelectorAll('.b-erasing').forEach((x) => x.classList.remove('b-erasing'));
+      drag = null;
+    }
+  }
   function setPen(on, mode = 'pen') {
     const was = penOn; if (!on || mode !== ink) cancelInk(); penOn = on && !doc.readOnly; if (!penOn || mode !== 'eraser') { areaOn = false; host.querySelector('[data-b="eraser-area"]').setAttribute('aria-pressed', 'false'); } // the area mode belongs to the eraser in hand
     if (penOn) { ink = mode; lassoOn = false; host.querySelector('[data-b="lasso"]').setAttribute('aria-pressed', 'false'); }
@@ -983,7 +1186,14 @@ export function mountBoard(host, ctx) {
   const pressTarget = (ev) => (ev.target.classList.contains('bd-guide-hit') ? document.elementsFromPoint(ev.clientX, ev.clientY).find((x) => x.classList.contains('bd-wp') || x.classList.contains('bd-wp-hit')) : null) || ev.target;
   svg.addEventListener('pointerdown', (ev) => {
     hidePopover();
-    { const la = ev.target.closest?.('a.b-link[data-href]'); if (la && /^(https?|mailto):/i.test(la.dataset.href) && (ev.ctrlKey || ev.metaKey || doc.readOnly || presenting != null)) { ev.preventDefault(); window.folio?.openExternal?.(la.dataset.href); return; } } // opened on press: the redraw after a select would remove the link before a click
+    {
+      const la = ev.target.closest?.('a.b-link[data-href]');
+      if (la && /^(https?|mailto):/i.test(la.dataset.href) && (ev.ctrlKey || ev.metaKey || doc.readOnly || presenting != null)) {
+        ev.preventDefault();
+        window.folio?.openExternal?.(la.dataset.href);
+        return;
+      }
+    } // opened on press: the redraw after a select would remove the link before a click
     const hit = pressTarget(ev);
     if (!hit.classList.contains('bd-guide-hit')) guidePress = null; // a press elsewhere disarms the guide double-click
     if (linking) stopLink();
@@ -992,55 +1202,145 @@ export function mountBoard(host, ctx) {
     const [mx, my] = toModel(ev);
     let t = hit;
     if (t.classList.contains('bd-wp-hit')) t = overG.querySelector(`.bd-wp[data-i="${t.dataset.i}"]`) || t;
-    if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
-    if (previewing || ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge, .b-elabels'))) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
-    if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
-    if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
-    if (t.classList.contains('b-elabel-mid') && !doc.readOnly && sel.size === 1) { // the label of the selected connector is dragged along its line
+    if (ev.button === 1 || spaceDown) {
+      drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
+      capture(ev);
+      return;
+    }
+    if (previewing || ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge, .b-elabels'))) {
+      sel.clear();
+      render();
+      drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y };
+      capture(ev);
+      return;
+    }
+    if (t.classList.contains('bd-guide-hit')) {
+      startGuide(ev, t.dataset.axis, Number(t.dataset.v));
+      return;
+    }
+    if (t.classList.contains('bd-handle')) {
+      const n = node([...sel][0]);
+      drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my };
+      capture(ev);
+      return;
+    }
+    if (t.classList.contains('b-elabel-mid') && !doc.readOnly && sel.size === 1) {
+      // the label of the selected connector is dragged along its line
       const le = edge(t.closest('.b-edge[data-e], .b-elabels[data-e]')?.dataset.e);
-      if (le && sel.has('e:' + le.key) && bendable(le)) { drag = { type: 'label', e: le, before: le.labelAt ?? null, moved: false, cx: ev.clientX, cy: ev.clientY }; capture(ev); return; }
+      if (le && sel.has('e:' + le.key) && bendable(le)) {
+        drag = { type: 'label', e: le, before: le.labelAt ?? null, moved: false, cx: ev.clientX, cy: ev.clientY };
+        capture(ev);
+        return;
+      }
     }
     const selE = bendEdge;
     if (t.classList.contains('bd-wp') || t.classList.contains('bd-wpadd')) {
-      const e = selE(); if (!e) return;
-      const before = e.via ? e.via.map((p) => [...p]) : null, i = Number(t.dataset.i);
+      const e = selE();
+      if (!e) return;
+      const before = e.via ? e.via.map((p) => [...p]) : null,
+        i = Number(t.dataset.i);
       if (t.classList.contains('bd-wpadd')) e.via = [...(e.via || []).slice(0, i), [snap(mx), snap(my)], ...(e.via || []).slice(i)];
-      drag = { type: 'wp', e, i, before, moved: false, mx, my }; capture(ev); return;
+      drag = { type: 'wp', e, i, before, moved: false, mx, my };
+      capture(ev);
+      return;
     }
-    if (t.classList.contains('bd-end')) { const e = selE(); if (e) { drag = { type: 'reend', e, end: t.dataset.end, mx, my }; capture(ev); } return; }
-    if (t.classList.contains('bd-port')) { drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my }; capture(ev); return; }
-    if (lassoOn && !doc.readOnly && ev.button === 0 && activeView == null) { drag = { type: 'lasso', pts: [[mx, my]] }; capture(ev); return; }
-    if (penOn && !doc.readOnly && ev.button === 0) { drag = ink === 'eraser' ? { type: 'erase', ids: new Set(), mx, my, area: areaOn, trail: [[mx, my]] } : { type: 'pen', ink, style: inkStyle(), pts: [[mx, my]] }; if (ink === 'eraser') eraseAt(mx, my); capture(ev); return; }
+    if (t.classList.contains('bd-end')) {
+      const e = selE();
+      if (e) {
+        drag = { type: 'reend', e, end: t.dataset.end, mx, my };
+        capture(ev);
+      }
+      return;
+    }
+    if (t.classList.contains('bd-port')) {
+      drag = { type: 'connect', from: t.dataset.node, port: t.dataset.port, mx, my };
+      capture(ev);
+      return;
+    }
+    if (lassoOn && !doc.readOnly && ev.button === 0 && activeView == null) {
+      drag = { type: 'lasso', pts: [[mx, my]] };
+      capture(ev);
+      return;
+    }
+    if (penOn && !doc.readOnly && ev.button === 0) {
+      drag =
+        ink === 'eraser'
+          ? { type: 'erase', ids: new Set(), mx, my, area: areaOn, trail: [[mx, my]] }
+          : { type: 'pen', ink, style: inkStyle(), pts: [[mx, my]] };
+      if (ink === 'eraser') eraseAt(mx, my);
+      capture(ev);
+      return;
+    }
     // the selected connector's own line: dragging it makes a bend point where it was taken (a plain click only selects)
     const he = t.classList.contains('b-edge-hit') ? t.closest('.b-edge[data-e]') : null;
     if (he && ev.button === 0 && !ev.shiftKey && sel.size === 1 && sel.has('e:' + he.dataset.e)) {
       const e = edge(he.dataset.e);
-      if (e && bendable(e)) { drag = { type: 'wp', e, i: waypointIndex(edgeAnchors(vnode(e.from), vnode(e.to), e), [mx, my]), before: e.via ? e.via.map((p) => [...p]) : null, moved: false, add: true, mx, my }; capture(ev); return; }
+      if (e && bendable(e)) {
+        drag = {
+          type: 'wp',
+          e,
+          i: waypointIndex(edgeAnchors(vnode(e.from), vnode(e.to), e), [mx, my]),
+          before: e.via ? e.via.map((p) => [...p]) : null,
+          moved: false,
+          add: true,
+          mx,
+          my,
+        };
+        capture(ev);
+        return;
+      }
     }
     const dg = t.closest('.b-drawing');
     if (dg) {
-      const id = 'd:' + dg.dataset.d, d = model.drawings.find((x) => x.id === dg.dataset.d);
-      if (ev.shiftKey) sel.has(id) ? sel.delete(id) : sel.add(id); else if (!sel.has(id)) sel = new Set([id]);
-      const group = [...sel].filter((x) => x.startsWith('d:')).map(drawingOf).filter((g) => g && !g.locked).map((g) => [g, g.x, g.y]); // the whole selection moves together
+      const id = 'd:' + dg.dataset.d,
+        d = model.drawings.find((x) => x.id === dg.dataset.d);
+      if (ev.shiftKey) sel.has(id) ? sel.delete(id) : sel.add(id);
+      else if (!sel.has(id)) sel = new Set([id]);
+      const group = [...sel]
+        .filter((x) => x.startsWith('d:'))
+        .map(drawingOf)
+        .filter((g) => g && !g.locked)
+        .map((g) => [g, g.x, g.y]); // the whole selection moves together
       drag = d && !d.locked && !doc.readOnly && group.length ? { type: 'dmove', d, group, mx, my, moved: false } : null;
       if (drag) capture(ev);
-      render(); return;
+      render();
+      return;
     }
-    const g = t.closest('.b-node:not(.b-ghost)'), eg = t.closest('.b-edge[data-e], .b-elabels[data-e]');
+    const g = t.closest('.b-node:not(.b-ghost)'),
+      eg = t.closest('.b-edge[data-e], .b-elabels[data-e]');
     if (g) {
       const id = g.dataset.id;
-      if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { sel.has(id) ? sel.delete(id) : sel.add(id); }
-      else if (!sel.has(id)) sel = new Set([id]);
+      if (ev.shiftKey || ev.metaKey || ev.ctrlKey) {
+        sel.has(id) ? sel.delete(id) : sel.add(id);
+      } else if (!sel.has(id)) sel = new Set([id]);
       const moving = new Set([...sel].filter((s) => !s.startsWith('e:')));
       // a container carries what is in it: its children by `in`, and what lies inside its box
-      for (const id2 of [...moving]) { const c = node(id2); if (c && CONTAINERS.includes(c.shape)) for (const m of model.nodes) if (m !== c && (m.parent === c.id || (m.x >= c.x && m.y >= c.y && m.x + m.w <= c.x + c.w && m.y + m.h <= c.y + c.h))) moving.add(m.id); }
-      const start = [...moving].map((i) => node(i)).filter((n) => n && !lk(n)).map((n) => [n, n.x, n.y]);
+      for (const id2 of [...moving]) {
+        const c = node(id2);
+        if (c && CONTAINERS.includes(c.shape))
+          for (const m of model.nodes)
+            if (m !== c && (m.parent === c.id || (m.x >= c.x && m.y >= c.y && m.x + m.w <= c.x + c.w && m.y + m.h <= c.y + c.h))) moving.add(m.id);
+      }
+      const start = [...moving]
+        .map((i) => node(i))
+        .filter((n) => n && !lk(n))
+        .map((n) => [n, n.x, n.y]);
       drag = { type: 'move', mx, my, start, moved: false, locked: [...moving].map(node).find((n) => n && lk(n)) };
       capture(ev);
-      render(); revealSelection(); return;
+      render();
+      revealSelection();
+      return;
     }
-    if (eg) { const id = 'e:' + eg.dataset.e; if (ev.shiftKey) sel.add(id); else sel = new Set([id]); render(); revealSelection(); return; }
-    sel.clear(); render();
+    if (eg) {
+      const id = 'e:' + eg.dataset.e;
+      if (ev.shiftKey) sel.add(id);
+      else sel = new Set([id]);
+      render();
+      revealSelection();
+      return;
+    }
+    sel.clear();
+    render();
     drag = { type: 'marquee', mx, my, cx: ev.clientX, cy: ev.clientY };
     capture(ev);
   });
@@ -1081,7 +1381,17 @@ export function mountBoard(host, ctx) {
     if (drag.type === 'pen') {
       drag.pts.push([mx, my]);
       let tmp = overG.querySelector('.bd-tmp-pen');
-      if (!tmp) { tmp = document.createElementNS(NS, 'path'); tmp.setAttribute('class', 'b-pen bd-tmp-pen'); const st = drag.style; if (st.stroke || st.width || st.opacity) tmp.setAttribute('style', [st.stroke && `--b-stroke:${st.stroke}`, st.width && `--b-sw:${st.width}`, st.opacity && `opacity:${st.opacity}`].filter(Boolean).join(';')); overG.appendChild(tmp); }
+      if (!tmp) {
+        tmp = document.createElementNS(NS, 'path');
+        tmp.setAttribute('class', 'b-pen bd-tmp-pen');
+        const st = drag.style;
+        if (st.stroke || st.width || st.opacity)
+          tmp.setAttribute(
+            'style',
+            [st.stroke && `--b-stroke:${st.stroke}`, st.width && `--b-sw:${st.width}`, st.opacity && `opacity:${st.opacity}`].filter(Boolean).join(';'),
+          );
+        overG.appendChild(tmp);
+      }
       tmp.setAttribute('d', 'M' + drag.pts.map((p) => p.join(',')).join(' L'));
     }
     if (drag.type === 'lasso') {
@@ -1257,7 +1567,16 @@ export function mountBoard(host, ctx) {
     // the file is read after the drop: if another board is shown by then, it is not merged into that one
     const key = tabKey;
     if (dia && /\.vsdx$/i.test(dia.name)) { e.preventDefault(); const bytes = new Uint8Array(await dia.arrayBuffer()); if (tabKey === key) importDiagram('vsdx', bytes); return; }
-    if (dia) { e.preventDefault(); const t = await dia.text(); if (tabKey !== key) return; const fmt = /\.(csv|tsv)$/i.test(dia.name) ? 'csv' : /\.sql$/i.test(dia.name) ? 'sql' : detectDiagram(t); if (isMermaidFlowchart(t)) importMermaid(t); else if (FORMAT_READERS[fmt]) importDiagram(fmt, t); else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' }); return; }
+    if (dia) {
+      e.preventDefault();
+      const t = await dia.text();
+      if (tabKey !== key) return;
+      const fmt = /\.(csv|tsv)$/i.test(dia.name) ? 'csv' : /\.sql$/i.test(dia.name) ? 'sql' : detectDiagram(t);
+      if (isMermaidFlowchart(t)) importMermaid(t);
+      else if (FORMAT_READERS[fmt]) importDiagram(fmt, t);
+      else ctx.toast(tr('board.not-a-diagram', { name: dia.name }), { kind: 'error' });
+      return;
+    }
     const f = [...(e.dataTransfer.files || [])].find((x) => /\.(svg|png|jpe?g|gif|webp|avif)$/i.test(x.name));
     if (!f) return;
     e.preventDefault();
@@ -1322,7 +1641,15 @@ export function mountBoard(host, ctx) {
       const ds = [...sel].filter((s) => s.startsWith('d:')).map(drawingOf).filter((d) => d && !d.locked);
       if (ds.length) { run(ds.map((d) => ({ op: 'update_drawing', id: d.id, dx, dy }))); describe(); return; }
       const es = selEdges();
-      if (es.length === 1 && !selNodes().length && es[0].via?.length) { const via = es[0].via.map((p) => [...p]), j = bendAt?.[0] === es[0].key && bendAt[1] < via.length ? bendAt[1] : via.length - 1; via[j][0] += dx; via[j][1] += dy; run([{ op: 'update_connector', id: es[0].key, via }]); say(tr('board.say-bend', { x: via[j][0], y: via[j][1] })); return; }
+      if (es.length === 1 && !selNodes().length && es[0].via?.length) {
+        const via = es[0].via.map((p) => [...p]),
+          j = bendAt?.[0] === es[0].key && bendAt[1] < via.length ? bendAt[1] : via.length - 1;
+        via[j][0] += dx;
+        via[j][1] += dy;
+        run([{ op: 'update_connector', id: es[0].key, via }]);
+        say(tr('board.say-bend', { x: via[j][0], y: via[j][1] }));
+        return;
+      }
       const ns = selNodes(); const locked = ns.find(lk); if (locked) lockedToast(locked);
       for (const n of ns) if (!lk(n)) { n.x += dx; n.y += dy; pin(n); }
       commit();
@@ -1453,10 +1780,25 @@ export function mountBoard(host, ctx) {
   function openFind() { findBox.hidden = false; findInput.focus(); findInput.select(); }
   function runFind(step = 0) {
     const q = findInput.value.trim().toLowerCase();
-    found = q ? model.nodes.filter((n) => !viewHidden.has(n.id) && [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) => String(s).toLowerCase().includes(q))).map((n) => shown(n.id)).filter((id, i, a) => a.indexOf(id) === i) : []; // a match inside a collapsed container finds the container
+    found = q
+      ? model.nodes
+          .filter(
+            (n) =>
+              !viewHidden.has(n.id) &&
+              [n.id, n.label, ...(n.body || []), ...(n.tags || []).map((t) => '#' + t), ...Object.values(n.data || {})].some((s) =>
+                String(s).toLowerCase().includes(q),
+              ),
+          )
+          .map((n) => shown(n.id))
+          .filter((id, i, a) => a.indexOf(id) === i)
+      : []; // a match inside a collapsed container finds the container
     foundAt = found.length ? (foundAt + step + found.length) % found.length : -1;
     findBox.querySelector('.bd-find-n').textContent = q ? (found.length ? `${foundAt + 1} / ${found.length}` : tr('board.find-no-match')) : '';
-    if (foundAt >= 0) { const n = node(found[foundAt]); sel = new Set([n.id]); fitTo([n], Math.max(view.k, 1)); }
+    if (foundAt >= 0) {
+      const n = node(found[foundAt]);
+      sel = new Set([n.id]);
+      fitTo([n], Math.max(view.k, 1));
+    }
     render();
   }
   findInput.addEventListener('input', () => { foundAt = -1; runFind(1); });
@@ -1512,7 +1854,20 @@ export function mountBoard(host, ctx) {
     if (!clipboard || doc.readOnly) return;
     const map = {};
     const minX = Math.min(...clipboard.nodes.map((n) => n.x)), minY = Math.min(...clipboard.nodes.map((n) => n.y));
-    const add = clipboard.nodes.map((n) => { const c = structuredClone(n); c.src = { code: null, view: null }; c.codeStyle = {}; c.codePos = null; c.codeSize = null; c.locked = false; map[n.id] = c.id = newId(n.shape); c.x = at ? snap(at[0] + n.x - minX) : n.x + 20; c.y = at ? snap(at[1] + n.y - minY) : n.y + 20; c.auto = false; model.nodes.push(c); return c; });
+    const add = clipboard.nodes.map((n) => {
+      const c = structuredClone(n);
+      c.src = { code: null, view: null };
+      c.codeStyle = {};
+      c.codePos = null;
+      c.codeSize = null;
+      c.locked = false;
+      map[n.id] = c.id = newId(n.shape);
+      c.x = at ? snap(at[0] + n.x - minX) : n.x + 20;
+      c.y = at ? snap(at[1] + n.y - minY) : n.y + 20;
+      c.auto = false;
+      model.nodes.push(c);
+      return c;
+    });
     for (const c of add) if (c.parent && map[c.parent]) c.parent = map[c.parent];
     let i = 0;
     for (const e of clipboard.edges) model.edges.push({ ...structuredClone(e), key: `#paste${Date.now()}-${i++}`, id: null, codeStyle: {}, src: { code: null, view: null }, from: map[e.from], to: map[e.to] });
@@ -1639,7 +1994,23 @@ export function mountBoard(host, ctx) {
   host.querySelector('[data-b="minimap"]').onclick = () => { minimapOn = !minimapOn; try { localStorage.setItem(MINIMAP_KEY, minimapOn ? 'on' : 'off'); } catch { /* storage unavailable: the choice lasts this session */ } drawMinimap(); };
   host.querySelector('[data-b="zoom-in"]').onclick = () => { const [x, y] = center(); zoomAt(view.k * 1.2, x, y); };
   host.querySelector('[data-b="zoom-out"]').onclick = () => { const [x, y] = center(); zoomAt(view.k / 1.2, x, y); };
-  host.querySelector('[data-b="layout"]').onclick = (e) => ctx.showMenu(e.currentTarget, [{ label: tr('board.left-to-right'), run: () => layoutPreview('LR') }, { label: tr('board.top-to-bottom'), run: () => layoutPreview('TB') }, { label: tr('board.right-to-left'), run: () => layoutPreview('RL') }, { label: tr('board.bottom-to-top'), run: () => layoutPreview('BT') }, { label: tr('board.layout-elk'), run: () => layoutPreview(model.settings?.direction || 'LR', 'elk') }, { label: tr('board.layout-tree'), run: () => layoutPreview('TB', 'tree') }, { label: tr('board.layout-org'), run: () => layoutPreview('TB', 'org') }, { label: tr('board.layout-radial'), run: () => layoutPreview('LR', 'radial') }, { label: tr('board.layout-mindmap'), run: () => layoutPreview('LR', 'mindmap') }, { label: tr('board.layout-circle'), run: () => layoutPreview('LR', 'circle') }, { label: tr('board.layout-grid'), run: () => layoutPreview('LR', 'grid') }, '-', { label: tr('board.layout-new-only'), run: () => layoutPreview(model.settings?.direction || 'LR', lastEngine(), { scope: 'auto' }) }, { label: tr('board.layout-route'), run: () => layoutPreview('LR', 'route') }]);
+  host.querySelector('[data-b="layout"]').onclick = (e) =>
+    ctx.showMenu(e.currentTarget, [
+      { label: tr('board.left-to-right'), run: () => layoutPreview('LR') },
+      { label: tr('board.top-to-bottom'), run: () => layoutPreview('TB') },
+      { label: tr('board.right-to-left'), run: () => layoutPreview('RL') },
+      { label: tr('board.bottom-to-top'), run: () => layoutPreview('BT') },
+      { label: tr('board.layout-elk'), run: () => layoutPreview(model.settings?.direction || 'LR', 'elk') },
+      { label: tr('board.layout-tree'), run: () => layoutPreview('TB', 'tree') },
+      { label: tr('board.layout-org'), run: () => layoutPreview('TB', 'org') },
+      { label: tr('board.layout-radial'), run: () => layoutPreview('LR', 'radial') },
+      { label: tr('board.layout-mindmap'), run: () => layoutPreview('LR', 'mindmap') },
+      { label: tr('board.layout-circle'), run: () => layoutPreview('LR', 'circle') },
+      { label: tr('board.layout-grid'), run: () => layoutPreview('LR', 'grid') },
+      '-',
+      { label: tr('board.layout-new-only'), run: () => layoutPreview(model.settings?.direction || 'LR', lastEngine(), { scope: 'auto' }) },
+      { label: tr('board.layout-route'), run: () => layoutPreview('LR', 'route') },
+    ]);
   for (const m of ['pen', 'highlighter', 'eraser']) { const b = host.querySelector(`[data-b="${m}"]`); b.onclick = () => setPen(!(penOn && ink === m), m); b.addEventListener('keydown', (e) => { if (e.key === 'Escape' && penOn) { e.preventDefault(); setPen(false); } }); }
   host.querySelector('[data-b="autoshape"]').onclick = () => { // ink to shape: the selected strokes become the shape or the arrow they look like, as one undo step
     if (doc.readOnly) return ctx.toast(tr('board.read-only-toast'));
@@ -1691,20 +2062,52 @@ export function mountBoard(host, ctx) {
     { label: tr('board.lock-unlock'), key: 'Mod+Shift+L', run: toggleLock },
     ...(doc.mode === 'inline' ? [{ label: tr('board.separate-layout'), run: separate }] : []),
   ]);
-  host.querySelector('[data-b="export"]').onclick = (e) => ctx.showMenu(e.currentTarget, [
-    { label: tr('board.png-image'), run: () => exportImage('png') }, { label: tr('board.svg-image'), run: () => exportImage('svg') }, '-',
-    { label: tr('board.export-pptx'), run: exportPptx }, { label: tr('board.copy-png'), run: copyPng }, { label: tr('board.copy-mermaid'), run: copyMermaid },
-    { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') }, { label: tr('board.copy-as', { format: 'Structurizr DSL' }), run: () => copyAs((m) => boardToStructurizr(m, { title: doc.title, views: doc.settings.views }), 'Structurizr DSL') }, { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') }, '-',
-    { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
-    { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
-    { label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }), run: () => exportFile('drawio.svg', async (m) => { const r = boardToDrawio(m); return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings }; }, 'draw.io SVG') },
-    { label: tr('board.export-file', { format: 'BPMN 2.0 (.bpmn)' }), run: () => exportFile('bpmn', boardToBpmn, 'BPMN') },
-    { label: tr('board.export-file', { format: 'Visio (.vsdx)' }), run: () => { const shown = shownModel(); if (!shown.nodes.length) return ctx.toast(tr('board.the-board-is-empty')); exportFile('vsdx', () => boardToVsdx(shown), 'Visio'); } },
-    { label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }), run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }) },
-    { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
-    { label: tr('board.export-file', { format: tr('board.outline') + ' (.md)' }), run: () => exportFile('md', boardToOutline, tr('board.outline')) },
-    { label: tr('board.export-file', { format: 'SQL (.sql)' }), run: () => exportFile('sql', boardToSql, 'SQL') },
-  ]);
+  host.querySelector('[data-b="export"]').onclick = (e) =>
+    ctx.showMenu(e.currentTarget, [
+      { label: tr('board.png-image'), run: () => exportImage('png') },
+      { label: tr('board.svg-image'), run: () => exportImage('svg') },
+      '-',
+      { label: tr('board.export-pptx'), run: exportPptx },
+      { label: tr('board.copy-png'), run: copyPng },
+      { label: tr('board.copy-mermaid'), run: copyMermaid },
+      { label: tr('board.copy-as', { format: 'D2' }), run: () => copyAs(boardToD2, 'D2') },
+      {
+        label: tr('board.copy-as', { format: 'Structurizr DSL' }),
+        run: () => copyAs((m) => boardToStructurizr(m, { title: doc.title, views: doc.settings.views }), 'Structurizr DSL'),
+      },
+      { label: tr('board.copy-as', { format: 'Graphviz DOT' }), run: () => copyAs(boardToDot, 'Graphviz DOT') },
+      '-',
+      { label: tr('board.export-canvas'), run: () => exportFile('canvas', boardToCanvas, 'JSON Canvas') },
+      { label: tr('board.export-file', { format: 'draw.io (.drawio)' }), run: () => exportFile('drawio', boardToDrawio, 'draw.io') },
+      {
+        label: tr('board.export-file', { format: 'draw.io SVG (.drawio.svg)' }),
+        run: () =>
+          exportFile(
+            'drawio.svg',
+            async (m) => {
+              const r = boardToDrawio(m);
+              return { text: drawioSvg(await exportSvg('light'), r.text), warnings: r.warnings };
+            },
+            'draw.io SVG',
+          ),
+      },
+      { label: tr('board.export-file', { format: 'BPMN 2.0 (.bpmn)' }), run: () => exportFile('bpmn', boardToBpmn, 'BPMN') },
+      {
+        label: tr('board.export-file', { format: 'Visio (.vsdx)' }),
+        run: () => {
+          const shown = shownModel();
+          if (!shown.nodes.length) return ctx.toast(tr('board.the-board-is-empty'));
+          exportFile('vsdx', () => boardToVsdx(shown), 'Visio');
+        },
+      },
+      {
+        label: tr('board.export-file', { format: 'Excalidraw (.excalidraw)' }),
+        run: () => exportFile('excalidraw', boardToExcalidraw, 'Excalidraw', { pens: true }),
+      },
+      { label: tr('board.export-file', { format: 'CSV (.csv)' }), run: () => exportFile('csv', boardToCsv, 'CSV') },
+      { label: tr('board.export-file', { format: tr('board.outline') + ' (.md)' }), run: () => exportFile('md', boardToOutline, tr('board.outline')) },
+      { label: tr('board.export-file', { format: 'SQL (.sql)' }), run: () => exportFile('sql', boardToSql, 'SQL') },
+    ]);
   function showView(name) { activeView = name; sel = new Set(); render(); ctx.toast(name == null ? tr('board.view-off') : tr('board.view-on', { name })); }
   function copyAs(writer, name) {
     const r = writer(model);
@@ -1807,9 +2210,29 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
         <div class="field"><label>${tr('board.start')}</label><select class="select" data-e="start">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.end')}</label><select class="select" data-e="end">${MARKERS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
         <div class="field"><label>${tr('board.color')}</label>${swatches(STROKES, e.style.stroke, 'estroke')}</div>
-        ${es.length === 1 ? ['from', 'to'].map((end) => `<div class="field"><label>${tr(end === 'from' ? 'board.conn-from' : 'board.conn-to')}</label><select class="select" data-reend="${end}">${model.nodes.filter(linkable).map((o) => `<option value="${esc(o.id)}"${o.id === e[end] ? ' selected' : ''}>${esc(nameOf(o))}</option>`).join('')}</select></div>`).join('') : ''}
+        ${
+          es.length === 1
+            ? ['from', 'to']
+                .map(
+                  (end) =>
+                    `<div class="field"><label>${tr(end === 'from' ? 'board.conn-from' : 'board.conn-to')}</label><select class="select" data-reend="${end}">${model.nodes
+                      .filter(linkable)
+                      .map((o) => `<option value="${esc(o.id)}"${o.id === e[end] ? ' selected' : ''}>${esc(nameOf(o))}</option>`)
+                      .join('')}</select></div>`,
+                )
+                .join('')
+            : ''
+        }
         <div class="bd-ins-row"><button class="btn" type="button" data-ins="swap">${tr('board.reverse')}</button>${es.length === 1 && !seqOf.has(e.key) ? `<button class="btn" type="button" data-ins="bend" data-tip="B">${tr('board.add-bend')}</button>` : ''}${es.some((ed) => ed.via?.length) ? `<button class="btn" type="button" data-ins="unbend">${tr('board.clear-waypoints')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>
-        <div class="bd-ins-row">${[['ejumps', 'jumps', 'board.line-jumps'], ['eflow', 'flow', 'board.flow'], ['eunderline', 'underline', 'board.underline']].map(([a, k, l]) => `<button class="btn" type="button" data-ins="${a}" aria-pressed="${!!e.style[k]}">${tr(l)}</button>`).join('')}${es.some((ed) => ed.labelAt != null) ? `<button class="btn" type="button" data-ins="labelreset">${tr('board.label-reset')}</button>` : ''}</div>`;
+        <div class="bd-ins-row">${[
+          ['ejumps', 'jumps', 'board.line-jumps'],
+          ['eflow', 'flow', 'board.flow'],
+          ['eunderline', 'underline', 'board.underline'],
+        ]
+          .map(([a, k, l]) => `<button class="btn" type="button" data-ins="${a}" aria-pressed="${!!e.style[k]}">${tr(l)}</button>`)
+          .join(
+            '',
+          )}${es.some((ed) => ed.labelAt != null) ? `<button class="btn" type="button" data-ins="labelreset">${tr('board.label-reset')}</button>` : ''}</div>`;
       inspector.querySelector('[data-e="line"]').value = e.line || 'solid';
       inspector.querySelector('[data-e="route"]').value = e.style.route || 'orthogonal';
       inspector.querySelector('[data-e="start"]').value = e.start || '';
@@ -1820,8 +2243,12 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
     const n = ns[0], one = ns.length === 1;
     const containers = model.nodes.filter((c) => CONTAINERS.includes(c.shape) && c.id !== n.id);
     inspector.innerHTML = `<h3 class="bd-ins-h">${one ? 'Shape' : `${ns.length} shapes`}</h3>
-      ${one ? `<div class="field"><label>${tr('board.type')}</label><select class="select" data-n="shape">${SHAPES.map((s) => `<option value="${s}">${s}</option>`).join('')}</select></div>
-      <div class="field"><label>${tr('board.label')}</label><textarea class="input bd-label-input" data-n-label rows="${n.body.length ? 5 : 2}">${esc(n.body.length ? [n.label, ...n.body].join('\n') : n.label)}</textarea></div>` : ''}
+      ${
+        one
+          ? `<div class="field"><label>${tr('board.type')}</label><select class="select" data-n="shape">${SHAPES.map((s) => `<option value="${s}">${s}</option>`).join('')}</select></div>
+      <div class="field"><label>${tr('board.label')}</label><textarea class="input bd-label-input" data-n-label rows="${n.body.length ? 5 : 2}">${esc(n.body.length ? [n.label, ...n.body].join('\n') : n.label)}</textarea></div>`
+          : ''
+      }
       <div class="field"><label>${tr('board.fill')}</label>${swatches(FILLS, n.style.fill, 'fill')}</div>
       <div class="field"><label>${tr('board.line')}</label>${swatches(STROKES, n.style.stroke, 'stroke')}
         <div class="bd-ins-row"><select class="select" data-n="line"><option value="">${tr('board.solid')}</option><option value="dashed">${tr('board.dashed')}</option><option value="dotted">${tr('board.dotted')}</option></select>
@@ -1831,14 +2258,29 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
         <button class="rb" type="button" data-ins="italic" aria-pressed="${!!n.style.italic}" aria-label="${tr('board.italic')}">${icons.italic}</button>
         <button class="rb" type="button" data-ins="underline" aria-pressed="${!!n.style.underline}" aria-label="${tr('board.underline')}">${icons.underline}</button>
         <select class="select" data-n="align"><option value="">${tr('board.center')}</option><option value="left">${tr('board.left')}</option><option value="right">${tr('board.right')}</option></select></div></div>
-      ${one ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${lk(n) ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
-      ${one && linkable(n) && !doc.readOnly ? `<div class="field"><label>${tr('board.connect-to')}</label><select class="select" data-connect><option value="">${tr('board.choose-a-shape')}</option>${model.nodes.filter((o) => o !== n && linkable(o)).map((o) => `<option value="${esc(o.id)}">${esc(nameOf(o))}</option>`).join('')}</select></div>` : ''}
+      ${
+        one
+          ? `<div class="field"><label>${tr('board.position-and-size')}</label><div class="bd-xywh">${['x', 'y', 'w', 'h'].map((k) => `<label><span aria-hidden="true">${k.toUpperCase()}</span><input class="input" data-geo="${k}" inputmode="numeric" value="${Math.round(n[k])}"${lk(n) ? ' disabled' : ''} aria-label="${{ x: tr('board.geo-x'), y: tr('board.geo-y'), w: tr('board.geo-w'), h: tr('board.geo-h') }[k]}"></label>`).join('')}</div>${n.auto ? `<p class="bd-ins-note">${tr('board.auto-placed')}</p>` : ''}</div>
+      ${
+        one && linkable(n) && !doc.readOnly
+          ? `<div class="field"><label>${tr('board.connect-to')}</label><select class="select" data-connect><option value="">${tr('board.choose-a-shape')}</option>${model.nodes
+              .filter((o) => o !== n && linkable(o))
+              .map((o) => `<option value="${esc(o.id)}">${esc(nameOf(o))}</option>`)
+              .join('')}</select></div>`
+          : ''
+      }
       <div class="field"><label>${tr('board.container')}</label><select class="select" data-n-parent><option value="">${tr('board.no-container')}</option>${containers.map((c) => `<option value="${esc(c.id)}">${esc(c.label)} (${esc(c.id)})</option>`).join('')}</select></div>
       <div class="field"><label>${tr('board.tags')}</label><input class="input" data-n-tags value="${esc((n.tags || []).map((t) => '#' + t).join(' '))}" placeholder="#critical #v2"></div>
-      <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>` : ''}
+      <div class="field"><label>${tr('board.data')}</label><textarea class="input bd-label-input" data-n-data rows="${Math.max(2, Object.keys(n.data || {}).length + 1)}" placeholder="owner: payments&#10;status: review">${esc(dataText(n.data))}</textarea></div>`
+          : ''
+      }
       <div class="field"><label for="${uid}-nstatus">${tr('board.status')}</label>${statusSelect(ns.every((x) => statusOf(x.data?.status) === statusOf(n.data?.status)) ? n.data?.status : null, 'data-n-status', `${uid}-nstatus`)}</div>
       <div class="field"><label for="${uid}-nvotes">${tr('board.votes')}</label><input class="input" id="${uid}-nvotes" data-n-votes type="number" min="0" max="${MAX_VOTES}" step="1" value="${ns.every((x) => votesOf(x) === votesOf(n)) && votesOf(n) ? votesOf(n) : ''}"></div>
-      <div class="field"><label for="${uid}-nlayer">${tr('board.layer')}</label><input class="input" id="${uid}-nlayer" data-n-layer list="${uid}-layers" placeholder="${tr('board.no-layer')}" value="${esc(ns.every((x) => layerOf(x) === layerOf(n)) ? layerOf(n) || '' : '')}"><datalist id="${uid}-layers">${layerNames(model).map((l) => `<option value="${esc(l)}">`).join('')}</datalist></div>
+      <div class="field"><label for="${uid}-nlayer">${tr('board.layer')}</label><input class="input" id="${uid}-nlayer" data-n-layer list="${uid}-layers" placeholder="${tr('board.no-layer')}" value="${esc(ns.every((x) => layerOf(x) === layerOf(n)) ? layerOf(n) || '' : '')}"><datalist id="${uid}-layers">${layerNames(
+        model,
+      )
+        .map((l) => `<option value="${esc(l)}">`)
+        .join('')}</datalist></div>
       ${one ? notesHtml(n.id) : ''}
       <div class="bd-ins-row"><button class="btn" type="button" data-ins="front">${tr('board.front')}</button><button class="btn" type="button" data-ins="back">${tr('board.back')}</button><button class="btn" type="button" data-ins="lock" aria-pressed="${ns.every((x) => x.locked)}">${ns.some((x) => x.locked) ? tr('board.unlock') : tr('board.lock')}</button><button class="btn" type="button" data-ins="pin" aria-pressed="${ns.every((x) => !x.auto)}" data-tip="${tr('board.pin-tip')}">${ns.every((x) => !x.auto) ? tr('board.unpin') : tr('board.pin')}</button>${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="layout-contents">${tr('board.layout-contents')}</button>` : ''}${one && CONTAINERS.includes(n.shape) ? `<button class="btn" type="button" data-ins="collapse" aria-pressed="${!!n.collapsed}">${tr(n.collapsed ? 'board.expand' : 'board.collapse')}</button>` : ''}<button class="btn" type="button" data-ins="delete">${tr('board.delete')}</button></div>`;
     if (one) { inspector.querySelector('[data-n="shape"]').value = n.shape; inspector.querySelector('[data-n-parent]').value = n.parent && containers.some((c) => c.id === n.parent) ? n.parent : ''; }
@@ -1856,7 +2298,12 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
   /** the notes under the board (all of them, or those on one shape), each with Resolve, and a field to add one */
   function notesHtml(on) {
     const list = model.notes.map((x, i) => ({ x, i })).filter(({ x }) => !on || x.on.includes(on));
-    const items = list.map(({ x, i }) => `<li class="${x.kind === 'done' ? 'is-done' : ''}"><button type="button" class="bd-note" data-note="${esc(x.on[0] || '')}">${x.on.length && !on ? `<b>${esc(x.on.join(', '))}</b> ` : ''}${esc(x.text)}${x.kind !== 'note' ? ` <span class="bd-note-kind">${esc(x.kind)}</span>` : ''}</button>${x.kind !== 'done' && x.kind !== 'note' && !doc.readOnly ? `<button type="button" class="btn bd-note-resolve" data-resolve="${i + 1}">${tr('board.resolve-note')}</button>` : ''}</li>`).join('');
+    const items = list
+      .map(
+        ({ x, i }) =>
+          `<li class="${x.kind === 'done' ? 'is-done' : ''}"><button type="button" class="bd-note" data-note="${esc(x.on[0] || '')}">${x.on.length && !on ? `<b>${esc(x.on.join(', '))}</b> ` : ''}${esc(x.text)}${x.kind !== 'note' ? ` <span class="bd-note-kind">${esc(x.kind)}</span>` : ''}</button>${x.kind !== 'done' && x.kind !== 'note' && !doc.readOnly ? `<button type="button" class="btn bd-note-resolve" data-resolve="${i + 1}">${tr('board.resolve-note')}</button>` : ''}</li>`,
+      )
+      .join('');
     return `<h3 class="bd-ins-h">${tr('board.notes')}</h3>${items ? `<ul class="bd-notes">${items}</ul>` : ''}${doc.readOnly ? '' : `<div class="field"><input class="input" data-add-note="${esc(on || '')}" placeholder="${esc(tr('board.add-note'))}" aria-label="${esc(tr('board.add-note'))}"></div>`}`;
   }
   const selNodes = () => [...sel].filter((s) => !s.startsWith('e:')).map(node).filter(Boolean);
@@ -1954,8 +2401,27 @@ api -->> u "ok"    ${tr('board.cheat-return')}</pre>`;
       // p.field is the field now on screen: a redraw of the panel puts a new one in its place (see renderInspector)
       p = { field: t };
       p.apply = t.matches('[data-n-label]')
-        ? () => { const n = node(sig.find((s) => typeof s === 'string')); if (!n) return; const v = p.field.value; const [first, ...rest] = v.split('\n'); if (n.body.length || ['class', 'interface', 'table'].includes(n.shape)) { n.label = first; n.body = rest; fitAuto(n); } else n.label = v; commit(); }
-        : () => { const keep = sel; restoreSel(sig.filter((s) => typeof s !== 'string')); const eds = selEdges(); sel = keep; if (!eds.length) return; for (const ed of eds) ed.label = p.field.value; commit(); };
+        ? () => {
+            const n = node(sig.find((s) => typeof s === 'string'));
+            if (!n) return;
+            const v = p.field.value;
+            const [first, ...rest] = v.split('\n');
+            if (n.body.length || ['class', 'interface', 'table'].includes(n.shape)) {
+              n.label = first;
+              n.body = rest;
+              fitAuto(n);
+            } else n.label = v;
+            commit();
+          }
+        : () => {
+            const keep = sel;
+            restoreSel(sig.filter((s) => typeof s !== 'string'));
+            const eds = selEdges();
+            sel = keep;
+            if (!eds.length) return;
+            for (const ed of eds) ed.label = p.field.value;
+            commit();
+          };
       pendingFields.set(t, p);
     }
     clearTimeout(p.timer);
