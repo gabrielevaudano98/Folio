@@ -566,7 +566,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintSide() {
     const on = wantSide(); root.dataset.side = String(on); $('#chat-history').hidden = on;
     if (on) { closeArchive(); if (!side) { const m = document.createElement('nav'); m.className = 'chat-archive chat-side-list'; m.setAttribute('aria-label', tr('chat.conversations')); root.prepend(m); side = { el: m, ...mountArchive(m, true) }; } }
-    else if (side) { side.el.remove(); side = null; }
+    else if (side) { if (side.el.contains(document.activeElement)) input.focus(); side.el.remove(); side = null; }
   }
   let sideTimer = 0; const sideReload = () => { if (!side) return; clearTimeout(sideTimer); sideTimer = setTimeout(() => side?.reload(), 150); };
   window.addEventListener('resize', () => { if (wantSide() !== !!side) paintSide(); });
