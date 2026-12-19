@@ -30,6 +30,11 @@ jobs:
         with:
           path: node_modules
           key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+      - name: Electron download cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
       - if: steps.nm.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
       - name: Virtual display and per-test network namespaces

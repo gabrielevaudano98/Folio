@@ -234,6 +234,8 @@ if (jobs > 1 && process.platform === 'linux') {
   isolate = spawnSync('unshare', ['-rn', 'sh', '-c', 'ip link set lo up'], { stdio: 'ignore' }).status === 0;
   if (!isolate) { console.log('FOLIO_JOBS ignored: `unshare -rn` with `ip` is not available here, so steps run one at a time'); jobs = 1; }
 }
+// Electron fetches its binary on first use; do it here, outside the namespaces, which have no network.
+if (isolate && enabled.ui) execFileSync(process.execPath, ['-e', "require('electron')"], { stdio: 'inherit' });
 // One Xvfb per lane, so windows of different tests never share focus or a screen.
 const servers = [];
 const displays = [];
