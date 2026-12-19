@@ -63,7 +63,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
 const isWin = process.platform === 'win32';
 app.setName('Folio');
-export const ATTRIBUTION = 'Based on Folio by Gabriele Vaudano (https://github.com/gabrielevaudano98/folio)';
 app.setAboutPanelOptions({
   applicationName: 'Folio', applicationVersion: app.getVersion(),
   copyright: 'Copyright (C) 2026 Gabriele Vaudano. Licensed under the GNU AGPL-3.0.',

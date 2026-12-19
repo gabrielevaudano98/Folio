@@ -13,7 +13,6 @@ const LOADERS = {
   entity: () => import('./entity.js'), cf: () => import('./cf.js'), series: () => import('./series.js'),
   textToCols: () => import('./text-to-cols.js'), print: () => import('./print.js'),
 };
-export const PANEL_IDS = Object.keys(LOADERS);
 
 export function createPanels({ host, surface, icons, ctx }) {
   const dock = host.querySelector('.xs-dock'), body = host.querySelector('.xs-dock-body'), title = host.querySelector('.xs-dock-title');

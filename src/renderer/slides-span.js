@@ -30,7 +30,6 @@ const KEYS = {
   color: (v) => !!colorCss(v), bg: (v) => !!colorCss(v), size: (v) => num(v, 4, 400) != null,
   outline: (v) => !!colorAnd(v, 0.5, 20), glow: (v) => !!colorAnd(v, 1, 60), 'text-shadow': (v) => Object.hasOwn(SHADOWS, v), gradient: (v) => !!parseGradient(v),
 };
-export const SPAN_KEYS = Object.keys(KEYS);
 export const EFFECT_KEYS = ['outline', 'glow', 'text-shadow', 'gradient'];
 
 /** `color=red size=48 …` → an attribute object, or null when any key is unknown or any value is bad */
@@ -97,4 +96,3 @@ export function spanPlugin(md) {
   });
 }
 /** does a body hold styled spans? */
-export const hasSpans = (body) => { for (const m of String(body).matchAll(/\[((?:\\.|[^[\]\\\n])+)\]\{([^{}\n]+)\}/g)) if (parseSpanAttrs(m[2])) return true; return false; };

@@ -2,7 +2,6 @@
 // first diagram block after the optional front matter: ```board (the visual board, board-md), ```mermaid, ```plantuml or
 // ```excalidraw (an Excalidraw scene, #465: JSON, drawn by the lazy-loaded Excalidraw editor).
 // The block is plain text, so the file stays readable, diffable and editable by an AI. Pure functions, no DOM.
-export const DIAGRAM_KINDS = ['mermaid', 'plantuml']; // the text kinds; 'excalidraw' is a drawing, not text to convert
 const FENCE = /^(`{3,}|~{3,})[ \t]*(board|mermaid|plantuml|excalidraw)\b[^\r\n]*\r?\n/gim;
 
 /** is this offset inside an HTML comment (ended by --> or --!>) */
