@@ -369,8 +369,9 @@ export function renderBoardSvg(model, opts = {}) {
     const s = effectiveStyle(m, e);
     const p = edgeParts(e, a, c, s, obstacles, prior, measure);
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
-    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}>${titleTag(e)}<path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${p.d}"${e.start ? ` marker-start="url(#m-${esc(e.start)}-s)"` : ''}${e.end ? ` marker-end="url(#m-${esc(e.end)}-e)"` : ''}/>${p.labels}</g>`;
+    return `<g class="b-edge"${vars ? ` style="${vars}"` : ''}>${titleTag(e)}<path class="b-edge-line${(s.line || e.line) === 'dashed' ? ' b-dash' : (s.line || e.line) === 'dotted' ? ' b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${p.d}"${e.start ? ` marker-start="url(#m-${esc(e.start)}-s)"` : ''}${e.end ? ` marker-end="url(#m-${esc(e.end)}-e)"` : ''}/></g>`;
   };
+  const drawLabels = (e) => { const a = by.get(e.from), c = by.get(e.to); if (!a || !c) return ''; const p = edgeParts(e, a, c, effectiveStyle(m, e), obstacles, [], measure); return p.labels ? `<g class="b-edge">${p.labels}</g>` : ''; };
   const meta = opts.source != null ? `<metadata><folio:board xmlns:folio="${SOURCE_NS}" version="1"><![CDATA[${String(opts.source).replace(/]]>/g, ']]]]><![CDATA[>')}]]></folio:board></metadata>` : '';
   return `<svg xmlns="${NS}" viewBox="${r2(b.x)} ${r2(b.y)} ${r2(b.w)} ${r2(b.h)}" width="${Math.round(W)}" height="${Math.round(H)}" ${opts.sketch ? ' class="b-sketch"' : ''} role="img" aria-labelledby="board-title board-desc">`
     + `<title id="board-title">${esc(title || 'Board')}</title><desc id="board-desc">${esc(desc)}</desc>${meta}`
@@ -379,6 +380,7 @@ export function renderBoardSvg(model, opts = {}) {
     + `<g>${nodes.filter((n) => CONTAINERS.includes(n.shape)).map(drawNode).join('')}${sq.under}</g>`
     + `<g>${edges.map(drawEdge).join('')}</g>`
     + `<g>${nodes.filter((n) => !CONTAINERS.includes(n.shape)).map(drawNode).join('')}${bars.filter((x) => by.has(x.id)).map((x) => `<rect class="b-shape" x="${r2(x.x)}" y="${r2(x.y)}" width="${r2(x.w)}" height="${r2(x.h)}"/>`).join('')}${sq.over}</g>`
+    + `<g>${edges.map(drawLabels).join('')}</g>`
     + (drawings.length ? `<g>${drawings.map((d) => drawingSvg(d, opts.images?.get(d.src) ?? d.src)).join('')}</g>` : '') + '</svg>';
 }
 

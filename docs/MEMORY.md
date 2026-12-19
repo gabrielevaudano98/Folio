@@ -362,3 +362,4 @@ the PR description what you changed and what is left.
 - 2026-12-19 (#580): Slides ribbon has a Transitions tab (engine controls `[data-sl-transition]`, `[data-sl="trans-all"]`; same directive as the Animations pane). Still open in #580: galleries with live preview, contextual tabs, Board Layout/Data/Review tabs, Sheets Pivot/Slicer.
 - 2026-12-19 (#580): Board ribbon has a Review tab (changes since version/commit, version history, name version). Board `cmd:` buttons call `ctx.runCommand` (app.js surfaceCtx) which runs a palette command. Board Layout/Data tabs, lint/redaction UI, import menu and stencil galleries are still open in #580.
 - #518: top-bar Undo/Redo hidden when a ribbon with its own Undo is visible (app.js updateHistoryButtons).
+- #503: board connector labels are drawn in their own layer above the shapes (canvas .bd-elabels, export last group).
