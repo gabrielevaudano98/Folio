@@ -26,10 +26,13 @@ const steps = [
   { js: "document.querySelector('.sl-ribbon .rb-tab[data-tab=\"view\"]').click(); document.querySelector('.sl-ribbon [data-cmd=\"sl:grid\"]').click(); JSON.stringify([document.querySelector('[data-sl-grid]').checked, document.querySelector('.sl-ribbon [data-cmd=\"sl:grid\"]').getAttribute('aria-pressed')])", log: true, wait: 200 },
   // 5: every control is still in the engine toolbar, and the deck title field moved into the ribbon
   { js: "['add','box','insert','arrange','review','export','present'].every((k) => document.querySelector('.sf-toolbar [data-sl=\"' + k + '\"]')) && !!document.querySelector('.sl-ribbon [data-sl-title]')", log: true, wait: 100 },
-  // 6..9: the board: Home has Auto-layout, Draw has the pen
+  // 6..9: the board: Home has Auto-layout, Draw has the pen and the ink sliders
   { js: "document.querySelector('[data-file=\"System.board.md\"]').click();1", wait: 2200 },
-  { js: `JSON.stringify([${shown('[data-b="layout"]')}, ${shown('[data-b="pen"]')}, ${shown('[data-b="undo"]')}])`, log: true, wait: 100 },
-  { js: `document.querySelectorAll('.rb-tabs-bar .rb-tab[data-tab="draw"]').forEach((b) => b.offsetParent && b.click()); JSON.stringify([${shown('[data-b="layout"]')}, ${shown('[data-b="pen"]')}, ${shown('[data-b="eraser"]')}])`, log: true, wait: 200 },
+  { js: `JSON.stringify([${shown('.bd-ribbon [data-cmd="b:layout"]')}, ${shown('.bd-ribbon [data-cmd="b:pen"]')}, ${shown('.bd-ribbon [data-cmd="undo"]')}])`, log: true, wait: 100 },
+  { js: `document.querySelector('.bd-ribbon .rb-tab[data-tab="draw"]').click(); JSON.stringify([${shown('.bd-ribbon [data-cmd="b:layout"]')}, ${shown('.bd-ribbon [data-cmd="b:pen"]')}, ${shown('.bd-ribbon [data-b="ink-width"]')}, ${shown('.bd-ribbon [data-cmd="b:eraser"]')}])`, log: true, wait: 200 },
+  // 8: a ribbon button drives the engine control (Pen), then the ribbon shows its state (the observer runs after the click)
+  { js: "document.querySelector('.bd-ribbon [data-cmd=\"b:pen\"]:not([hidden])').click(); 1", wait: 300 },
+  { js: "JSON.stringify([document.querySelector('[data-b=\"pen\"]').getAttribute('aria-pressed'), [...document.querySelectorAll('.bd-ribbon .rb-panel [data-cmd=\"b:pen\"]')].every((b) => b.getAttribute('aria-pressed') === 'true')])", log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
 ];
 process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -37,7 +40,7 @@ const stepsFile = path.join(tmp, 'steps.json'); fs.writeFileSync(stepsFile, JSON
 const child = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env: { ...process.env, FOLIO_USER_DATA: ud, FOLIO_SHOT: stepsFile }, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = ''; child.stdout.on('data', (d) => (log += d)); child.stderr.on('data', (d) => (log += d));
 const timer = setTimeout(() => child.kill(), 90000);
-child.on('close', () => {
+child.on('close', () => { 
   clearTimeout(timer);
   const logs = log.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
   console.log('\nribbon tabs (Slides and Board)');
@@ -54,6 +57,7 @@ child.on('close', () => {
   assert.equal(logs[5], true);
   console.log('  ✓ a ribbon toggle drives the engine control and shows its state; no control was removed');
   assert.deepEqual(j(logs[6]), [true, false, true]);
-  assert.deepEqual(j(logs[7]), [false, true, true]);
-  console.log('  ✓ the board: Home has Auto-layout, Draw has the pen and the eraser');
+  assert.deepEqual(j(logs[7]), [false, true, true, true]);
+  assert.deepEqual(j(logs[8]), ['true', true]);
+  console.log('  ✓ the board: Home has Auto-layout, Draw has the pen, the ink sliders and the eraser; a ribbon button drives the pen');
 });

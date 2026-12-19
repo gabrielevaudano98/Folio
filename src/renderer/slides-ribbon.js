@@ -7,6 +7,7 @@
 //   focus    a text field that stays one real input, moved into the ribbon
 import { tl } from './i18n.js';
 import { B } from './ribbon.js';
+import { runBridge, mirrorState } from './ribbon-bridge.js';
 
 export const L = (s) => tl('rib', s);
 const big = (cmd, label, icon, key, opts) => ({ ...B(cmd, label, icon, key, opts), big: true });
@@ -79,38 +80,5 @@ export const tabs = (selects) => [
 
 export const COMPACT = [[B('sl:add', 'New slide', 'plus', null, { menu: true }), B('sl:box', 'Text box', 'doc'), B('sl:insert', 'Insert', 'image', null, { menu: true }), B('sl:arrange', 'Arrange', 'grid', null, { menu: true }), B('sl:paint', 'Format painter', 'brush', null, { pressable: true })], [B('sl:review', 'Review', 'comment', null, { menu: true }), B('sl:export', 'Export', 'export', null, { menu: true }), B('sl:present', 'Present', 'play')]];
 
-/** Runs a command on its engine control. `engine` is the (hidden) toolbar; `anchor` the ribbon button, so a menu opens
- *  under it. Returns false for an unknown command. */
-export function runBridge(engine, cmd, value, anchor) {
-  const b = BRIDGE[cmd]; if (!b) return false;
-  if (b.select) { const s = engine.querySelector(b.select); if (!s || value == null) return !!s; s.value = value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; }
-  const el = engine.querySelector(b.toggle || b.click); if (!el) return false;
-  if (b.menu && anchor) { // the old code anchors its menu to the clicked element: lay that element over the ribbon button
-    const r = anchor.getBoundingClientRect(); const was = el.style.cssText;
-    el.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;margin:0;padding:0`;
-    el.click(); setTimeout(() => { el.style.cssText = was; }, 400); // some handlers read the anchor after an await
-    return true;
-  }
-  el.click(); return true;
-}
-
-/** Mirrors the engine's state (toggles, selects, painter) onto the ribbon. Returns `{ stop, sync }`: `sync` re-reads
- *  every control (after a render or a panel build: the engine sets values without a change event). */
-export function mirrorState(engine, root, ribbon) {
-  const off = [];
-  const read = (b, el) => (b.toggle ? el.checked : el.getAttribute(b.attr || 'aria-pressed') === 'true');
-  const sync = () => {
-    for (const [cmd, b] of Object.entries(BRIDGE)) {
-      const el = engine.querySelector(b.toggle || b.pressed || b.select); if (!el) continue;
-      if (b.select) for (const t of root.querySelectorAll(`select[data-cmd="${cmd}"]`)) t.value = el.value;
-      else if (b.toggle || b.pressed) ribbon.setState(cmd, { pressed: read(b, el) });
-    }
-  };
-  for (const b of Object.values(BRIDGE)) {
-    const el = engine.querySelector(b.toggle || b.pressed || b.select); if (!el) continue;
-    if (b.select || b.toggle) { el.addEventListener('change', sync); off.push(() => el.removeEventListener('change', sync)); }
-    else if (b.pressed) { const mo = new MutationObserver(sync); mo.observe(el, { attributes: true, attributeFilter: [b.attr || 'aria-pressed'] }); off.push(() => mo.disconnect()); }
-  }
-  sync();
-  return { stop: () => off.forEach((f) => f()), sync };
-}
+export const run = (engine, cmd, value, anchor) => runBridge(engine, BRIDGE, cmd, value, anchor);
+export const mirror = (engine, root, ribbon) => mirrorState(engine, BRIDGE, root, ribbon);

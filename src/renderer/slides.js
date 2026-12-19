@@ -3,7 +3,7 @@ import { t as tr, tl } from './i18n.js';
 import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideChunk, syncedCopy, parseDeck, renderSlide, joinDeck, setDirective, setNotes, setGlobal, splitSlides, parseFrontmatter, LAYOUTS, THEMES, TEMPLATES, relocateSlide, placeFlowBlock } from './slides-core.js';
 import { createEditor } from './editor.js';
 import { buildRibbon, wireRibbon } from './ribbon.js';
-import { tabs as slidesTabs, COMPACT, L as slidesL, runBridge, mirrorState } from './slides-ribbon.js';
+import { tabs as slidesTabs, COMPACT, L as slidesL, run as runBridge, mirror as mirrorState } from './slides-ribbon.js';
 import { mic as sharedMic } from './shared-mic.js';
 import { perDoc } from './history.js';
 import slidesCss from './slides.css';
