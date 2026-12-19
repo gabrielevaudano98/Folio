@@ -267,6 +267,22 @@ if still too wide (no permitted step left): trailing groups move into one "More"
 All labels, tips, group and tab names via i18next (`rib`, `slides`, `board`, Sheets `L`), Italian and English; the
 i18n test walks every ribbon definition (generalising `ribbonLabels()`).
 
+### 3.16 As built in step 1 (`src/renderer/ribbon.js`)
+
+- API: `buildRibbon({ icons, keyLabel, tabs, compact, label, trailing, styleTiles, styleOptions })` returns the markup;
+  `wireRibbon(el, { run, modeKey, defaultMode, onModeChange, onPanelBuilt, focusDocument, describe })` returns
+  `{ mode, setMode, select, setContext, setTable, setState, fit, build, openOverlay, closeOverlay }`. Pages
+  (`page-ribbon.js`) and Sheets (`sheets/ui/ribbon.js`) pass their own definitions; `createRibbon(host, ...)` of 3.6
+  stays a later convenience over these two calls.
+- Modes: `full`, `compact` and `tabs` (3.8), remembered under the editor's `modeKey`. Panels are `<template>`s built on
+  first selection (`onPanelBuilt` lets the editor sync state); `ribbon:build` on the element builds all of them (tests).
+- Layout: `collapseSteps` (pure) orders the steps; groups take `data-size` medium, small or pop-up, then the trailing
+  groups go to the overflow button. A group may set `sizes`; a one-control group never becomes a pop-up.
+- Keyboard: roving tabindex per panel (`role=toolbar`), Left/Right, Ctrl+Left/Right, Home/End, Up to the tab, Esc to
+  `focusDocument`; Mod+F1 and double-click on a tab fold to tabs only. `aria-disabled` controls stay focusable and inert.
+- Open questions: `RIBBON_DEFAULTS` holds the proposed answers, one value each. Not yet built: KeyTips, search, live
+  preview, `registerContextual` (steps 2 and 3); `setContext` from #552 is the contextual-tab mechanism meanwhile.
+
 ## 4. Behaviour rules
 
 Each rule is written to be checked by a test (U = unit test on data/pure functions, UI = Electron UI test).

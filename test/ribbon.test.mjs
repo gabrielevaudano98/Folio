@@ -1,0 +1,31 @@
+// The shared ribbon component, pure parts (docs/RIBBON-STUDY.md 3.7, 3.8, 6): layout steps, defaults, lazy markup, limits (R6).
+import assert from 'node:assert/strict';
+import { collapseSteps, RIBBON_DEFAULTS, SIZE_ORDER } from '../src/renderer/ribbon.js';
+import { TABS, buildRibbon } from '../src/renderer/page-ribbon.js';
+
+console.log('\nribbon (pure)');
+// R11: one level at a time (medium, small, popup), by rank, rightmost first on ties; the first group never shrinks to a pop-up
+const g = [{ rank: 9 }, { rank: 3 }, { rank: 2 }, { rank: 2 }, { rank: 1 }];
+assert.deepEqual(collapseSteps(g).filter(([, s]) => s === 'medium').map(([i]) => i), [4, 3, 2, 1]);
+assert.deepEqual(collapseSteps(g).map(([, s]) => s), ['medium', 'medium', 'medium', 'medium', 'small', 'small', 'small', 'small', 'popup', 'popup', 'popup', 'popup']);
+assert.ok(collapseSteps(g).every(([i]) => i > 0));
+console.log('  ✓ groups shrink one layout level at a time, lowest rank first, rightmost first on ties');
+// R12: a group of one control never becomes a pop-up; `sizes` limits the layouts a group may take
+const s = collapseSteps([{ rank: 5 }, { rank: 1, single: true }, { rank: 2, sizes: ['large', 'popup'] }]);
+assert.deepEqual(s, [[1, 'medium'], [1, 'small'], [2, 'popup']]);
+assert.deepEqual(SIZE_ORDER, ['large', 'medium', 'small', 'popup']);
+console.log('  ✓ a single-control group never becomes a pop-up and a group keeps to its allowed sizes');
+// the maintainer's open questions are one value each
+assert.deepEqual(Object.keys(RIBBON_DEFAULTS).sort(), ['allowDuplicates', 'contextualAccent', 'doubleClickMode', 'keytipsMac', 'startTab']);
+assert.equal(RIBBON_DEFAULTS.keytipsMac, false); assert.equal(RIBBON_DEFAULTS.startTab, 'home'); assert.equal(RIBBON_DEFAULTS.contextualAccent, 'tone');
+console.log('  ✓ the study\'s proposed defaults are single constants');
+// R6 (tabs only: Pages' Insert tab has 8 groups today, the Pages epic #482 brings it to 7)
+assert.ok(TABS.filter((t) => !t.contextual).length <= 8);
+console.log('  ✓ Pages keeps to 8 core tabs');
+// R25: only the tab row and templates at build; no panel content, one tabpanel and one toolbar per tab
+const html = buildRibbon({ icons: {}, keyLabel: (k) => k, styleOptions: '' });
+assert.equal((html.match(/role="tabpanel"/g) || []).length, TABS.length);
+assert.equal((html.match(/<template data-tpl=/g) || []).length, TABS.length);
+assert.ok(/role="tabpanel"[^>]*hidden><\/div><template/.test(html), 'panels start empty');
+assert.ok(/role="toolbar" aria-labelledby="rb-tab-home"/.test(html));
+console.log('  ✓ panels are built from templates on first use, each a tabpanel with a labelled toolbar');

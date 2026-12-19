@@ -1,5 +1,5 @@
 // Folio Sheets — the ribbon. Excel's tabs and groups (Home, Insert, Page Layout, Formulas, Data, Review, View, Automate),
-// drawn by the shared ribbon component (renderer/page-ribbon.js) in Folio's design system. Pure data: every control
+// drawn by the shared ribbon component (renderer/ribbon.js) in Folio's design system. Pure data: every control
 // carries a command id that commands.js runs, so the full and the one-row layouts stay in step.
 const B = (cmd, label, icon, key, opts = {}) => ({ cmd, label, icon, key, ...opts });
 const big = (cmd, label, icon, key, opts) => ({ ...B(cmd, label, icon, key, opts), big: true });

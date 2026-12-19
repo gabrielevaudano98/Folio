@@ -169,6 +169,8 @@ const RAW = [
   ['test/slides-fidelity.test.mjs', 'ui'],
   ['test/slides-visual-ui.test.mjs', 'ui'],
   ['test/ribbon-tabs-ui.test.mjs', 'ui'],
+  ['test/ribbon.test.mjs'],
+  ['test/ribbon-ui.test.mjs', 'ui'],
   ['test/motion.test.mjs', 'ui'],
   ['test/slides-tables.test.mjs'],
   ['test/slides-album.test.mjs'],
