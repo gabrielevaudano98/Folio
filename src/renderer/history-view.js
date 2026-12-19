@@ -13,7 +13,21 @@ export function dayLabel(t, now = Date.now()) {
   if (days === 0) return 'Today'; if (days === 1) return 'Yesterday';
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(d.getFullYear() !== n.getFullYear() ? { year: 'numeric' } : {}) });
 }
-const REASON = { git: tl('hist', 'Git commit'), open: tl('hist', 'Saved before editing'), created: tl('hist', 'Created'), 'before-ai': tl('hist', 'Before an AI edit'), ai: tl('hist', 'AI edit'), review: tl('hist', 'AI changes reviewed'), 'before-restore': tl('hist', 'Before a restore'), 'before-merge': tl('hist', 'Before a merge'), 'before-rename': tl('hist', 'Before links were updated'), restore: tl('hist', 'Restored'), named: tl('hist', 'Named version'), close: tl('hist', 'Closed'), edit: '' };
+const REASON = {
+  git: tl('hist', 'Git commit'),
+  open: tl('hist', 'Saved before editing'),
+  created: tl('hist', 'Created'),
+  'before-ai': tl('hist', 'Before an AI edit'),
+  ai: tl('hist', 'AI edit'),
+  review: tl('hist', 'AI changes reviewed'),
+  'before-restore': tl('hist', 'Before a restore'),
+  'before-merge': tl('hist', 'Before a merge'),
+  'before-rename': tl('hist', 'Before links were updated'),
+  restore: tl('hist', 'Restored'),
+  named: tl('hist', 'Named version'),
+  close: tl('hist', 'Closed'),
+  edit: '',
+};
 const who = (v) => (v.by === 'you' ? 'You' : v.by);
 const initial = (v) => (who(v)[0] || '?').toUpperCase();
 const hue = (name) => { let h = 0; for (const c of String(name)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
@@ -138,8 +152,29 @@ export function mountHistory(host, api) {
     }).join('')}</div>`;
     // one "put back" button after each change
     const seen = new Set();
-    doc.querySelectorAll('[data-h]').forEach((el) => { const i = el.dataset.h; if (el.matches('.hv-mark')) return; el.classList.add('hv-chg'); const nxt = el.nextElementSibling; if (!(nxt && nxt.dataset?.h === i && !nxt.matches('.hv-put')) && !seen.has(i)) { /* last element of the change gets the button below */ } });
-    if (canPut) for (let i = 0; i < st.hunks; i++) { const els = [...doc.querySelectorAll(`ins[data-h="${i}"], del[data-h="${i}"]`)]; const last = els[els.length - 1]; if (!last) continue; const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'hv-put'; btn.dataset.put = i; btn.title = tl('hist', 'Put this change back as it was in this version'); btn.setAttribute('aria-label', `Put back change ${i + 1}`); btn.innerHTML = icons.undo; last.after(btn); }
+    doc.querySelectorAll('[data-h]').forEach((el) => {
+      const i = el.dataset.h;
+      if (el.matches('.hv-mark')) return;
+      el.classList.add('hv-chg');
+      const nxt = el.nextElementSibling;
+      if (!(nxt && nxt.dataset?.h === i && !nxt.matches('.hv-put')) && !seen.has(i)) {
+        /* last element of the change gets the button below */
+      }
+    });
+    if (canPut)
+      for (let i = 0; i < st.hunks; i++) {
+        const els = [...doc.querySelectorAll(`ins[data-h="${i}"], del[data-h="${i}"]`)];
+        const last = els[els.length - 1];
+        if (!last) continue;
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'hv-put';
+        btn.dataset.put = i;
+        btn.title = tl('hist', 'Put this change back as it was in this version');
+        btn.setAttribute('aria-label', `Put back change ${i + 1}`);
+        btn.innerHTML = icons.undo;
+        last.after(btn);
+      }
     bar.innerHTML = `<span class="hv-bar-text">${st.hunks ? `<b>${st.hunks}</b> change${st.hunks === 1 ? '' : 's'} ${b.mode === 'previous' ? (b.first ? 'in the first version' : 'in this version') : b.mode === 'other' ? 'between the two' : 'since this version'}` : 'No differences.'}</span>
       ${st.hunks ? `<span class="hv-nav"><button class="icon-btn" type="button" data-nav="-1" aria-label="${tr('hist.previous-change')}">${icons.chevronUp || '↑'}</button><button class="icon-btn" type="button" data-nav="1" aria-label="${tr('hist.next-change')}">${icons.chevronDown || '↓'}</button></span>` : ''}
       <span class="hv-legend"><ins>${tr('hist.added')}</ins> <del>${tr('hist.removed')}</del></span>${cmp}`;
@@ -164,14 +199,33 @@ export function mountHistory(host, api) {
     doc.querySelectorAll(`[data-h="${st.hunk}"]`).forEach((x) => x.classList.add('hv-cur-chg')); marks[st.hunk].scrollIntoView({ block: 'center', behavior: (document.documentElement.dataset.motion === 'reduce' || matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'auto' : 'smooth' });
   }
 
-  async function select(id) { st.sel = id; st.hunk = 0; if (id === 'current' && !api.renderBoard) st.view = 'changes'; renderList(); host.querySelectorAll('[data-act=name],[data-act=copy],[data-act=restore]').forEach((b) => (b.disabled = id === 'current')); host.querySelectorAll('[data-act=name]').forEach((b) => { if (st.versions.find((x) => x.id === id)?.git) b.disabled = true; }); await showVersion(); }
+  async function select(id) {
+    st.sel = id;
+    st.hunk = 0;
+    if (id === 'current' && !api.renderBoard) st.view = 'changes';
+    renderList();
+    host.querySelectorAll('[data-act=name],[data-act=copy],[data-act=restore]').forEach((b) => (b.disabled = id === 'current'));
+    host.querySelectorAll('[data-act=name]').forEach((b) => {
+      if (st.versions.find((x) => x.id === id)?.git) b.disabled = true;
+    });
+    await showVersion();
+  }
 
   async function restoreWhole() {
     const v = selVersion(); if (!v) return; const text = await textOf(v); const path = st.path; const before = st.live;
     if (text === before) return api.toast(tr('hist.that-is-already-the-current-text'));
     await folio.historySnapshot(path, before, 'before-restore', true);
     await api.setText(text); await folio.historySnapshot(path, text, 'restore', true);
-    api.toast(tr('hist.restored-the-version-from-tolowercase', { toLowerCase: dayLabel(v.t).toLowerCase(), t: timeOf(v.t) }), { action: [tr('hist.undo'), async () => { if (api.getPath() !== path) return api.toast(tl('hist', 'Open that page again to undo.')); await api.setText(before); await folio.historySnapshot(path, before, 'edit', true); }] });
+    api.toast(tr('hist.restored-the-version-from-tolowercase', { toLowerCase: dayLabel(v.t).toLowerCase(), t: timeOf(v.t) }), {
+      action: [
+        tr('hist.undo'),
+        async () => {
+          if (api.getPath() !== path) return api.toast(tl('hist', 'Open that page again to undo.'));
+          await api.setText(before);
+          await folio.historySnapshot(path, before, 'edit', true);
+        },
+      ],
+    });
     close();
   }
   async function putBack(i) {
@@ -179,11 +233,33 @@ export function mountHistory(host, api) {
     await folio.historySnapshot(path, before, 'before-restore', true);
     await api.setText(next); st.live = next; await folio.historySnapshot(path, next, 'restore', true);
     st.versions = await loadVersions(); renderList(); await showVersion();
-    api.toast(tr('hist.put-that-change-back'), { action: [tr('hist.undo'), async () => { if (api.getPath() !== path) return api.toast(tl('hist', 'Open that page again to undo.')); await api.setText(before); st.live = before; await folio.historySnapshot(path, before, 'edit', true); st.versions = await loadVersions(); renderList(); await showVersion(); }] });
+    api.toast(tr('hist.put-that-change-back'), {
+      action: [
+        tr('hist.undo'),
+        async () => {
+          if (api.getPath() !== path) return api.toast(tl('hist', 'Open that page again to undo.'));
+          await api.setText(before);
+          st.live = before;
+          await folio.historySnapshot(path, before, 'edit', true);
+          st.versions = await loadVersions();
+          renderList();
+          await showVersion();
+        },
+      ],
+    });
   }
   async function nameIt() {
     const v = selVersion(); if (!v || v.git) return;
-    const r = await api.ask({ title: v.name ? tl('hist', 'Rename this version') : tl('hist', 'Name this version'), label: tr('hist.name'), value: v.name || '', hint: tr('hist.named-versions-are-kept-for-good-leave'), action: tr('hist.save'), allowEmpty: true, validate: false }); if (r == null) return;
+    const r = await api.ask({
+      title: v.name ? tl('hist', 'Rename this version') : tl('hist', 'Name this version'),
+      label: tr('hist.name'),
+      value: v.name || '',
+      hint: tr('hist.named-versions-are-kept-for-good-leave'),
+      action: tr('hist.save'),
+      allowEmpty: true,
+      validate: false,
+    });
+    if (r == null) return;
     await folio.historyName(st.path, v.id, r.trim()); st.versions = await loadVersions(); render(); await showVersion();
   }
   async function copyIt() { const v = selVersion(); if (!v) return; const text = await textOf(v); await api.copyAs(st.path, text, v); }
@@ -207,7 +283,27 @@ export function mountHistory(host, api) {
       const act = t.closest('[data-act]')?.dataset.act;
       if (act === 'back') close(); else if (act === 'restore') restoreWhole(); else if (act === 'name') nameIt(); else if (act === 'copy') copyIt();
       else if (act === 'more') api.menu(t.closest('[data-act]'), [
-        { label: tr('hist.clear-history-of-this-page'), danger: true, run: async () => { if (await api.confirm({ title: tr('hist.clear-history'), body: tr('hist.every-earlier-version-of-pop-is-remove', { pop: st.path.split('/').pop() }), action: tr('hist.clear-history-2'), danger: true })) { await folio.historyClear(st.path); await folio.historySnapshot(st.path, st.live, 'open', true); st.versions = await loadVersions(); st.sel = st.versions[0]?.id ?? null; render(); showVersion(); } } },
+        {
+          label: tr('hist.clear-history-of-this-page'),
+          danger: true,
+          run: async () => {
+            if (
+              await api.confirm({
+                title: tr('hist.clear-history'),
+                body: tr('hist.every-earlier-version-of-pop-is-remove', { pop: st.path.split('/').pop() }),
+                action: tr('hist.clear-history-2'),
+                danger: true,
+              })
+            ) {
+              await folio.historyClear(st.path);
+              await folio.historySnapshot(st.path, st.live, 'open', true);
+              st.versions = await loadVersions();
+              st.sel = st.versions[0]?.id ?? null;
+              render();
+              showVersion();
+            }
+          },
+        },
       ]);
     };
     host.onchange = (e) => {

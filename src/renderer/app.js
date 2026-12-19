@@ -61,8 +61,10 @@ const stem = (p) => base(p).replace(/(\.(slides|board|sheet))?\.(md|markdown|mdx
 const SURFACES = { slides: () => import('./slides.js').then((m) => m.mountSlides), board: () => Promise.all([import('./board.js'), import('./board-diagram.js')]).then(([b, d]) => d.mountBoardOrDiagram(b.mountBoard)), sheet: () => import('../sheets/ui/surface.js').then((m) => m.mountSheet) }; // Folio Sheets (src/sheets, docs/sheets)
 const surfaceMods = {};
 const loadSurface = (type) => (surfaceMods[type] ||= SURFACES[type]().then((mount) => { surfaceMods[type].mount = mount; return mount; }, (e) => { delete surfaceMods[type]; throw e; }));
-const NEW_BOARD = (t) => `# ${t}\n\nA board in board-md. The block says what is on the board: shapes (\`id: shape "Label"\`) and connectors (\`a -> b "label"\`). Where things are drawn lives in the board-view comment under it, which the canvas keeps for you.\n\n\`\`\`board\nstart: terminator "Start"\nidea: rect "Write the idea"\nok: diamond "Clear?"\ndone: terminator "Share"\nnote: note "Double-click to edit, drag from the dots to connect"\n\nstart -> idea\nidea -> ok\nok -> done "yes"\nok.bottom -> idea.bottom "no" =retry\n\`\`\`\n\n<!-- board-view\nstart @40,60\nidea @230,55\nok @430,45\ndone @620,60\nnote @220,190 200x80\nretry {route: orthogonal}\n-->\n`;
-const NEW_SHEET = (t) => `# ${t}\n\n## Sheet1\n\n| Item | Quantity | Price | Total |\n| --- | --- | --- | --- |\n| Notebooks | 4 | 3.5 | =B2*C2 |\n| Pens | 12 | 1.2 | =B3*C3 |\n| Folders | 6 | 2.1 | =B4*C4 |\n| Total |  |  | =SUM(D2:D4) |\n\n<!-- sheet: {"cols":{"C":{"format":"currency"},"D":{"format":"currency"}}} -->\n`;
+const NEW_BOARD = (t) =>
+  `# ${t}\n\nA board in board-md. The block says what is on the board: shapes (\`id: shape "Label"\`) and connectors (\`a -> b "label"\`). Where things are drawn lives in the board-view comment under it, which the canvas keeps for you.\n\n\`\`\`board\nstart: terminator "Start"\nidea: rect "Write the idea"\nok: diamond "Clear?"\ndone: terminator "Share"\nnote: note "Double-click to edit, drag from the dots to connect"\n\nstart -> idea\nidea -> ok\nok -> done "yes"\nok.bottom -> idea.bottom "no" =retry\n\`\`\`\n\n<!-- board-view\nstart @40,60\nidea @230,55\nok @430,45\ndone @620,60\nnote @220,190 200x80\nretry {route: orthogonal}\n-->\n`;
+const NEW_SHEET = (t) =>
+  `# ${t}\n\n## Sheet1\n\n| Item | Quantity | Price | Total |\n| --- | --- | --- | --- |\n| Notebooks | 4 | 3.5 | =B2*C2 |\n| Pens | 12 | 1.2 | =B3*C3 |\n| Folders | 6 | 2.1 | =B4*C4 |\n| Total |  |  | =SUM(D2:D4) |\n\n<!-- sheet: {"cols":{"C":{"format":"currency"},"D":{"format":"currency"}}} -->\n`;
 const NEW_CONTENT = { md: (t) => `# ${t}\n\n`, slides: () => NEW_DECK, board: NEW_BOARD, sheet: NEW_SHEET };
 const TYPE_INFO = { md: 1, slides: 1, board: 1, sheet: 1 }; // names and descriptions: app.type-<id> and app.typedesc-<id>
 function docTypeAny(p) { const m = p?.match(/\.(slides|board|sheet)\.md$/i); return m ? m[1].toLowerCase() : 'md'; }
@@ -169,7 +171,15 @@ async function boot() {
   const init = await folio.init();
   { const before = locale(); setLocale(init.settings.language); if (locale() !== before) { location.reload(); return; } } // menus and tables are built at load: start again in the new language
   localizeCommands();
-  S.platform = init.platform; S.scripted = !!init.scripted; S.settings = init.settings; datePrefs.style = init.settings.dateStyle || 'relative'; datePrefs.weekStart = init.settings.weekStart || 'auto'; datePrefs.lang = locale(); S.mcp = init.mcp; S.version = init.version; S.defaults = init.defaults || {};
+  S.platform = init.platform;
+  S.scripted = !!init.scripted;
+  S.settings = init.settings;
+  datePrefs.style = init.settings.dateStyle || 'relative';
+  datePrefs.weekStart = init.settings.weekStart || 'auto';
+  datePrefs.lang = locale();
+  S.mcp = init.mcp;
+  S.version = init.version;
+  S.defaults = init.defaults || {};
   folio.userName().then((n) => { S.userName = n || ''; }).catch(() => {});
   document.documentElement.dataset.platform = init.platform;
   if (init.platform === 'darwin') document.documentElement.classList.add('vibrant');
@@ -192,57 +202,159 @@ async function boot() {
   rich = createRich($('#pane-rich'), {
     onWriteAi: (a) => writerUI?.open(a),
     keyLabel,
-    onCopyCode: (text) => { folio.copy(text); toast(tr('app.copied')); },
+    onCopyCode: (text) => {
+      folio.copy(text);
+      toast(tr('app.copied'));
+    },
     onTurnIntoPage: (md, apply) => turnIntoPage(md, apply),
     onTurnIntoPages: (mds, apply) => turnIntoPages(mds, apply),
     onPeek: (name) => peekPage(name),
-    onFetchBookmark: (url) => folio.fetchBookmark(url).catch((e) => { toast(tr('app.bookmark-failed', { message: e.message }), { kind: 'error' }); return null; }),
+    onFetchBookmark: (url) =>
+      folio.fetchBookmark(url).catch((e) => {
+        toast(tr('app.bookmark-failed', { message: e.message }), { kind: 'error' });
+        return null;
+      }),
     appearanceDefaults: () => pageDefaults(),
     onUnlock: () => setPageLock(S.active, false),
     reviewDock: $('#dock-review'),
-    onReviewCount: (n) => { const b = $('#dock-badge'); b.textContent = String(n); b.hidden = !n; },
+    onReviewCount: (n) => {
+      const b = $('#dock-badge');
+      b.textContent = String(n);
+      b.hidden = !n;
+    },
     // the page editor reports a change after a short pause: it names the tab whose page it holds (richTab), so a change
     // that lands after the tab changed goes to that page, never into the document now shown
     onChange: (md) => (richTab && richTab !== activeTab() ? backgroundChange(richTab, md) : onEditorChange(md, false, 'rich')),
     resolveImage: resolveImg,
-    onRemoteBlocked: (n) => { remoteBlockedCount = n; renderRemoteNotice(); },
-    onPickImage: async () => { const t = activeTab(); if (!t) return null; try { return await folio.pickImage(t.path); } catch (e) { toast(e.message, { kind: 'error' }); return null; } },
+    onRemoteBlocked: (n) => {
+      remoteBlockedCount = n;
+      renderRemoteNotice();
+    },
+    onPickImage: async () => {
+      const t = activeTab();
+      if (!t) return null;
+      try {
+        return await folio.pickImage(t.path);
+      } catch (e) {
+        toast(e.message, { kind: 'error' });
+        return null;
+      }
+    },
     readNote: (src) => readRelative(src),
     isDark: () => S.dark,
-    onWikiLink: async (name) => { if (DAY.test(parseRef(name).target) && !resolveWiki(name)) return openDailyNote(parseRef(name).target); const f = resolveWiki(name); if (f) return openRef(f, parseRef(name).part); if (await confirmSheet({ title: tr('app.create-name', { name }), body: tr('app.this-note-does-not-exist-yet'), action: tr('app.create-note') })) { const p = await folio.create(name + '.md', `# ${name}\n\n`); await refreshTree(); openFile(p); } },
+    onWikiLink: async (name) => {
+      if (DAY.test(parseRef(name).target) && !resolveWiki(name)) return openDailyNote(parseRef(name).target);
+      const f = resolveWiki(name);
+      if (f) return openRef(f, parseRef(name).part);
+      if (await confirmSheet({ title: tr('app.create-name', { name }), body: tr('app.this-note-does-not-exist-yet'), action: tr('app.create-note') })) {
+        const p = await folio.create(name + '.md', `# ${name}\n\n`);
+        await refreshTree();
+        openFile(p);
+      }
+    },
     resolveValue: (raw) => resolveRef(raw, refEnv()).then((r) => r.value),
     smartTypography: () => S.settings.smartTypography !== false,
     pickRef: (o) => pickRef(o),
     breadcrumb: () => breadcrumbHtml(S.active),
-    pickMedia: (kind) => folio.pickMedia(S.active, kind).catch((e) => { toast(e.message, { kind: 'error' }); return null; }),
-    askUrl: (title) => prompt({ title, label: tr('app.address'), placeholder: tr('app.https'), action: tr('app.insert') }).then((u) => { u = (u || '').trim(); if (!u) return null; return /^[a-z][\w+.-]*:/i.test(u) ? u : 'https://' + u; }),
+    pickMedia: (kind) =>
+      folio.pickMedia(S.active, kind).catch((e) => {
+        toast(e.message, { kind: 'error' });
+        return null;
+      }),
+    askUrl: (title) =>
+      prompt({ title, label: tr('app.address'), placeholder: tr('app.https'), action: tr('app.insert') }).then((u) => {
+        u = (u || '').trim();
+        if (!u) return null;
+        return /^[a-z][\w+.-]*:/i.test(u) ? u : 'https://' + u;
+      }),
     openMedia: (src) => openMedia(src),
     downloadMedia: (src) => downloadMedia(src),
     createDoc: createDocHere,
-    onCommand: (id) => { if (id.startsWith('cmd:')) return COMMANDS.find((x) => x.id === id.slice(4))?.run(); if (id === 'template') return insertTemplateCmd(); if (id === 'daily-note') return openDailyNote(todayKey()); if (id === 'template-button') return insertTemplateButton(); if (id === 'help') return openHelp(); if (id === 'link-health') return openLinkHealth(); if (id === 'focus') toggleFocus(); else if (id === 'outline') toggleOutline(); else if (id === 'spellcheck') { const v = !S.settings.spellcheck; saveSetting({ spellcheck: v }); editor.setSpellcheck(v); rich.editor.view.dom.setAttribute('spellcheck', String(v)); } },
-    isOn: (id) => (id === 'focus' ? app.classList.contains('focus') : id === 'outline' ? app.dataset.outline === 'open' : id === 'spellcheck' ? !!S.settings.spellcheck : false),
+    onCommand: (id) => {
+      if (id.startsWith('cmd:')) return COMMANDS.find((x) => x.id === id.slice(4))?.run();
+      if (id === 'template') return insertTemplateCmd();
+      if (id === 'daily-note') return openDailyNote(todayKey());
+      if (id === 'template-button') return insertTemplateButton();
+      if (id === 'help') return openHelp();
+      if (id === 'link-health') return openLinkHealth();
+      if (id === 'focus') toggleFocus();
+      else if (id === 'outline') toggleOutline();
+      else if (id === 'spellcheck') {
+        const v = !S.settings.spellcheck;
+        saveSetting({ spellcheck: v });
+        editor.setSpellcheck(v);
+        rich.editor.view.dom.setAttribute('spellcheck', String(v));
+      }
+    },
+    isOn: (id) =>
+      id === 'focus'
+        ? app.classList.contains('focus')
+        : id === 'outline'
+          ? app.dataset.outline === 'open'
+          : id === 'spellcheck'
+            ? !!S.settings.spellcheck
+            : false,
     onTag: (t) => showTag(t),
     onTemplate: (b, pos) => runTemplateButton(b, pos),
     author: () => S.settings.authorName || S.userName || '',
-    onStats: (st) => { S.richStats = st; if (isRich()) renderStatus(); },
+    onStats: (st) => {
+      S.richStats = st;
+      if (isRich()) renderStatus();
+    },
     mentions: mentionCtx,
-    onPropType: (k, t) => folio.setPropType(k, t).then(setTypeOverrides).catch(() => {}),
-    onStatus: (el, cur, apply) => showMenu(el, statusOptions(activeTab()?.text).map((v) => ({ label: (v.toLowerCase() === cur.toLowerCase() ? '✓ ' : '') + v, run: () => apply(v) }))),
+    onPropType: (k, t) =>
+      folio
+        .setPropType(k, t)
+        .then(setTypeOverrides)
+        .catch(() => {}),
+    onStatus: (el, cur, apply) =>
+      showMenu(
+        el,
+        statusOptions(activeTab()?.text).map((v) => ({ label: (v.toLowerCase() === cur.toLowerCase() ? '✓ ' : '') + v, run: () => apply(v) })),
+      ),
     linkKind: (target) => linkKind(target, S.files, S.active || ''),
     onDate: (el, when, apply, openNote) => openDatePicker(el, when, { onPick: apply, onOpenNote: openNote }),
     dateStyle: () => datePrefs.style,
     preview: previewHtml,
     saveImage: async (src) => {
-      const t = activeTab(); if (!t) return null;
+      const t = activeTab();
+      if (!t) return null;
       const data = /^data:/i.test(src) ? src : await folio.dataUrl(src, t.path);
-      const m = /^data:image\/([\w+.-]+);base64,(.*)$/is.exec(data || ''); if (!m) return null; // any case: DATA:IMAGE/PNG is the same picture
-      const bin = atob(m[2]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const m = /^data:image\/([\w+.-]+);base64,(.*)$/is.exec(data || '');
+      if (!m) return null; // any case: DATA:IMAGE/PNG is the same picture
+      const bin = atob(m[2]);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       return folio.saveImage(t.path, `pasted.${m[1].toLowerCase().replace('jpeg', 'jpg').replace(/\+.*/, '')}`, bytes);
     },
     onError: (e) => toast(tr('app.paste-failed-message', { message: e.message }), { kind: 'error' }),
-    onBlockDeleted: (undo, n = 1) => { const path = S.active; toast(tr('app.blocks-deleted', { n }), { action: [tr('app.undo'), () => { if (S.active === path && isRich()) undo(); }] }); }, // only for the page and view it came from
-    onCopyBlockLink: (id) => { if (!S.active) return; const t = `[[${refName(S.active)}#^${id}]]`; folio.copy(t); toast(tr('app.copied-t-paste-it-anywhere-to-link-to', { t })); },
-    onLink: (prev) => prompt({ title: tr(prev ? 'app.edit-link' : 'app.add-link'), label: tr('app.address'), value: prev || 'https://', hint: tr('app.leave-empty-to-remove-the-link'), action: tr('app.apply'), allowEmpty: true, validate: false }),
+    onBlockDeleted: (undo, n = 1) => {
+      const path = S.active;
+      toast(tr('app.blocks-deleted', { n }), {
+        action: [
+          tr('app.undo'),
+          () => {
+            if (S.active === path && isRich()) undo();
+          },
+        ],
+      });
+    }, // only for the page and view it came from
+    onCopyBlockLink: (id) => {
+      if (!S.active) return;
+      const t = `[[${refName(S.active)}#^${id}]]`;
+      folio.copy(t);
+      toast(tr('app.copied-t-paste-it-anywhere-to-link-to', { t }));
+    },
+    onLink: (prev) =>
+      prompt({
+        title: tr(prev ? 'app.edit-link' : 'app.add-link'),
+        label: tr('app.address'),
+        value: prev || 'https://',
+        hint: tr('app.leave-empty-to-remove-the-link'),
+        action: tr('app.apply'),
+        allowEmpty: true,
+        validate: false,
+      }),
   });
   writerUI = createWriterUI({
     folio, tr, locale,
@@ -294,7 +406,19 @@ async function boot() {
   /* quiet chrome while writing (Notion, iA Writer): typing fades the side panels (never the ribbon); the pointer brings them back */
   let lastXY = null;
   $('#pane-rich').addEventListener('keydown', (e) => { if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Backspace') && e.target.closest?.('.rich-prose')) app.classList.add('is-typing'); });
-  document.addEventListener('mousemove', (e) => { if (!app.classList.contains('is-typing')) return; const d = lastXY ? Math.abs(e.clientX - lastXY[0]) + Math.abs(e.clientY - lastXY[1]) : 0; lastXY = [e.clientX, e.clientY]; if (d > 6) { app.classList.remove('is-typing'); lastXY = null; } }, { passive: true });
+  document.addEventListener(
+    'mousemove',
+    (e) => {
+      if (!app.classList.contains('is-typing')) return;
+      const d = lastXY ? Math.abs(e.clientX - lastXY[0]) + Math.abs(e.clientY - lastXY[1]) : 0;
+      lastXY = [e.clientX, e.clientY];
+      if (d > 6) {
+        app.classList.remove('is-typing');
+        lastXY = null;
+      }
+    },
+    { passive: true },
+  );
 
   initHistory();
   bindChrome();
@@ -423,7 +547,26 @@ async function exportMedia(html, t) {
     if (/^data:/i.test(img.getAttribute('src') || '')) { img.removeAttribute('data-remote-src'); return; } // already embedded by the Read view
     const [kind, src] = exportSrcKind(img.getAttribute('src') || img.dataset.remoteSrc || '');
     if (kind === 'local' || kind === 'data') return;
-    if (kind === 'blob') { const u = await fetch(src).then((r) => r.blob()).then((b) => new Promise((res) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = () => res(null); fr.readAsDataURL(b); })).catch(() => null); if (u) img.setAttribute('src', u); else { left++; img.removeAttribute('src'); } return; }
+    if (kind === 'blob') {
+      const u = await fetch(src)
+        .then((r) => r.blob())
+        .then(
+          (b) =>
+            new Promise((res) => {
+              const fr = new FileReader();
+              fr.onload = () => res(fr.result);
+              fr.onerror = () => res(null);
+              fr.readAsDataURL(b);
+            }),
+        )
+        .catch(() => null);
+      if (u) img.setAttribute('src', u);
+      else {
+        left++;
+        img.removeAttribute('src');
+      }
+      return;
+    }
     const u = kind === 'web' && remoteAllowed(t) ? await remoteImage(src, t) : null; // the same guarded fetch and cache as the Read view
     if (u) { img.setAttribute('src', u); img.removeAttribute('data-remote-src'); img.classList.remove('remote-blocked'); }
     else { left++; img.replaceWith(link(src, img.getAttribute('alt'))); }
@@ -909,8 +1052,28 @@ async function saveTabNow(t) {
   if (t.text === t.saved) { t.aiNext = null; return true; }
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
   const text = t.text, before = t.saved, ai = t.aiNext; // an accepted AI Writer change is saved as an AI edit (version history), by whichever save runs first; a failed save keeps this, so a retry stays conditional on the file still holding `before`
-  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) { t.aiNext = null; noteAiWrite(t, before, text); } if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
-  catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] }); setSaveState('failed'); return false; }
+  try {
+    await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text));
+    t.saved = text;
+    if (ai) {
+      t.aiNext = null;
+      noteAiWrite(t, before, text);
+    }
+    if (docType(t.path) === 'md') notePageIcon(t.path, text);
+    assetsAfterSave(t, before, text);
+    if (app.dataset.dock === 'info') renderInfo(true);
+    if (t.path === S.active) {
+      setSaveState('saved');
+      if (/\[\[|\{\{/.test(text)) backlinksSoon();
+      if (/#|^tags?:/m.test(text)) tagsStale();
+    }
+    renderTabsDirty();
+    return true;
+  } catch (e) {
+    toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t)] });
+    setSaveState('failed');
+    return false;
+  }
 }
 /** an AI Writer change was saved as an AI edit: light it in the margin and offer the banner, like an assistant's edit (onAiEdit) */
 function noteAiWrite(t, before, after) {
@@ -1133,11 +1296,22 @@ async function insertRef(kind) {
 function copyRef(path, part, kind) { const t = refText(kind, path, part); folio.copy(t); toast(tr('app.copied-t', { t })); }
 function refEnv(from = S.active) { // from: the note relative references resolve against (an export keeps the one it started with)
   return {
-    files: S.files, from: from || '',
+    files: S.files,
+    from: from || '',
     read: (p) => (tabOf(p) ? Promise.resolve(tabOf(p).text) : folio.read(p)),
     renderMarkdown: (m) => render(m),
     renderSlideHtml: (deck, s) => renderSlide(deck, s, { number: false }),
-    afterSlide: from !== S.active ? undefined : (el) => { for (const img of el.querySelectorAll('img[data-src]')) { if (S.active !== from) return; Promise.resolve(resolveImg(img.dataset.src)).then((u) => { if (u && S.active === from) img.src = u; }); } }, // pictures only while the note they belong to is still the active one
+    afterSlide:
+      from !== S.active
+        ? undefined
+        : (el) => {
+            for (const img of el.querySelectorAll('img[data-src]')) {
+              if (S.active !== from) return;
+              Promise.resolve(resolveImg(img.dataset.src)).then((u) => {
+                if (u && S.active === from) img.src = u;
+              });
+            }
+          }, // pictures only while the note they belong to is still the active one
   };
 }
 async function openRef(path, part = '') {
@@ -1196,7 +1370,17 @@ async function renderTags() {
   if (!all.length) { box.innerHTML = '<div class="side-empty">' + tr('app.write-tag-in-a-page-or-add-tags-in-its') + '</div>'; return; }
   // parents of nested tags are listed even when no page uses them alone; they count every page under them
   const byKey = new Map(all.map((t) => [t.tag.toLowerCase(), { ...t, files: [...t.files] }]));
-  for (const t of all) { const parts = t.tag.split('/'); for (let i = 1; i < parts.length; i++) { const p = parts.slice(0, i).join('/'); const k = p.toLowerCase(); const e = byKey.get(k) || { tag: p, count: 0, files: [] }; e.files = [...new Set([...e.files, ...t.files])]; e.count = e.files.length; byKey.set(k, e); } }
+  for (const t of all) {
+    const parts = t.tag.split('/');
+    for (let i = 1; i < parts.length; i++) {
+      const p = parts.slice(0, i).join('/');
+      const k = p.toLowerCase();
+      const e = byKey.get(k) || { tag: p, count: 0, files: [] };
+      e.files = [...new Set([...e.files, ...t.files])];
+      e.count = e.files.length;
+      byKey.set(k, e);
+    }
+  }
   const sorted = [...byKey.values()].sort((a, b) => a.tag.localeCompare(b.tag, undefined, { sensitivity: 'base' }));
   const active = /^#(\S+)$/.exec($('#sidebar-search').value.trim())?.[1]?.toLowerCase();
   box.innerHTML = sorted.map((t) => { const depth = t.tag.split('/').length - 1; const name = t.tag.split('/').pop();
@@ -1218,11 +1402,18 @@ async function renderReminders() {
   const overdue = reminderList.filter((r) => r.state === 'overdue').length; const badge = $('#reminders-badge');
   badge.hidden = !overdue; badge.textContent = overdue ? String(overdue) : ''; $('#reminders-badge-sr').textContent = overdue ? tr('app.reminders-overdue', { n: overdue }) : ''; // a span cannot carry an aria-label: the count is read from hidden text
   const shown = reminderList.filter((r) => showDoneReminders || r.state !== 'done'); const done = reminderList.length - reminderList.filter((r) => r.state !== 'done').length;
-  box.innerHTML = shown.map((r) => `<div class="rem-item is-${r.state}" role="listitem" data-id="${esc(r.id)}">
+  box.innerHTML =
+    shown
+      .map(
+        (r) => `<div class="rem-item is-${r.state}" role="listitem" data-id="${esc(r.id)}">
       <button type="button" class="rem-open" data-open="${esc(r.rel)}" data-line="${r.line}" title="${esc(r.rel)}"><span class="rem-title">${esc(r.title || stem(r.rel))}</span><span class="rem-meta"><span class="rem-when">${esc(reminderWhen(r))}</span>${r.state === 'overdue' ? ` · <span class="rem-late">${tr('app.reminder-overdue')}</span>` : ''} · ${esc(stem(r.rel))}</span></button>
       <button type="button" class="icon-btn rem-act" data-act="${r.state === 'done' ? 'undo' : 'done'}" aria-label="${r.state === 'done' ? tr('app.reminder-not-done') : tr('app.reminder-done')}" data-tip="${r.state === 'done' ? tr('app.reminder-not-done') : tr('app.reminder-done')}" aria-pressed="${r.state === 'done'}">${icons.check}</button>
-      <button type="button" class="icon-btn rem-act" data-act="dismiss" aria-label="${tr('app.reminder-dismiss')}" data-tip="${tr('app.reminder-dismiss')}">${icons.close}</button></div>`).join('')
-    + (done ? `<button type="button" class="rem-more" data-act="toggle-done">${showDoneReminders ? tr('app.reminders-hide-done') : tr('app.reminders-show-done', { n: done })}</button>` : '');
+      <button type="button" class="icon-btn rem-act" data-act="dismiss" aria-label="${tr('app.reminder-dismiss')}" data-tip="${tr('app.reminder-dismiss')}">${icons.close}</button></div>`,
+      )
+      .join('') +
+    (done
+      ? `<button type="button" class="rem-more" data-act="toggle-done">${showDoneReminders ? tr('app.reminders-hide-done') : tr('app.reminders-show-done', { n: done })}</button>`
+      : '');
 }
 const remindersSoon = debounce(() => renderReminders(), 150);
 /* reminders that came due while Folio (or this folder) was closed: one toast at start. One reminder opens its note;
@@ -1231,8 +1422,22 @@ async function showMissed() {
   const list = await folio.reminders.takeMissed?.().catch(() => []) || [];
   if (!list.length) return;
   const r = list[0];
-  if (list.length === 1) toast(tr('app.reminders-missed', { n: 1, what: r.title || stem(r.rel), when: reminderWhen(r) }), { action: [tr('app.open'), () => openFile(r.rel, { line: r.line })] });
-  else toast(tr('app.reminders-missed', { n: list.length }), { action: [tr('app.reminders-show'), () => { if (!remindersOpen()) saveSetting({ showReminders: true }).then(renderReminders); if (app.dataset.sidebar !== 'open') toggleSidebar(); $('#section-reminders')?.scrollIntoView({ block: 'nearest' }); $('#reminders-head')?.focus(); }] });
+  if (list.length === 1)
+    toast(tr('app.reminders-missed', { n: 1, what: r.title || stem(r.rel), when: reminderWhen(r) }), {
+      action: [tr('app.open'), () => openFile(r.rel, { line: r.line })],
+    });
+  else
+    toast(tr('app.reminders-missed', { n: list.length }), {
+      action: [
+        tr('app.reminders-show'),
+        () => {
+          if (!remindersOpen()) saveSetting({ showReminders: true }).then(renderReminders);
+          if (app.dataset.sidebar !== 'open') toggleSidebar();
+          $('#section-reminders')?.scrollIntoView({ block: 'nearest' });
+          $('#reminders-head')?.focus();
+        },
+      ],
+    });
   remindersSoon();
 }
 /* Favorites and Recent in the sidebar (N4). Favorites are app state in settings.json (per folder), never written into a page;
@@ -1258,7 +1463,8 @@ const quickOpen = (k) => S.settings[k] !== false;
 function renderQuick() {
   renderPageHead();
   const favs = favList(); const recent = recents.list(100).filter((p) => S.files.includes(p) && !favs.includes(p)).slice(0, 5); // filtered first, so gone or starred pages leave room
-  const row = (p, fav) => `<div class="quick-item" role="listitem"><button type="button" class="quick-open${p === S.active ? ' is-active' : ''}" data-open="${esc(p)}" title="${esc(p)}"${p === S.active ? ' aria-current="true"' : ''}><span class="quick-title">${esc(stem(p))}</span></button>${fav ? `<button type="button" class="icon-btn quick-act" data-unfav="${esc(p)}" aria-label="${esc(tr('app.fav-remove'))}" data-tip="${esc(tr('app.fav-remove'))}">${icons.close}</button>` : ''}</div>`;
+  const row = (p, fav) =>
+    `<div class="quick-item" role="listitem"><button type="button" class="quick-open${p === S.active ? ' is-active' : ''}" data-open="${esc(p)}" title="${esc(p)}"${p === S.active ? ' aria-current="true"' : ''}><span class="quick-title">${esc(stem(p))}</span></button>${fav ? `<button type="button" class="icon-btn quick-act" data-unfav="${esc(p)}" aria-label="${esc(tr('app.fav-remove'))}" data-tip="${esc(tr('app.fav-remove'))}">${icons.close}</button>` : ''}</div>`;
   for (const [sec, key, list, fav] of [['favorites', 'showFavorites', favs, true], ['recents', 'showRecents', recent, false]]) {
     const el = $('#section-' + sec); if (!el) continue; el.hidden = !list.length;
     const open = quickOpen(key); $(`#${sec}-head`).setAttribute('aria-expanded', String(open)); const box = $(`#${sec}-list`); box.hidden = !open;
@@ -1280,7 +1486,13 @@ function renderPageHead() {
     });
   }
   /* above the editor column: with the review pane mounted the scroller sits in a row (.rich-main), and the header must not become a side column */
-  const sc = host.querySelector('.rich-scroll'); if (sc) { let anchor = sc.closest('.rich-main') || sc; const note = $('#remote-edit-bar'); if (note && note.parentElement === anchor.parentElement) anchor = note; /* header, then the remote-images notice, then the editor */ if (head.nextElementSibling !== anchor) anchor.parentElement.insertBefore(head, anchor); }
+  const sc = host.querySelector('.rich-scroll');
+  if (sc) {
+    let anchor = sc.closest('.rich-main') || sc;
+    const note = $('#remote-edit-bar');
+    if (note && note.parentElement === anchor.parentElement) anchor = note;
+    /* header, then the remote-images notice, then the editor */ if (head.nextElementSibling !== anchor) anchor.parentElement.insertBefore(head, anchor);
+  }
   const p = S.active; const show = !!p && docType(p) === 'md';
   head.hidden = !show; if (!show) { head.replaceChildren(); return; }
   const dirs = dirOf(p) ? dirOf(p).split('/') : [];
@@ -1370,7 +1582,8 @@ async function askFilled(t, opts) {
   const people = S.files.filter((f) => /^People\//.test(f)).map((f) => stem(f));
   const answers = await new Promise((resolve) => {
     const d = $('#sheet-prompt'); d.classList.remove('sheet-small');
-    const field = (q, i) => `<div class="field"><label for="ask-${i}">${esc(q.label)}</label>${q.kind === 'long' ? `<textarea class="input" id="ask-${i}" rows="3" data-q="${esc(q.label)}"></textarea>` : `<input class="input" id="ask-${i}" data-q="${esc(q.label)}" type="${q.kind === 'date' ? 'date' : 'text'}" autocomplete="off"${q.kind === 'people' ? ' list="ask-people"' : ''}>`}</div>`;
+    const field = (q, i) =>
+      `<div class="field"><label for="ask-${i}">${esc(q.label)}</label>${q.kind === 'long' ? `<textarea class="input" id="ask-${i}" rows="3" data-q="${esc(q.label)}"></textarea>` : `<input class="input" id="ask-${i}" data-q="${esc(q.label)}" type="${q.kind === 'date' ? 'date' : 'text'}" autocomplete="off"${q.kind === 'people' ? ' list="ask-people"' : ''}>`}</div>`;
     d.innerHTML = `<form method="dialog" class="prompt-form"><div class="sheet-head"><div><h2 id="prompt-title">${esc(t.name)}</h2><p>${tr('app.a-few-details-to-fill-in-you-can-leave')}</p></div></div>
       <div class="sheet-body">${qs.map(field).join('')}<datalist id="ask-people">${people.map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
       <div class="sheet-foot"><button class="btn" type="button" data-cancel>${tr('app.cancel')}</button><button class="btn btn-primary" type="submit">${tr('app.create')}</button></div></form>`;
@@ -1435,41 +1648,138 @@ async function templateGallery(mode = 'insert') {
   if (!S.workspace) return chooseFolder();
   const page = mode === 'insert' && curType() === 'md' && S.active && !S.active.startsWith(TEMPLATE_DIR + '/') ? stem(S.active) : '';
   return openGallery($('#sheet-gallery'), {
-    mode: page ? 'insert' : 'new', page, icons,
+    mode: page ? 'insert' : 'new',
+    page,
+    icons,
     items: templateItems,
     community: async () => {
       const url = S.settings.templateGallery;
-      try { return { items: communityItems(JSON.parse(await folio.fetchTemplate(url)), url) }; } catch (e) { return { items: null, error: e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') }; }
+      try {
+        return { items: communityItems(JSON.parse(await folio.fetchTemplate(url)), url) };
+      } catch (e) {
+        return { items: null, error: e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') };
+      }
     },
     text: templateText,
-    preview: async (raw, t) => { const text = filled(raw, { title: page || t.name, keepAsk: true }).split(CURSOR).join(''); const { body } = splitTemplate(text); return { text, html: render(page ? intoPage(body) : body) }; },
-    favs: S.settings.templateFavs || [], recent: S.settings.templateRecent || [],
+    preview: async (raw, t) => {
+      const text = filled(raw, { title: page || t.name, keepAsk: true })
+        .split(CURSOR)
+        .join('');
+      const { body } = splitTemplate(text);
+      return { text, html: render(page ? intoPage(body) : body) };
+    },
+    favs: S.settings.templateFavs || [],
+    recent: S.settings.templateRecent || [],
     setFavs: (ids) => saveSetting({ templateFavs: ids }),
-    use: async (t, { as, name }) => { try { if (as === 'here') await applyTemplate(t); else await newPageFromTemplate(t, name); } catch (e) { toast(e.message, { kind: 'error' }); } },
+    use: async (t, { as, name }) => {
+      try {
+        if (as === 'here') await applyTemplate(t);
+        else await newPageFromTemplate(t, name);
+      } catch (e) {
+        toast(e.message, { kind: 'error' });
+      }
+    },
     save: async (t) => {
       try {
         const raw = await templateText(t);
         const p = await writeTemplate(t.name, setMeta(raw, { description: t.desc, category: t.category, icon: t.icon, ...(t.url ? { source: t.url } : {}) }));
-        toast(tr('app.saved-to-p-edit-it-there-it-is-yours-n', { p })); return p;
-      } catch (e) { toast(e.message, { kind: 'error' }); return null; }
+        toast(tr('app.saved-to-p-edit-it-there-it-is-yours-n', { p }));
+        return p;
+      } catch (e) {
+        toast(e.message, { kind: 'error' });
+        return null;
+      }
     },
     edit: (t) => openFile(t.path),
-    remove: async (t) => { if (!await confirmSheet({ title: tr('app.delete-the-template-name', { name: t.name }), body: tr('app.it-moves-to-the-trash-pages-made-from'), action: tr('app.delete'), danger: true })) return false; await folio.trash(t.path); await refreshTree(); return true; },
-    rename: async (t) => { const name = await prompt({ title: tr('app.rename-template'), label: tr('app.name'), value: t.name, action: tr('app.rename-2') }); if (!name || name === t.name) return null; const to = `${dirOf(t.path)}/${templateFileName(name)}.md`; await movePath(t.path, to, false); return to; },
+    remove: async (t) => {
+      if (
+        !(await confirmSheet({
+          title: tr('app.delete-the-template-name', { name: t.name }),
+          body: tr('app.it-moves-to-the-trash-pages-made-from'),
+          action: tr('app.delete'),
+          danger: true,
+        }))
+      )
+        return false;
+      await folio.trash(t.path);
+      await refreshTree();
+      return true;
+    },
+    rename: async (t) => {
+      const name = await prompt({ title: tr('app.rename-template'), label: tr('app.name'), value: t.name, action: tr('app.rename-2') });
+      if (!name || name === t.name) return null;
+      const to = `${dirOf(t.path)}/${templateFileName(name)}.md`;
+      await movePath(t.path, to, false);
+      return to;
+    },
     setCategory: async (t) => {
-      const cat = await prompt({ title: tr('app.category'), label: tr('app.category'), value: t.category, hint: tr('app.for-example-meetings-planning-product'), action: tr('app.save') });
-      if (!cat) return false; const text = await textOf(t.path); await folio.write(t.path, setMeta(text, { category: cat.trim() })); const tab = tabOf(t.path); if (tab) { tab.text = tab.saved = setMeta(text, { category: cat.trim() }); } return true;
+      const cat = await prompt({
+        title: tr('app.category'),
+        label: tr('app.category'),
+        value: t.category,
+        hint: tr('app.for-example-meetings-planning-product'),
+        action: tr('app.save'),
+      });
+      if (!cat) return false;
+      const text = await textOf(t.path);
+      await folio.write(t.path, setMeta(text, { category: cat.trim() }));
+      const tab = tabOf(t.path);
+      if (tab) {
+        tab.text = tab.saved = setMeta(text, { category: cat.trim() });
+      }
+      return true;
     },
     duplicate: async (t) => writeTemplate(`${t.name} copy`, await templateText(t)),
-    create: async () => { const p = await writeTemplate('New template', setMeta('# {{title}}\n\n{{cursor}}\n', { description: tr('app.what-this-template-is-for'), category: 'General' })); await openFile(p); toast(tr('app.a-template-is-a-page-write-it-as-you-w', { title: '{{title}}', date: '{{date}}', cursor: '{{cursor}}' })); },
-    saveCurrent: async () => { const tab = activeTab(); const p = await writeTemplate(stem(S.active), setMeta(tab.text, { description: '', category: 'General' })); toast(tr('app.saved-as-a-template-p', { p })); },
-    importFiles: async () => { const list = await folio.importTemplateFiles(); for (const f of list) await writeTemplate(f.name, Object.keys(templateMeta(f.text)).length ? f.text : setMeta(f.text, { category: 'Imported' })); if (list.length) toast(tr('app.imported-length-templates', { n: list.length })); return list.length; },
+    create: async () => {
+      const p = await writeTemplate(
+        'New template',
+        setMeta('# {{title}}\n\n{{cursor}}\n', { description: tr('app.what-this-template-is-for'), category: 'General' }),
+      );
+      await openFile(p);
+      toast(tr('app.a-template-is-a-page-write-it-as-you-w', { title: '{{title}}', date: '{{date}}', cursor: '{{cursor}}' }));
+    },
+    saveCurrent: async () => {
+      const tab = activeTab();
+      const p = await writeTemplate(stem(S.active), setMeta(tab.text, { description: '', category: 'General' }));
+      toast(tr('app.saved-as-a-template-p', { p }));
+    },
+    importFiles: async () => {
+      const list = await folio.importTemplateFiles();
+      for (const f of list) await writeTemplate(f.name, Object.keys(templateMeta(f.text)).length ? f.text : setMeta(f.text, { category: 'Imported' }));
+      if (list.length) toast(tr('app.imported-length-templates', { n: list.length }));
+      return list.length;
+    },
     importLink: async () => {
-      const url = await prompt({ title: tr('app.import-a-template-from-a-link'), label: tr('app.link-to-a-markdown-file'), value: 'https://', hint: tr('app.a-raw-md-file-for-example-from-github'), action: tr('app.import-2') });
+      const url = await prompt({
+        title: tr('app.import-a-template-from-a-link'),
+        label: tr('app.link-to-a-markdown-file'),
+        value: 'https://',
+        hint: tr('app.a-raw-md-file-for-example-from-github'),
+        action: tr('app.import-2'),
+      });
       if (!url || url === 'https://') return null;
-      try { const text = await folio.fetchTemplate(url.trim()); const name = templateMeta(text).name || /^#\s+(.+)$/m.exec(withoutMeta(text))?.[1]?.replace(/\{\{[^}]*\}\}/g, '').trim() || decodeURIComponent(url.split('/').pop().replace(/\.(md|markdown|txt)$/i, '')) || 'Imported template';
-        const p = await writeTemplate(name, Object.keys(templateMeta(text)).length ? text : setMeta(text, { category: 'Imported', source: url.trim() })); toast(tr('app.imported-p', { p })); return p; }
-      catch (e) { toast(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'error' }); return null; }
+      try {
+        const text = await folio.fetchTemplate(url.trim());
+        const name =
+          templateMeta(text).name ||
+          /^#\s+(.+)$/m
+            .exec(withoutMeta(text))?.[1]
+            ?.replace(/\{\{[^}]*\}\}/g, '')
+            .trim() ||
+          decodeURIComponent(
+            url
+              .split('/')
+              .pop()
+              .replace(/\.(md|markdown|txt)$/i, ''),
+          ) ||
+          'Imported template';
+        const p = await writeTemplate(name, Object.keys(templateMeta(text)).length ? text : setMeta(text, { category: 'Imported', source: url.trim() }));
+        toast(tr('app.imported-p', { p }));
+        return p;
+      } catch (e) {
+        toast(e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''), { kind: 'error' });
+        return null;
+      }
     },
     menu: (anchor, items) => popupMenu(anchor, items, { label: tr('app.template-actions') }),
   });
@@ -1496,7 +1806,19 @@ async function openCommentsPanel() {
   if (!panel) {
     panel = document.createElement('aside'); panel.id = 'open-comments'; panel.className = 'peek'; panel.tabIndex = -1; panel.setAttribute('aria-label', tr('app.open-comments'));
     document.body.append(panel);
-    panel.addEventListener('click', (e) => { const b = e.target.closest('[data-oc]'); if (!b) return; if (b.dataset.oc === 'close') { panel.hidden = true; panel.__opener?.focus?.(); return; } panel.hidden = true; openFile(b.dataset.oc).then(() => $('#dock-tab-review')?.click()).catch((err) => toast(err.message, { kind: 'error' })); });
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-oc]');
+      if (!b) return;
+      if (b.dataset.oc === 'close') {
+        panel.hidden = true;
+        panel.__opener?.focus?.();
+        return;
+      }
+      panel.hidden = true;
+      openFile(b.dataset.oc)
+        .then(() => $('#dock-tab-review')?.click())
+        .catch((err) => toast(err.message, { kind: 'error' }));
+    });
     panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); panel.hidden = true; panel.__opener?.focus?.(); } });
   }
   panel.innerHTML = `<div class="peek-head"><span class="peek-title">${esc(tr('app.open-comments'))} · ${list.length}</span><button type="button" class="icon-btn" data-oc="close" aria-label="${esc(tr('app.close'))}">${icons.close}</button></div>
@@ -1531,8 +1853,17 @@ async function previewHtml(name) {
   const kind = docKind(path);
   const title = `<p class="rich-hover-title">${esc(stem(path))}${kind === 'page' ? '' : ` <span>${esc(kind)}</span>`}</p>`;
   if (kind !== 'page') { // a sheet range, a slide or a board shows what it holds, not just its name (#501)
-    try { const r = await resolveRef(name.replace(/\|.*$/, ''), refEnv()); if (r.kind === 'slides' && r.size) { const w = 340, k = w / r.size[0]; return `<div class="rich-embed-ref"><span class="ref-slide" style="width:${w}px;height:${Math.round(r.size[1] * k)}px"><span class="sl-scale" style="transform:scale(${k})">${r.html}</span></span></div>`; } // the slide at preview width, as in the Read view
-      if (r.html) return `<div class="rich-embed-ref">${r.html}</div>`; } catch { /* the title below says what it is */ }
+    try {
+      const r = await resolveRef(name.replace(/\|.*$/, ''), refEnv());
+      if (r.kind === 'slides' && r.size) {
+        const w = 340,
+          k = w / r.size[0];
+        return `<div class="rich-embed-ref"><span class="ref-slide" style="width:${w}px;height:${Math.round(r.size[1] * k)}px"><span class="sl-scale" style="transform:scale(${k})">${r.html}</span></span></div>`;
+      } // the slide at preview width, as in the Read view
+      if (r.html) return `<div class="rich-embed-ref">${r.html}</div>`;
+    } catch {
+      /* the title below says what it is */
+    }
     return title;
   }
   let text = (await textOf(path)).replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
@@ -1577,7 +1908,13 @@ async function renderBacklinks() {
   if (seq !== blSeq) return;
   renderUnlinked(mentions);
   const kindLabel = { link: 'link', value: 'value', embed: 'embed' };
-  $('#backlinks').innerHTML = bl.length ? bl.map((b) => `<li><a href="#" data-bl="${esc(b.path)}" data-bl-line="${b.line}" title="${esc(b.text)}"><span class="bl-name">${esc(stem(b.path))}</span><span class="bl-kind">${kindLabel[b.kind] || b.kind}</span><span class="bl-ref">${esc(b.ref)}</span></a></li>`).join('')
+  $('#backlinks').innerHTML = bl.length
+    ? bl
+        .map(
+          (b) =>
+            `<li><a href="#" data-bl="${esc(b.path)}" data-bl-line="${b.line}" title="${esc(b.text)}"><span class="bl-name">${esc(stem(b.path))}</span><span class="bl-kind">${kindLabel[b.kind] || b.kind}</span><span class="bl-ref">${esc(b.ref)}</span></a></li>`,
+        )
+        .join('')
     : '<li class="outline-empty">' + tr('app.no-other-document-links-here-yet') + '</li>';
   const st = $('#st-links'); st.hidden = !bl.length && !broken.length;
   st.textContent = [bl.length ? `${bl.length} ${bl.length === 1 ? 'link' : 'links'} here` : '', broken.length ? `${broken.length} broken` : ''].filter(Boolean).join(' · ');
@@ -1587,7 +1924,14 @@ async function renderBacklinks() {
   ]);
   if (richTab === t) rich?.setBacklinks?.(dedupeBacklinks(bl), pageBacklinkMode());
   const box = $('#broken-links'); box.hidden = !broken.length;
-  box.innerHTML = broken.length ? `<b>${tr('app.broken-references', { n: broken.length })}</b>${broken.map((b) => { const nm = /^\[\[([^\]|#]+)\]\]$/.exec(b.ref)?.[1]?.trim(); return `<span class="broken-row"><a href="#" data-bl="${esc(t.path)}" data-bl-line="${b.line}">${esc(tr('app.line-line-ref', { line: b.line, ref: b.ref }))}</a>${nm && !/\.\w{2,5}$/.test(nm) ? `<button type="button" class="btn btn-quiet" data-create-page="${esc(nm)}">${tr('app.create-page')}</button>` : ''}</span>`; }).join('')}` : '';
+  box.innerHTML = broken.length
+    ? `<b>${tr('app.broken-references', { n: broken.length })}</b>${broken
+        .map((b) => {
+          const nm = /^\[\[([^\]|#]+)\]\]$/.exec(b.ref)?.[1]?.trim();
+          return `<span class="broken-row"><a href="#" data-bl="${esc(t.path)}" data-bl-line="${b.line}">${esc(tr('app.line-line-ref', { line: b.line, ref: b.ref }))}</a>${nm && !/\.\w{2,5}$/.test(nm) ? `<button type="button" class="btn btn-quiet" data-create-page="${esc(nm)}">${tr('app.create-page')}</button>` : ''}</span>`;
+        })
+        .join('')}`
+    : '';
 }
 /* unlinked mentions: the name of this page written without a link, with a one-click "Link" (Obsidian, Notion) */
 function renderUnlinked(list) {
@@ -1624,7 +1968,17 @@ async function linkAllMentionsNow(list) {
   toast(tr('links.linked', { n: total, name }), { action: [tr('links.undo'), restore] });
   renderBacklinks();
 }
-$('#unlinked').addEventListener('click', (e) => { if (e.target.closest('[data-link-all]')) { e.preventDefault(); return linkAllMentionsNow($('#unlinked')._list); } const b = e.target.closest('[data-link-mention]'); if (b) { e.preventDefault(); linkOneMention($('#unlinked')._list[Number(b.dataset.linkMention)]); } });
+$('#unlinked').addEventListener('click', (e) => {
+  if (e.target.closest('[data-link-all]')) {
+    e.preventDefault();
+    return linkAllMentionsNow($('#unlinked')._list);
+  }
+  const b = e.target.closest('[data-link-mention]');
+  if (b) {
+    e.preventDefault();
+    linkOneMention($('#unlinked')._list[Number(b.dataset.linkMention)]);
+  }
+});
 $('#broken-links').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-create-page]'); if (!b) return; e.preventDefault();
   try { const p = await folio.create(b.dataset.createPage + '.md', `# ${b.dataset.createPage}\n\n`); await refreshTree(); toast(tr('app.created-p', { p })); renderBacklinks(); } catch (er) { toast(er.message, { kind: 'error' }); }
@@ -1861,7 +2215,9 @@ function newDocSheet({ folder, type = 'md', fromTemplate = false }) {
         <div class="field new-kind" style="margin-top:var(--space-sm)" hidden><label for="new-kind">${tr('diagram.board-kind')}</label>
           <select class="rb-select" id="new-kind"><option value="board">${tr('diagram.kind-visual')}</option><option value="mermaid">${tr('diagram.kind-mermaid')}</option><option value="plantuml">${tr('diagram.kind-plantuml')}</option><option value="excalidraw">${tr('diagram.kind-excalidraw')}</option></select></div>
         <div class="field new-tpl" style="margin-top:var(--space-sm)"><label for="new-template">${tr('app.template')}</label>
-          <select class="rb-select" id="new-template"><option value="">${tr('app.blank-page')}</option>${listTemplates(S.files).map((t, i) => `<option value="${i}">${esc(t.name)}${t.starter ? ' (starter)' : ''}</option>`).join('')}</select></div>
+          <select class="rb-select" id="new-template"><option value="">${tr('app.blank-page')}</option>${listTemplates(S.files)
+            .map((t, i) => `<option value="${i}">${esc(t.name)}${t.starter ? ' (starter)' : ''}</option>`)
+            .join('')}</select></div>
       </div>
       <div class="sheet-foot"><button class="btn" type="button" data-cancel>${tr('app.cancel')}</button><button class="btn btn-primary" type="submit">${tr('app.create')}</button></div></form>`;
     const input = $('#prompt-input', d);
@@ -1926,7 +2282,22 @@ async function slideTemplateGallery({ mode = 'new' } = {}) {
         <div class="tp-filter"><input class="input" type="search" data-tq placeholder="Search templates" aria-label="Search templates"><select class="rb-select" data-tt aria-label="Filter by style"><option value="">All styles</option>${tags.map((x) => `<option>${esc(x)}</option>`).join('')}</select></div>
         <div class="tp-grid" role="radiogroup" aria-label="Templates">
           ${mode === 'new' ? '<label class="tp-card"><input type="radio" name="tp" value="blank"><span class="tp-prev tp-blank">Blank deck</span><span class="tp-name">Blank</span><span class="tp-desc">The plain Folio look, no template file.</span></label>' : ''}
-          ${list.map((t, i) => `<label class="tp-card" data-tags="${esc(t.tags.join(','))}" data-name="${esc((t.name + ' ' + t.description).toLowerCase())}"><input type="radio" name="tp" value="${i}"${i === 0 && mode !== 'new' ? ' checked' : ''}><span class="tp-prev">${T.previewHtml(t, 200)}</span><span class="tp-name">${esc(t.name)}${t.builtin ? '' : ' <em>yours</em>'}</span><span class="tp-desc">${esc(t.description)}</span>${t.variants.length ? `<span class="tp-vars" aria-label="Colour variants">${[t, ...t.variants].map((v) => { const tk = v.tokens || {}; const tok = v.tokens ? tk : Object.fromEntries(['paper', 'accent', 'ink'].map((k) => [k, (parseFrontmatter(t.text).data[k] || '')])); return `<i style="background:${esc(tok.accent || '#888')};border-color:${esc(tok.paper || '#fff')}"></i>`; }).join('')}</span>` : ''}</label>`).join('')}
+          ${list
+            .map(
+              (t, i) =>
+                `<label class="tp-card" data-tags="${esc(t.tags.join(','))}" data-name="${esc((t.name + ' ' + t.description).toLowerCase())}"><input type="radio" name="tp" value="${i}"${i === 0 && mode !== 'new' ? ' checked' : ''}><span class="tp-prev">${T.previewHtml(t, 200)}</span><span class="tp-name">${esc(t.name)}${t.builtin ? '' : ' <em>yours</em>'}</span><span class="tp-desc">${esc(t.description)}</span>${
+                  t.variants.length
+                    ? `<span class="tp-vars" aria-label="Colour variants">${[t, ...t.variants]
+                        .map((v) => {
+                          const tk = v.tokens || {};
+                          const tok = v.tokens ? tk : Object.fromEntries(['paper', 'accent', 'ink'].map((k) => [k, parseFrontmatter(t.text).data[k] || '']));
+                          return `<i style="background:${esc(tok.accent || '#888')};border-color:${esc(tok.paper || '#fff')}"></i>`;
+                        })
+                        .join('')}</span>`
+                    : ''
+                }</label>`,
+            )
+            .join('')}
         </div>
         <p class="fp-note">Make your own: build a deck, then Design, Save as template. Templates live in the ${T.TEMPLATE_DIR} folder. <a href="#" data-guide>How to build a template</a></p>
       </div>
@@ -2018,7 +2389,19 @@ async function movePath(from, to, isDir) {
     const withSub = !!sub && sub !== subTo && S.files.some((f) => f.startsWith(sub + '/'));
     if (withSub && S.files.some((f) => f.startsWith(subTo + '/'))) throw new Error(tr('app.subpages-folder-taken', { name: base(subTo) })); // never leave the sub-pages behind
     let n = await moveRaw(from, to); if (withSub) n += await moveRaw(sub, subTo);
-    actions.push({ scope: S.workspace, label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`, undo: async () => { if (withSub) await moveRaw(subTo, sub); return moveRaw(to, from); }, redo: async () => { const k = await moveRaw(from, to); if (withSub) await moveRaw(sub, subTo); return k; } });
+    actions.push({
+      scope: S.workspace,
+      label: `${dirOf(from) === dirOf(to) ? 'renamed' : 'moved'} ${isDir ? base(from) : stem(from)}`,
+      undo: async () => {
+        if (withSub) await moveRaw(subTo, sub);
+        return moveRaw(to, from);
+      },
+      redo: async () => {
+        const k = await moveRaw(from, to);
+        if (withSub) await moveRaw(sub, subTo);
+        return k;
+      },
+    });
     const what = isDir ? base(from) : stem(from);
     toast(n ? tr('app.updated-links-in-n-documents', { n }) : tr(dirOf(from) === dirOf(to) ? 'app.renamed-what' : 'app.moved-what', { what }), { action: [tr('app.undo'), () => fileUndo('undo')] });
     updateHistoryButtons();
@@ -2099,13 +2482,32 @@ async function duplicatePath(p, isDir) {
  *  shown under it in the sidebar), named after the first heading or line; a [[Plan/Name]] link replaces them */
 /** the name, link and file of a page made from blocks: the first heading or line, numbered when taken (also by `extra` files) */
 function pageFromBlocks(md, extra = []) {
-  const lines = md.split('\n'); const first = lines.find((l) => l.trim()) || '';
+  const lines = md.split('\n');
+  const first = lines.find((l) => l.trim()) || '';
   const head = /^#{1,6}\s+(.+)$/.exec(first.trim());
-  let title = (head ? head[1] : first).replace(/\[\^[^\]\s]+\]|\^\[[^\]]*\]/g, '').replace(/^[>*_`~\-\s#]+/, '').replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '').replace(/[\\/:*?"<>|#^\[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60).replace(/[.\s]+$/, ''); // a trailing dot is not part of a file name on Windows
+  let title = (head ? head[1] : first)
+    .replace(/\[\^[^\]\s]+\]|\^\[[^\]]*\]/g, '')
+    .replace(/^[>*_`~\-\s#]+/, '')
+    .replace(/\[\[|\]\]|[*_`~]|!?\[([^\]]*)\]\([^)]*\)/g, (m, t) => t || '')
+    .replace(/[\\/:*?"<>|#^\[\]]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 60)
+    .replace(/[.\s]+$/, ''); // a trailing dot is not part of a file name on Windows
   if (!title) title = tr('app.untitled-page');
-  const parent = stem(S.active); const dir = (dirOf(S.active) ? dirOf(S.active) + '/' : '') + parent; const taken = (n) => [...S.files, ...extra].some((f) => f.replace(/\.[^./]+$/, '').toLowerCase() === `${dir}/${n}`.toLowerCase()); // any extension: [[Plan/Name]] must find only the new page
-  let name = title, i = 2; while (taken(name)) name = `${title} ${i++}`;
-  return { name, link: `${parent}/${name}`, dir, file: `${dir}/${name}.md`, text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}` };
+  const parent = stem(S.active);
+  const dir = (dirOf(S.active) ? dirOf(S.active) + '/' : '') + parent;
+  const taken = (n) => [...S.files, ...extra].some((f) => f.replace(/\.[^./]+$/, '').toLowerCase() === `${dir}/${n}`.toLowerCase()); // any extension: [[Plan/Name]] must find only the new page
+  let name = title,
+    i = 2;
+  while (taken(name)) name = `${title} ${i++}`;
+  return {
+    name,
+    link: `${parent}/${name}`,
+    dir,
+    file: `${dir}/${name}.md`,
+    text: head ? md.replace(/\s*$/, '\n') : `# ${name}\n\n${md.replace(/\s*$/, '\n')}`,
+  };
 }
 async function turnIntoPage(md, apply) {
   if (!S.active || !S.workspace) return;
@@ -2315,7 +2717,8 @@ function showAiBanner(p) {
   const rec = S.aiEdits.get(p); if (!rec) return;
   const { added, removed } = rec.stats;
   const bits = [added && `${added} ${added === 1 ? 'line' : 'lines'} added`, removed && `${removed} removed`].filter(Boolean).join(', ');
-  $('#ai-banner-text').innerHTML = `<strong>${esc(rec.client)}</strong> ${tr(rec.created ? 'app.ai-banner-created' : 'app.ai-banner-edited')} <span>${bits ? `(${bits})` : ''} ${tr('app.at-time', { time: new Date(rec.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })}</span>`;
+  $('#ai-banner-text').innerHTML =
+    `<strong>${esc(rec.client)}</strong> ${tr(rec.created ? 'app.ai-banner-created' : 'app.ai-banner-edited')} <span>${bits ? `(${bits})` : ''} ${tr('app.at-time', { time: new Date(rec.at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' }) })}</span>`;
   $('#ai-banner').hidden = false;
   $('#ai-banner-undo').textContent = tr(rec.created ? 'app.remove-note' : 'ui.undo');
 }
@@ -2476,14 +2879,22 @@ async function openAiSheet() {
       </div></section>
 
       <section class="group"><h3>${tr('app.apps-on-this-computer')}</h3><p class="group-note">${tr('app.connect-writes-folio-into-the-app-s-mc')}</p>
-        <div class="rows">${conn ? conn.list.map((c) => `
+        <div class="rows">${
+          conn
+            ? conn.list
+                .map(
+                  (c) => `
           <div class="row"><span class="app-logo" aria-hidden="true">${logos[c.id] || c.name[0]}</span>
             <div class="row-main"><span class="row-title">${esc(c.name)}</span><span class="row-sub">${c.installed ? esc(c.restart) : tr(c.appPresent ? 'app.found-here' : 'app.not-found')}</span></div>
             <span class="row-state" data-on="${c.installed}">${c.installed ? `${icons.check} Connected` : ''}</span>
             <div class="row-actions">
               <button class="icon-btn" type="button" data-copy-snippet="${c.id}" aria-label="${esc(tr('app.copy-name-config', { name: c.name }))}" data-tip="${tr('app.copy-config')}">${icons.copy}</button>
               ${c.installed ? `<button class="btn" type="button" data-uninstall="${c.id}">${tr('app.disconnect')}</button>` : `<button class="btn" type="button" data-install="${c.id}">${tr('app.connect')}</button>`}
-            </div></div>`).join('') : '<div class="row"><span class="row-sub">' + tr('app.could-not-read-the-app-configs') + '</span></div>'}
+            </div></div>`,
+                )
+                .join('')
+            : '<div class="row"><span class="row-sub">' + tr('app.could-not-read-the-app-configs') + '</span></div>'
+        }
         </div></section>
 
       <section class="group"><h3>${tr('app.claude-code')}</h3><p class="group-note">${tr('app.run-this-once-in-a-terminal')}</p>
@@ -2503,8 +2914,26 @@ async function openAiSheet() {
 function activityHtml() {
   const a = S.mcp?.activity || [];
   if (!a.length) return '<p class="activity-empty">' + tr('app.no-assistant-has-used-folio-yet-once-c') + '</p>';
-  const verbs = { list_notes: 'listed notes', read_note: 'read', search_notes: 'searched for', get_outline: 'read the outline of', get_open_note: 'looked at your open note', create_note: 'created', write_note: 'rewrote', edit_note: 'edited', append_to_note: 'appended to', move_note: 'moved', open_note: 'opened' };
-  return `<ul class="activity">${a.slice(0, 12).map((x) => `<li><span class="a-time">${new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span class="a-client">${esc(x.client)}</span><span class="a-what">${esc(verbs[x.tool] || x.tool)} ${esc(x.path || '')}</span></li>`).join('')}</ul>`;
+  const verbs = {
+    list_notes: 'listed notes',
+    read_note: 'read',
+    search_notes: 'searched for',
+    get_outline: 'read the outline of',
+    get_open_note: 'looked at your open note',
+    create_note: 'created',
+    write_note: 'rewrote',
+    edit_note: 'edited',
+    append_to_note: 'appended to',
+    move_note: 'moved',
+    open_note: 'opened',
+  };
+  return `<ul class="activity">${a
+    .slice(0, 12)
+    .map(
+      (x) =>
+        `<li><span class="a-time">${new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span><span class="a-client">${esc(x.client)}</span><span class="a-what">${esc(verbs[x.tool] || x.tool)} ${esc(x.path || '')}</span></li>`,
+    )
+    .join('')}</ul>`;
 }
 
 /* ============ settings page (settings-view.js: categories, search, Changed filter, reset; issue #159) ============ */
@@ -2572,7 +3001,16 @@ function paintUpdates() {
   const el = $('#set-updates-rows'); if (!el) return;
   const u = S.update || { phase: 'idle', mode: 'off' };
   if (u.mode === 'off') { $('#set-updates').hidden = true; return; }
-  const text = { idle: tr('upd.idle'), none: tr('upd.none'), checking: tr('upd.checking'), available: tr('upd.available', { version: u.version || '' }), downloading: tr('upd.downloading', { percent: u.percent }), ready: tr('upd.ready', { version: u.version || '' }), error: tr('upd.error', { error: u.error || '' }) }[u.phase] || '';
+  const text =
+    {
+      idle: tr('upd.idle'),
+      none: tr('upd.none'),
+      checking: tr('upd.checking'),
+      available: tr('upd.available', { version: u.version || '' }),
+      downloading: tr('upd.downloading', { percent: u.percent }),
+      ready: tr('upd.ready', { version: u.version || '' }),
+      error: tr('upd.error', { error: u.error || '' }),
+    }[u.phase] || '';
   const act = u.phase === 'ready' ? `<button class="btn" type="button" data-update="install">${tr('upd.install')}</button>`
     : u.phase === 'available' ? (u.mode === 'install' ? `<button class="btn" type="button" data-update="download">${tr('upd.download')}</button>` : `<button class="btn" type="button" data-update="open">${tr('upd.open')}</button>`)
     : `<button class="btn" type="button" data-update="check" ${u.phase === 'checking' || u.phase === 'downloading' ? 'disabled' : ''}>${tr('upd.check')}</button>`;
@@ -2673,7 +3111,17 @@ async function openLinkHealth() {
   const broken = await folio.brokenLinks().catch(() => []);
   const byFile = new Map(); for (const b of broken) { if (!byFile.has(b.path)) byFile.set(b.path, []); byFile.get(b.path).push(b); }
   d.innerHTML = `<div class="sheet-head"><div><h2 id="links-title">${esc(tr('links.title'))}</h2><p>${esc(broken.length ? tr('links.summary', { n: broken.length, files: byFile.size }) : tr('links.none'))}</p></div><button class="icon-btn" type="button" data-close-sheet aria-label="${esc(tr('help.close'))}">${icons.close}</button></div>
-    <div class="sheet-body">${[...byFile].map(([p, rows]) => `<section class="group"><h3>${esc(stem(p))}</h3><ul class="links-list">${rows.map((b) => { const nm = /^\[\[([^\]|#]+)\]\]$/.exec(b.ref)?.[1]?.trim(); return `<li><button type="button" class="link-open" data-open="${esc(p)}" data-line="${b.line}"><span class="bl-ref">${esc(b.ref)}</span><span class="bl-kind">${esc(tr('links.line', { n: b.line }))}</span></button>${nm ? `<button type="button" class="btn btn-quiet" data-create="${esc(nm)}">${esc(tr('links.create'))}</button>` : ''}</li>`; }).join('')}</ul></section>`).join('')}</div>`;
+    <div class="sheet-body">${[...byFile]
+      .map(
+        ([p, rows]) =>
+          `<section class="group"><h3>${esc(stem(p))}</h3><ul class="links-list">${rows
+            .map((b) => {
+              const nm = /^\[\[([^\]|#]+)\]\]$/.exec(b.ref)?.[1]?.trim();
+              return `<li><button type="button" class="link-open" data-open="${esc(p)}" data-line="${b.line}"><span class="bl-ref">${esc(b.ref)}</span><span class="bl-kind">${esc(tr('links.line', { n: b.line }))}</span></button>${nm ? `<button type="button" class="btn btn-quiet" data-create="${esc(nm)}">${esc(tr('links.create'))}</button>` : ''}</li>`;
+            })
+            .join('')}</ul></section>`,
+      )
+      .join('')}</div>`;
   d.onclick = async (e) => {
     const o = e.target.closest('[data-open]'); if (o) { d.close(); return openFile(o.dataset.open, { line: Number(o.dataset.line) }); }
     const c = e.target.closest('[data-create]'); if (!c) return;
@@ -2687,7 +3135,14 @@ function openHelp(query = '') {
   const d = $('#sheet-help');
   const draw = (q) => {
     const secs = helpSections(COMMANDS, keyLabel, q);
-    $('#help-body', d).innerHTML = secs.length ? secs.map((s) => `<section class="group" aria-labelledby="help-${s.id}"><h3 id="help-${s.id}">${esc(s.title)}</h3><dl class="help-list">${s.rows.map(([a, b]) => `<div><dt>${s.id === 'syntax' ? `<code>${esc(a)}</code>` : esc(a)}</dt><dd>${s.id === 'shortcuts' ? `<kbd>${esc(b)}</kbd>` : esc(b)}</dd></div>`).join('')}</dl></section>`).join('') : `<p class="info-empty">${esc(tr('help.none'))}</p>`;
+    $('#help-body', d).innerHTML = secs.length
+      ? secs
+          .map(
+            (s) =>
+              `<section class="group" aria-labelledby="help-${s.id}"><h3 id="help-${s.id}">${esc(s.title)}</h3><dl class="help-list">${s.rows.map(([a, b]) => `<div><dt>${s.id === 'syntax' ? `<code>${esc(a)}</code>` : esc(a)}</dt><dd>${s.id === 'shortcuts' ? `<kbd>${esc(b)}</kbd>` : esc(b)}</dd></div>`).join('')}</dl></section>`,
+          )
+          .join('')
+      : `<p class="info-empty">${esc(tr('help.none'))}</p>`;
   };
   if (!d.open) {
     d.innerHTML = `<div class="sheet-head"><div><h2 id="help-title">${esc(tr('help.title'))}</h2></div><button class="icon-btn" type="button" data-close-sheet aria-label="${esc(tr('help.close'))}">${icons.close}</button></div>
@@ -2782,7 +3237,14 @@ async function askAi() {
   const st = await folio.chat.state().catch(() => null);
   const viaChat = askRoute(st) === 'chat';
   const fresh = { value: false };
-  const text = await prompt({ title: tr('app.ask-ai-title'), label: tr(selection ? 'app.ask-ai-label-selection' : 'app.ask-ai-label'), hint: tr(viaChat ? 'app.ask-ai-hint-chat' : 'app.ask-ai-hint'), action: tr('app.ask-ai-send'), validate: false, check: viaChat && st.current ? { label: tr('app.ask-ai-new-chat'), state: fresh } : null });
+  const text = await prompt({
+    title: tr('app.ask-ai-title'),
+    label: tr(selection ? 'app.ask-ai-label-selection' : 'app.ask-ai-label'),
+    hint: tr(viaChat ? 'app.ask-ai-hint-chat' : 'app.ask-ai-hint'),
+    action: tr('app.ask-ai-send'),
+    validate: false,
+    check: viaChat && st.current ? { label: tr('app.ask-ai-new-chat'), state: fresh } : null,
+  });
   if (!text) return;
   if (!viaChat) {
     try { await folio.askAi({ path: t.path, instruction: text, selection, line }); toast(tr('app.ask-ai-queued'), { action: [tr('app.ask-ai-setup-chat'), () => openSettings('chat')] }); }
@@ -3014,7 +3476,19 @@ function updatePalette() {
     pal.items = S.files.map((p) => ({ p, f: fuzzy(q, stem(p)) || (q.includes('/') ? fuzzy(q, p) : null) })).filter((x) => x.f)
       .sort((a, b) => b.f.score - a.f.score || (tabOf(b.p) ? 1 : 0) - (tabOf(a.p) ? 1 : 0)).slice(0, 60)
       .map(({ p, f }) => ({ html: `${icons.doc}<span class="palette-title">${highlight(stem(p), f.marks.filter(([a]) => a < stem(p).length))}</span><span class="palette-sub">${esc(dirOf(p))}</span>`, run: () => openFile(p) }));
-    if (q && !pal.items.length && S.workspace) pal.items.push({ html: `${icons.plus}<span class="palette-title">${esc(tr('app.create-note-q', { q }))}</span>`, run: async () => { try { const p = await folio.create(q.endsWith('.md') ? q : q + '.md', `# ${q.split('/').pop()}\n\n`); await refreshTree(); openFile(p); } catch (e) { toast(e.message, { kind: 'error' }); } } });
+    if (q && !pal.items.length && S.workspace)
+      pal.items.push({
+        html: `${icons.plus}<span class="palette-title">${esc(tr('app.create-note-q', { q }))}</span>`,
+        run: async () => {
+          try {
+            const p = await folio.create(q.endsWith('.md') ? q : q + '.md', `# ${q.split('/').pop()}\n\n`);
+            await refreshTree();
+            openFile(p);
+          } catch (e) {
+            toast(e.message, { kind: 'error' });
+          }
+        },
+      });
   }
   pal.sel = Math.min(pal.sel, Math.max(0, pal.items.length - 1));
   $('#palette-list').innerHTML = pal.items.length ? pal.items.map((it, i) => `<li class="palette-item" role="option" id="pi-${i}" data-i="${i}" aria-selected="${i === pal.sel}">${it.html}</li>`).join('')
@@ -3025,7 +3499,22 @@ function runPalette(i = pal.sel) { const it = pal.items[i]; if (!it) return; clo
 
 /* ============ export ============ */
 const EXPORT_KEY = 'folio.export';
-const exportPrefs = () => { try { return { format: 'pdf', size: 'A4', landscape: false, margins: 'normal', pageNumbers: true, header: false, review: 'keep', ...JSON.parse(localStorage.getItem(EXPORT_KEY) || '{}') }; } catch { return { format: 'pdf', size: 'A4', landscape: false, margins: 'normal', pageNumbers: true, header: false, review: 'keep' }; } };
+const exportPrefs = () => {
+  try {
+    return {
+      format: 'pdf',
+      size: 'A4',
+      landscape: false,
+      margins: 'normal',
+      pageNumbers: true,
+      header: false,
+      review: 'keep',
+      ...JSON.parse(localStorage.getItem(EXPORT_KEY) || '{}'),
+    };
+  } catch {
+    return { format: 'pdf', size: 'A4', landscape: false, margins: 'normal', pageNumbers: true, header: false, review: 'keep' };
+  }
+};
 function openExport() {
   const t = activeTab(); if (!t) return toast(tr('app.open-a-note-to-export-it'));
   if (curType() !== 'md') return exportAs('pdf');
@@ -3035,15 +3524,55 @@ function openExport() {
   d.innerHTML = `<form method="dialog">
     <div class="sheet-head"><div><h2 id="prompt-title">${esc(tr('app.export-title', { name: stem(t.path) }))}</h2><p>${tr('app.choose-a-format-and-how-the-pages-look')}</p></div><button class="icon-btn" type="button" data-cancel aria-label="${tr('app.close')}">${icons.close}</button></div>
     <div class="sheet-body">
-      <section class="group"><h3>${tr('app.format')}</h3><div class="rows"><div class="row"><div class="row-main"><span class="row-title">${tr('app.file-type')}</span></div>${seg('format', [['pdf', 'PDF'], ['docx', tl('app', 'Word')], ['html', 'HTML'], ['md', tl('app', 'Markdown')]], p.format)}</div></div></section>
+      <section class="group"><h3>${tr('app.format')}</h3><div class="rows"><div class="row"><div class="row-main"><span class="row-title">${tr('app.file-type')}</span></div>${seg(
+        'format',
+        [
+          ['pdf', 'PDF'],
+          ['docx', tl('app', 'Word')],
+          ['html', 'HTML'],
+          ['md', tl('app', 'Markdown')],
+        ],
+        p.format,
+      )}</div></div></section>
       <section class="group" data-pages><h3>${tr('app.pages')}</h3><div class="rows">
-        <div class="row"><div class="row-main"><span class="row-title">${tr('app.paper')}</span></div>${seg('size', [['A4', 'A4'], ['Letter', 'Letter'], ['A5', 'A5'], ['Legal', 'Legal']], p.size)}</div>
-        <div class="row"><div class="row-main"><span class="row-title">${tr('app.orientation')}</span></div>${seg('landscape', [['false', tl('app', 'Portrait')], ['true', tl('app', 'Landscape')]], p.landscape)}</div>
-        <div class="row"><div class="row-main"><span class="row-title">${tr('app.margins')}</span></div>${seg('margins', [['normal', tl('app', 'Normal')], ['narrow', tl('app', 'Narrow')], ['wide', tl('app', 'Wide')]], p.margins)}</div>
+        <div class="row"><div class="row-main"><span class="row-title">${tr('app.paper')}</span></div>${seg(
+          'size',
+          [
+            ['A4', 'A4'],
+            ['Letter', 'Letter'],
+            ['A5', 'A5'],
+            ['Legal', 'Legal'],
+          ],
+          p.size,
+        )}</div>
+        <div class="row"><div class="row-main"><span class="row-title">${tr('app.orientation')}</span></div>${seg(
+          'landscape',
+          [
+            ['false', tl('app', 'Portrait')],
+            ['true', tl('app', 'Landscape')],
+          ],
+          p.landscape,
+        )}</div>
+        <div class="row"><div class="row-main"><span class="row-title">${tr('app.margins')}</span></div>${seg(
+          'margins',
+          [
+            ['normal', tl('app', 'Normal')],
+            ['narrow', tl('app', 'Narrow')],
+            ['wide', tl('app', 'Wide')],
+          ],
+          p.margins,
+        )}</div>
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.page-numbers')}</span></div><label class="switch"><input type="checkbox" role="switch" name="pageNumbers" ${p.pageNumbers ? 'checked' : ''} aria-label="${tr('app.page-numbers')}"></label></div>
         <div class="row"><div class="row-main"><span class="row-title">${tr('app.title-in-the-header')}</span></div><label class="switch"><input type="checkbox" role="switch" name="header" ${p.header ? 'checked' : ''} aria-label="${tr('app.title-in-the-header')}"></label></div>
       </div></section>
-      <section class="group" data-review><h3>${tr('app.suggestions-and-comments')}</h3><div class="rows"><div class="row"><div class="row-main"><span class="row-title">${tr('app.in-the-file')}</span><span class="row-sub" data-review-sub></span></div>${seg('review', [['keep', tl('app', 'Keep')], ['clean', tl('app', 'Final text only')]], p.review)}</div></div></section>
+      <section class="group" data-review><h3>${tr('app.suggestions-and-comments')}</h3><div class="rows"><div class="row"><div class="row-main"><span class="row-title">${tr('app.in-the-file')}</span><span class="row-sub" data-review-sub></span></div>${seg(
+        'review',
+        [
+          ['keep', tl('app', 'Keep')],
+          ['clean', tl('app', 'Final text only')],
+        ],
+        p.review,
+      )}</div></div></section>
     </div>
     <div class="sheet-foot"><button class="btn" type="button" data-cancel>${tr('app.cancel')}</button><button class="btn btn-primary" type="submit">${tr('app.export-2')}</button></div></form>`;
   const sync = () => {
@@ -3110,12 +3639,30 @@ async function importDocument() {
   try {
     const r = await folio.importDocument(); if (!r) return;
     if (r.notes || r.pages) return await importMany(r);
-    if (typeof r.markdown === 'string') { const body = /^\s*(---\n[\s\S]*?\n---\n\s*)?#\s/.test(r.markdown) ? r.markdown : `# ${r.name}\n\n${r.markdown}`; const p = await createFree(`${r.name}.md`, body.endsWith('\n') ? body : body + '\n'); await refreshTree(); openFile(p); return toast(`Imported ${r.name}.`); }
+    if (typeof r.markdown === 'string') {
+      const body = /^\s*(---\n[\s\S]*?\n---\n\s*)?#\s/.test(r.markdown) ? r.markdown : `# ${r.name}\n\n${r.markdown}`;
+      const p = await createFree(`${r.name}.md`, body.endsWith('\n') ? body : body + '\n');
+      await refreshTree();
+      openFile(p);
+      return toast(`Imported ${r.name}.`);
+    }
     const { markdown, images } = htmlToMarkdown(r.html, { source: 'web' });
     const rel = `${r.name}.md`; let md = markdown;
     const target = await folio.create(rel, `# ${r.name}\n\n`).catch(() => null);
     if (!target) return toast(tr('app.could-not-create-the-page'), { kind: 'error' });
-    for (const src of images) { try { const m = /^data:image\/([\w+.-]+);base64,(.*)$/is.exec(src); if (!m) continue; const bin = atob(m[2]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); const saved = await folio.saveImage(target, `image.${m[1].toLowerCase().replace('jpeg', 'jpg').replace(/\+.*/, '')}`, bytes); md = md.split(src).join(encodeURI(saved)); } catch { /* an image that cannot be saved stays as it was */ } }
+    for (const src of images) {
+      try {
+        const m = /^data:image\/([\w+.-]+);base64,(.*)$/is.exec(src);
+        if (!m) continue;
+        const bin = atob(m[2]);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        const saved = await folio.saveImage(target, `image.${m[1].toLowerCase().replace('jpeg', 'jpg').replace(/\+.*/, '')}`, bytes);
+        md = md.split(src).join(encodeURI(saved));
+      } catch {
+        /* an image that cannot be saved stays as it was */
+      }
+    }
     md = md.replace(/^# .*\n+/, (h) => h); // keep the document's own title if it has one
     const body = /^#\s/.test(md) ? md : `# ${r.name}\n\n${md}`;
     await folio.write(target, body + '\n');
@@ -3182,13 +3729,21 @@ async function exportAs(kind, o = null) {
     catch (e) { toast(tr('app.export-failed-message', { message: e.message }), { kind: 'error' }); }
     return;
   }
-  if (s) { if (kind === 'pdf' && s.exportPdf) return s.exportPdf(); if (kind === 'pptx' && s.exportPptx) return s.exportPptx(); if ((kind === 'png' || kind === 'gif') && s.exportImages) return s.exportImages(kind); if ((kind === 'mp4' || kind === 'webm') && s.exportVideo) return s.exportVideo(kind); if (kind === 'html') return toast(tr('app.html-export-is-for-pages-use-pdf-for-t')); }
+  if (s) {
+    if (kind === 'pdf' && s.exportPdf) return s.exportPdf();
+    if (kind === 'pptx' && s.exportPptx) return s.exportPptx();
+    if ((kind === 'png' || kind === 'gif') && s.exportImages) return s.exportImages(kind);
+    if ((kind === 'mp4' || kind === 'webm') && s.exportVideo) return s.exportVideo(kind);
+    if (kind === 'html') return toast(tr('app.html-export-is-for-pages-use-pdf-for-t'));
+  }
   const prose = stylesCss.slice(stylesCss.indexOf('/* ---------- preview prose')).split('/* ---------- palette')[0];
   const css = tokensCss + '\nbody{margin:0;font-family:var(--font-sans);color:var(--color-ink);background:var(--color-paper);-webkit-print-color-adjust:exact}' + prose + '\n.copy-code{display:none}.prose{padding:48px 24px}@media print{.prose{padding:0}}';
   const page = o && curType() === 'md' ? pageCss(o) : '';
   // the page's appearance (its own lines over the Settings defaults) styles the exported article as it does the Read view
   const ap = curType() === 'md' ? readAppearance(t.text, pageDefaults()) : {}; const apAttrs = `${ap.font ? ` data-font="${ap.font}"` : ''}${ap.small ? ' data-small-text' : ''}${ap.full ? ' data-full-width' : ''}`;
-  const apCss = `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` + '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
+  const apCss =
+    `:root{--editor-size:${Number(S.settings.fontSize) || 16}px}` +
+    '.prose[data-font=serif]{--font-sans:var(--font-serif);--font-display:var(--font-serif)}.prose[data-font=mono]{--font-sans:var(--font-mono);--font-display:var(--font-mono)}.prose[data-small-text]{font-size:calc(var(--editor-size,var(--text-body))*0.875)}.prose[data-full-width]{max-width:none}';
   const print = kind === 'pdf' && o && curType() === 'md' ? { print: pdfOptions(o, stem(t.path)) } : undefined; // taken now: another tab may be active when the pictures arrive
   const media = await exportMedia(exportBody(o ? render(exportText(t, o)) : (!isRich() && previewExportHtml()) || render(t.text)), t);
   const html = exportDocument(stem(t.path), media.html, css + apCss + page, apAttrs);
@@ -3198,7 +3753,15 @@ async function exportAs(kind, o = null) {
 
 /* ============ toggles ============ */
 function toggleSidebar() { const open = app.dataset.sidebar !== 'open'; app.dataset.sidebar = open ? 'open' : 'closed'; saveSetting({ sidebar: open }); }
-function toggleOutline() { if (app.classList.contains('narrow')) return setDockOv(!app.classList.contains('dock-ov'), { focus: true }); const open = app.dataset.outline !== 'open'; app.dataset.outline = open ? 'open' : 'closed'; $('#btn-outline').setAttribute('aria-pressed', String(open)); layoutPanes(); saveSetting({ showOutline: open }); rich?.sync?.(); }
+function toggleOutline() {
+  if (app.classList.contains('narrow')) return setDockOv(!app.classList.contains('dock-ov'), { focus: true });
+  const open = app.dataset.outline !== 'open';
+  app.dataset.outline = open ? 'open' : 'closed';
+  $('#btn-outline').setAttribute('aria-pressed', String(open));
+  layoutPanes();
+  saveSetting({ showOutline: open });
+  rich?.sync?.();
+}
 function toggleFocus() { app.classList.toggle('focus'); layoutPanes(); rich?.sync?.(); if (app.classList.contains('focus') && app.dataset.modeView === 'split') setView('edit', { persist: false }); }
 function focusSearch() { if (app.dataset.sidebar !== 'open') toggleSidebar(); $('#sidebar-search').focus(); $('#sidebar-search').select(); }
 
@@ -3457,157 +4020,388 @@ function bindTooltips() {
 /* ============ bindings ============ */
 function bindChrome() {
   // split view: touching the surface hands it the code pane's newest text first (see surfaceSoon)
-  for (const ev of ['pointerdown', 'keydown', 'focusin']) $('#pane-surface').addEventListener(ev, () => { if (codeAhead) flushSurfaceSoon(); }, true);
+  for (const ev of ['pointerdown', 'keydown', 'focusin'])
+    $('#pane-surface').addEventListener(
+      ev,
+      () => {
+        if (codeAhead) flushSurfaceSoon();
+      },
+      true,
+    );
   bindTooltips();
   $('#btn-new').onclick = () => newNote();
-  $('#btn-sidebar').onclick = toggleSidebar; $('#btn-home').onclick = () => (S.workspace ? home.toggle() : chooseFolder());
-  $('#btn-back').onclick = () => navGo(-1); $('#btn-forward').onclick = () => navGo(1);
-  $('#btn-undo').onclick = () => editUndo('undo'); $('#btn-redo').onclick = () => editUndo('redo');
+  $('#btn-sidebar').onclick = toggleSidebar;
+  $('#btn-home').onclick = () => (S.workspace ? home.toggle() : chooseFolder());
+  $('#btn-back').onclick = () => navGo(-1);
+  $('#btn-forward').onclick = () => navGo(1);
+  $('#btn-undo').onclick = () => editUndo('undo');
+  $('#btn-redo').onclick = () => editUndo('redo');
   // clicking these must not take the focus away from the editor they act on
   for (const id of ['#btn-back', '#btn-forward', '#btn-undo', '#btn-redo']) $(id).addEventListener('mousedown', (e) => e.preventDefault());
   document.addEventListener('focusin', historySoon);
   document.addEventListener('folio:ribbon-wired', historySoon);
   // back and forward from the keyboard win over the editors' own word-jump keys; the mouse side buttons do the same
-  document.addEventListener('keydown', (e) => {
-    if (!e.altKey || e.shiftKey || (S.platform === 'darwin' ? !e.metaKey : e.ctrlKey || e.metaKey)) return;
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-    if (e.target.closest?.('input, textarea, select, .bd-wp, .bd-guide-hit')) return; // a board bend point or guide takes Alt+arrow as a one-pixel move
-    e.preventDefault(); e.stopPropagation(); navGo(e.key === 'ArrowLeft' ? -1 : 1);
-  }, true);
-  document.addEventListener('mouseup', (e) => { if (e.button === 3 || e.button === 4) { e.preventDefault(); navGo(e.button === 3 ? -1 : 1); } });
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (!e.altKey || e.shiftKey || (S.platform === 'darwin' ? !e.metaKey : e.ctrlKey || e.metaKey)) return;
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      if (e.target.closest?.('input, textarea, select, .bd-wp, .bd-guide-hit')) return; // a board bend point or guide takes Alt+arrow as a one-pixel move
+      e.preventDefault();
+      e.stopPropagation();
+      navGo(e.key === 'ArrowLeft' ? -1 : 1);
+    },
+    true,
+  );
+  document.addEventListener('mouseup', (e) => {
+    if (e.button === 3 || e.button === 4) {
+      e.preventDefault();
+      navGo(e.button === 3 ? -1 : 1);
+    }
+  });
   $('#btn-outline').onclick = toggleOutline;
-  $('#tags-head').addEventListener('click', () => { saveSetting({ showTags: !tagsOpen() }); renderTags(); });
-  for (const [sec, key] of [['favorites', 'showFavorites'], ['recents', 'showRecents']]) {
-    $(`#${sec}-head`).addEventListener('click', () => { saveSetting({ [key]: !quickOpen(key) }).then(renderQuick); });
+  $('#tags-head').addEventListener('click', () => {
+    saveSetting({ showTags: !tagsOpen() });
+    renderTags();
+  });
+  for (const [sec, key] of [
+    ['favorites', 'showFavorites'],
+    ['recents', 'showRecents'],
+  ]) {
+    $(`#${sec}-head`).addEventListener('click', () => {
+      saveSetting({ [key]: !quickOpen(key) }).then(renderQuick);
+    });
     $(`#${sec}-list`).addEventListener('click', (e) => {
-      const u = e.target.closest('[data-unfav]'); if (u) return toggleFav(u.dataset.unfav);
-      const o = e.target.closest('[data-open]'); if (o) openFile(o.dataset.open);
+      const u = e.target.closest('[data-unfav]');
+      if (u) return toggleFav(u.dataset.unfav);
+      const o = e.target.closest('[data-open]');
+      if (o) openFile(o.dataset.open);
     });
   }
-  $('#reminders-head').addEventListener('click', () => { saveSetting({ showReminders: !remindersOpen() }); renderReminders(); });
+  $('#reminders-head').addEventListener('click', () => {
+    saveSetting({ showReminders: !remindersOpen() });
+    renderReminders();
+  });
   $('#reminders-list').addEventListener('click', async (e) => {
-    const b = e.target.closest('button'); if (!b) return;
-    if (b.dataset.act === 'toggle-done') { showDoneReminders = !showDoneReminders; return renderReminders(); }
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.act === 'toggle-done') {
+      showDoneReminders = !showDoneReminders;
+      return renderReminders();
+    }
     if (b.dataset.open) return openFile(b.dataset.open, { line: Number(b.dataset.line) });
-    const id = b.closest('[data-id]')?.dataset.id; if (!id) return;
+    const id = b.closest('[data-id]')?.dataset.id;
+    if (!id) return;
     const state = { done: 'done', undo: null, dismiss: 'dismissed' }[b.dataset.act];
-    try { await folio.reminders.set(id, state); } catch (er) { return toast(er.message, { kind: 'error' }); }
+    try {
+      await folio.reminders.set(id, state);
+    } catch (er) {
+      return toast(er.message, { kind: 'error' });
+    }
     if (state === 'dismissed') toast(tr('app.reminder-dismissed'), { action: [tr('app.undo'), () => folio.reminders.set(id, null)] });
   });
-  $('#tags-list').addEventListener('click', (e) => { const b = e.target.closest('[data-tag]'); if (b) showTag(b.dataset.tag); });
-  $('#tags-list').addEventListener('contextmenu', (e) => {
-    const b = e.target.closest('[data-tag]'); if (!b) return; e.preventDefault(); const tag = b.dataset.tag;
-    showMenu(null, [{ label: tr('app.show-pages-tagged-tag', { tag }), run: () => showTag(tag) }, { label: tr('app.rename-tag'), run: () => renameTagEverywhere(tag) }, { label: tr('app.copy-tag'), run: () => { folio.copy('#' + tag); toast(tr('app.copied-tag', { tag })); } }], { x: e.clientX, y: e.clientY });
+  $('#tags-list').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-tag]');
+    if (b) showTag(b.dataset.tag);
   });
-  $('#st-zoom').addEventListener('click', (e) => { const b = e.target.closest('[data-zoom]'); if (b && isRich()) rich.zoom(+b.dataset.zoom); });
-  $('#st-words').addEventListener('click', () => { if (isRich() && curType() === 'md') rich.run('counts', $('#st-words')); });
+  $('#tags-list').addEventListener('contextmenu', (e) => {
+    const b = e.target.closest('[data-tag]');
+    if (!b) return;
+    e.preventDefault();
+    const tag = b.dataset.tag;
+    showMenu(
+      null,
+      [
+        { label: tr('app.show-pages-tagged-tag', { tag }), run: () => showTag(tag) },
+        { label: tr('app.rename-tag'), run: () => renameTagEverywhere(tag) },
+        {
+          label: tr('app.copy-tag'),
+          run: () => {
+            folio.copy('#' + tag);
+            toast(tr('app.copied-tag', { tag }));
+          },
+        },
+      ],
+      { x: e.clientX, y: e.clientY },
+    );
+  });
+  $('#st-zoom').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-zoom]');
+    if (b && isRich()) rich.zoom(+b.dataset.zoom);
+  });
+  $('#st-words').addEventListener('click', () => {
+    if (isRich() && curType() === 'md') rich.run('counts', $('#st-words'));
+  });
   $('#ai-status').onclick = openAiSheet;
   $('#btn-settings').onclick = () => (settingsOpen() ? closeSettings() : openSettings());
-  $('#mode-switch').onclick = (e) => { const b = e.target.closest('[data-set-mode]'); if (b) setAppMode(b.dataset.setMode).catch((er) => toast(er.message, { kind: 'error' })); };
-  $('#mode-switch').onkeydown = (e) => { if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return; e.preventDefault(); const next = appMode() === 'chat' ? 'work' : 'chat'; setAppMode(next).catch((er) => toast(er.message, { kind: 'error' })); $(`#mode-switch [data-set-mode="${next}"]`).focus(); };
-  $('#chat').addEventListener('folio:allow-write', async () => { S.mcp = await folio.mcpStatus().catch(() => S.mcp); renderAiStatus(); });
+  $('#mode-switch').onclick = (e) => {
+    const b = e.target.closest('[data-set-mode]');
+    if (b) setAppMode(b.dataset.setMode).catch((er) => toast(er.message, { kind: 'error' }));
+  };
+  $('#mode-switch').onkeydown = (e) => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+    e.preventDefault();
+    const next = appMode() === 'chat' ? 'work' : 'chat';
+    setAppMode(next).catch((er) => toast(er.message, { kind: 'error' }));
+    $(`#mode-switch [data-set-mode="${next}"]`).focus();
+  };
+  $('#chat').addEventListener('folio:allow-write', async () => {
+    S.mcp = await folio.mcpStatus().catch(() => S.mcp);
+    renderAiStatus();
+  });
   $('#chat').addEventListener('folio:tree-dirty', () => refreshTree().catch(() => {}));
-  $('#view-switch').onclick = (e) => { const b = e.target.closest('[data-view]'); if (b) setView(b.dataset.view); };
+  $('#view-switch').onclick = (e) => {
+    const b = e.target.closest('[data-view]');
+    if (b) setView(b.dataset.view);
+  };
   $('#view-switch').onkeydown = (e) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
-    const views = viewsFor(curType()).map(([id]) => id); const i = views.indexOf(app.dataset.modeView);
-    const v = views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length]; setView(v); $(`#view-switch [data-view="${v}"]`).focus();
+    const views = viewsFor(curType()).map(([id]) => id);
+    const i = views.indexOf(app.dataset.modeView);
+    const v = views[(i + (e.key === 'ArrowRight' ? 1 : views.length - 1)) % views.length];
+    setView(v);
+    $(`#view-switch [data-view="${v}"]`).focus();
   };
   $('#btn-tabs').onclick = () => openPalette('tabs');
-  $('#btn-more').onclick = (e) => showMenu(e.currentTarget, [
-    ...(S.active ? [{ label: tr('app.duplicate'), run: () => duplicatePath(S.active, false) }, { label: tr('app.move-to'), run: () => moveToPicker(S.active, false) },
-      { label: tr('app.copy-link'), run: () => copyPageLink(S.active) },
-      { label: tr(isFav(S.active) ? 'app.fav-remove' : 'app.fav-add'), run: () => toggleFav(S.active) },
-      { label: tr('app.page-info'), run: () => setDock('info', { focus: true }) }] : []),
-    ...(curType() === 'md' && S.active ? [{ label: tr(isLocked(S.active) ? 'app.unlock-page' : 'app.lock-page'), run: () => setPageLock(S.active, !isLocked(S.active)) }, { label: tr('appearance.menu'), run: () => openPageAppearance($('#btn-more')) }, { label: tr('app.expand-or-collapse-all-toggles'), key: 'Mod+Alt+Shift+T', run: () => toggleAllToggles() }, '-'] : []),
-    { label: tr('app.version-history'), key: 'Mod+Alt+Shift+H', run: () => openHistory() },
-    { label: tr('app.export'), key: 'Mod+Shift+E', run: openExport },
-    { label: tr('app.import-word-or-html'), run: importDocument }, '-',
-    { label: tr('app.focus-mode'), key: 'Mod+.', run: toggleFocus },
-    { label: tr('app.command-palette'), key: 'Mod+Shift+P', run: () => openPalette('commands') }, '-',
-    { label: tr('app.connect-ai-assistants'), key: 'Mod+Shift+A', run: openAiSheet },
-    { label: tr('app.settings'), key: 'Mod+,', run: () => openSettings() },
-  ]);
-  $('#workspace-switch').onclick = (e) => showMenu(e.currentTarget, [
-    ...(S.settings.recent || []).filter((d) => d !== S.workspace).slice(0, 5).map((d) => ({ label: d.split(/[\\/]/).filter(Boolean).pop(), run: () => switchWorkspace(d).catch((er) => toast(er.message, { kind: 'error' })) })),
-    ...((S.settings.recent || []).length > 1 ? ['-'] : []),
-    { label: tr('app.open-folder'), key: 'Mod+O', run: chooseFolder },
-    ...(S.workspace ? [{ label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal('') }, { label: tr('app.new-folder'), run: () => newFolder('') }] : []),
-  ]);
+  $('#btn-more').onclick = (e) =>
+    showMenu(e.currentTarget, [
+      ...(S.active
+        ? [
+            { label: tr('app.duplicate'), run: () => duplicatePath(S.active, false) },
+            { label: tr('app.move-to'), run: () => moveToPicker(S.active, false) },
+            { label: tr('app.copy-link'), run: () => copyPageLink(S.active) },
+            { label: tr(isFav(S.active) ? 'app.fav-remove' : 'app.fav-add'), run: () => toggleFav(S.active) },
+            { label: tr('app.page-info'), run: () => setDock('info', { focus: true }) },
+          ]
+        : []),
+      ...(curType() === 'md' && S.active
+        ? [
+            { label: tr(isLocked(S.active) ? 'app.unlock-page' : 'app.lock-page'), run: () => setPageLock(S.active, !isLocked(S.active)) },
+            { label: tr('appearance.menu'), run: () => openPageAppearance($('#btn-more')) },
+            { label: tr('app.expand-or-collapse-all-toggles'), key: 'Mod+Alt+Shift+T', run: () => toggleAllToggles() },
+            '-',
+          ]
+        : []),
+      { label: tr('app.version-history'), key: 'Mod+Alt+Shift+H', run: () => openHistory() },
+      { label: tr('app.export'), key: 'Mod+Shift+E', run: openExport },
+      { label: tr('app.import-word-or-html'), run: importDocument },
+      '-',
+      { label: tr('app.focus-mode'), key: 'Mod+.', run: toggleFocus },
+      { label: tr('app.command-palette'), key: 'Mod+Shift+P', run: () => openPalette('commands') },
+      '-',
+      { label: tr('app.connect-ai-assistants'), key: 'Mod+Shift+A', run: openAiSheet },
+      { label: tr('app.settings'), key: 'Mod+,', run: () => openSettings() },
+    ]);
+  $('#workspace-switch').onclick = (e) =>
+    showMenu(e.currentTarget, [
+      ...(S.settings.recent || [])
+        .filter((d) => d !== S.workspace)
+        .slice(0, 5)
+        .map((d) => ({ label: d.split(/[\\/]/).filter(Boolean).pop(), run: () => switchWorkspace(d).catch((er) => toast(er.message, { kind: 'error' })) })),
+      ...((S.settings.recent || []).length > 1 ? ['-'] : []),
+      { label: tr('app.open-folder'), key: 'Mod+O', run: chooseFolder },
+      ...(S.workspace
+        ? [
+            { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal('') },
+            { label: tr('app.new-folder'), run: () => newFolder('') },
+          ]
+        : []),
+    ]);
 
   // sidebar tree
   const tree = $('#tree');
   tree.addEventListener('click', (e) => {
-    const f = e.target.closest('[data-file]'), d = e.target.closest('[data-dir]');
+    const f = e.target.closest('[data-file]'),
+      d = e.target.closest('[data-dir]');
     const row = f || d;
-    if (row && (e.ctrlKey || e.metaKey || e.shiftKey)) { e.preventDefault(); return pickRow(row, e.shiftKey); } // several pages: Ctrl/⌘ adds, Shift adds a range (Notion)
-    if (S.treeSel.size) { S.treeSel.clear(); renderTree(); }
-    const toggleSub = (r) => { const p = r.dataset.sub; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); $(`[data-sub="${CSS.escape(p)}"]`)?.focus(); };
+    if (row && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      e.preventDefault();
+      return pickRow(row, e.shiftKey);
+    } // several pages: Ctrl/⌘ adds, Shift adds a range (Notion)
+    if (S.treeSel.size) {
+      S.treeSel.clear();
+      renderTree();
+    }
+    const toggleSub = (r) => {
+      const p = r.dataset.sub;
+      S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p);
+      localStorageSet('folio.expanded', JSON.stringify([...S.expanded]));
+      renderTree();
+      $(`[data-sub="${CSS.escape(p)}"]`)?.focus();
+    };
     if (f?.dataset.sub && e.target.closest('[data-twisty]')) return toggleSub(f); // the twisty of a page with sub-pages opens them; the row opens the page
     if (f) openFile(f.dataset.file).catch((er) => toast(er.message, { kind: 'error' }));
-    else if (d) { const p = d.dataset.dir; S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p); localStorageSet('folio.expanded', JSON.stringify([...S.expanded])); renderTree(); $(`[data-dir="${CSS.escape(p)}"]`)?.focus(); }
+    else if (d) {
+      const p = d.dataset.dir;
+      S.expanded.has(p) ? S.expanded.delete(p) : S.expanded.add(p);
+      localStorageSet('folio.expanded', JSON.stringify([...S.expanded]));
+      renderTree();
+      $(`[data-dir="${CSS.escape(p)}"]`)?.focus();
+    }
   });
   tree.addEventListener('contextmenu', (e) => {
-    const f = e.target.closest('[data-file]'), d = e.target.closest('[data-dir]');
+    const f = e.target.closest('[data-file]'),
+      d = e.target.closest('[data-dir]');
     e.preventDefault();
     const at = { x: e.clientX, y: e.clientY };
     const hit = (f || d) && (f ? f.dataset.file : d.dataset.dir);
     if (hit && S.treeSel.size > 1 && S.treeSel.has(hit)) return showMenu(null, bulkMenuItems(), at);
-    if (hit && S.treeSel.size && !S.treeSel.has(hit)) { S.treeSel.clear(); renderTree(); }
-    if (f) { const p = f.dataset.file; const sub = f.dataset.sub || (docType(p) === 'md' ? p.replace(/\.[^./]+$/, '') : null); showMenu(null, [
-      { label: tr('app.open'), run: () => openFile(p) },
-      ...(sub ? [{ label: tr('app.new-sub-page'), run: () => { S.expanded.add(sub); newNote(sub); } }] : []), '-',
-      { label: tr('app.duplicate'), run: () => duplicatePath(p, false) },
-      { label: tr('app.move-to'), run: () => moveToPicker(p, false) },
-      { label: tr('app.copy-link'), run: () => copyPageLink(p) },
-      { label: tr(isFav(p) ? 'app.fav-remove' : 'app.fav-add'), run: () => toggleFav(p) }, '-',
-      { label: tr('app.rename'), run: () => renamePath(p, false) },
-      ...(docType(p) === 'md' ? [{ label: tr(isLocked(p) ? 'app.unlock-page' : 'app.lock-page'), run: () => setPageLock(p, !isLocked(p)) }] : []),
-      { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
-      { label: tr('app.copy-relative-path'), run: () => folio.copy(p) }, '-',
-      { label: tr('app.move-to-trash'), danger: true, run: () => trashPath(p, false) }], at); }
-    else if (d) { const p = d.dataset.dir; showMenu(null, [
-      { label: tr('app.new-note-here'), run: () => newNote(p) }, { label: tr('app.new-folder-here'), run: () => newFolder(p) }, '-',
-      { label: tr('app.duplicate'), run: () => duplicatePath(p, true) },
-      { label: tr('app.move-to'), run: () => moveToPicker(p, true) }, '-',
-      ...(d.querySelector('.glyph.is-project') ? [{ label: tr('app.project-settings'), run: () => projectSettings(p) }] : []),
-      { label: tr(d.querySelector('.glyph.is-project') ? 'app.project-unconvert' : 'app.project-convert'), run: () => toggleProject(p, !!d.querySelector('.glyph.is-project')) },
-      { label: tr('app.rename'), run: () => renamePath(p, true) },
-      { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
-      { label: tr('app.export-folder'), run: () => saveDirtyUnder(p).then(() => folio.exportFolder(p)).then((r) => r && toast(tr('app.exported-folder', { n: r.pages }))).catch((err) => toast(err.message, { kind: 'error' })) }, '-',
-      { label: tr('app.move-to-trash'), danger: true, run: () => trashPath(p, true) }], at); }
-    else if (S.workspace) showMenu(null, [{ label: tr('app.new-note'), run: () => newNote('') }, { label: tr('app.new-folder'), run: () => newFolder('') }], at);
+    if (hit && S.treeSel.size && !S.treeSel.has(hit)) {
+      S.treeSel.clear();
+      renderTree();
+    }
+    if (f) {
+      const p = f.dataset.file;
+      const sub = f.dataset.sub || (docType(p) === 'md' ? p.replace(/\.[^./]+$/, '') : null);
+      showMenu(
+        null,
+        [
+          { label: tr('app.open'), run: () => openFile(p) },
+          ...(sub
+            ? [
+                {
+                  label: tr('app.new-sub-page'),
+                  run: () => {
+                    S.expanded.add(sub);
+                    newNote(sub);
+                  },
+                },
+              ]
+            : []),
+          '-',
+          { label: tr('app.duplicate'), run: () => duplicatePath(p, false) },
+          { label: tr('app.move-to'), run: () => moveToPicker(p, false) },
+          { label: tr('app.copy-link'), run: () => copyPageLink(p) },
+          { label: tr(isFav(p) ? 'app.fav-remove' : 'app.fav-add'), run: () => toggleFav(p) },
+          '-',
+          { label: tr('app.rename'), run: () => renamePath(p, false) },
+          ...(docType(p) === 'md' ? [{ label: tr(isLocked(p) ? 'app.unlock-page' : 'app.lock-page'), run: () => setPageLock(p, !isLocked(p)) }] : []),
+          { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
+          { label: tr('app.copy-relative-path'), run: () => folio.copy(p) },
+          '-',
+          { label: tr('app.move-to-trash'), danger: true, run: () => trashPath(p, false) },
+        ],
+        at,
+      );
+    } else if (d) {
+      const p = d.dataset.dir;
+      showMenu(
+        null,
+        [
+          { label: tr('app.new-note-here'), run: () => newNote(p) },
+          { label: tr('app.new-folder-here'), run: () => newFolder(p) },
+          '-',
+          { label: tr('app.duplicate'), run: () => duplicatePath(p, true) },
+          { label: tr('app.move-to'), run: () => moveToPicker(p, true) },
+          '-',
+          ...(d.querySelector('.glyph.is-project') ? [{ label: tr('app.project-settings'), run: () => projectSettings(p) }] : []),
+          {
+            label: tr(d.querySelector('.glyph.is-project') ? 'app.project-unconvert' : 'app.project-convert'),
+            run: () => toggleProject(p, !!d.querySelector('.glyph.is-project')),
+          },
+          { label: tr('app.rename'), run: () => renamePath(p, true) },
+          { label: tr(S.platform === 'darwin' ? 'app.reveal-finder' : 'app.show-in-folder'), run: () => folio.reveal(p) },
+          {
+            label: tr('app.export-folder'),
+            run: () =>
+              saveDirtyUnder(p)
+                .then(() => folio.exportFolder(p))
+                .then((r) => r && toast(tr('app.exported-folder', { n: r.pages })))
+                .catch((err) => toast(err.message, { kind: 'error' })),
+          },
+          '-',
+          { label: tr('app.move-to-trash'), danger: true, run: () => trashPath(p, true) },
+        ],
+        at,
+      );
+    } else if (S.workspace)
+      showMenu(
+        null,
+        [
+          { label: tr('app.new-note'), run: () => newNote('') },
+          { label: tr('app.new-folder'), run: () => newFolder('') },
+        ],
+        at,
+      );
   });
   tree.addEventListener('keydown', (e) => {
     const rows = $$('.tree-row', tree).filter((r) => r.offsetParent);
     const i = rows.indexOf(document.activeElement);
     if (i < 0) return;
     const el = rows[i];
-    if (e.key === 'ArrowDown') { e.preventDefault(); rows[i + 1]?.focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); rows[i - 1]?.focus(); }
-    else if (e.key === 'ArrowRight' && el.dataset.dir && !S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
-    else if (e.key === 'ArrowLeft' && el.dataset.dir && S.expanded.has(el.dataset.dir)) { e.preventDefault(); el.click(); }
-    else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && el.dataset.sub && (e.key === 'ArrowRight') !== S.expanded.has(el.dataset.sub)) { e.preventDefault(); el.querySelector('[data-twisty]').click(); }
-    else if (e.key === 'F2' || (e.key === 'Enter' && S.platform === 'darwin' && el.dataset.file && !e.metaKey)) { e.preventDefault(); renamePath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
-    else if (e.key === 'Escape' && S.treeSel.size) { e.preventDefault(); S.treeSel.clear(); renderTree(); el.focus(); }
-    else if (((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') && S.treeSel.size > 1) { e.preventDefault(); bulkTrash(); }
-    else if ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') { e.preventDefault(); trashPath(el.dataset.file || el.dataset.dir, !!el.dataset.dir); }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      rows[i + 1]?.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      rows[i - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && el.dataset.dir && !S.expanded.has(el.dataset.dir)) {
+      e.preventDefault();
+      el.click();
+    } else if (e.key === 'ArrowLeft' && el.dataset.dir && S.expanded.has(el.dataset.dir)) {
+      e.preventDefault();
+      el.click();
+    } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && el.dataset.sub && (e.key === 'ArrowRight') !== S.expanded.has(el.dataset.sub)) {
+      e.preventDefault();
+      el.querySelector('[data-twisty]').click();
+    } else if (e.key === 'F2' || (e.key === 'Enter' && S.platform === 'darwin' && el.dataset.file && !e.metaKey)) {
+      e.preventDefault();
+      renamePath(el.dataset.file || el.dataset.dir, !!el.dataset.dir);
+    } else if (e.key === 'Escape' && S.treeSel.size) {
+      e.preventDefault();
+      S.treeSel.clear();
+      renderTree();
+      el.focus();
+    } else if (((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') && S.treeSel.size > 1) {
+      e.preventDefault();
+      bulkTrash();
+    } else if ((e.key === 'Backspace' && (e.metaKey || e.ctrlKey)) || e.key === 'Delete') {
+      e.preventDefault();
+      trashPath(el.dataset.file || el.dataset.dir, !!el.dataset.dir);
+    }
   });
   // drag to move
   let dragPath = null;
   /* a folder row drops into that folder; a note row drops into the folder that holds the note (not the root) */
   // where a drop lands: a folder row, a page with sub-pages (its folder), or the folder (or sub-page parent) of the row under it
-  const dropDir = (t) => { const row = t.closest('.tree-row'); if (row?.dataset.sub) return row; if (row?.dataset.file) { const dir = dirOf(row.dataset.file); return dir ? $$('[data-dir], [data-sub]', tree).find((x) => (x.dataset.dir || x.dataset.sub) === dir) || null : null; } return t.closest('[data-dir]'); };
-  tree.addEventListener('dragstart', (e) => { const r = e.target.closest('.tree-row'); dragPath = r?.dataset.file || r?.dataset.dir; e.dataTransfer.effectAllowed = 'copyMove'; if (r?.dataset.file) e.dataTransfer.setData('application/x-folio-note', r.dataset.file); }); // the chat composer takes a dragged page as an attachment
-  tree.addEventListener('dragover', (e) => { const d = dropDir(e.target); if (!dragPath) return; e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')); d?.classList.add('drop-target'); });
-  tree.addEventListener('dragend', () => { dragPath = null; $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')); }); // a drop elsewhere (the chat composer) or a cancelled drag never reaches the tree's drop
+  const dropDir = (t) => {
+    const row = t.closest('.tree-row');
+    if (row?.dataset.sub) return row;
+    if (row?.dataset.file) {
+      const dir = dirOf(row.dataset.file);
+      return dir ? $$('[data-dir], [data-sub]', tree).find((x) => (x.dataset.dir || x.dataset.sub) === dir) || null : null;
+    }
+    return t.closest('[data-dir]');
+  };
+  tree.addEventListener('dragstart', (e) => {
+    const r = e.target.closest('.tree-row');
+    dragPath = r?.dataset.file || r?.dataset.dir;
+    e.dataTransfer.effectAllowed = 'copyMove';
+    if (r?.dataset.file) e.dataTransfer.setData('application/x-folio-note', r.dataset.file);
+  }); // the chat composer takes a dragged page as an attachment
+  tree.addEventListener('dragover', (e) => {
+    const d = dropDir(e.target);
+    if (!dragPath) return;
+    e.preventDefault();
+    $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
+    d?.classList.add('drop-target');
+  });
+  tree.addEventListener('dragend', () => {
+    dragPath = null;
+    $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
+  }); // a drop elsewhere (the chat composer) or a cancelled drag never reaches the tree's drop
   tree.addEventListener('dragleave', (e) => $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target')));
   tree.addEventListener('drop', (e) => {
-    e.preventDefault(); $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
-    const d = dropDir(e.target); const to = d ? d.dataset.dir || d.dataset.sub : '';
-    if (!dragPath || to === dragPath || to.startsWith(dragPath + '/') || dirOf(dragPath) === to || (d?.dataset.sub && d.dataset.file === dragPath)) return (dragPath = null); // a page onto itself: not into its own sub-pages
+    e.preventDefault();
+    $$('.drop-target', tree).forEach((x) => x.classList.remove('drop-target'));
+    const d = dropDir(e.target);
+    const to = d ? d.dataset.dir || d.dataset.sub : '';
+    if (!dragPath || to === dragPath || to.startsWith(dragPath + '/') || dirOf(dragPath) === to || (d?.dataset.sub && d.dataset.file === dragPath))
+      return (dragPath = null); // a page onto itself: not into its own sub-pages
     const isDir = !!tree.querySelector(`[data-dir="${CSS.escape(dragPath)}"]`);
-    movePath(dragPath, (to ? to + '/' : '') + base(dragPath), isDir); if (to) S.expanded.add(to); dragPath = null;
+    movePath(dragPath, (to ? to + '/' : '') + base(dragPath), isDir);
+    if (to) S.expanded.add(to);
+    dragPath = null;
   });
   tree.addEventListener('focusin', () => (document.documentElement.dataset.focusIn = 'sidebar'));
   tree.addEventListener('focusout', () => delete document.documentElement.dataset.focusIn);
@@ -3615,60 +4409,160 @@ function bindChrome() {
   // sidebar search
   const si = $('#sidebar-search');
   si.addEventListener('input', () => runSearch(si.value));
-  si.addEventListener('keydown', (e) => { if (e.key === 'Escape') { si.value = ''; runSearch(''); editor.focus(); } if (e.key === 'ArrowDown') { e.preventDefault(); $('#results .result')?.focus(); } });
-  $('#results').addEventListener('click', (e) => { const r = e.target.closest('[data-file]'); if (r) openFile(r.dataset.file, { line: Number(r.dataset.line) }); });
+  si.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      si.value = '';
+      runSearch('');
+      editor.focus();
+    }
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      $('#results .result')?.focus();
+    }
+  });
+  $('#results').addEventListener('click', (e) => {
+    const r = e.target.closest('[data-file]');
+    if (r) openFile(r.dataset.file, { line: Number(r.dataset.line) });
+  });
 
   // tabs
   $('#tabs').addEventListener('click', (e) => {
-    const c = e.target.closest('[data-close]'); if (c) { e.stopPropagation(); return closeTab(c.dataset.close); }
-    const t = e.target.closest('[data-tab]'); if (t && t.dataset.tab !== S.active) activate(t.dataset.tab);
+    const c = e.target.closest('[data-close]');
+    if (c) {
+      e.stopPropagation();
+      return closeTab(c.dataset.close);
+    }
+    const t = e.target.closest('[data-tab]');
+    if (t && t.dataset.tab !== S.active) activate(t.dataset.tab);
   });
-  $('#tabs').addEventListener('auxclick', (e) => { const t = e.target.closest('[data-tab]'); if (t && e.button === 1) closeTab(t.dataset.tab); });
-  $('#tabs').addEventListener('keydown', (e) => { const t = e.target.closest('[data-tab]'); if (!t) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t.dataset.tab); } else if (e.key === 'Delete') { e.preventDefault(); closeTab(t.dataset.tab); } });
+  $('#tabs').addEventListener('auxclick', (e) => {
+    const t = e.target.closest('[data-tab]');
+    if (t && e.button === 1) closeTab(t.dataset.tab);
+  });
+  $('#tabs').addEventListener('keydown', (e) => {
+    const t = e.target.closest('[data-tab]');
+    if (!t) return;
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      activate(t.dataset.tab);
+    } else if (e.key === 'Delete') {
+      e.preventDefault();
+      closeTab(t.dataset.tab);
+    }
+  });
 
   // outline
   $('#outline-list').addEventListener('click', (e) => {
-    const a = e.target.closest('a[data-line]'); if (!a) return; e.preventDefault();
+    const a = e.target.closest('a[data-line]');
+    if (!a) return;
+    e.preventDefault();
     const line = Number(a.dataset.line);
-    if (isRich()) { rich.scrollToHeading(Number(a.dataset.i)); return; }
+    if (isRich()) {
+      rich.scrollToHeading(Number(a.dataset.i));
+      return;
+    }
     if (app.dataset.modeView !== 'preview') editor.scrollToLine(line + 1, { select: true });
     const h = currentHeads[Number(a.dataset.i)];
     const target = $(`#preview #${CSS.escape(slugify(h.text))}`) || $$('#preview [data-line]').find((el) => Number(el.dataset.line) === line);
-    if (target && app.dataset.modeView !== 'edit') { syncLock = Date.now() + 400; $('#pane-preview').scrollTo({ top: target.offsetTop - 24, behavior: reduceMotion() ? 'auto' : 'smooth' }); }
+    if (target && app.dataset.modeView !== 'edit') {
+      syncLock = Date.now() + 400;
+      $('#pane-preview').scrollTo({ top: target.offsetTop - 24, behavior: reduceMotion() ? 'auto' : 'smooth' });
+    }
   });
 
   // preview interactions
   $('#preview').addEventListener('click', async (e) => {
-    const coverBtn = e.target.closest('[data-cover-read]'); if (coverBtn) { e.preventDefault(); previewCoverAction(coverBtn); return; }
-    const tg = e.target.closest('.md-tag'); if (tg) { showTag(tg.textContent.replace(/^#/, '')); return; }
+    const coverBtn = e.target.closest('[data-cover-read]');
+    if (coverBtn) {
+      e.preventDefault();
+      previewCoverAction(coverBtn);
+      return;
+    }
+    const tg = e.target.closest('.md-tag');
+    if (tg) {
+      showTag(tg.textContent.replace(/^#/, ''));
+      return;
+    }
     const tb = e.target.closest('.template-button button');
     if (tb) {
-      const box = tb.closest('[data-line]'); const b = JSON.parse(decodeURIComponent(box.dataset.spec));
+      const box = tb.closest('[data-line]');
+      const b = JSON.parse(decodeURIComponent(box.dataset.spec));
       const t = listTemplates(S.files).find((x) => x.name.toLowerCase() === (b.template || '').toLowerCase());
-      if (!t) { toast(tr('app.no-template-called-template', { template: b.template }), { kind: 'error' }); return; }
-      const text0 = await askFilled(t, { title: stem(S.active) }); if (text0 == null) return; const textB = text0.split(CURSOR).join('');
-      const { fm, body } = splitTemplate(textB); const tab = activeTab(); let text = tab.text;
-      const lines = text.split('\n'); const at = b.where === 'above' ? Number(box.dataset.line) : Number(box.dataset.lineEnd);
+      if (!t) {
+        toast(tr('app.no-template-called-template', { template: b.template }), { kind: 'error' });
+        return;
+      }
+      const text0 = await askFilled(t, { title: stem(S.active) });
+      if (text0 == null) return;
+      const textB = text0.split(CURSOR).join('');
+      const { fm, body } = splitTemplate(textB);
+      const tab = activeTab();
+      let text = tab.text;
+      const lines = text.split('\n');
+      const at = b.where === 'above' ? Number(box.dataset.line) : Number(box.dataset.lineEnd);
       lines.splice(at, 0, ...(b.where === 'above' ? [intoPage(body).trimEnd(), ''] : ['', intoPage(body).trimEnd()]));
       text = lines.join('\n');
-      if (fm) { const cur = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[0] || ''; text = mergeProps(cur, fm) + text.slice(cur.length); }
-      editor.applyRemote(text); tab.text = text; if (isRich()) richShow().setMarkdown(text); renderPreview(); autosave(); return;
+      if (fm) {
+        const cur = /^---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/.exec(text)?.[0] || '';
+        text = mergeProps(cur, fm) + text.slice(cur.length);
+      }
+      editor.applyRemote(text);
+      tab.text = text;
+      if (isRich()) richShow().setMarkdown(text);
+      renderPreview();
+      autosave();
+      return;
     }
     const copy = e.target.closest('.copy-code');
-    if (copy) { await folio.copy(copy.parentElement.querySelector('code')?.innerText || ''); copy.textContent = tr('app.copied'); setTimeout(() => (copy.textContent = tr('app.copy')), 1400); return; }
-    const box = e.target.closest('.task-list-item input');
-    if (box && isLocked(S.active)) { e.preventDefault(); return; }
-    if (box) {
-      const li = box.closest('[data-line]'); if (!li) return;
-      const n = Number(li.dataset.line); const lines = activeTab().text.split('\n');
-      lines[n] = lines[n].replace(/\[( |x|X)\]/, (m) => (m === '[ ]' ? '[x]' : '[ ]'));
-      const text = lines.join('\n'); editor.applyRemote(text); activeTab().text = text; autosave(); return;
+    if (copy) {
+      await folio.copy(copy.parentElement.querySelector('code')?.innerText || '');
+      copy.textContent = tr('app.copied');
+      setTimeout(() => (copy.textContent = tr('app.copy')), 1400);
+      return;
     }
-    const a = e.target.closest('a'); if (!a) return;
+    const box = e.target.closest('.task-list-item input');
+    if (box && isLocked(S.active)) {
+      e.preventDefault();
+      return;
+    }
+    if (box) {
+      const li = box.closest('[data-line]');
+      if (!li) return;
+      const n = Number(li.dataset.line);
+      const lines = activeTab().text.split('\n');
+      lines[n] = lines[n].replace(/\[( |x|X)\]/, (m) => (m === '[ ]' ? '[x]' : '[ ]'));
+      const text = lines.join('\n');
+      editor.applyRemote(text);
+      activeTab().text = text;
+      autosave();
+      return;
+    }
+    const a = e.target.closest('a');
+    if (!a) return;
     e.preventDefault();
-    if (a.dataset.wikilink) { const f = resolveWiki(a.dataset.wikilink); if (f) openRef(f, parseRef(a.dataset.wikilink).part); else if (await confirmSheet({ title: tr('app.create-wikilink', { wikilink: a.dataset.wikilink }), body: tr('app.this-note-does-not-exist-yet'), action: tr('app.create-note') })) { const p = await folio.create(a.dataset.wikilink + '.md', `# ${a.dataset.wikilink}\n\n`); await refreshTree(); openFile(p); } return; }
+    if (a.dataset.wikilink) {
+      const f = resolveWiki(a.dataset.wikilink);
+      if (f) openRef(f, parseRef(a.dataset.wikilink).part);
+      else if (
+        await confirmSheet({
+          title: tr('app.create-wikilink', { wikilink: a.dataset.wikilink }),
+          body: tr('app.this-note-does-not-exist-yet'),
+          action: tr('app.create-note'),
+        })
+      ) {
+        const p = await folio.create(a.dataset.wikilink + '.md', `# ${a.dataset.wikilink}\n\n`);
+        await refreshTree();
+        openFile(p);
+      }
+      return;
+    }
     const href = a.getAttribute('href') || '';
-    if (href.startsWith('#')) { const id = decodeURIComponent(href.slice(1)); const el = [...$('#preview').querySelectorAll('[id]')].find((x) => x.id === id); el?.scrollIntoView(); return; }
+    if (href.startsWith('#')) {
+      const id = decodeURIComponent(href.slice(1));
+      const el = [...$('#preview').querySelectorAll('[id]')].find((x) => x.id === id);
+      el?.scrollIntoView();
+      return;
+    }
     if (/^(https?|mailto):/.test(href)) return folio.openExternal(href);
     const rel = normalize((dirOf(S.active) ? dirOf(S.active) + '/' : '') + decodeURI(href.split('#')[0]));
     if (S.files.includes(rel)) openFile(rel);
@@ -3678,9 +4572,18 @@ function bindChrome() {
   // empty states
   events.on('click', null, (e) => {
     const b = e.target.closest('[data-act]');
-    if (b) { const act = b.dataset.act; if (act === 'choose') chooseFolder(); if (act === 'new') newNote(); if (act === 'ai') openAiSheet(); if (act === 'quick-open') openSearch(); if (act === 'new-sheet' || act === 'new-slides' || act === 'new-board') newNote('', act.slice(4)); }
-    const o = e.target.closest('[data-open-file]'); if (o) openFile(o.dataset.openFile);
-    const r = e.target.closest('[data-recent]'); if (r) switchWorkspace(r.dataset.recent).catch((er) => toast(er.message, { kind: 'error' }));
+    if (b) {
+      const act = b.dataset.act;
+      if (act === 'choose') chooseFolder();
+      if (act === 'new') newNote();
+      if (act === 'ai') openAiSheet();
+      if (act === 'quick-open') openSearch();
+      if (act === 'new-sheet' || act === 'new-slides' || act === 'new-board') newNote('', act.slice(4));
+    }
+    const o = e.target.closest('[data-open-file]');
+    if (o) openFile(o.dataset.openFile);
+    const r = e.target.closest('[data-recent]');
+    if (r) switchWorkspace(r.dataset.recent).catch((er) => toast(er.message, { kind: 'error' }));
   });
 
   // banner
@@ -3688,88 +4591,254 @@ function bindChrome() {
   $('#ai-banner-review').onclick = () => openDiff();
   // in a change's editor: Mod+Enter accepts the edited text, Esc closes the editor only (not the whole review sheet, which would lose the draft)
   $('#sheet-diff').addEventListener('keydown', (e) => {
-    const ta = e.target.closest?.('.diff-hunk-edit textarea'); if (!ta || e.isComposing) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeHunkEditor(Number(ta.dataset.hunkId)); }
-    else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); const b = $(`#sheet-diff [data-hunk-act="edit"][data-hunk-id="${ta.dataset.hunkId}"]`); if (b && !b.disabled) hunkAction(b); }
+    const ta = e.target.closest?.('.diff-hunk-edit textarea');
+    if (!ta || e.isComposing) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeHunkEditor(Number(ta.dataset.hunkId));
+    } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault();
+      const b = $(`#sheet-diff [data-hunk-act="edit"][data-hunk-id="${ta.dataset.hunkId}"]`);
+      if (b && !b.disabled) hunkAction(b);
+    }
   });
-  $('#sheet-diff').addEventListener('cancel', (e) => { if (reviewBusy || document.activeElement?.closest?.('.diff-hunk-edit')) e.preventDefault(); });
+  $('#sheet-diff').addEventListener('cancel', (e) => {
+    if (reviewBusy || document.activeElement?.closest?.('.diff-hunk-edit')) e.preventDefault();
+  });
   $('#ai-banner-close').onclick = () => dismissAi();
 
   // sheets: close buttons, settings, ai actions
   events.on('click', null, async (e) => {
-    const close = e.target.closest('[data-close-sheet]'); if (close && !(reviewBusy && close.closest('#sheet-diff'))) close.closest('dialog').close();
-    const url = e.target.closest('[data-open-url]'); if (url) folio.openExternal(url.dataset.openUrl);
+    const close = e.target.closest('[data-close-sheet]');
+    if (close && !(reviewBusy && close.closest('#sheet-diff'))) close.closest('dialog').close();
+    const url = e.target.closest('[data-open-url]');
+    if (url) folio.openExternal(url.dataset.openUrl);
     if (e.target.closest('[data-open-ai]')) openAiSheet(); // the AI sheet opens over Settings
-    const hk = e.target.closest('[data-hunk-act]'); if (hk) { if (!hk.disabled) hunkAction(hk); return; }
-    const diff = e.target.closest('[data-diff]'); if (diff) { if (reviewBusy) return; $('#sheet-diff').close(); if (diff.dataset.diff === 'undo') undoAi(); else dismissAi(); }
-    const inst = e.target.closest('[data-install]');
-    if (inst) { inst.disabled = true; inst.textContent = tr('app.connecting'); try { const r = await folio.install(inst.dataset.install); toast(tr('app.connected-restart', { restart: r.restart })); } catch (er) { toast(er.message, { kind: 'error' }); } openAiSheet(); }
-    const un = e.target.closest('[data-uninstall]'); if (un) { await folio.uninstall(un.dataset.uninstall).catch((er) => toast(er.message, { kind: 'error' })); openAiSheet(); }
-    const cp = e.target.closest('[data-copy]'); if (cp) { await folio.copy($(cp.dataset.copy).textContent); flashCopied(cp); }
-    const cs = e.target.closest('[data-copy-snippet]'); if (cs) { const c = await folio.connections(); await folio.copy(c.list.find((x) => x.id === cs.dataset.copySnippet).snippet); flashCopied(cs); }
-    const ct = e.target.closest('[data-copy-token]'); if (ct) { await folio.copy($('#mcp-token').dataset.secret); flashCopied(ct); }
-    const rv = e.target.closest('[data-reveal-token]'); if (rv) { const t = $('#mcp-token'); const shown = rv.textContent === 'Hide'; t.textContent = shown ? '•'.repeat(24) : t.dataset.secret; rv.textContent = shown ? tl('app', 'Show') : tl('app', 'Hide'); }
-    const rot = e.target.closest('[data-rotate]'); if (rot) { if (await confirmSheet({ title: tr('app.make-a-new-token'), body: tr('app.clients-that-use-the-http-url-will-nee'), action: tr('app.new-token') })) { await folio.rotateToken(); openAiSheet(); } }
-  });
-  document.addEventListener('change', async (e) => {
-    const el = e.target.closest('[data-setting]'); if (!el) return;
-    const k = el.dataset.setting; const v = el.type === 'checkbox' ? el.checked : /^(fontSize|lineWidth|uiScale)$/.test(k) ? Number(el.value) : el.value;
-    if (k === 'language' && !(await saveAllOrAsk())) { el.value = locale(); return; } // kept the old language: nothing saved, the menu shows it again
-    try { await saveSetting({ [k]: v }); }
-    catch (er) { // the change may already hold in main (e.g. the AI connection file could not be updated): show the error, then what is really set
-      toast(er.message, { kind: 'error' });
-      S.settings = (await folio.init()).settings;
-      if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); syncAiToggles(); }
+    const hk = e.target.closest('[data-hunk-act]');
+    if (hk) {
+      if (!hk.disabled) hunkAction(hk);
       return;
     }
-    if (k === 'keepRunning') { const o = $('#set-open-at-login'); if (o) o.disabled = !v; }
+    const diff = e.target.closest('[data-diff]');
+    if (diff) {
+      if (reviewBusy) return;
+      $('#sheet-diff').close();
+      if (diff.dataset.diff === 'undo') undoAi();
+      else dismissAi();
+    }
+    const inst = e.target.closest('[data-install]');
+    if (inst) {
+      inst.disabled = true;
+      inst.textContent = tr('app.connecting');
+      try {
+        const r = await folio.install(inst.dataset.install);
+        toast(tr('app.connected-restart', { restart: r.restart }));
+      } catch (er) {
+        toast(er.message, { kind: 'error' });
+      }
+      openAiSheet();
+    }
+    const un = e.target.closest('[data-uninstall]');
+    if (un) {
+      await folio.uninstall(un.dataset.uninstall).catch((er) => toast(er.message, { kind: 'error' }));
+      openAiSheet();
+    }
+    const cp = e.target.closest('[data-copy]');
+    if (cp) {
+      await folio.copy($(cp.dataset.copy).textContent);
+      flashCopied(cp);
+    }
+    const cs = e.target.closest('[data-copy-snippet]');
+    if (cs) {
+      const c = await folio.connections();
+      await folio.copy(c.list.find((x) => x.id === cs.dataset.copySnippet).snippet);
+      flashCopied(cs);
+    }
+    const ct = e.target.closest('[data-copy-token]');
+    if (ct) {
+      await folio.copy($('#mcp-token').dataset.secret);
+      flashCopied(ct);
+    }
+    const rv = e.target.closest('[data-reveal-token]');
+    if (rv) {
+      const t = $('#mcp-token');
+      const shown = rv.textContent === 'Hide';
+      t.textContent = shown ? '•'.repeat(24) : t.dataset.secret;
+      rv.textContent = shown ? tl('app', 'Show') : tl('app', 'Hide');
+    }
+    const rot = e.target.closest('[data-rotate]');
+    if (rot) {
+      if (await confirmSheet({ title: tr('app.make-a-new-token'), body: tr('app.clients-that-use-the-http-url-will-nee'), action: tr('app.new-token') })) {
+        await folio.rotateToken();
+        openAiSheet();
+      }
+    }
+  });
+  document.addEventListener('change', async (e) => {
+    const el = e.target.closest('[data-setting]');
+    if (!el) return;
+    const k = el.dataset.setting;
+    const v = el.type === 'checkbox' ? el.checked : /^(fontSize|lineWidth|uiScale)$/.test(k) ? Number(el.value) : el.value;
+    if (k === 'language' && !(await saveAllOrAsk())) {
+      el.value = locale();
+      return;
+    } // kept the old language: nothing saved, the menu shows it again
+    try {
+      await saveSetting({ [k]: v });
+    } catch (er) {
+      // the change may already hold in main (e.g. the AI connection file could not be updated): show the error, then what is really set
+      toast(er.message, { kind: 'error' });
+      S.settings = (await folio.init()).settings;
+      if (k === 'mcpEnabled' || k === 'allowWrite') {
+        S.mcp = await folio.mcpStatus();
+        renderAiStatus();
+        syncAiToggles();
+      }
+      return;
+    }
+    if (k === 'keepRunning') {
+      const o = $('#set-open-at-login');
+      if (o) o.disabled = !v;
+    }
     if (k === 'fontSize' || k === 'lineWidth' || k === 'motion') applyLayoutSettings();
-    if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') { rich.refreshAppearance?.(); renderPreview(); }
+    if (k === 'pageFont' || k === 'pageSmallText' || k === 'pageFullWidth') {
+      rich.refreshAppearance?.();
+      renderPreview();
+    }
     if (k === 'spellcheck') editor.setSpellcheck(v);
     if (k === 'remoteImages') allowRemote(null);
-    if (k === 'dateStyle') { datePrefs.style = v; rich.refreshDecorations?.(); renderPreview(); }
-    if (k === 'pageBacklinks') { blPath = null; renderBacklinks(); }
+    if (k === 'dateStyle') {
+      datePrefs.style = v;
+      rich.refreshDecorations?.();
+      renderPreview();
+    }
+    if (k === 'pageBacklinks') {
+      blPath = null;
+      renderBacklinks();
+    }
     if (k === 'weekStart') datePrefs.weekStart = v; // the next calendar that opens starts on the chosen day
-    if (k === 'language') { setLocale(v); location.reload(); }
-    if (k === 'mcpEnabled' || k === 'allowWrite') { S.mcp = await folio.mcpStatus(); renderAiStatus(); syncAiToggles(); }
+    if (k === 'language') {
+      setLocale(v);
+      location.reload();
+    }
+    if (k === 'mcpEnabled' || k === 'allowWrite') {
+      S.mcp = await folio.mcpStatus();
+      renderAiStatus();
+      syncAiToggles();
+    }
   });
   document.addEventListener('input', (e) => {
     if (e.target.id !== 'set-port') return;
-    const n = Number(e.target.value), help = $('#port-help'), ok = Number.isInteger(n) && n >= 1024 && n <= 65535;
-    help.dataset.error = String(!ok); help.textContent = ok ? tl('app', 'Local only, 1024 to 65535') : tl('app', 'Enter a whole number from 1024 to 65535');
+    const n = Number(e.target.value),
+      help = $('#port-help'),
+      ok = Number.isInteger(n) && n >= 1024 && n <= 65535;
+    help.dataset.error = String(!ok);
+    help.textContent = ok ? tl('app', 'Local only, 1024 to 65535') : tl('app', 'Enter a whole number from 1024 to 65535');
     e.target.setAttribute('aria-invalid', String(!ok));
     if (ok) debouncedPort(n);
   });
-  for (const d of $$('dialog.sheet')) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+  for (const d of $$('dialog.sheet'))
+    d.addEventListener('click', (e) => {
+      if (e.target === d) d.close();
+    });
 
   // palette
   const pi = $('#palette-input');
-  pi.addEventListener('input', () => { pal.sel = 0; updatePalette(); });
-  pi.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); pal.sel = Math.min(pal.items.length - 1, pal.sel + 1); updatePalette(); $(`#pi-${pal.sel}`)?.scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); pal.sel = Math.max(0, pal.sel - 1); updatePalette(); $(`#pi-${pal.sel}`)?.scrollIntoView({ block: 'nearest' }); }
-    else if (e.key === 'Enter') { e.preventDefault(); runPalette(); }
-    else if (e.key === 'Escape') { e.preventDefault(); closePalette(); }
+  pi.addEventListener('input', () => {
+    pal.sel = 0;
+    updatePalette();
   });
-  $('#palette-list').addEventListener('click', (e) => { const li = e.target.closest('[data-i]'); if (li) runPalette(Number(li.dataset.i)); });
-  $('#palette').addEventListener('pointerdown', (e) => { if (e.target.id === 'palette') closePalette(); });
+  pi.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      pal.sel = Math.min(pal.items.length - 1, pal.sel + 1);
+      updatePalette();
+      $(`#pi-${pal.sel}`)?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      pal.sel = Math.max(0, pal.sel - 1);
+      updatePalette();
+      $(`#pi-${pal.sel}`)?.scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      runPalette();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closePalette();
+    }
+  });
+  $('#palette-list').addEventListener('click', (e) => {
+    const li = e.target.closest('[data-i]');
+    if (li) runPalette(Number(li.dataset.i));
+  });
+  $('#palette').addEventListener('pointerdown', (e) => {
+    if (e.target.id === 'palette') closePalette();
+  });
 
   // resizers
-  const sideW = (w) => { w = Math.max(200, Math.min(420, w)); document.documentElement.style.setProperty('--sidebar-w', `${w}px`); localStorageSet('folio.sidebarW', w); $('#sidebar-resizer').setAttribute('aria-valuenow', String(Math.round(w))); return w; };
+  const sideW = (w) => {
+    w = Math.max(200, Math.min(420, w));
+    document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
+    localStorageSet('folio.sidebarW', w);
+    $('#sidebar-resizer').setAttribute('aria-valuenow', String(Math.round(w)));
+    return w;
+  };
   dragResize($('#sidebar-resizer'), sideW);
-  $('#sidebar-resizer').addEventListener('keydown', (e) => { const d = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0; if (!d) return; e.preventDefault(); sideW(+$('#sidebar-resizer').getAttribute('aria-valuenow') + d); });
-  dragResize($('#pane-divider'), (x) => { const ws = $('#workspace').getBoundingClientRect(); const outline = $('#outline').offsetWidth; splitRatio = Math.max(0.22, Math.min(0.78, (x - ws.left) / (ws.width - outline))); localStorageSet('folio.split', splitRatio); layoutPanes(); });
+  $('#sidebar-resizer').addEventListener('keydown', (e) => {
+    const d = e.key === 'ArrowLeft' ? -16 : e.key === 'ArrowRight' ? 16 : 0;
+    if (!d) return;
+    e.preventDefault();
+    sideW(+$('#sidebar-resizer').getAttribute('aria-valuenow') + d);
+  });
+  dragResize($('#pane-divider'), (x) => {
+    const ws = $('#workspace').getBoundingClientRect();
+    const outline = $('#outline').offsetWidth;
+    splitRatio = Math.max(0.22, Math.min(0.78, (x - ws.left) / (ws.width - outline)));
+    localStorageSet('folio.split', splitRatio);
+    layoutPanes();
+  });
 
   // global shortcuts not owned by the menu
   document.addEventListener('keydown', (e) => {
     const m = e.metaKey || e.ctrlKey;
-    if (m && e.shiftKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openPalette('commands'); }
-    else if (m && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') { e.preventDefault(); openQuickSearch('key'); }
-    if (m && e.shiftKey && e.key.toLowerCase() === 'k') { e.preventDefault(); insertRef('link'); }
-    if (m && e.altKey && e.shiftKey && e.code === 'KeyT') { e.preventDefault(); toggleAllToggles(); } // B8: Notion's Ctrl+Alt+T is Insert template here
-    else if (m && e.altKey && !e.shiftKey && e.code === 'KeyT' && curType() === 'md') { e.preventDefault(); insertTemplateCmd(); } // shown in the palette, was never bound
-    if (m && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j' && S.active && curType() === 'md' && appMode() === 'work' && $('#palette').hidden && !settingsOpen()) { e.preventDefault(); writerUI?.open(); } // AI Writer
-    if (m && e.key === 'Enter' && curType() === 'slides' && !searchWin.isOpen()) { e.preventDefault(); curSurface()?.present(); }
+    if (m && e.shiftKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      openPalette('commands');
+    } else if (m && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+      e.preventDefault();
+      openQuickSearch('key');
+    }
+    if (m && e.shiftKey && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      insertRef('link');
+    }
+    if (m && e.altKey && e.shiftKey && e.code === 'KeyT') {
+      e.preventDefault();
+      toggleAllToggles();
+    } // B8: Notion's Ctrl+Alt+T is Insert template here
+    else if (m && e.altKey && !e.shiftKey && e.code === 'KeyT' && curType() === 'md') {
+      e.preventDefault();
+      insertTemplateCmd();
+    } // shown in the palette, was never bound
+    if (
+      m &&
+      !e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === 'j' &&
+      S.active &&
+      curType() === 'md' &&
+      appMode() === 'work' &&
+      $('#palette').hidden &&
+      !settingsOpen()
+    ) {
+      e.preventDefault();
+      writerUI?.open();
+    } // AI Writer
+    if (m && e.key === 'Enter' && curType() === 'slides' && !searchWin.isOpen()) {
+      e.preventDefault();
+      curSurface()?.present();
+    }
     if (e.key === 'Escape' && app.classList.contains('focus') && $('#palette').hidden) toggleFocus();
   });
 }
@@ -3786,7 +4855,18 @@ function dragResize(handle, onMove) {
 
 function bindIpc() {
   folio.onTreeChanged(() => { refreshTree(); backlinksSoon(); });
-  if (folio.reminders) { folio.reminders.onChanged(remindersSoon); folio.reminders.onFired(onReminderFired); const openReminder = (r) => { if (r?.rel) openFile(r.rel, { line: r.line }).catch((e) => toast(e.message, { kind: 'error' })); }; folio.reminders.onOpen(openReminder); folio.reminders.takeOpen?.().then(openReminder, () => {}); folio.reminders.onMissed?.(showMissed); showMissed(); setInterval(remindersSoon, 60000); /* overdue as time passes */ }
+  if (folio.reminders) {
+    folio.reminders.onChanged(remindersSoon);
+    folio.reminders.onFired(onReminderFired);
+    const openReminder = (r) => {
+      if (r?.rel) openFile(r.rel, { line: r.line }).catch((e) => toast(e.message, { kind: 'error' }));
+    };
+    folio.reminders.onOpen(openReminder);
+    folio.reminders.takeOpen?.().then(openReminder, () => {});
+    folio.reminders.onMissed?.(showMissed);
+    showMissed();
+    setInterval(remindersSoon, 60000); /* overdue as time passes */
+  }
   folio.onFileChanged(({ path: p, content }) => {
     tagsStale();
     if (p !== S.active) backlinksSoon();
@@ -3825,7 +4905,15 @@ function bindIpc() {
     if (ws !== S.workspace) { S.tabs.forEach(forgetTab); S.tabs = []; S.active = null; renderTabs(); await loadWorkspace(ws); }
     if (file) { await refreshTree(); openFile(file); }
   });
-  folio.onBeforeClose(async () => { try { await globalThis.folioRecording?.finish(); } catch { return folio.closeCancel?.(); } /* the recording could not be saved: the window stays open (its error is shown); closing again goes on */ if (await saveAllOrAsk()) folio.closeOk(); else folio.closeCancel?.(); });
+  folio.onBeforeClose(async () => {
+    try {
+      await globalThis.folioRecording?.finish();
+    } catch {
+      return folio.closeCancel?.();
+    }
+    /* the recording could not be saved: the window stays open (its error is shown); closing again goes on */ if (await saveAllOrAsk()) folio.closeOk();
+    else folio.closeCancel?.();
+  });
 }
 
 window.__folioToast = (...a) => toast(...a); // tests drive the toast queue
