@@ -16,6 +16,7 @@ import { createWeb, makeImage, saveNew } from './web.js';
 import { INSTRUCTIONS_NOTE as FOLIO_MD, MEMORY_NOTE as FOLIO_MEMORY_MD } from './context.js';
 import { buildSystem } from './prompt.js';
 import * as projects from '../projects.js';
+import * as taskStore from './tasks.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage, askMentionSource, mentionSource } from './context.js';
 import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
@@ -41,7 +42,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const send = (convId, ev) => { try { getWin()?.webContents.send('chat:event', { convId, ...ev }); } catch { /* window gone */ } };
 
   const all = [...TOOLS, ...CHAT_TOOLS];
-  const webOn = () => !!settings.chat.web; // the internet is off until the person turns it on
+  const webOn = () => !!settings.chat.web && !run?.readOnly; // the internet is off until the person turns it on
   const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))), network: !!t.network }));
   const offered = () => (webOn() ? wire : wire.filter((t) => !t.network)); // tools for the internet are not even offered while it is off
 
@@ -134,6 +135,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!chatTool) return backend.call(name, args, { client: CLIENT });
     if (!settings.workspace) throw new Error('No folder is open in Folio.');
     if (chatTool.network && !webOn()) throw new Error('The internet is off. The person can turn it on from the + menu of the chat.');
+    if (chatTool.write && run.readOnly) throw new Error('A scheduled task only reads: it cannot change files.');
     if (chatTool.write && !settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     assertUnlocked(chatTool, args, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace });
     if (name !== 'remember' && chatTool.write) guardAsset(args.path);
@@ -147,7 +149,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     provider: () => run.provider, tools: wire, runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => { send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev.type === 'error' ? { ...ev, provider: PROVIDERS[String(run?.key || '').split('/')[0]]?.label || '' } : ev); if (ev.type === 'done' && (cur?.select?.provider || settings.chat.provider) === 'openrouter') { const id = cur?.id; refreshCredit().then(() => { if (cur?.id === id) send(id, { type: 'limit', limit: limitOf('openrouter') }); }); } }, save: (c) => store.save(c),
-    allowWrite: () => !!settings.allowWrite, web: webOn, offered, exists, isDir, usageKey: () => run?.key || modelKey(),
+    allowWrite: () => !!settings.allowWrite && !run?.readOnly, web: webOn, offered, exists, isDir, usageKey: () => run?.key || modelKey(),
   });
 
   async function providerNow(key, p = settings.chat.provider, { maxTokens, model: pick, effort } = {}) { // p is the provider the key was read for: a provider switched meanwhile never receives another's key
@@ -276,10 +278,10 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, project, select, fresh = false, files = [], keep = [] } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, project, select, fresh = false, files = [], keep = [], readOnly = false, title = '' } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
-    const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null }; // reserved before any await, so two sends cannot both start
+    const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null, readOnly }; // reserved before any await, so two sends cannot both start
     let provider, want = {}, p, model; try {
       want = { ...(fresh ? {} : cur?.select || {}), ...cleanSelect(select) }; // this conversation's own choice, else the default of Settings
       p = want.provider || settings.chat.provider; model = want.model || settings.chat.models[p]; const effort = supportsEffort(p, model) ? want.effort || undefined : undefined;
@@ -290,7 +292,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     let system, context = '', unresolved = [], skipped = [], items = [], index, conv;
     try {
       await before?.();
-      conv = cur = cur || store.create(); index = conv.messages.length;
+      conv = cur = cur || store.create(); index = conv.messages.length; if (title && !conv.title) conv.title = title; // a task names its conversation before anything is announced
       if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
       if (typeof project === 'string') { if (!project) delete conv.project; else if (await projectOf(project)) conv.project = project; else throw new Error('That folder is not a project. Convert it from the folder menu first.'); } // saved with the conversation
@@ -301,7 +303,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       unresolved = att.unresolved.filter((n) => !also.includes(n)); skipped = att.skipped; context = contextBlock(items);
       system = buildSystem({
         instructions: (instr ?? String(settings.chatInstructions?.[settings.workspace] || '')).slice(0, CTX.instructionChars) + (proj ? `\n\nThis conversation belongs to the project ${JSON.stringify(proj.name)} (the folder ${JSON.stringify(proj.path)}); prefer its notes.${proj.instructions ? ` Project instructions:\n${proj.instructions.slice(0, CTX.instructionChars)}` : ''}` : '') + (conv.instructions ? `\n\nFor this conversation only:\n${conv.instructions}` : ''), memory: (mem || '').slice(0, CTX.memoryChars), folderName: settings.workspace.split(/[\\/]/).pop(),
-        files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite,
+        files: list.slice(0, 300).map((f) => f.path), more: list.length > 300, open: open?.path || '', today: new Date().toISOString().slice(0, 10), writeAllowed: !!settings.allowWrite && !readOnly,
       });
     } catch (e) { run = null; throw e; }
     if (ctrl.signal.aborted || cur !== conv || run.root !== settings.workspace) { run = null; throw new Error('The folder changed before the chat started, so nothing was sent.'); } // reset() aborts and drops the conversation while the context loads
@@ -322,6 +324,26 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return out.slice(0, CTX.mentions);
   }
   h('chat:projects', () => projectList());
+
+  /** scheduled tasks (#504 phase 6): listed with whether each is due; a run is started by the person and is read-only */
+  const needRoot = () => { if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.'); return settings.workspace; };
+  const taskView = (t) => ({ id: t.id, title: t.title, prompt: t.prompt, every: t.every, last: t.last, due: taskStore.isDue(t) });
+  h('chat:tasks', async () => (settings.workspace ? (await taskStore.load(settings.workspace)).map(taskView) : []));
+  h('chat:task-save', async (o = {}) => {
+    const root = needRoot(); const list = await taskStore.load(root);
+    const c = taskStore.cleanTask(o); if (!c) throw new Error('Write what the task should ask.');
+    const i = list.findIndex((t) => t.id === o?.id);
+    if (i >= 0) list[i] = { ...c, id: list[i].id, last: list[i].last }; else if (list.length >= taskStore.MAX_TASKS) throw new Error(`At most ${taskStore.MAX_TASKS} scheduled tasks.`); else list.push({ ...c, last: 0 });
+    await taskStore.save(root, list); return (await taskStore.load(root)).map(taskView);
+  });
+  h('chat:task-remove', async (id) => { const root = needRoot(); await taskStore.save(root, (await taskStore.load(root)).filter((t) => t.id !== id)); return (await taskStore.load(root)).map(taskView); });
+  /** starts one task now in a new conversation, with no way to change files or use the internet */
+  h('chat:task-run', async (id) => {
+    const root = needRoot(); const t = (await taskStore.load(root)).find((x) => x.id === id); if (!t) throw new Error('That task no longer exists.');
+    const r = await startTurn(t.prompt, { announce: true, fresh: true, readOnly: true, title: t.title, before: async () => { cur = null; } });
+    const now = await taskStore.load(root); const i = now.findIndex((x) => x.id === id); if (i >= 0) { now[i].last = Date.now(); await taskStore.save(root, now).catch(() => {}); }
+    return r;
+  });
   h('chat:send', async (text, o = {}) => {
     text = String(text || '').trim(); if (!text) throw new Error('Write a message first.');
     o = o && typeof o === 'object' ? o : {};

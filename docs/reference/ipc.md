@@ -147,6 +147,10 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `chat.pin` | request | `chat:pin` | `src/main/chat/service.js` |
 | `chat.archive` | request | `chat:archive` | `src/main/chat/service.js` |
 | `chat.projects` | request | `chat:projects` | `src/main/chat/service.js` |
+| `chat.tasks` | request | `chat:tasks` | `src/main/chat/service.js` |
+| `chat.taskSave` | request | `chat:task-save` | `src/main/chat/service.js` |
+| `chat.taskRemove` | request | `chat:task-remove` | `src/main/chat/service.js` |
+| `chat.taskRun` | request | `chat:task-run` | `src/main/chat/service.js` |
 | `chat.send` | request | `chat:send` | `src/main/chat/service.js` |
 | `chat.ask` | request | `chat:ask` | `src/main/chat/service.js` |
 | `chat.resend` | request | `chat:resend` | `src/main/chat/service.js` |

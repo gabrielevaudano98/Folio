@@ -56,6 +56,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
           <button type="button" role="menuitem" data-plus="file" id="chat-plus-file">${esc(tr('chat.add-file'))}</button>
           <button type="button" role="menuitem" data-plus="instr">${esc(tr('chat.add-instr'))}</button>
           <div id="chat-plus-projects" role="group" aria-label="${esc(tr('chat.project-h'))}" hidden></div>
+          <div id="chat-plus-tasks" role="group" aria-label="${esc(tr('chat.tasks-h'))}"></div>
           <button type="button" role="menuitemcheckbox" aria-checked="false" data-plus="web" id="chat-plus-web"></button>
         </div>
       </div>
@@ -517,13 +518,32 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     box.hidden = !list.length;
     box.innerHTML = list.length ? `<p class="chat-pick-h">${esc(tr('chat.project-h'))}</p>` + list.map((p) => `<button type="button" role="menuitemradio" aria-checked="${convProject?.path === p.path}" data-plus="project" data-path="${esc(p.path)}" data-name="${esc(p.name)}">${esc(p.name)}</button>`).join('') : '';
   }
+  /** scheduled tasks in the + menu: a task is started by the person (it is read-only), "due" says it has not run today or this week */
+  let taskSeq = 0, dueTold = false; // said once per window, not on every visit
+  async function paintTasks() {
+    const box = $('#chat-plus-tasks'), mine = ++taskSeq; let list = [];
+    try { list = await folio.chat.tasks(); } catch { /* the menu works without it */ }
+    if (mine !== taskSeq) return;
+    box.innerHTML = `<p class="chat-pick-h">${esc(tr('chat.tasks-h'))}</p>` + list.map((t) => `<span class="chat-task"><button type="button" role="menuitem" data-plus="task-run" data-id="${esc(t.id)}">${esc(t.title)} <span class="chat-task-when">${esc(tr(t.every === 'weekly' ? 'chat.task-weekly' : 'chat.task-daily'))}${t.due ? ' · ' + esc(tr('chat.task-due')) : ''}</span></button><button type="button" class="icon-btn" role="menuitem" data-plus="task-del" data-id="${esc(t.id)}" aria-label="${esc(tr('chat.task-remove', { name: t.title }))}" data-tip="${esc(tr('chat.task-remove', { name: t.title }))}">${icons.trash}</button></span>`).join('')
+      + `<button type="button" role="menuitem" data-plus="task-new" data-every="daily">${esc(tr('chat.task-new-daily'))}</button><button type="button" role="menuitem" data-plus="task-new" data-every="weekly">${esc(tr('chat.task-new-weekly'))}</button>`;
+    return list;
+  }
+  async function runTask(id) {
+    await showing.catch(() => {});
+    if (busy) { toast(tr('chat.ask-busy'), { kind: 'error' }); return; }
+    try { await folio.chat.newChat(); await showConversation(null); setBusy(true); await folio.chat.taskRun(id); }
+    catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); }
+  }
   const paintWeb = () => { const on = !!st?.config?.web, b = $('#chat-plus-web'); b.setAttribute('aria-checked', String(on)); b.textContent = tr(on ? 'chat.web-menu-on' : 'chat.web-menu-off'); };
-  plus.addEventListener('click', () => { paintWeb(); paintProjects(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
+  plus.addEventListener('click', () => { paintWeb(); paintProjects(); paintTasks(); $('#chat-plus-file').hidden = !accepted().length; const show = plusMenu.hidden; plusMenu.hidden = !show; plus.setAttribute('aria-expanded', String(show)); });
   document.addEventListener('pointerdown', (e) => { if (!plusMenu.hidden && !plusMenu.contains(e.target) && !plus.contains(e.target)) closePlus(); }, true);
   plusMenu.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-plus]'); if (!b) return; closePlus(); const a = b.dataset.plus;
     if (a === 'web') { if (webBusy) return; webBusy = true; try { await folio.chat.config({ web: !st.config.web }); await refresh(); plus.focus(); toast(tr(st.config.web ? 'chat.web-on' : 'chat.web-off')); } catch (er) { toast(er.message, { kind: 'error' }); } finally { webBusy = false; } return; }
     if (a === 'file') { fileEl.click(); return; }
+    if (a === 'task-run') { input.focus(); await runTask(b.dataset.id); return; }
+    if (a === 'task-del') { const name = b.closest('.chat-task')?.querySelector('[data-plus=task-run]')?.firstChild?.textContent.trim() || ''; if (!(await confirm({ title: tr('chat.task-remove', { name }), body: tr('chat.task-remove-body'), action: tr('chat.delete'), danger: true }))) return; try { await folio.chat.taskRemove(b.dataset.id); toast(tr('chat.task-removed')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
+    if (a === 'task-new') { const t = await prompt({ title: tr(b.dataset.every === 'weekly' ? 'chat.task-new-weekly' : 'chat.task-new-daily'), label: tr('chat.task-label'), value: '', hint: tr('chat.task-hint'), action: tr('chat.save'), validate: false }); if (!t?.trim()) return; try { await folio.chat.taskSave({ prompt: t, every: b.dataset.every }); toast(tr('chat.task-saved')); } catch (er) { toast(er.message, { kind: 'error' }); } return; }
     if (a === 'project') { convProject = convProject?.path === b.dataset.path ? null : { path: b.dataset.path, name: b.dataset.name }; paintChips(); input.focus(); return; }
     if (a === 'open') { if (!chips.some((x) => x.open) && chips.length < 5) chips.push({ open: true }); else if (!chips.some((x) => x.open)) toast(tr('chat.chips-max')); paintChips(); input.focus(); }
     else if (a === 'note') { const at = input.selectionStart ?? input.value.length, ins = at && !/\s/.test(input.value[at - 1]) ? ' @' : '@'; input.value = input.value.slice(0, at) + ins + input.value.slice(at); const pos = at + ins.length; input.focus(); input.setSelectionRange(pos, pos); await suggest(); chipPick = !pop.hidden; }
@@ -670,7 +690,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   });
 
   return {
-    show() { return (showing = showing.catch(() => {}).then(async () => { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); })); },
+    show() { return (showing = showing.catch(() => {}).then(async () => { await refresh(); const cur = await folio.chat.current().catch(() => null); if (cur && cur.id !== convId) await showConversation(cur); else if (!convId && !log.children.length) empty(); if (!input.disabled) input.focus(); folio.chat.tasks().then((l) => { const n = l.filter((t) => t.due).length; if (n && !dueTold) { dueTold = true; toast(tr('chat.tasks-due', { n })); } }).catch(() => {}); })); },
     refresh, paintLayoutBtn,
     /** Ask AI on a selection: the chat agent works on it in the current conversation (or a new one). Resolves true when the turn started. */
     async ask(p) {

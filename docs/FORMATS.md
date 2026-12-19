@@ -637,6 +637,10 @@ A template is a page in `Templates/` (folders are categories). It can describe i
 
 Not a document format: a project is an ordinary folder that holds `<folder>/.folio/project.json`, so a file manager shows it like any other folder. `{version: 1, name, instructions, created}` (`name` up to 120 characters, `instructions` up to 20000, `created` in ms); an unreadable file means a plain folder, wrong types fall back to defaults. Converting a folder writes the file; converting back removes only that file (and `.folio` when it is left empty). Notes never move. The tree marks project folders with a different icon. A chat conversation may name a project (`project`: the folder's path, saved in `.folio/chat/<id>.json`); the project's name and instructions are added to that conversation's prompt. Round-trip: `test/projects.test.mjs` (convert, update, broken file, tree flag, convert back).
 
+## Scheduled tasks
+
+Not a document format: the chat's scheduled tasks live in `<folder>/.folio/tasks.json`, `{version: 1, tasks: [{id, title, prompt, every, last}]}` (`every` is `daily` or `weekly`, `last` the ms of its last start, `prompt` up to 4000 characters, at most 30 tasks). Wrong types fall back, an entry without a request is dropped, an unreadable file is an empty list. A task never starts by itself; it is due when it has not started today (daily) or in the last seven days (weekly), and its run is read-only. Round-trip: `test/chat-tasks.test.mjs`; in the app: `test/chat-tasks-ui.test.mjs`.
+
 ## Version history
 
 Not a document format: versions live beside the documents in `<workspace>/.folio/history/` — `objects/ab/cdef….gz` (SHA-256 of the text, gzip) and `files/<sha1(path), 20 chars>.json` (`{path, origin?:{by,reason,t}, versions:[{id,t,size,words,delta,by,reason,name?,note?}]}`; `origin` is the oldest version's author and reason, kept when thinning drops that version, for the search window's Created by). Dot folders are ignored by the tree, search, tags and backlinks. Round-trip: `test/history.test.mjs` (snapshot, rename, retention, diff and revert) and the UI test (edit → version → name → restore).
