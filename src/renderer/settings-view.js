@@ -15,7 +15,7 @@ export const paneOf = (which) => (PANES.includes(which) ? which : ALIASES[which]
 
 /** defaults used when the main process does not send one (it does for every key it knows) */
 const FALLBACK = {
-  language: 'en', keepRunning: false, openAtLogin: false, autoUpdate: false,
+  language: 'en', keepRunning: false, openAtLogin: false, autoUpdate: false, homeAtStart: true,
   theme: 'system', uiScale: 1, motion: 'system', fontSize: 16, lineWidth: 72,
   pageFont: '', pageSmallText: false, pageFullWidth: false, spellcheck: true, smartTypography: true, pageBacklinks: 'count', remoteImages: false,
   dateStyle: 'relative', weekStart: 'auto', mcpEnabled: true, allowWrite: true, mcpPort: 47321,
@@ -65,7 +65,8 @@ export function renderSettings(d, which, ctx) {
   const panes = {
     general: group('', select('language', 'set-lang', tr('settings.language'), tr('settings.languageHint'), Object.entries(ctx.locales).map(([c, l]) => [c, l.name])))
       + group(tr('set.g-startup'), toggle('keepRunning', 'set-keep-running', tr('set.keep-running'), tr('set.keep-running-hint'))
-        + toggle('openAtLogin', 'set-open-at-login', tr('set.open-at-login'), tr('set.open-at-login-hint')))
+        + toggle('openAtLogin', 'set-open-at-login', tr('set.open-at-login'), tr('set.open-at-login-hint'))
+        + toggle('homeAtStart', 'set-home-at-start', tr('set.home-at-start'), tr('set.home-at-start-hint')))
       + `<section class="group" id="set-updates"><h3>${esc(tr('upd.title'))}</h3><div class="rows" id="set-updates-rows"></div></section>`
       + `<section class="group"><h3>${esc(tr('set.g-reset'))}</h3><div class="rows"><div class="row"><div class="row-main"><span class="row-title">${esc(tr('set.reset-all'))}</span><span class="row-sub">${esc(tr('set.reset-all-hint'))}</span></div>
           <button class="btn" type="button" data-reset-all>${esc(tr('set.reset-all-btn'))}</button></div></div></section>`,

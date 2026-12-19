@@ -2657,6 +2657,8 @@ export default {
   "set.keep-running-hint": "Chiudendo la finestra Folio resta nell’area di notifica e i promemoria arrivano comunque. Esci dall’icona; dopo l’uscita non arriva nulla.",
   "set.open-at-login": "Avvia all’accesso, senza finestra",
   "set.open-at-login-hint": "Solo con Resta attivo per i promemoria.",
+  "set.home-at-start": "Mostra la Home all’avvio",
+  "set.home-at-start-hint": "Se non c’è nessun file aperto, l’app si apre sulla schermata Home.",
   "app.new-sub-page": "Nuova sottopagina",
   "app.subpages-folder-taken": "Esiste già una cartella “{name}”, quindi le sottopagine non potrebbero seguire la pagina. Non è stato spostato nulla.",
   // Settings sheet (#159)

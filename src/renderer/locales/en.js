@@ -2661,6 +2661,8 @@ export default {
   "set.keep-running-hint": "Closing the window leaves Folio in the tray, so reminders still notify. Quit from the tray icon; nothing fires after Folio quits.",
   "set.open-at-login": "Start at sign-in, without a window",
   "set.open-at-login-hint": "Only with Keep running for reminders.",
+  "set.home-at-start": "Show Home at start",
+  "set.home-at-start-hint": "When no file is open, the app opens on the Home screen.",
   "app.new-sub-page": "New sub-page",
   "app.subpages-folder-taken": "A folder named “{name}” is already there, so this page’s sub-pages could not go with it. Nothing was moved.",
   // Settings sheet (#159)
