@@ -374,3 +374,4 @@ the PR description what you changed and what is left.
 - 2026-12-19: #580 Board Review tab: 'Check board' (board-lint boardIssues, selects the first problem).
 - 2026-12-19: #520 target sizes: status bar buttons min 24px, fold arrows get a larger hit area (styles.css end); test/target-size.test.mjs.
 - 2026-12-19: #528 no empty catch in src/ (each has a reason comment); test/no-silent-catch.test.mjs forbids new ones.
+- 2026-12-19: #524 start view with no note: New sheet/slides/board buttons and a Recent notes list (app.js showNoNote); test/home-empty.test.mjs.
