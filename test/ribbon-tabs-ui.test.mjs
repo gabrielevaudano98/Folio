@@ -44,6 +44,9 @@ const steps = [
   { js: "document.querySelector('[data-file=\"Onboarding.md\"]').click();1", wait: 2200 },
   { js: "const r = [...document.querySelectorAll('.ribbon')].find((x) => x.offsetParent); r.dispatchEvent(new Event('ribbon:build')); r.querySelector('.rb-panel [data-cmd=\"cmd:mode-split\"]').click(); 1", wait: 600 },
   { js: "document.querySelector('#app').dataset.modeView", log: true, wait: 100 },
+  // 13: Pages Clipboard group: Paste, Cut and Copy are in Home; a click runs the native command without an error (the window has no focus here, so the clipboard itself is not checked)
+  { js: "{ const pm = document.querySelector('.ProseMirror'); pm.focus(); document.querySelectorAll('.ribbon').forEach((x) => x.dispatchEvent(new Event('ribbon:build'))); const got = ['paste', 'cut', 'copy'].map((c) => !!document.querySelector('.ribbon .rb-panel [data-cmd=\"' + c + '\"]')); document.querySelector('.ribbon .rb-panel [data-cmd=\"copy\"]').click(); window.__clipBtns = got; } 1", wait: 400 },
+  { js: "window.__clipBtns", log: true, wait: 100 },
   { js: "const b = document.querySelector('.ribbon .rb-search'); window.__srch = b.scrollWidth <= b.clientWidth + 1; b.click(); 1", wait: 400 },
   { js: "[!document.querySelector('#palette').hidden, window.__srch]", log: true, wait: 100 },
   { js: "window.__folioErrors||[]", log: true, wait: 100 },
@@ -77,8 +80,10 @@ child.on('close', () => {
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
   assert.equal(logs[12], 'split');
-  assert.deepEqual(j(logs[13]), [true, true]); // the palette opens and the label fits in the button
+  assert.deepEqual(j(logs[14]), [true, true]); // the palette opens and the label fits in the button
   console.log('  ✓ the ribbon\'s Search commands button opens the command palette');
+  assert.deepEqual(j(logs[13]), [true, true, true], 'Home has Paste, Cut and Copy');
+  console.log('  ✓ Pages: Home has Paste, Cut and Copy, and a click on Copy raises no error');
   console.log('  ✓ Pages: a cmd: ribbon button runs the palette command (View > Split)');
   console.log('  ✓ the board: Home has Auto-layout, Draw has the pen, the ink sliders and the eraser; a ribbon button drives the pen');
 });

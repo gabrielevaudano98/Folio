@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('folio', {
   qa: { start: (title) => call('qa:start', title), poll: () => call('qa:poll'), stop: () => call('qa:stop') },
   openExternal: (u) => call('shell:open', u),
   copy: (t) => call('clipboard:write', t),
+  editOp: (op) => call('edit:op', op),
   projectGet: (p) => call('project:get', p),
   projectCreate: (p, o) => call('project:create', p, o),
   projectUpdate: (p, o) => call('project:update', p, o),
