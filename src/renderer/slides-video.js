@@ -5,7 +5,7 @@ import { parseTransition } from './slides-motion.js';
 import { videoSize, videoBitrate, MAX_NARRATION_BYTES, MAX_CLIP_BYTES, dataUrlBytes as bytesOf } from './slides-video-timeline.js';
 
 const secs = (v) => { const m = String(v ?? '').trim().match(/^(\d*\.?\d+)\s*(ms|s)?$/); return m ? (m[2] === 'ms' ? +m[1] / 1000 : +m[1]) : null; };
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 
 const probes = new Map();
 const supported = (w, h) => {

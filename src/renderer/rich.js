@@ -1,4 +1,5 @@
 // Folio — "mini Word" rich editor for Markdown. TipTap 3 (ProseMirror) with Markdown in and out.
+import { esc } from '../shared/escape.js';
 import { t as tr, tl, locale } from './i18n.js';
 import { formatDay, fullDay, dayTense } from './page-dates.js';
 import { tailLength, parseMention, mentionText, whenLabel, remindAt, startOf } from './page-when.js';
@@ -21,7 +22,6 @@ import { mountReview } from './page-review.js';
 import { SuggestMode } from './page-critic.js';
 import { SmartPaste, insertMarkdown, insertPlainText } from './page-paste.js';
 import { parseButton, splitTemplate, mergeProps, intoPage, CURSOR } from './page-templates.js';
-const escHtml = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 import { Markdown } from '@tiptap/markdown';
 import { Placeholder } from '@tiptap/extensions';
 import { BubbleMenu } from '@tiptap/extension-bubble-menu';
@@ -132,7 +132,7 @@ const FolioCodeBlock = CodeBlock.extend({
           if (lang === 'mermaid') { preview.innerHTML = '<div class="mermaid"><pre class="mermaid-src" hidden></pre></div>'; preview.querySelector('.mermaid-src').textContent = text; await renderMermaid(preview, opts.isDark()); }
           if (lang === 'template-button') {
             const b = parseButton(text);
-            preview.innerHTML = `<button type="button" class="btn template-btn" data-tip="Inserts the template “${escHtml(b.template || '?')}” ${b.where === 'above' ? 'above' : 'below'} this button">${opts.plusIcon || ''}<span>${escHtml(b.label)}</span></button>`;
+            preview.innerHTML = `<button type="button" class="btn template-btn" data-tip="Inserts the template “${esc(b.template || '?')}” ${b.where === 'above' ? 'above' : 'below'} this button">${opts.plusIcon || ''}<span>${esc(b.label)}</span></button>`;
             return;
           }
           if (lang === 'chart') { preview.innerHTML = `<div class="chart-block" data-spec="${encodeURIComponent(text)}"></div>`; await hydrateCharts(preview, opts.readNote); }
@@ -680,7 +680,7 @@ const FolioImage = PageImage.extend({
       const web = /^https?:/i.test(node.attrs.src || '');
       const aligns = kind === 'image' ? ['left', 'center', 'right'].map((x) => [`align-${x}`, tr(`rich.media-align-${x}`)]) : [];
       tools.innerHTML = [['alt', tr('rich.media-alt')], ...(web ? [] : [['replace', tr('rich.media-replace')]]), ['open', tr('rich.media-open')], ...(web ? [] : [['download', tr('rich.media-download')]]), ...aligns]
-        .map(([a, l]) => `<button type="button" class="rich-media-tool" data-media="${a}"${a.startsWith('align-') ? ` aria-pressed="${node.attrs.align === a.slice(6)}"` : ''}>${escHtml(l)}</button>`).join('');
+        .map(([a, l]) => `<button type="button" class="rich-media-tool" data-media="${a}"${a.startsWith('align-') ? ` aria-pressed="${node.attrs.align === a.slice(6)}"` : ''}>${esc(l)}</button>`).join('');
       const editAlt = () => {
         const input = document.createElement('input'); input.className = 'rich-src-input rich-alt-input'; input.value = node.attrs.alt || ''; input.placeholder = tr('rich.media-alt-placeholder'); input.setAttribute('aria-label', tr('rich.media-alt'));
         tools.replaceChildren(input); input.focus(); input.select();
@@ -1390,8 +1390,8 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
     if (backBar.hidden) { backBar.replaceChildren(); return; }
     const expanded = mode === 'expanded' || backOpen;
     backBar.dataset.mode = mode;
-    const rows = list.map((b) => `<li><a href="#" class="page-bl-link" data-bl="${escHtml(b.path)}" data-bl-line="${b.line || 0}" title="${escHtml(b.ref || b.path)}">${icons.doc || ''}<span>${escHtml(b.name)}</span></a></li>`).join('');
-    backBar.innerHTML = `<button type="button" class="page-bl-toggle" aria-expanded="${expanded}">${icons.link || ''}<span>${escHtml(tr('rich.backlinks-n', { n: list.length }))}</span></button>${expanded ? `<ul class="page-bl-list">${rows}</ul>` : ''}`;
+    const rows = list.map((b) => `<li><a href="#" class="page-bl-link" data-bl="${esc(b.path)}" data-bl-line="${b.line || 0}" title="${esc(b.ref || b.path)}">${icons.doc || ''}<span>${esc(b.name)}</span></a></li>`).join('');
+    backBar.innerHTML = `<button type="button" class="page-bl-toggle" aria-expanded="${expanded}">${icons.link || ''}<span>${esc(tr('rich.backlinks-n', { n: list.length }))}</span></button>${expanded ? `<ul class="page-bl-list">${rows}</ul>` : ''}`;
     backBar._list = list;
   }
   backBar.addEventListener('click', (e) => {

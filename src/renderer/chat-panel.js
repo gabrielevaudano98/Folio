@@ -3,7 +3,7 @@
 import { t as tr } from './i18n.js';
 import { icons } from './icons.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const KINDS = /\.(md|markdown|mdx|txt)$/i;
 /** a short label for a saved version: when it was saved, and its name if the person gave one */
 export const versionLabel = (v, now = Date.now()) => {

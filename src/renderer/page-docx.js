@@ -3,6 +3,7 @@
 // CriticMarkup suggestions become tracked changes and comments become Word comments with replies.
 import * as D from 'docx';
 import { threadResolved, isResolvedMarker } from './page-critic.js';
+import { esc } from '../shared/escape.js';
 
 /* page setup shared by PDF and Word export */
 export const PAGE_SIZES = { A4: [210, 297], Letter: [215.9, 279.4], Legal: [215.9, 355.6], A5: [148, 210] }; // millimetres, portrait
@@ -19,7 +20,6 @@ export function pageSetup(p = {}) {
 /* the options Electron's printToPDF takes for a page setup */
 export function pdfOptions(p, title = '') {
   const s = pageSetup(p); const [w, h] = PAGE_SIZES[s.size]; const [top, right, bottom, left] = MARGINS[s.margins];
-  const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const box = (inner, align) => `<div style="font-family:-apple-system,Segoe UI,sans-serif;font-size:8px;color:#888;width:100%;padding:0 ${Math.round(left * 72)}px 0 ${Math.round(left * 72)}px;text-align:${align}">${inner}</div>`;
   return {
     printBackground: true,

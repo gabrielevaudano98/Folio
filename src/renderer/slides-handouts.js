@@ -5,7 +5,7 @@ const A4 = [794, 1123];
 const M = 56; // page margin, px
 /** columns × rows for each handout size */
 export const GRIDS = { 1: [1, 1], 2: [1, 2], 3: [1, 3], 4: [2, 2], 6: [2, 3], 9: [3, 3] };
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+import { esc } from '../shared/escape.js';
 
 /** where each slide goes on a handout page: [{ x, y, w, h, k }] in page px, plus the note-lines box for 3 per page */
 export function handoutCells(perPage, sw, sh, [pw, ph] = A4) {

@@ -8,7 +8,7 @@ import { chatReady } from './chat-route.js';
 import { groupOf } from './chat-groups.js';
 import { createArtifactPanel } from './chat-panel.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
 const MADE = /^((create|write|edit|append|update|insert|replace|move|rename|apply|set|add|import|patch|fill|rewrite|clone|duplicate|reorder|generate)_|(restyle|remove)_object$)/; // a step that makes or changes a document
 const ART_KIND = { note: 'chat.art-note', slides: 'chat.art-slides', board: 'chat.art-board', sheet: 'chat.art-sheet', image: 'chat.art-image', pdf: 'chat.art-pdf', file: 'chat.art-file' };

@@ -27,7 +27,7 @@ const lastTabKey = (key) => `${key}.tab`;
 
 export const B = (cmd, label, icon, key, opts = {}) => ({ cmd, label, icon, key, ...opts });
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 
 /* other surfaces (sheets) pass their own `tabs`, `compact` row and `label` translator; a button may also be a `select` */
 export function buildRibbon({ icons, keyLabel = (k) => k, styleOptions, tabs: TABS_ = [], compact: COMPACT_ = [], label: L_ = L0, trailing = null, styleTiles = [] }) {

@@ -7,7 +7,7 @@ import { loadBoard } from './board-doc.js';
 import { pageForPart } from './board-pages.js';
 import { effectiveStyle, drawingSvg, markerDefs } from './board-render.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 export class RefError extends Error {}
 
 /* ---------- sheets ---------- */

@@ -24,7 +24,7 @@ import { parseWorkbook, evaluator, parseAddr, display } from './sheet-core.js';
 export const CHART_TYPES = [['column', 'Column'], ['bar', 'Bar'], ['line', 'Line'], ['area', 'Area'], ['pie', 'Pie'], ['donut', 'Donut'], ['combo', 'Combo'], ['scatter', 'Scatter']];
 /** keys a spec writes, in this order; a key that is absent, empty or false is left out */
 export const SPEC_KEYS = ['type', 'title', 'source', 'sheet', 'range', 'by', 'stacked', 'lines', 'secondary', 'labels', 'xtitle', 'ytitle', 'y2title'];
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 const truthy = (v) => v === true || v === 'true';
 const KEY_LINE = /^\s*([a-zA-Z][a-zA-Z0-9]*)\s*:\s*(.*)$/;
 

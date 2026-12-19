@@ -7,7 +7,7 @@ import { atEntries, isPerson } from './page-mentions.js';
 import { resolveTarget } from './refs-syntax.js';
 import { docReview, settle, resolveThread, reopenThread, deleteThread, isResolvedMarker, commentBody } from './page-critic.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const PREF = 'folio.page.review';
 const pref = () => { try { return localStorage.getItem(PREF) || 'auto'; } catch { return 'auto'; } };
 const savePref = (v) => { try { localStorage.setItem(PREF, v); } catch { /* no storage */ } };

@@ -8,7 +8,7 @@ import { parseCallout, calloutMarker, CALLOUT_TYPES } from './callouts.js';
 import { Toc, Breadcrumb, PageBreak } from './page-syntax.js';
 import { openEmojiPicker } from './page-icon.js';
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 
 /* where the first line of a textblock ends (a soft line break in a text node, or a hard break), relative to its content */
 function firstLineEnd(block) {

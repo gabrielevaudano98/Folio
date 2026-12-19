@@ -53,7 +53,7 @@ export function fileName(date, title) {
   return `Meetings/${stamp}${t ? ' ' + t : ' Meeting'}.md`;
 }
 
-const esc = (s) => String(s).replace(/([\\`*_[\]<>#|])/g, '\\$1');
+const mdEsc = (s) => String(s).replace(/([\\`*_[\]<>#|])/g, '\\$1');
 const yaml = (s) => JSON.stringify(String(s));
 
 /**
@@ -68,26 +68,26 @@ export function renderMeeting({ title, started, durationSec, asrModel, notesMode
   if (stats?.workerPeakMB) out.push(`worker_peak_mb: ${stats.workerPeakMB}`);
   if (stats?.appPeakMB) out.push(`app_peak_mb: ${stats.appPeakMB}`);
   if (stats?.speed) out.push(`transcription_speed: ${stats.speed}`);
-  out.push('---', '', `# ${esc(title || 'Meeting')}`, '');
+  out.push('---', '', `# ${mdEsc(title || 'Meeting')}`, '');
   out.push(`> Transcribed on this computer${notes ? ' and summarised by a small local model' : ''}. Check names, numbers and dates before you share it.`, '');
   if (notes) out.push(...renderNotes(notes), '');
-  else if (notesError) out.push(`> Notes were not written: ${esc(notesError)}`, '');
+  else if (notesError) out.push(`> Notes were not written: ${mdEsc(notesError)}`, '');
   out.push('## Transcript', '');
   if (!L.length) out.push('_Nothing was heard._');
-  for (const l of L) out.push(`**${l.n}** · ${clock(l.at)} · ${l.who}: ${esc(l.text)}`, '');
+  for (const l of L) out.push(`**${l.n}** · ${clock(l.at)} · ${l.who}: ${mdEsc(l.text)}`, '');
   return out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 
 function renderNotes(n) {
   const cite = (x) => ` (line ${x.line})`;
   const o = ['## Notes', ''];
-  if (n.summary) o.push('### Summary', '', esc(n.summary), '');
-  if (n.decisions.length) { o.push('### Decisions', ''); for (const d of n.decisions) o.push(`- ${esc(d.text)}${cite(d)}`); o.push(''); }
+  if (n.summary) o.push('### Summary', '', mdEsc(n.summary), '');
+  if (n.decisions.length) { o.push('### Decisions', ''); for (const d of n.decisions) o.push(`- ${mdEsc(d.text)}${cite(d)}`); o.push(''); }
   if (n.actions.length) {
     o.push('### Action items', '');
-    for (const a of n.actions) o.push(`- [ ] ${esc(a.task)}${a.owner ? ` · owner: ${esc(a.owner)}` : ''}${a.due ? ` · due: ${esc(a.due)}` : ''}${cite(a)}`);
+    for (const a of n.actions) o.push(`- [ ] ${mdEsc(a.task)}${a.owner ? ` · owner: ${mdEsc(a.owner)}` : ''}${a.due ? ` · due: ${mdEsc(a.due)}` : ''}${cite(a)}`);
     o.push('');
   }
-  if (n.questions.length) { o.push('### Open questions', ''); for (const q of n.questions) o.push(`- ${esc(q.text)}${cite(q)}`); o.push(''); }
+  if (n.questions.length) { o.push('### Open questions', ''); for (const q of n.questions) o.push(`- ${mdEsc(q.text)}${cite(q)}`); o.push(''); }
   return o;
 }

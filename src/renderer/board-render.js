@@ -10,7 +10,7 @@ import { withoutHiddenLayers } from './board-layers.js';
 const NS = 'http://www.w3.org/2000/svg';
 export const SOURCE_NS = 'https://folio.md/board';
 export const PNG_KEY = 'folio-board';
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 const r2 = (v) => Math.round(v * 100) / 100;
 
 export { charWidth, wrapText };

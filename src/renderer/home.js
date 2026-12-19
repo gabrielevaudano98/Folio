@@ -4,7 +4,7 @@
 import { t as tr, locale } from './i18n.js';
 import { KINDS, homeRows, groupRows, kindCounts } from './home-core.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const PREF = 'folio.home';
 const readPrefs = () => { try { const v = JSON.parse(localStorage.getItem(PREF) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 

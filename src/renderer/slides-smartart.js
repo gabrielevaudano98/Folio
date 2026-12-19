@@ -12,7 +12,7 @@ export const SMART_TYPES = [
   ['hierarchy', 'Hierarchy'], ['pyramid', 'Pyramid'], ['funnel', 'Funnel'], ['matrix', 'Matrix 2×2'],
   ['venn', 'Venn'], ['list', 'Cards'], ['stack', 'Stacked list'],
 ];
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 /** inline Markdown that is safe to show in a label: **bold**, *italic*, `code` */
 const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
 

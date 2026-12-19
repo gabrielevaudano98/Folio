@@ -5,7 +5,7 @@ import { t as tr, tl } from './i18n.js';
 import { parseProps } from './page-props.js';
 import { CATEGORIES } from './template-starters.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const SOURCE = { mine: tl('gal', 'My templates'), starter: tl('gal', 'Folio collection'), community: 'Community' };
 const ICON = { Meetings: '📝', Planning: '🎯', Product: '📦', Engineering: '🛠️', Reports: '📊', Docs: '📘', Personal: '🧭', General: '📄', Community: '🌐' };
 const iconOf = (t) => t.icon || ICON[t.category] || '📄';

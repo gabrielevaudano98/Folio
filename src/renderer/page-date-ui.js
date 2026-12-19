@@ -5,7 +5,7 @@ import { t as tr, locale } from './i18n.js';
 import { parseDay, isoDay, monthGrid, fullDay, formatDay } from './page-dates.js';
 import { REMIND_PRESETS, offsetMinutes } from './page-when.js';
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 let chronoLib = null;
 const chrono = async () => (chronoLib ||= await import('chrono-node'));
 

@@ -7,7 +7,7 @@
 import { t as tr } from './i18n.js';
 import { parseQuery, rankResults, recencyGroups, termMarks, inDateRange, creatorOf, creatorChoices, DATE_FILTERS, previewSlice } from './search-core.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const mark = (s, marks, tag = 'mark') => { let out = '', last = 0; for (const [a, b] of marks) { if (a < last) continue; out += esc(s.slice(last, a)) + `<${tag}>` + esc(s.slice(a, b)) + `</${tag}>`; last = b; } return out + esc(s.slice(last)); };
 const groupLabel = (k) => ({ today: tr('search.group-today'), yesterday: tr('search.group-yesterday'), week: tr('search.group-week') }[k] || tr('search.group-older'));
 const PREFS_KEY = 'folio.search.prefs';
