@@ -731,7 +731,7 @@ assert.equal(replaceImageSrc('![Cover](assets/a.png "t"){x=1 y=2 w=3 h=4}', 0, '
   for (const id of ids.filter((x) => x.startsWith('ins:'))) assert(INSERTS.some((i) => i.id === id.slice(4)), id);
   assert.deepEqual(TABS.map((t) => t.label), ['Home', 'Insert', 'Layout', 'References', 'Review', 'View', 'Table']); assert(TABS.every((t) => t.groups.every((g) => g.label)));
   const html = buildRibbon({ icons: new Proxy({}, { get: () => '<svg></svg>' }), styleOptions: '' });
-  assert(html.includes('data-mode="compact"') && html.includes('role="tablist"') && (html.match(/role="tabpanel"/g) || []).length === 6 && COMPACT.length >= 5);
+  assert(html.includes('data-mode="compact"') && html.includes('role="tablist"') && (html.match(/role="tabpanel"/g) || []).length === 7 && COMPACT.length >= 5);
   ok("the ribbon has Word's tabs with labelled groups, a compact row, and every Insert button is a registry item");
   assert.deepEqual(headings('---\ntitle: x\n---\n\nTitle\n=====\n\nPara\nmore\n---\n\n- item\n---\n\n***\n---\n').map((h) => [h.line, h.level, h.text]), [[4, 1, 'Title'], [7, 2, 'Para more']]);
   ok('the outline reads setext headings (=== and ---), not lists or thematic breaks'); }
