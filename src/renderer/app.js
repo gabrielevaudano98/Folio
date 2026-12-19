@@ -1804,6 +1804,7 @@ function showWelcome() {
 }
 function showNoNote() {
   hideAiBanner();
+  const recentNotes = recents.list(100).filter((p) => S.files.includes(p)).slice(0, 6);
   $('#preview').innerHTML = ''; editor.setDoc(''); renderOutline(); renderStatus();
   showEmpty(`
     <h1>${tr('app.pick-a-note-or-start-a-new-one')}</h1>
@@ -1811,7 +1812,13 @@ function showNoNote() {
     <div class="empty-actions">
       <button class="btn btn-primary btn-lg" type="button" data-act="new">${tr('app.new-note-2')}</button>
       <button class="btn btn-lg" type="button" data-act="quick-open">${tr('app.quick-open')}</button>
-    </div>`);
+    </div>
+    <div class="empty-actions">
+      <button class="btn btn-quiet" type="button" data-act="new-sheet">${tr('app.new-sheet')}</button>
+      <button class="btn btn-quiet" type="button" data-act="new-slides">${tr('app.new-slides')}</button>
+      <button class="btn btn-quiet" type="button" data-act="new-board">${tr('app.new-board')}</button>
+    </div>
+    ${recentNotes.length ? `<div class="recent"><h2>${tr('app.recent-notes')}</h2><ul class="recent-list">${recentNotes.map((f) => `<li><button type="button" data-open-file="${esc(f)}"><span class="recent-name">${esc(stem(f))}</span><span class="recent-path">${esc(dirOf(f) || '/')}</span></button></li>`).join('')}</ul></div>` : ''}`);
 }
 
 /* ============ new / rename / move / trash ============ */
@@ -3673,7 +3680,8 @@ function bindChrome() {
   // empty states
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-act]');
-    if (b) { const act = b.dataset.act; if (act === 'choose') chooseFolder(); if (act === 'new') newNote(); if (act === 'ai') openAiSheet(); if (act === 'quick-open') openSearch(); }
+    if (b) { const act = b.dataset.act; if (act === 'choose') chooseFolder(); if (act === 'new') newNote(); if (act === 'ai') openAiSheet(); if (act === 'quick-open') openSearch(); if (act === 'new-sheet' || act === 'new-slides' || act === 'new-board') newNote('', act.slice(4)); }
+    const o = e.target.closest('[data-open-file]'); if (o) openFile(o.dataset.openFile);
     const r = e.target.closest('[data-recent]'); if (r) switchWorkspace(r.dataset.recent).catch((er) => toast(er.message, { kind: 'error' }));
   });
 
