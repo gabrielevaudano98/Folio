@@ -232,9 +232,9 @@ if (shards > 1) console.log(`shard ${shard}/${shards}: ${mine.length} of ${runna
 
 // Isolation for parallel lanes (Linux): a user + network namespace per step, its own loopback, so fixed ports never clash.
 let isolate = false;
-if (jobs > 1 && process.platform === 'linux') {
-  isolate = spawnSync('unshare', ['-rn', 'sh', '-c', 'ip link set lo up'], { stdio: 'ignore' }).status === 0;
-  if (!isolate) { console.log('FOLIO_JOBS ignored: `unshare -rn` with `ip` is not available here, so steps run one at a time'); jobs = 1; }
+if (jobs > 1) {
+  isolate = process.platform === 'linux' && spawnSync('unshare', ['-rn', 'sh', '-c', 'ip link set lo up'], { stdio: 'ignore' }).status === 0;
+  if (!isolate) { console.log('FOLIO_JOBS ignored: parallel steps need Linux with `unshare -rn` and `ip`, so steps run one at a time'); jobs = 1; }
 }
 // Electron fetches its binary on first use; do it here, outside the namespaces, which have no network.
 if (isolate && enabled.ui) execFileSync(process.execPath, ['-e', "require('electron')"], { stdio: 'inherit' });

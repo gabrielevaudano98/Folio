@@ -2,7 +2,7 @@ name: Tests
 
 # Reusable: the whole suite split over parallel shards, two steps at a time on each (see FOLIO_SHARD and FOLIO_JOBS
 # in test/run.mjs). Shards are packed by the durations in test/timings.json; refresh it with scripts/test-timings.mjs.
-# Called by ci.yml and release.yml. Change the shard count in both places below. 14 keeps a run (with CodeQL and
+# Called by ci.yml and release.yml. Change the shard count everywhere it appears below (job name, matrix, step name, FOLIO_SHARD). 14 keeps a run (with CodeQL and
 # the other checks) under the account's limit of concurrent jobs, so no shard waits for a runner.
 on:
   workflow_call:
