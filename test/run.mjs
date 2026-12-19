@@ -121,6 +121,7 @@ const RAW = [
   ['test/chat-ask-ui.test.mjs', 'ui'],
   ['test/chat-context-ui.test.mjs', 'ui'],
   ['test/chat-models-ui.test.mjs', 'ui'],
+  ['test/chat-panel-ui.test.mjs', 'ui'],
   ['test/chat-attach-ui.test.mjs', 'ui'],
   ['test/chat-web.test.mjs'],
   ['test/chat-limits.test.mjs'],

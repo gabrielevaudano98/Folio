@@ -5,6 +5,7 @@ import { icons } from './icons.js';
 import { splitHunks } from './ai-hunks.js';
 import { chatReady } from './chat-route.js';
 import { groupOf } from './chat-groups.js';
+import { createArtifactPanel } from './chat-panel.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STEP = { queued: 'chat.step-queued', waiting: 'chat.step-waiting', run: 'chat.step-run', done: 'chat.step-done', error: 'chat.step-error', denied: 'chat.step-denied' };
@@ -74,6 +75,8 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
     new ResizeObserver(() => { root.style.setProperty('--chat-composer-h', `${$('#chat-form').offsetHeight}px`); if (pinned) scroll.scrollTop = scroll.scrollHeight; }).observe($('#chat-form'));
   }
   const md = async () => (renderMd ||= (await import('./markdown.js')).render);
+  const panel = createArtifactPanel({ folio, host: root, render: md, openNote, toast });
+  const wantPanel = () => getLayout() === 'full' && window.innerWidth >= 1100; // beside the conversation when there is room; otherwise the document opens in the editor
   const stick = () => () => { if (pinned) scroll.scrollTop = scroll.scrollHeight; };
   const add = (html, cls) => { const keep = stick(); const d = document.createElement('div'); d.className = cls; d.innerHTML = html; log.appendChild(d); keep(); return d; };
 
@@ -322,7 +325,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   async function showConversation(c) {
     const was = convId, next = c?.id || null;
     if (was !== next) drafts.set(was || '', { text: input.value, top: scroll.scrollTop });
-    const mine = ++view; log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) { chips.length = 0; clearMedia(); } paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
+    const mine = ++view; panel.close(); log.innerHTML = ''; bubble = null; convId = c?.id || null; convInstr = c?.instructions || ''; sel = { ...(c?.select || {}) }; if (was !== next) { chips.length = 0; clearMedia(); } paintChips(); paintSel(); changes = c?.changes || {}; paintMeter(c?.total, c?.cost, c?.limit);
     const comeBack = () => { if (was === next || mine !== view) return; const d = drafts.get(next || ''); input.value = d?.text || ''; grow(); if (d && next) scroll.scrollTop = d.top; }; // the draft and the place in the conversation come back
     if (!c) { empty(); return comeBack(); }
     const results = new Map(); for (const m of c.messages) if (m.role === 'tool') for (const r of m.results) results.set(r.id, r);
@@ -350,7 +353,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
   function paintLayoutBtn() {
     const full = getLayout() === 'full'; const b = $('#chat-layout');
     b.innerHTML = full ? icons.sidebar : icons.focus; const label = tr(full ? 'chat.minimise' : 'chat.expand');
-    b.setAttribute('aria-label', label); b.dataset.tip = label; paintSide();
+    b.setAttribute('aria-label', label); b.dataset.tip = label; paintSide(); if (!wantPanel()) panel.close();
   }
   async function refresh() {
     const seq = turnSeq; let next; try { next = await folio.chat.state(); } catch (e) { toast(e.message, { kind: 'error' }); return; }
@@ -621,6 +624,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         host.dispatchEvent(new CustomEvent('folio:tree-dirty'));
       } catch (er) { b.disabled = false; toast(er.message, { kind: 'error' }); }
     }
+    else if (t.closest('.chat-artifact-open') && wantPanel() && ['note', 'slides', 'board', 'sheet'].includes(kindOf(t.closest('[data-open]').dataset.open))) panel.show(t.closest('[data-open]').dataset.open);
     else if (t.closest('[data-open]')) openNote(t.closest('[data-open]').dataset.open);
     else if (t.closest('[data-restore]')) { const b = t.closest('[data-restore]'); b.disabled = true; try { const rel = await folio.untrash(b.dataset.restore); b.outerHTML = `<span class="chat-step-detail">${esc(tr('chat.restored', { path: rel }))}</span>`; host.dispatchEvent(new CustomEvent('folio:tree-dirty')); } catch (er) { b.disabled = false; toast(er.message, { kind: 'error' }); } }
   });
@@ -641,7 +645,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
         return true;
       } catch (e) { const seq = turnSeq; toast(e.message, { kind: 'error' }); setBusy(false); refresh().catch(() => {}).then(() => { if (seq === turnSeq) turnActions(); }); return false; } // refresh() leaves the buttons to a turn that started meanwhile
     },
-    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
+    reset() { chips.length = 0; clearMedia(); convInstr = ''; sel = {}; paintSel(); paintChips(); drafts.clear(); closeArchive(); panel.close(); side?.el.remove(); side = null; view++; convId = null; log.innerHTML = ''; empty(); },
   };
 }
 
