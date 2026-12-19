@@ -55,7 +55,7 @@ const steps = [
   { js: "window.__bl = [...document.querySelectorAll('.bd-ribbon .rb-panel [data-cmd]')].map((b) => b.dataset.cmd).filter((c) => /^(align|lay|z):/.test(c)).length; for (const c of ['align:left', 'z:1', 'lay:TB']) document.querySelector('.bd-ribbon .rb-panel [data-cmd=\"' + c + '\"]').click(); 1", wait: 400 },
   { js: "document.querySelector('.bd-ribbon .rb-tab[data-tab=\"review\"]').click(); 1", wait: 300 },
   { js: "document.querySelector('.bd-ribbon .rb-panel [data-cmd=\"b:check\"]').click(); 1", wait: 400 },
-  { js: "window.__bk = [...document.querySelectorAll('.toast')].map((t) => t.textContent).filter((t) => /problem/i.test(t)).length; 1", wait: 100 },
+  { js: "window.__bk = [...document.querySelectorAll('.toast')].map((t) => t.textContent).filter((t) => /^\\d+ problems found/.test(t) || /^No problems found/.test(t)).map((t) => (t.startsWith('No') ? 'ok' : 'found')).join('|'); 1", wait: 100 },
   { js: "window.__bi = [document.querySelectorAll('.bd-nodes .b-node').length - window.__n0, !!document.querySelector('.bd-ribbon .rb-panel [data-cmd=\"b:connect\"]')]; 1", wait: 100 },
   // 12: Pages: a `cmd:` ribbon button reaches the palette command (View > Split changes the page's view)
   { js: "document.querySelector('[data-file=\"Onboarding.md\"]').click();1", wait: 2200 },
@@ -97,7 +97,7 @@ child.on('close', () => {
   assert.deepEqual(j(logs[10]), [false, true, true, true]);
   assert.deepEqual(j(logs[11]), ['true', true]);
   assert.equal(logs[12], 'split');
-  assert.deepEqual(j(logs[14]), [true, true, ['fade', 'fade'], 'true', [3, true], 12, 1]); // the palette opens and the label fits; the Transitions tab kept Fade
+  assert.deepEqual(j(logs[14]), [true, true, ['fade', 'fade'], 'true', [3, true], 12, 'found']); // the palette opens and the label fits; the Transitions tab kept Fade
   console.log('  ✓ the ribbon\'s Search commands button opens the command palette');
   assert.deepEqual(j(logs[13]), [true, true, true], 'Home has Paste, Cut and Copy');
   console.log('  ✓ Pages: Home has Paste, Cut and Copy, and a click on Copy raises no error');

@@ -1487,11 +1487,10 @@ export function mountBoard(host, ctx) {
   /** Check board (#580): count the problems, select the shapes of the first one that names some */
   function checkBoard() {
     let issues; try { issues = boardIssues(doc, model); } catch (e) { return ctx.toast(e.message, { kind: 'error' }); }
-    const bad = issues.filter((i) => i.severity !== 'info');
-    if (!bad.length) return ctx.toast(tr('board.check-ok'));
-    const first = bad.find((i) => i.ids?.length), known = new Set(model.nodes.map((n) => n.id));
-    if (first) { sel = new Set(first.ids.filter((id) => known.has(id))); render(); }
-    ctx.toast(tr('board.check-found', { n: bad.length, first: bad[0].message }), { kind: 'error' });
+    if (!issues.length) return ctx.toast(tr('board.check-ok'));
+    const known = new Set(model.nodes.map((n) => n.id)), pick = issues.find((i) => i.ids?.some((id) => known.has(id))), shown = pick || issues[0];
+    if (pick) { sel = new Set(pick.ids.filter((id) => known.has(id))); render(); }
+    ctx.toast(tr('board.check-found', { n: issues.length, first: shown.message }), { kind: 'error' });
   }
   function selectAll() { sel = new Set(model.nodes.filter((n) => !hiddenIds.has(n.id)).map((n) => n.id)); render(); }
   /** the shape as drawn: itself, or the collapsed container that hides it */
