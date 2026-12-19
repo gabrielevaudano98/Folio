@@ -1676,6 +1676,8 @@ li[data-checked="true"] .rich-chip.is-date.is-remind.is-due { color: var(--color
 .sf-num { width: 64px; }
 .sf-color { width: 30px; height: 26px; padding: 0; border: 1px solid var(--color-rule-strong); border-radius: var(--radius-xs); background: var(--color-paper); cursor: pointer; }
 .sl-fmtbar.is-idle { opacity: .5; }
+/* #515: in a short window nothing selected means no row of dead controls (the stage gets the room; the bar returns on selection) */
+@media (max-height: 700px) { .sl-fmtbar.is-idle { display: none; } } /* nothing selected: no row of dead controls (#515) */
 
 /* references between documents */
 .ref-value { border-bottom: 1px dotted currentColor; font-variant-numeric: tabular-nums; cursor: help; }
