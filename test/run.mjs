@@ -238,16 +238,23 @@ if (jobs > 1) {
 }
 // Electron fetches its binary on first use; do it here, outside the namespaces, which have no network.
 if (isolate && enabled.ui) execFileSync(process.execPath, ['-e', "require('electron')"], { stdio: 'inherit' });
-// One Xvfb per lane, so windows of different tests never share focus or a screen.
+// One Xvfb per lane, so windows of different tests never share focus or a screen. `-displayfd` lets Xvfb pick a free
+// display and print its number once it is accepting connections, so lanes never collide with another X server.
 const servers = [];
 const displays = [];
+function startXvfb() {
+  return new Promise((resolve, reject) => {
+    const x = spawn('Xvfb', ['-displayfd', '1', '-screen', '0', '1280x1024x24', '-nolisten', 'tcp'], { stdio: ['ignore', 'pipe', 'ignore'] });
+    servers.push(x);
+    let out = '';
+    const timer = setTimeout(() => reject(new Error('Xvfb did not report a display within 10 s')), 10000);
+    x.stdout.on('data', (b) => { out += b; if (out.includes('\n')) { clearTimeout(timer); resolve(`:${out.trim()}`); } });
+    x.on('error', (e) => { clearTimeout(timer); reject(e); });
+    x.on('exit', (code) => { clearTimeout(timer); reject(new Error(`Xvfb exited (${code}) before reporting a display`)); });
+  });
+}
 if (jobs > 1 && enabled.ui && process.platform === 'linux') {
-  for (let l = 0; l < jobs; l++) {
-    const n = 140 + l + 10 * (shard % 10);
-    servers.push(spawn('Xvfb', [`:${n}`, '-screen', '0', '1280x1024x24', '-nolisten', 'tcp'], { stdio: 'ignore' }));
-    displays.push(`:${n}`);
-  }
-  for (const d of displays) { const sock = `/tmp/.X11-unix/X${d.slice(1)}`; for (let t = 0; t < 100 && !fs.existsSync(sock); t++) await new Promise((r) => setTimeout(r, 50)); }
+  for (let l = 0; l < jobs; l++) displays.push(await startXvfb());
 }
 const stopServers = () => { for (const s of servers) s.kill(); };
 process.on('exit', stopServers);

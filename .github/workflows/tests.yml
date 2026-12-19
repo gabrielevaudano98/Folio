@@ -30,7 +30,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: node_modules
-          key: nm-${{ runner.os }}-node22-${{ hashFiles('package-lock.json') }}
+          key: nm-${{ runner.os }}-node22-${{ hashFiles('package.json', 'package-lock.json') }}
       - name: Electron download cache
         uses: actions/cache@v6
         with:
