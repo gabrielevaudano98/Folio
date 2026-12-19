@@ -65,8 +65,8 @@ export function createChatStore(getRoot) {
           const c = JSON.parse(raw); if (!Array.isArray(c.messages)) continue;
           const talk = c.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text);
           const last = talk.at(-1)?.text || '';
-          const sum = { id: c.id, title: c.title || '', created: c.created || c.updated || 0, updated: c.updated || 0, usage: c.usage || null, pinned: c.pinned === true, archived: c.archived === true,
-            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 100000).toLowerCase() };
+          const sum = { id: c.id, title: c.title || '', created: c.created || c.updated || 0, updated: c.updated || 0, usage: c.usage || null, pinned: c.pinned === true, archived: c.archived === true, project: typeof c.project === 'string' ? c.project : '',
+            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${c.project || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 100000).toLowerCase() };
           cache.set(f, { key, sum }); out.push(sum);
         } catch { /* damaged file: skipped */ }
       }
