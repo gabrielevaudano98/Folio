@@ -15,7 +15,9 @@ fs.mkdirSync(path.join(pages, 'Taken')); fs.writeFileSync(path.join(pages, 'Take
 fs.writeFileSync(path.join(pages, 'g.md'), '# G\n\nOne[^a]\n\nTwo[^b]\n\nThree[^b]\n\n[^a]: Note A.\n\n[^b]: Note B.\n');
 fs.writeFileSync(path.join(pages, 'f.md'), '# Notes\n\nMoved claim[^1] and shared[^2].\n\nStays here[^2].\n\n[^1]: First source.\n\n[^2]: Second source.\n');
 const P = "document.querySelector('.rich-prose')";
-const hover = (sel, n) => `(() => { const a = ${P}.querySelectorAll(':scope > ${sel}')[${n}]; const r = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 })); return true; })()`;
+// hover a block and wait until its handle stands beside it: the handle is placed on the next animation frame, which a
+// busy machine can delay past a fixed wait (then the menu acted on the previously hovered block)
+const hover = (sel, n) => `(async () => { const a = ${P}.querySelectorAll(':scope > ${sel}')[${n}]; const bar = (a.closest('.rich-page') || document).querySelector('.block-handle'); for (let i = 0; i < 60; i++) { const r = a.getBoundingClientRect(); a.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, clientX: r.left + 10, clientY: r.top + 5 })); await new Promise((d) => requestAnimationFrame(() => requestAnimationFrame(d))); const b = bar && bar.getBoundingClientRect(); if (bar && !bar.hidden && Math.abs(b.top - r.top) < Math.max(24, r.height / 2)) return true; await new Promise((d) => setTimeout(d, 50)); } return false; })()`;
 const turn = "(() => { document.querySelector('.block-grip').click(); const b = document.querySelector('[data-act=\"page\"]'); const t = b.textContent; b.click(); return t; })()";
 const steps = [
   { size: [1400, 900], wait: 1200 },
