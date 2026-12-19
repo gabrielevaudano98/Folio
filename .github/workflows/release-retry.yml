@@ -1,7 +1,7 @@
 name: Release retry
 
 # When a Release run ends with the macOS build cancelled (GitHub had no macOS runner free) and everything else
-# fine, wait a few minutes and re-run that build; publish-mac runs again after it. At most two retries, and
+# fine, wait a few minutes and re-run that build; publish runs again after it. At most two retries, and
 # nothing is re-run when any other job failed or was cancelled.
 on:
   workflow_run:
