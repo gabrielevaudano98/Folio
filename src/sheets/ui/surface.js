@@ -14,7 +14,8 @@ import { setFence, readDoc } from '../core/sheetmd.js';
 import { splitRef, toRange, addr, quoteSheet, parseAddr, fromRange } from '../core/a1.js';
 import { startUniver } from './univer.js';
 import { createCommands } from './commands.js';
-import { TABS, COMPACT, NUMBER_FORMATS } from './ribbon.js';
+import { TABS, COMPACT, NUMBER_FORMATS, contextTabs } from './ribbon.js';
+import { ISheetDrawingService } from '@univerjs/sheets-drawing';
 import { numfmt, IUniverInstanceService, IResourceManagerService, IUndoRedoService, UniverInstanceType } from '@univerjs/core';
 import { icons as xsIcons } from './icons.js';
 import { L } from './i18n.js';
@@ -246,7 +247,7 @@ export function mountSheet(host, ctx) {
   surface.extensions = extensions;
   udfImpl = (name, args) => extensions.callFunction(name, args);
   const cmds = createCommands({ api, commands: U.commands, host, ctx, panels, surface });
-  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); } });
+  const ribbon = wireRibbon(ribbonEl, { run: (cmd, el) => { if (!cmds.run(cmd, el)) ctx.toast(L('Not available yet.')); setTimeout(syncRibbon, 0); setTimeout(() => contextChanged(), 200); }, modeKey: 'folio.ribbon.sheet', defaultMode: 'full', describe: numberPreview, onModeChange: () => { remeasure(); setTimeout(() => remeasure(), 120); } });
   void ribbon;
 
   /* ---------- load and save ---------- */
@@ -321,7 +322,7 @@ export function mountSheet(host, ctx) {
       setTimeout(() => drawQuietly(() => { charts.renderAll(); floats.renderAll(); }), 60);
       panels.refresh();
       extensions.shown();
-      setTimeout(syncRibbon, 0);
+      setTimeout(syncRibbon, 0); contextChanged();
     } finally { setTimeout(() => { loading = false; }, 0); }
   }
   /** the app shows a document: the kept workbook when it is unchanged, otherwise a fresh load */
@@ -453,7 +454,25 @@ export function mountSheet(host, ctx) {
     charts.refreshSoon();
     extensions.edited(c);
   });
-  api.addEvent?.(api.Event.SelectionChanged, () => { syncRibbon(); extensions.selected(); panels.selectionChanged(); });
+  api.addEvent?.(api.Event.SelectionChanged, () => { charts.deselect(); syncRibbon(); extensions.selected(); panels.selectionChanged(); contextChanged(); });
+
+  /* contextual tabs (ribbon.js contextTabs, docs/RIBBON-STUDY.md 3.5): Table Design while the selection is in a table, Chart while a
+     chart is picked, Picture while a picture is focused. Batched to one frame; `activate` switches to the tab (a table just made,
+     a chart double-clicked); a plain selection only shows it, and the last core tab returns when the context ends. */
+  let pictureFocused = false, ctxFrame = 0, ctxActivate = null;
+  function contextChanged(o = {}) {
+    if (o.activate) ctxActivate = o.activate;
+    if (ctxFrame) return;
+    ctxFrame = requestAnimationFrame(() => {
+      ctxFrame = 0; const activate = ctxActivate; ctxActivate = null;
+      let table = false; try { table = !!cmds.tableAt(); } catch { /* no workbook yet */ }
+      ribbon.setContext(contextTabs({ table, chart: !!charts.selected(), picture: pictureFocused }), { activate });
+      press('x:tableFilterButtons', cmds.tableAt()?.showAutoFilter !== false);
+    });
+  }
+  surface.contextChanged = contextChanged;
+  let drawingSub;
+  try { drawingSub = U.univer.__getInjector().get(ISheetDrawingService).focus$.subscribe((list) => { pictureFocused = (list || []).length > 0; contextChanged(); }); } catch { /* no drawing service */ }
 
   /* the Number format list shows the active cell in each format, as Excel does */
   function numberPreview(cmd, id) {
@@ -465,10 +484,10 @@ export function mountSheet(host, ctx) {
   }
 
   /* ---------- ribbon state follows the selection ---------- */
+  const press = (cmd, on) => ribbonEl.querySelectorAll(`[data-cmd="${cmd}"][aria-pressed]`).forEach((b) => b.setAttribute('aria-pressed', String(!!on)));
   function syncRibbon() {
     const r = surface.range(); if (!r) return;
     const st = r.getCellStyleData?.() || {};
-    const press = (cmd, on) => ribbonEl.querySelectorAll(`[data-cmd="${cmd}"][aria-pressed]`).forEach((b) => b.setAttribute('aria-pressed', String(!!on)));
     press('x:bold', st.bl); press('x:italic', st.it); press('x:underline', st.ul?.s); press('x:strike', st.st?.s); press('x:wrap', st.tb === 3);
     press('x:left', st.ht === 1); press('x:center', st.ht === 2); press('x:right', st.ht === 3);
     press('x:vtop', st.vt === 1); press('x:vmiddle', st.vt === 2); press('x:vbottom', st.vt === 3);

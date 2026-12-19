@@ -49,6 +49,8 @@ export function chartOption(values, spec, { colors = [], ink = '#333', muted = '
 export function createCharts({ api, surface, ctx }) {
   const live = new Map(); // chart key → { dispose, inst }
   const doms = new Map(); // chart key → float dom id
+  let picked = null; // the chart last clicked: it shows the Chart tab until the selection moves elsewhere
+  const pick = (k) => { if (picked === k) return; picked = k; surface.contextChanged?.(); };
   let registered = false;
   const key = (sheetId, i) => `${sheetId}:${i}`;
   const specOf = (k) => { const [sid, i] = k.split(':'); return surface.meta(sid).charts?.[Number(i)]; };
@@ -72,7 +74,7 @@ export function createCharts({ api, surface, ctx }) {
   function Chart({ data }) {
     const ref = useRef(null);
     useEffect(() => { const k = data?.key; draw(ref.current, k); const ro = new ResizeObserver(() => live.get(k)?.inst?.resize()); ro.observe(ref.current); return () => { ro.disconnect(); live.get(k)?.inst?.dispose(); live.delete(k); }; }, [data?.key]);
-    return createElement('div', { ref, className: 'xs-chart', role: 'img', 'aria-label': data?.label || L('Chart'), onDoubleClick: () => surface.ctx && data?.key && openEditor(data.key) });
+    return createElement('div', { ref, className: 'xs-chart', role: 'img', tabIndex: 0, 'aria-label': data?.label || L('Chart'), onFocus: () => data?.key && pick(data.key), onKeyDown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && surface.ctx && data?.key) { e.preventDefault(); pick(data.key); surface.contextChanged?.({ activate: 'chartTools' }); openEditor(data.key); } }, onPointerDown: () => data?.key && pick(data.key), onDoubleClick: () => { if (surface.ctx && data?.key) { pick(data.key); surface.contextChanged?.({ activate: 'chartTools' }); openEditor(data.key); } } });
   }
   function openEditor(k) { surface.panels?.open('chart', { key: k }); }
   function ensure() { if (registered) return; api.registerComponent('folio-chart', Chart); registered = true; }
@@ -119,7 +121,10 @@ export function createCharts({ api, surface, ctx }) {
       surface.save();
       ctx.toast(L('Chart added. Double-click it to change its type, data or title.'));
     },
-    remove(k) { const [sid, i] = k.split(':'); this.sync(); this.clear(true); surface.meta(sid).charts.splice(Number(i), 1); this.renderAll(); surface.save(); },
+    /** the chart the person clicked last, or null (also when it was deleted or moved by an insertion) */
+    selected() { return picked && specOf(picked) ? picked : null; },
+    deselect() { if (picked) { picked = null; surface.contextChanged?.(); } },
+    remove(k) { picked = null; const [sid, i] = k.split(':'); this.sync(); this.clear(true); surface.meta(sid).charts.splice(Number(i), 1); this.renderAll(); surface.save(); },
     /** change a chart's spec and draw it again */
     update(k, patch) { const spec = specOf(k); if (!spec) return; Object.assign(spec, patch); for (const [key, v] of Object.entries(patch)) if (v == null || v === '') delete spec[key]; const el = live.get(k)?.el; if (el) draw(el, k); surface.save(); },
     redraw(k) { const id = doms.get(k); const [sid] = k.split(':'); const ws = surface.wb().getSheetBySheetId(sid); if (id) ws?.removeFloatDom(id); doms.delete(k); place(sid, Number(k.split(':')[1])); },
