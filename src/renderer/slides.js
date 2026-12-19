@@ -2,7 +2,8 @@
 import { t as tr, tl } from './i18n.js';
 import { setFlag, addComment, removeComment, sectionsOf, SIZES, syncBody, slideChunk, syncedCopy, parseDeck, renderSlide, joinDeck, setDirective, setNotes, setGlobal, splitSlides, parseFrontmatter, LAYOUTS, THEMES, TEMPLATES, relocateSlide, placeFlowBlock } from './slides-core.js';
 import { createEditor } from './editor.js';
-import { ribbonTabs } from './ribbon-tabs.js';
+import { buildRibbon, wireRibbon } from './ribbon.js';
+import { tabs as slidesTabs, COMPACT, L as slidesL, runBridge, mirrorState } from './slides-ribbon.js';
 import { mic as sharedMic } from './shared-mic.js';
 import { perDoc } from './history.js';
 import slidesCss from './slides.css';
@@ -465,14 +466,22 @@ export function mountSlides(host, ctx) {
   host.querySelector('[data-sl="paint-anim"]').addEventListener('click', () => armPainter('anim'));
   /* text on the canvas (P3) */
   let textEdit = null, editing = -1;
-  ribbonTabs(host.querySelector('.sf-toolbar:not(.sl-fmtbar)'), { key: 'slides', label: tr('ribbon.tabs'), tabs: ['home', 'insert', 'design', 'animations', 'review', 'view'], assign: {
-    home: ['[data-sl="add"]', '[data-sl="box"]', '[data-sl-layout]', '[data-sl="arrange"]', '[data-sl="paint"]', '[data-sl="paint-anim"]'],
-    insert: ['[data-sl="box"]', '[data-sl="insert"]'],
-    design: ['[data-sl-title]', '[data-sl-theme]', '[data-sl-size]', '[data-sl-paginate]', '[data-sl-design]', '[data-sl-ideas]'],
-    animations: ['[data-sl-anim]'],
-    review: ['[data-sl="review"]'],
-    view: ['.sl-views', '[data-sl-format]', '[data-sl-layers]', '[data-sl-grid]', '[data-sl-rulers]'],
-  } });
+  { // the Slides ribbon (#481): the old toolbar stays as the hidden engine, the ribbon runs its controls
+    const engine = host.querySelector('.sf-toolbar:not(.sl-fmtbar)'); engine.classList.add('sl-engine'); engine.setAttribute('aria-hidden', 'true');
+    const opts = (sel) => [...engine.querySelector(sel).options].map((o) => [o.value, o.textContent]);
+    const selects = { 'sl:layout': opts('[data-sl-layout]'), 'sl:theme': opts('[data-sl-theme]'), 'sl:size': opts('[data-sl-size]') };
+    const el = document.createElement('div'); el.className = 'sl-ribbon';
+    el.innerHTML = buildRibbon({ icons, keyLabel: ctx.keyLabel, tabs: slidesTabs(selects), compact: COMPACT, label: slidesL, trailing: '' });
+    engine.before(el);
+    const root = el.querySelector('.ribbon'); let mirror = null;
+    const title = engine.querySelector('[data-sl-title]').closest('label');
+    const ribbon = wireRibbon(root, { modeKey: 'folio.ribbon.slides', defaultMode: 'full',
+      run: (cmd, b) => { const v = b?.tagName === 'SELECT' ? b.value : undefined; runBridge(engine, cmd, v, b); },
+      onPanelBuilt: (id, p) => { mirror?.sync(); if (id === 'design') p.querySelector('select[data-cmd="sl:size"]')?.closest('.rb-col')?.append(title); },
+      focusDocument: () => host.querySelector('.sl-stage')?.focus() });
+    mirror = mirrorState(engine, root, ribbon);
+    root.dataset.surface = 'slides';
+  }
   const fmt = host.querySelector('.sl-fmtbar');
   let pointerDown = false, fmtLater = false;
   host.addEventListener('mousedown', () => { pointerDown = true; }, true);

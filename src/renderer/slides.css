@@ -155,3 +155,7 @@
 .slide .sl-zoom-view .slide { box-shadow: none; }
 .slide .sl-zoom-missing { display: grid; place-items: center; height: 100%; font-size: 18px; color: var(--sl-muted); border: 2px dashed currentColor; border-radius: 6px; }
 .presenter .has-link { cursor: pointer; }
+
+/* the old toolbar is the engine of the ribbon (#481): present for the code, not for the eye */
+.sl-engine { position: absolute; height: 0; overflow: visible; visibility: hidden; pointer-events: none; }
+.sl-engine > * { visibility: hidden; }
