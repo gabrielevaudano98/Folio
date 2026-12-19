@@ -272,18 +272,31 @@ const steps = [
   { js: "[document.querySelector('#history').hidden, document.querySelector('.rich-prose').textContent.includes('Second thoughts')]", log: true, wait: 100 },
   { js: 'window.__folioErrors || []', log: true, wait: 100 },
 ];
-const stepsFile = path.join(tmp, 'steps.json'); fs.writeFileSync(stepsFile, JSON.stringify(steps));
+// `node test/pages.test.mjs 1/2` runs the sections up to D7 and `2/2` the rest, each in its own app and workspace, so the
+// two halves run side by side in CI (the whole file is about 150 s of fixed waits). No argument runs everything.
+const part = process.argv[2] || 'all';
+const at = steps.findIndex((s) => s.js?.includes('pages/d8.md')); // D8 opens d8.md first
+const logged = (list) => list.filter((s) => s.log).length;
+const errorsStep = steps.at(-1);
+const before = steps.slice(0, at), after = steps.slice(at);
+const setup = [steps[0], steps[1], after[0], steps[3]]; // window size, the pages folder, d8.md, the Write view
+const run = part === '1/2' ? [...before, errorsStep] : part === '2/2' ? [...setup, ...after] : steps;
+const stepsFile = path.join(tmp, 'steps.json'); fs.writeFileSync(stepsFile, JSON.stringify(run));
 const child = spawn(electron, ['.', ...(process.platform === 'linux' ? ['--no-sandbox'] : [])], { env: { ...process.env, FOLIO_USER_DATA: ud, FOLIO_SHOT: stepsFile, FOLIO_EXPORT_DIR: exportDir, FOLIO_IMPORT_FILE: importFile }, stdio: ['ignore', 'pipe', 'pipe'] });
 let out = ''; child.stdout.on('data', (d) => (out += d)); child.stderr.on('data', (d) => (out += d));
 const timer = setTimeout(() => child.kill(), 200000);
 child.on('exit', () => gallery.close());
 child.on('exit', async () => {
   clearTimeout(timer);
-  const logs = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
-  console.log('\npages'); if (process.env.DEBUG) console.log(logs, out.slice(-3000));
-  assert.equal(logs.length, 76, out.slice(-2000));
+  const got = out.split('\n').filter((l) => l.startsWith('js ')).map((l) => JSON.parse(l.slice(3)));
+  console.log(`\npages${part === 'all' ? '' : ` (part ${part})`}`); if (process.env.DEBUG) console.log(got, out.slice(-3000));
+  assert.equal(got.length, logged(run), out.slice(-2000));
+  assert.equal(logged(steps), 76 + (process.env.DEBUG ? 1 : 0));
+  // the half that did not run leaves its places empty, so every result keeps its name below
+  const logs = part === '1/2' ? [...got.slice(0, -1), ...Array(logged(after) - 1), got.at(-1)] : part === '2/2' ? [...Array(logged(before)), ...got] : got;
   const [rawCount, typed, rawEdited, typed2, obsNodes, c1, c2, c3, mathDone, s1, s2, s3, s4, empty, closed, plusOpened, dragged, menuOpen, folds, hiddenBy, t1, t2, resized, captioned, colours, langSet, m1, m2, m3, m4, m5, m6, m7, m8, chips, hovered, tableTab, pasted, findOpen, replaced, undone, closed2, painting, dragged2, outlineAfter, modes, zoomed, zoomBack, propRows, propBlur, tagClicked, tagSearch, tagPane, tplCount, tplButton, paneShown, marks10, counts10, galleryOkrs, favsAndCommunity, communityCount, savedView, pasteWord, pasteMd, exportSheet, mentionLog, brokenLog, dockLog, dockBack, startLog, askLog, histOpen, histDiff, histNamed, histRestored, errors] = logs;
   assert.deepEqual(errors, []);
+  if (part !== '2/2') {
   assert(rawCount >= 3 && typed && rawEdited && typed2, JSON.stringify(logs)); console.log('  ✓ HTML the editor cannot hold is shown as raw blocks');
   assert.equal(read('html.md'), html.replace('Final paragraph.', 'Final paragraph. Done').replace('Centred paragraph', 'Centred text')); console.log('  ✓ typing in a paragraph and editing a raw block change only those lines');
   assert.equal(read('obsidian.md'), obs.replace('# Research log', '# Research log 2026')); console.log('  ✓ footnotes, maths, callouts and front matter survive an edit byte for byte');
@@ -335,6 +348,8 @@ child.on('exit', async () => {
   console.log('  ✓ format painter copies bold to the next selection; dragging a heading in the outline moves its section; Alt+Shift+→ demotes it');
   assert.deepEqual(modes, ['full', 'full', 'true', true]); assert.deepEqual(zoomed, ['1.1', '110%', true]); assert.deepEqual(zoomBack, ['', 'compact']);
   console.log('  ✓ the ribbon switches between one row and Word-style tabs and remembers it; page zoom shows in the status bar');
+  }
+  if (part !== '1/2') {
   assert.equal(propRows, 'title:text,tags:tags,done:checkbox'); assert(propBlur);
   assert.equal(read('d8.md'), '---\ntitle: Weekly\ntags: [alpha, gamma]\ndone: true\nowner: Ada\n---\n# Weekly\n\nText #beta here.\n', read('d8.md'));
   console.log('  ✓ properties: a checkbox, a new tag and a new property each rewrite only their own front matter lines');
@@ -389,4 +404,5 @@ child.on('exit', async () => {
   const imported = fs.readFileSync(path.join(ws, 'Imported doc.md'), 'utf8');
   assert.equal(imported, '# Imported title\n\nPlain and **strong** words.\n\n- First point\n- Second point\n', imported);
   console.log('  ✓ import: a Word file becomes a page with its headings, bold text and list');
+  }
 });
