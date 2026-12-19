@@ -21,9 +21,8 @@ const loose = [];
 for (const f of FILES) {
   const src = fs.readFileSync(new URL('../src/renderer/' + f, import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   for (const m of src.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const sel = m[1].trim();
-    if (/^\.(slide|sl-anim-badge)(?![\w-])/.test(sel) && /^\.slide(?![\w-])|^\.sl-anim-badge/.test(sel)) continue;
-    if (/font-size:\s*[\d.]+px/.test(m[2]) || /z-index:\s*\d{2,}/.test(m[2])) loose.push(f + ': ' + sel.replace(/\s+/g, ' '));
+    const sels = m[1].split(',').map((x) => x.trim()).filter((x) => !/^\.slide(?![\w-])/.test(x));
+    if (sels.length && (/font-size:\s*[\d.]+px/.test(m[2]) || /z-index:\s*-?\d{2,}/.test(m[2]))) loose.push(f + ': ' + sels.join(', ').replace(/\s+/g, ' '));
   }
 }
 assert.deepEqual(loose, [], 'literal px font-size or z-index (use --text-* / --z-* tokens):\n' + loose.join('\n'));
