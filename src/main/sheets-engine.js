@@ -39,7 +39,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
       if (m.ok) p.resolve(m.value); else p.reject(Object.assign(new Error(m.error), { line: m.line, at: m.at }));
       arm();
     });
-    child.on('exit', () => { if (child === me) child = null; else if (child) return; for (const p of pending.values()) { clearTimeout(p.timer); p.reject(new Error('The data engine stopped. Try again.')); } pending.clear(); });
+    child.on('exit', () => { if (child === me) child = null; for (const [id, p] of pending) if (p.proc === me) { clearTimeout(p.timer); pending.delete(id); p.reject(new Error('The data engine stopped. Try again.')); } });
     return child;
   }
   const arm = () => { clearTimeout(idle); if (!pending.size) idle = setTimeout(() => { child?.kill(); child = null; }, IDLE_MS); };
@@ -49,7 +49,7 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
     const id = ++seq;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { pending.delete(id); reject(new Error('The data engine took too long and was stopped.')); child?.kill(); child = null; }, timeoutMs);
-      pending.set(id, { resolve, reject, timer, call: callId });
+      pending.set(id, { resolve, reject, timer, call: callId, proc: c });
       c.postMessage({ id, method, payload });
     });
   }
@@ -86,12 +86,14 @@ export function createSheetsEngine({ app, net, utilityProcess, dialog, shell, h,
       if (r.canceled || !r.filePath) return null;
       const target = await exportPath(r.filePath, 'xlsx');
       if (exporting.cancelled) return { cancelled: true }; // Cancel came while the path was checked
-      out = target;
+      out = `${target}.part`; // written beside the destination and moved over it only when complete: a failed export never costs the old file
       const res = await call('file.exportXlsxStream', { text: p.text, outPath: out }, { call: o.call ?? null, timeoutMs: 60 * 60_000 });
+      await fs.rename(out, target); out = null;
+      out = target;
       if (!env.FOLIO_EXPORT_DIR) shell?.showItemInFolder(out);
       return { path: out, ...res };
     } catch (e) {
-      if (out) await fs.rm(out, { force: true });
+      if (out && out.endsWith('.part')) await fs.rm(out, { force: true });
       if (exporting?.cancelled) return { cancelled: true };
       throw e;
     } finally { exporting = null; }
