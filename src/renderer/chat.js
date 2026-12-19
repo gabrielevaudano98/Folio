@@ -849,7 +849,7 @@ async function renderServers(el, { folio, confirm, changed }) {
     if (!(await confirm({ title: tr('chat.mcp-confirm-title', { host }), body: tr('chat.mcp-confirm-body'), action: tr('chat.mcp-add') }))) return;
     await folio.chat.mcpAdd({ name, url });
   }, '#cs-mcp-url');
-  el.onsubmit = (e) => { const f = e.target.closest('.chat-server-token'); if (!f) return; e.preventDefault(); const id = f.dataset.for, v = f.querySelector('[data-mcp-token]').value;
+  el.onsubmit = (e) => { const f = e.target.closest('.chat-server-token'); if (!f) return; e.preventDefault(); const id = f.dataset.for, field = f.querySelector('[data-mcp-token]'), v = field.value; field.value = ''; // the secret leaves the page as soon as it is sent
     run(() => folio.chat.mcpToken(id, v), `[data-id="${id}"] [data-mcp-token-open]`); };
   el.onclick = (e) => { const f = e.target.closest('.chat-server-token');
     if (f && e.target.closest('[data-mcp-token-clear]')) { const id = f.dataset.for; run(() => folio.chat.mcpToken(id, ''), `[data-id="${id}"] [data-mcp-token-open]`); return; }
