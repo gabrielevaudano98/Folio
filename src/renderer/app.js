@@ -869,16 +869,20 @@ function setActiveText(text) {
 function renderTabsDirty() {
   for (const el of $$('#tabs .tab')) { const t = tabOf(el.dataset.tab); if (t) el.dataset.dirty = String(t.text !== t.saved); }
 }
-/** save a tab; resolves true when its text is on disk (or was already), false when the write failed (the tab keeps its text) */
+/** save a tab; resolves true when the snapshot is saved or superseded, false when the write failed (the tab keeps its text) */
 /** writes of one tab run one after another, each with the tab's text at that moment, so an older write can never land after a newer one */
 /** opts.ai: this save is an accepted AI Writer change (written only if the file still holds what the tab last saved, kept as an AI edit). It applies to this one save: a later save of the same tab, a retry after typing, or another accepted change has its own. */
-function saveTab(t, opts) { const text = t.text; return (t.saving = (t.saving || Promise.resolve()).then(() => saveTabNow(t, { ...opts, text }))); } // a save writes the text the tab had when it was queued: an ordinary save waiting ahead of an accepted AI change cannot write that change as plain text
-async function saveTabNow(t, { ai = false, text: queued } = {}) {
+function saveTab(t, opts) {
+  const text = t.text, generation = t.saveGeneration; // keep the queue-time text so an ordinary save cannot claim a later AI change
+  return (t.saving = (t.saving || Promise.resolve()).then(() => generation !== t.saveGeneration || saveTabNow(t, { ...opts, text })));
+}
+async function saveTabNow(t, { ai = false, text: queued, diskBase } = {}) {
   const text = queued ?? t.text;
   if (text === t.saved) return true;
   if (S.writesFrozen || t.dead) return false; // a tab of a folder that was closed or left is never written again
   const before = t.saved;
-  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text)); t.saved = text; if (ai) noteAiWrite(t, before, text); if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
+  if (diskBase !== undefined && diskBase === before) { t.saved = text; renderTabsDirty(); return true; } // no save has overwritten the selected disk text
+  try { await (ai ? folio.writer.accept(t.path, before, text) : folio.write(t.path, text, diskBase === undefined ? undefined : { expect: before })); t.saved = text; if (ai) noteAiWrite(t, before, text); if (docType(t.path) === 'md') notePageIcon(t.path, text); assetsAfterSave(t, before, text); if (app.dataset.dock === 'info') renderInfo(true); if (t.path === S.active) { setSaveState('saved'); if (/\[\[|\{\{/.test(text)) backlinksSoon(); if (/#|^tags?:/m.test(text)) tagsStale(); } renderTabsDirty(); return true; }
   catch (e) { toast(tr('app.could-not-save-path-message', { path: base(t.path), message: e.message }), { kind: 'error', action: [tr('app.retry'), () => saveTab(t, ai && t.text === text ? { ai: true } : undefined)] }); setSaveState('failed'); return false; } // Retry of a failed AI save stays an AI save while the text is still the accepted one; once the person has typed, it is an ordinary save
 }
 /** an AI Writer change was saved as an AI edit: light it in the margin and offer the banner, like an assistant's edit (onAiEdit) */
@@ -3658,7 +3662,15 @@ function bindIpc() {
       const dd = $('#sheet-diff'); if (dd.open && dd.dataset.path === p && S.aiEdits.has(p)) openDiff(p); // the review shows the text as it is now
     }
     else if (mergeBoardTab(t, content, tr('app.the-file'))) { /* merged */ }
-    else toast(tr('app.p-changed-on-disk-while-you-were-editi', { p: stem(p) }), { action: [tr('app.use-disk-version'), () => { t.saved = content; if (p === S.active) setActiveText(content); else t.text = content; }] });
+    else {
+      const diskBase = t.saved;
+      toast(tr('app.p-changed-on-disk-while-you-were-editi', { p: stem(p) }), { action: [tr('app.use-disk-version'), () => {
+        if (tabOf(p) !== t || t.dead) return;
+        t.saveGeneration = (t.saveGeneration ?? 0) + 1;
+        if (p === S.active) setActiveText(content); else t.text = content;
+        saveTab(t, { diskBase }); // wait for any write already in progress and restore the selected text if it was overwritten
+      }] });
+    }
   });
   folio.onAiEdit(onAiEdit);
   folio.onAiRequestDone(({ client, instruction, reply }) => toast(tr('app.ask-ai-done', { client, reply: reply || instruction })));

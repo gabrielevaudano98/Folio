@@ -57,6 +57,8 @@ assert.equal(cleanResult('````md\nText\n```\ncode\n```\nmore\n````', 'Hi'), 'Tex
 assert.equal(cleanResult('```\nOne.\n```', 'Hi'), 'One.', 'a single wrapper is still taken off');
 assert.equal(cleanResult('```markdown\nText\n```js\ncode\n```\nmore\n```', 'Hi'), 'Text\n```js\ncode\n```\nmore', 'a wrapper around a balanced nested code block is still taken off');
 assert.equal(cleanResult('~~~\na\n~~~\nx\n~~~\nb\n~~~', 'Hi'), '~~~\na\n~~~\nx\n~~~\nb\n~~~');
+const unbalanced = '```markdown\nText\n```js\ncode\n```';
+assert.equal(resultOf(n, unbalanced).write, unbalanced, 'the final fence may close the inner code block, so keep the response intact');
 assert.deepEqual(resultOf(normalizeRequest({ ...base, text: ' Hello. ' }), 'Hi.'), { before: ' Hello. ', after: ' Hi. ', write: ' Hi. ' }, 'the spaces around a selection stay');
 const c = resultOf(normalizeRequest({ action: 'continue', text: 'Start.' }), 'More.');
 assert.deepEqual(c, { before: 'Start.', after: 'Start.\n\nMore.', write: 'More.' });

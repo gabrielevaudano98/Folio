@@ -107,7 +107,7 @@ export function cleanResult(text, original = '') {
   // (a fence with an info string inside opens a block that a bare fence then closes: that pair is balanced, not stray)
   let depth = 0;
   const stray = !!fenced && fenced[2].split('\n').some((l) => { const m = /^ {0,3}(`{3,}|~{3,})[ \t]*(\S*)[ \t]*$/.exec(l); if (!m || m[1][0] !== fenced[1][0] || m[1].length < fenced[1].length) return false; if (m[2]) { depth++; return false; } if (depth) { depth--; return false; } return true; });
-  if (fenced && !/^\s*(`{3,}|~{3,})/.test(original) && !stray) s = fenced[2].trim();
+  if (fenced && !/^\s*(`{3,}|~{3,})/.test(original) && !stray && depth === 0) s = fenced[2].trim();
   const quoted = /^(["“«])([\s\S]*)(["”»])$/.exec(s);
   if (quoted && !/^["“«]/.test(original.trim()) && !/["”»]/.test(quoted[2])) s = quoted[2].trim();
   return s;
