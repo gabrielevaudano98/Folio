@@ -6,7 +6,7 @@ import { t as tr } from './i18n.js';
 
 const mmss = (ms) => { const s = Math.floor(ms / 1000); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const stamp = () => new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 
 const once = (fn) => { let n = false; return (...a) => { if (n) return; n = true; return fn(...a); }; };
 /** one frame of a stream as a PNG blob (the poster of a recording) */

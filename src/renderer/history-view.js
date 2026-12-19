@@ -5,7 +5,7 @@ import { diffWords } from 'diff';
 import { stepId } from './board-replay.js';
 import { wordParts, revertHunk, countHunks } from '../main/history-diff.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const dayKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`; };
 const timeOf = (t) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 export function dayLabel(t, now = Date.now()) {

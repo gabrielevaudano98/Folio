@@ -10,7 +10,7 @@ import { L } from './i18n.js';
 
 const PAPER = { A4: [210, 297], A3: [297, 420], Letter: [215.9, 279.4], Legal: [215.9, 355.6] };
 const MARGIN = { normal: [19, 18], wide: [25, 25], narrow: [13, 6] }; // mm: [top/bottom, left/right]
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../../shared/escape.js';
 const BORDER = { 1: '0.5pt solid', 2: '0.5pt dotted', 3: '0.5pt dotted', 4: '0.5pt dashed', 7: '2pt double', 8: '1pt solid', 13: '1.5pt solid' };
 
 /** pure: sheet data → a complete HTML document for printing */

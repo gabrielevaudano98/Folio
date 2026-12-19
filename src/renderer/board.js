@@ -32,7 +32,7 @@ const FORMAT_READERS = { outline: [parseOutline, 'outline'], csv: [parseCsv, 'CS
 import { perDoc } from './history.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 const GRID = 10;
 const snap = (v) => Math.round(v / GRID) * GRID;
 const INK_COLORS = ['', 'gray', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink']; // '' is the interface ink; the others are the content colour tokens (--content-*)

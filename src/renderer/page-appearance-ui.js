@@ -3,7 +3,7 @@
 import { t as tr } from './i18n.js';
 import { readAppearance, GRADIENTS } from './page-appearance.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 let current = null;
 const closeCurrent = () => { current?.close(); current = null; };
 

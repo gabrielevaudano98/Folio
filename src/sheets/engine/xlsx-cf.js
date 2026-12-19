@@ -18,6 +18,7 @@ import { toExcelFormula, fromExcelFormula } from './xlsx-formula.js';
 import { addDxf, makeDifferentialStyle, makeFont, makePatternFill } from 'xlsx-kit/styles';
 import * as W from 'xlsx-kit/worksheet';
 import { addr, fromRange } from '../core/a1.js';
+import { esc } from '../../shared/escape.js';
 
 const hex6 = (c) => {
   const s = String(c || '').trim();
@@ -28,7 +29,6 @@ const hex6 = (c) => {
 };
 const argb = (c) => { const h = hex6(c); return h ? 'FF' + h : null; };
 const css = (rgb) => (rgb && /^[0-9a-f]{6,8}$/i.test(rgb) ? '#' + rgb.slice(-6).toLowerCase() : null);
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const num = (v) => (typeof v === 'number' ? String(v) : String(v ?? '').replace(/^=/, ''));
 const textLit = (s) => `"${String(s ?? '').replace(/"/g, '""')}"`;
 

@@ -10,7 +10,7 @@ import { openCoverPicker, paintCover } from './page-appearance-ui.js';
 /* the page icon (Notion): front matter `icon:`, drawn above the title, not listed with the properties */
 const ICON_KEY = 'icon';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 const TYPE_LABEL = { text: tr('props.text'), number: 'Number', checkbox: 'Checkbox', date: 'Date', datetime: tl('props', 'Date and time'), list: 'List', tags: 'Tags', link: tl('props', 'Link to a page'), object: tl('props', 'Nested (edit in source)') };
 const TYPE_ICON = { text: tr('props.counter'), number: 'heading', checkbox: 'check', date: 'calendar', datetime: 'calendar', list: 'listBullet', tags: 'tag', link: 'link', object: 'source' };
 /* a value carried over when the type changes */

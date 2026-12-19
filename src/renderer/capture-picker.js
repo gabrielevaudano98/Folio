@@ -3,7 +3,7 @@
 // its preload (`folioPicker`) can list, choose and cancel, and nothing else of the app.
 const api = window.folioPicker;
 const $ = (q) => document.querySelector(q);
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 const KEY = 'folio.capture.hideOwn';
 let strings = {}, mode = 'shot', sources = [], chosen = null, busy = false;
 const tr = (k) => strings[k] ?? k;

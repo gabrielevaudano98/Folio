@@ -1,5 +1,5 @@
 // Folio — fuzzy matching shared by the command palette and the / and @ menus.
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+import { esc } from '../shared/escape.js';
 
 /* Match q against s: a substring scores high (higher at the start), otherwise every letter in order. marks: [from, to) ranges. */
 export function fuzzy(q, s) {

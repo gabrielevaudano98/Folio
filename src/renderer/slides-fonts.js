@@ -1,3 +1,4 @@
+import { esc } from '../shared/escape.js';
 // Slides: embedding the deck's own fonts in an exported .pptx (#445), as far as the font's licence allows.
 //
 // A deck lists font files in its front matter (`fonts: assets/Brand-Regular.ttf, assets/Brand-Bold.ttf`). PowerPoint embeds
@@ -137,7 +138,6 @@ export async function embedFonts(zip, fonts) {
     const slot = f.weight >= 600 ? (f.italic ? 'boldItalic' : 'bold') : (f.italic ? 'italic' : 'regular');
     const e = byFamily.get(f.family) || {}; e[slot] ||= id; byFamily.set(f.family, e);
   }
-  const esc = (s) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const list = `<p:embeddedFontLst>${[...byFamily].map(([fam, e]) => `<p:embeddedFont><p:font typeface="${esc(fam)}"/>${['regular', 'bold', 'italic', 'boldItalic'].filter((k) => e[k]).map((k) => `<p:${k} r:id="${e[k]}"/>`).join('')}</p:embeddedFont>`).join('')}</p:embeddedFontLst>`;
   // the schema puts the list after the notes size (and any smart tags), before custom shows and the default text style
   let p = pres.replace(/<p:embeddedFontLst>[\s\S]*?<\/p:embeddedFontLst>/, '');

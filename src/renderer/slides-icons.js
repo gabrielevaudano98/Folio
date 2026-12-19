@@ -1,7 +1,7 @@
 // Folio — icons for slides (Lucide, ISC licence). Loaded on first use.
 let nodes = null, tags = null;
 async function load() { if (!nodes) nodes = (await import('lucide-static/icon-nodes.json')).default; return nodes; }
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 
 export async function iconSvg(name, sw = 2) {
   const all = await load(); const def = all[name];

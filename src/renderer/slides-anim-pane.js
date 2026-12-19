@@ -6,7 +6,7 @@ import { scanObjects, setObjectAttrs, nextId } from './slides-objects.js';
 import { setDirective, fragmentCount } from './slides-core.js';
 import { t as tr } from './i18n.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+import { esc } from '../shared/escape.js';
 const KINDS = [['entrance', 'Entrance'], ['emphasis', 'Emphasis'], ['exit', 'Exit'], ['path', 'Motion path']];
 const effectOptions = (sel) => KINDS.map(([k, l]) => `<optgroup label="${l}">${Object.entries(EFFECTS).filter(([, v]) => v[0] === k).map(([n, v]) => `<option value="${n}"${n === sel ? ' selected' : ''}>${v[1]}</option>`).join('')}</optgroup>`).join('');
 const num = (v) => Math.round(v * 100) / 100;

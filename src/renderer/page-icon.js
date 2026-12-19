@@ -2,7 +2,7 @@
 // Search by name, categories, a random pick, remove. The emoji itself is page content; the picker is grey.
 import { t as tr } from './i18n.js';
 
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+import { esc } from '../shared/escape.js';
 let list = null;
 const load = async () => (list ||= (await import('gemoji')).gemoji.filter((e) => e.category !== 'Flags' || /^flag/.test(e.names[0])));
 

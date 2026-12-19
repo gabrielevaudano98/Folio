@@ -104,6 +104,12 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 |---|---|---|
 | `stdio.js` | entry | Stdio MCP server started by AI apps. Relays to the running app over HTTP, or works directly on the last folder when Folio is closed. Bundled as `dist/mcp-stdio.mjs`. |
 
+## Shared — `src/shared/`
+
+| File | Kind | Responsibility |
+|---|---|---|
+| `escape.js` | core | The one HTML escape of the app (`& < > " '`); no file defines its own (`test/escape.test.mjs`). |
+
 ## Window — `src/renderer/`
 
 A sandboxed Chromium page with no Node.js. Bundled by esbuild with code splitting: the slides, board and sheet editors
