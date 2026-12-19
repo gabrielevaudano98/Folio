@@ -404,7 +404,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
       if (unrecorded.get(conv.id) >= index) throw new Error('Folio could not record what a later step changed, so this cannot be sent again without risking the same change twice. Ask in a new message instead.');
       if ((await turns.since(conv.id, index)).length) throw new Error('This step changed notes. Choose "Undo this step" first, then send again, so nothing is applied twice.');
       conv.messages.length = index;
-    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined });
+    }, keep: m.files || [], select: o && typeof o === 'object' ? o.select : undefined, project: o && typeof o.project === 'string' ? o.project : undefined });
   });
   h('chat:skip', async (id) => { agent.skip(id); const r = approvals.get(id); if (r) { approvals.delete(id); plans.delete(id); r('deny'); } return true; });
   /** notes that match what the person has typed after @, for the composer's suggestions */
