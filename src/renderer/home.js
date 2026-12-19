@@ -35,7 +35,8 @@ export function createHome(root, host) {
 
   const card = (k, name, desc, attr) => `<button type="button" class="home-card" ${attr}><span class="home-card-art" data-kind="${k}">${host.typeIcon(k)}</span><span class="home-card-name">${esc(name)}</span>${desc ? `<span class="home-card-desc">${esc(desc)}</span>` : ''}</button>`;
   async function paintCards() {
-    let tpl = []; try { tpl = (await host.templates()).slice(0, 3); } catch { /* the gallery stays reachable */ }
+    const my = gen; let tpl = []; try { tpl = (await host.templates()).slice(0, 3); } catch { /* the gallery stays reachable */ }
+    if (my !== gen) return; // a newer refresh has started: it draws the cards
     $('#home-cards').innerHTML = KINDS.map((k) => card(k, tr(`home.new-${k}`), tr(`home.new-${k}-d`), `data-new="${k}"`)).join('')
       + tpl.map((t, i) => card('md', t.name, tr('home.template'), `data-tpl="${i}"`)).join('')
       + card('md', tr('home.all-templates'), tr('home.all-templates-d'), 'data-gallery');
@@ -48,7 +49,7 @@ export function createHome(root, host) {
   }
   function paint() {
     const args = { items, recents: host.recents(), favs: host.favs(), tab: prefs.tab, query, sort: prefs.sort };
-    const counts = kindCounts(args); if (kind !== 'all' && !counts[kind]) kind = 'all';
+    const counts = kindCounts(args); // a chosen kind stays chosen even when a search leaves it empty, so clearing the search brings its files back
     $('#home-chips').innerHTML = ['all', ...KINDS].map((k) => `<button type="button" class="home-chip" data-kind="${k}" aria-pressed="${kind === k}">${esc(k === 'all' ? tr('home.kind-all') : kindName(k))} <span class="home-count">${counts[k]}</span></button>`).join('');
     const rows = homeRows({ ...args, kind }); const groups = groupRows(rows, prefs.group);
     if (!rows.length) { results.innerHTML = `<p class="home-empty">${esc(query ? tr('home.no-match') : tr(`home.empty-${prefs.tab}`))}</p>`; return; }
@@ -64,7 +65,7 @@ export function createHome(root, host) {
   async function refresh() {
     const my = ++gen; $('#home-ws').textContent = host.workspace() || '';
     paintTabs(); paintCards();
-    try { const list = await host.files(); if (my !== gen) return; items = list; } catch { items = []; }
+    try { const list = await host.files(); if (my !== gen) return; items = list; } catch { if (my !== gen) return; items = []; }
     if (prefs.tab === 'recent' && !Object.keys(host.recents()).some((p) => items.some((i) => i.path === p))) { prefs.tab = host.favs().length ? 'favs' : 'all'; paintTabs(); } // nothing opened yet: start where there is something to show
     paint();
   }
