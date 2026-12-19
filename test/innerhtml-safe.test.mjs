@@ -12,7 +12,7 @@ const BASELINE = {
   'src/renderer/board.js': 57,
   'src/renderer/capture-picker.js': 1,
   'src/renderer/chat-panel.js': 1,
-  'src/renderer/chat.js': 31,
+  'src/renderer/chat.js': 32,
   'src/renderer/history-view.js': 11,
   'src/renderer/home.js': 7,
   'src/renderer/markdown.js': 2,

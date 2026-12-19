@@ -7,6 +7,7 @@
 /** @param {{name:string,write?:boolean,annotations?:{destructiveHint?:boolean}}} tool
  *  @param {{mode?:'auto'|'manual', allowWrite:boolean, exists:(p:string)=>Promise<boolean>, moves:number, allowOverwrites:boolean}} ctx */
 export async function classify(tool, args, ctx) {
+  if (tool.remoteTool) return remote(tool, args, ctx);
   if (tool.network) return internet(tool, args, ctx);
   if (!tool.write) return { decision: 'auto' };
   if (!ctx.allowWrite) return { decision: 'deny', reason: 'Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.' };
@@ -31,6 +32,14 @@ async function automatic(tool, args, ctx) {
     case 'apply_design_idea': return ctx.allowOverwrites ? { decision: 'auto' } : { decision: 'ask', reason: `Apply design idea ${String(args?.idea).slice(0, 60)} to slide ${String(args?.slide).slice(0, 20)}`, remember: true };
     default: return { decision: 'auto' };
   }
+}
+
+/** a tool of a remote MCP server (#504 phase 7): every call asks; the person may allow that server for the rest of the chat, never in manual mode */
+function remote(tool, args, ctx) {
+  const grant = `mcp:${tool.server}`;
+  if (ctx.grants?.[grant] && ctx.mode !== 'manual') return { decision: 'auto' };
+  const shown = (() => { try { return JSON.stringify(args ?? {}); } catch { return ''; } })().replace(/\s+/g, ' ');
+  return { decision: 'ask', reason: `Ask the remote server “${String(tool.serverName).slice(0, 60)}” to run ${String(tool.remote).slice(0, 60)} ${shown.length > 200 ? shown.slice(0, 200) + '…' : shown}`.trim(), remember: ctx.mode !== 'manual', grant };
 }
 
 /** the internet (#433): off until the person turns it on, then every step asks. Reading may be allowed for the rest of the chat; a download or an image never. */

@@ -17,6 +17,7 @@ import { INSTRUCTIONS_NOTE as FOLIO_MD, MEMORY_NOTE as FOLIO_MEMORY_MD } from '.
 import { buildSystem } from './prompt.js';
 import * as projects from '../projects.js';
 import * as taskStore from './tasks.js';
+import { createRemotePool, cleanServer, cleanServers, REMOTE } from './remote-mcp.js';
 import { INSTRUCTIONS_NOTE, MEMORY_NOTE, MEMORY_HEADER, LIMITS as CTX, parseMentions, pickRelevant, keywords, contextBlock, memoryLine, askMessage, askMentionSource, mentionSource } from './context.js';
 import { createTurnLog } from './turns.js';
 import { createPlanStore, createPlanAuth, newHostId, PlanError } from './openai-plan.js';
@@ -28,7 +29,7 @@ import { chatReady } from '../../renderer/chat-route.js';
 
 export const CLIENT = 'Folio chat';
 
-export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, webFetcher, web: webTest, local, onConfig = null, recording = () => false }) {
+export function createChat({ h, getWin, settings, saveSettings, notes, backend, TOOLS, keyFile, planFile, openExternal, safeStorage, mkdir, trash, guardAsset, askOpenNote, fetchImpl, webFetcher, web: webTest, remote: remoteTest, local, onConfig = null, recording = () => false }) {
   settings.chat = { provider: 'anthropic', models: { ...DEFAULT_MODEL }, openaiBase: '', web: false, ...(settings.chat || {}) };
   settings.chat.models = { ...DEFAULT_MODEL, ...settings.chat.models };
   settings.chat.prices = { ...(settings.chat.prices || {}) }; // price per million tokens, entered by the person, keyed "provider/model"
@@ -44,9 +45,14 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const all = [...TOOLS, ...CHAT_TOOLS];
   const webOn = () => !!settings.chat.web && !run?.readOnly; // the internet is off until the person turns it on
   const wire = all.map((t) => ({ name: t.name, description: t.description, write: t.write, annotations: t.annotations, schema: (({ $schema, ...s }) => s)(z.toJSONSchema(z.object(t.input || {}))), network: !!t.network }));
+  const remote = remoteTest || createRemotePool(); // remote MCP servers (#504 phase 7): https only, asked for every call
+  const servers = () => cleanServers(settings.chat.mcpServers);
+  const saveServers = (list) => { settings.chat.mcpServers = list; saveSettings(); };
+  const mcpView = () => servers().map((s) => ({ ...s, ...remote.status(s.id) }));
+  const remoteOffered = () => (run?.readOnly ? [] : remote.tools().map((t) => ({ name: t.name, description: t.description, schema: t.schema, write: t.write, remoteTool: true, server: t.server, serverName: t.serverName, remote: t.remote })));
   /** tools the person switched off in Settings → AI: never offered, and refused if a model asks for one anyway (#504 phase 7) */
   const toolsOff = () => new Set(Array.isArray(settings.chat.toolsOff) ? settings.chat.toolsOff : []);
-  const offered = () => { const off = toolsOff(); return (webOn() ? wire : wire.filter((t) => !t.network)).filter((t) => !off.has(t.name)); }; // tools for the internet are not even offered while it is off
+  const offered = () => { const off = toolsOff(); return [...(webOn() ? wire : wire.filter((t) => !t.network)), ...remoteOffered()].filter((t) => !off.has(t.name)); }; // tools for the internet are not even offered while it is off
 
   const preview = (a) => Object.fromEntries(Object.entries(a || {}).map(([k, v]) => [k, typeof v === 'string' && v.length > 300 ? v.slice(0, 300) + '…' : v]));
   let cur = null, run = null; const approvals = new Map(), plans = new Set(); // plans: the ids whose answer is a list of steps
@@ -131,6 +137,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   async function runTool(name, args, callId, opts = {}) {
     if (run?.root !== settings.workspace) throw new Error('The folder changed while the chat was working, so this step was not run.');
     if (toolsOff().has(name) || (opts.create && name === 'write_note' && toolsOff().has('create_note'))) throw new Error('This tool is switched off in Settings → AI, so it was not run.');
+    if (name.startsWith('mcp__')) { if (run.readOnly) throw new Error('A scheduled task only reads: it cannot use a remote server.'); return remote.call(name, args); }
     if (opts.create && name === 'write_note') name = 'create_note'; // judged as a new note: never replaces one that appeared meanwhile
     const chatTool = CHAT_TOOLS.find((t) => t.name === name);
     const def = chatTool || TOOLS.find((t) => t.name === name);
@@ -149,7 +156,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   const accepts = (p) => kindsFor(p, { customServer: p === 'openai' && !!settings.chat.openaiBase && settings.chat.openaiBase !== PROVIDERS.openai.host });
   const agent = createAgent({
     media: (conv, msgs) => media.load(conv.id, msgs, run?.accept || []),
-    provider: () => run.provider, tools: wire, runTool, classify,
+    provider: () => run.provider, tools: wire, extra: (n) => (run?.readOnly ? null : remote.find(n)), runTool, classify,
     ask: (req) => new Promise((resolve) => { approvals.set(req.id, resolve); if (req.plan) plans.add(req.id); send(cur.id, { type: 'approval', ...req, args: preview(req.args) }); }),
     emit: (ev) => { send(cur?.id, ev.type === 'done' ? { ...ev, ...meter(cur) } : ev.type === 'error' ? { ...ev, provider: PROVIDERS[String(run?.key || '').split('/')[0]]?.label || '' } : ev); if (ev.type === 'done' && (cur?.select?.provider || settings.chat.provider) === 'openrouter') { const id = cur?.id; refreshCredit().then(() => { if (cur?.id === id) send(id, { type: 'limit', limit: limitOf('openrouter') }); }); } }, save: (c) => store.save(c),
     allowWrite: () => !!settings.allowWrite && !run?.readOnly, web: webOn, offered, exists, isDir, usageKey: () => run?.key || modelKey(),
@@ -200,7 +207,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   };
   const state = async () => (settings.chat.provider === 'openrouter' && await Promise.race([refreshCredit(), new Promise((r) => setTimeout(r, 1500))]), { // the settings never wait long for it
     providers: Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => [id, { label: p.label, models: p.models, custom: p.custom, local: !!p.local, plan: !!p.plan, attach: accepts(id) }])),
-    config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite, tools: all.map((t) => ({ name: t.name, title: t.title || t.name, write: !!t.write, network: !!t.network })),
+    config: settings.chat, price: priceOf() || null, keys: await keys.status(), plan: { signedIn: await plan.signedIn(), secure: plan.available() }, keychain: keys.available(), allowWrite: !!settings.allowWrite, tools: [...all.map((t) => ({ name: t.name, title: t.title || t.name, write: !!t.write, network: !!t.network })), ...remote.tools().map((t) => ({ name: t.name, title: t.title, write: t.write, network: true, remote: true }))],
     usable: await usableNow(), effort: { providers: ['openai', 'openai-plan'], pattern: '^(o\\d|gpt-5)' }, // which providers the person can choose in the chat, and where an effort setting applies
     limit: limitOf(settings.chat.provider), busy: !!run, current: cur ? { id: cur.id, title: cur.title } : null,
   });
@@ -215,7 +222,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (patch.model !== undefined) c.models[patch.provider || c.provider] = String(patch.model).trim().slice(0, 120);
     if (base !== undefined) { if (base !== c.openaiBase) forget('openai'); c.openaiBase = base; }
     if (patch.web !== undefined) c.web = !!patch.web;
-    if (patch.toolsOff !== undefined) c.toolsOff = [...new Set((Array.isArray(patch.toolsOff) ? patch.toolsOff : []).filter((n) => typeof n === 'string' && all.some((t) => t.name === n)))].slice(0, 500);
+    if (patch.toolsOff !== undefined) c.toolsOff = [...new Set((Array.isArray(patch.toolsOff) ? patch.toolsOff : []).filter((n) => typeof n === 'string' && (all.some((t) => t.name === n) || /^mcp__[a-f0-9]{8}__[A-Za-z0-9_-]{1,50}$/.test(n))))].slice(0, 500);
     if (patch.price !== undefined) { const key = `${c.provider}/${c.models[patch.provider || c.provider]}`; const pr = cleanPrice(patch.price); if (pr) c.prices[key] = pr; else delete c.prices[key]; }
     saveSettings(); onConfig?.(); return state();
   });
@@ -308,6 +315,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     let system, context = '', unresolved = [], skipped = [], items = [], index, conv;
     try {
       await before?.();
+      if (!readOnly && servers().some((s) => s.enabled)) await remote.ensure(servers()); // bounded: a server that does not answer is skipped
       conv = cur = cur || store.create(); index = conv.messages.length; if (title && !conv.title) conv.title = title; // a task names its conversation before anything is announced
       if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
@@ -340,6 +348,24 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     return out.slice(0, CTX.mentions);
   }
   h('chat:projects', () => projectList());
+
+  /** remote MCP servers (Settings → AI): added after the person confirms, each one on or off; nothing starts on this computer */
+  h('chat:mcp', async () => { await remote.ensure(servers()); return mcpView(); });
+  h('chat:mcp-add', async (o) => {
+    const list = servers(); if (list.length >= REMOTE.servers) throw new Error(`At most ${REMOTE.servers} servers.`);
+    const c = cleanServer(o); if (list.some((s) => s.url === c.url)) throw new Error('That server is already in the list.');
+    saveServers([...list, c]); await remote.connect(c).catch(() => {}); return mcpView();
+  });
+  h('chat:mcp-toggle', async (id, on) => {
+    const list = servers(), s = list.find((x) => x.id === id); if (!s) throw new Error('That server is not in the list.');
+    s.enabled = on === true; saveServers(list); if (s.enabled) await remote.connect(s).catch(() => {}); else await remote.close(id); return mcpView();
+  });
+  h('chat:mcp-refresh', async (id) => { const s = servers().find((x) => x.id === id); if (!s) throw new Error('That server is not in the list.'); if (s.enabled) await remote.connect(s).catch(() => {}); return mcpView(); });
+  h('chat:mcp-remove', async (id) => {
+    await remote.close(id); saveServers(servers().filter((s) => s.id !== id));
+    if (Array.isArray(settings.chat.toolsOff)) { settings.chat.toolsOff = settings.chat.toolsOff.filter((n) => !n.startsWith(`mcp__${id}__`)); saveSettings(); }
+    return mcpView();
+  });
 
   /** scheduled tasks (#504 phase 6): listed with whether each is due; a run is started by the person and is read-only */
   const needRoot = () => { if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.'); return settings.workspace; };

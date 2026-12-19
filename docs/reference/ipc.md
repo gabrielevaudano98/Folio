@@ -148,6 +148,11 @@ The window has no Node.js. Everything it can ask of the main process is this lis
 | `chat.pin` | request | `chat:pin` | `src/main/chat/service.js` |
 | `chat.archive` | request | `chat:archive` | `src/main/chat/service.js` |
 | `chat.projects` | request | `chat:projects` | `src/main/chat/service.js` |
+| `chat.mcp` | request | `chat:mcp` | `src/main/chat/service.js` |
+| `chat.mcpAdd` | request | `chat:mcp-add` | `src/main/chat/service.js` |
+| `chat.mcpToggle` | request | `chat:mcp-toggle` | `src/main/chat/service.js` |
+| `chat.mcpRefresh` | request | `chat:mcp-refresh` | `src/main/chat/service.js` |
+| `chat.mcpRemove` | request | `chat:mcp-remove` | `src/main/chat/service.js` |
 | `chat.tasks` | request | `chat:tasks` | `src/main/chat/service.js` |
 | `chat.taskSave` | request | `chat:task-save` | `src/main/chat/service.js` |
 | `chat.taskRemove` | request | `chat:task-remove` | `src/main/chat/service.js` |
