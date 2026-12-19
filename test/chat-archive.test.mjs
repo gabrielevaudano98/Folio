@@ -73,6 +73,7 @@ const steps = [{ wait: 2500 },
   { js: "folio.chat.pin('conv-0001', true).then(()=>1)", wait: 300 }, { js: "folio.chat.archive('conv-0003', true).then(()=>1)", wait: 300 },
   click('[data-tab=archived]', 900), log("return [...document.querySelectorAll('.chat-archive-row')].map(r=>r.dataset.id)"),
   // a draft is kept per conversation: type here, open another, come back
+  { js: "(()=>{const q=document.querySelector('#chat-q');q.value='';q.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 500 },
   click('[data-tab=active]', 900),
   { js: "document.querySelector('.chat-archive-row[data-id=conv-0070] [data-conv]').click();1", wait: 1200 },
   { js: "(()=>{const i=document.querySelector('#chat-input');i.value='my draft in two';i.dispatchEvent(new Event('input',{bubbles:true}));return 1})()", wait: 200 },

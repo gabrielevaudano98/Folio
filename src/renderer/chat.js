@@ -13,6 +13,7 @@ const ART_KIND = { note: 'chat.art-note', slides: 'chat.art-slides', board: 'cha
 const ART_STATE = { created: 'chat.art-created', modified: 'chat.art-modified', moved: 'chat.art-moved', waiting: 'chat.art-waiting' };
 const TYPE_ICON = { slides: 'slides', board: 'board', sheet: 'sheet' };
 const kindOf = (p) => /\.slides\.md$/i.test(p) ? 'slides' : /\.board\.md$/i.test(p) ? 'board' : /\.sheet\.md$/i.test(p) ? 'sheet' : /\.(md|markdown|mdx|txt)$/i.test(p) ? 'note' : /\.(png|jpe?g|gif|webp|svg)$/i.test(p) ? 'image' : /\.pdf$/i.test(p) ? 'pdf' : 'file';
+const GROUP = { pinned: 'chat.group-pinned', today: 'chat.group-today', yesterday: 'chat.group-yesterday', week: 'chat.group-week', month: 'chat.group-month', older: 'chat.group-older' };
 const NOTE = /\.(md|markdown|mdx|txt)$/i;
 /** a short line for a tool step: "edit note Plan.md", "move note a.md → b.md" */
 export const stepLabel = (name, a = {}) => `${name.replace(/_/g, ' ')}${a.path || a.from || a.query ? ' ' + (a.path || a.from || a.query) : ''}${a.to ? ' → ' + a.to : ''}`;
@@ -526,7 +527,7 @@ export function createChat({ folio, host, toast, openSettings, openNote, setLayo
       let r; try { r = await folio.chat.list({ q: q.value, archived: tab === 'archived', offset, limit: Math.max(PAGE, keep) }); } catch (e) { toast(e.message, { kind: 'error' }); return; }
       if (my !== gen) return; // a newer search or tab is on its way
       const grouped = side && tab === 'active' && !q.value.trim(); let html = '';
-      for (const c of r.items) { byId.set(c.id, c); if (grouped) { const g = groupOf(c); if (g !== lastGroup) { html += `<p class="chat-side-group" role="presentation" data-group="${g}">${esc(tr('chat.group-' + g))}</p>`; lastGroup = g; } } html += row(c); }
+      for (const c of r.items) { byId.set(c.id, c); if (grouped) { const g = groupOf(c); if (g !== lastGroup) { html += `<p class="chat-side-group" role="presentation" data-group="${g}">${esc(tr(GROUP[g]))}</p>`; lastGroup = g; } } html += row(c); }
       list.insertAdjacentHTML('beforeend', html);
       offset += r.items.length; more.hidden = offset >= r.total;
       if (!r.total) list.innerHTML = `<p class="chat-menu-empty">${esc(tr(q.value.trim() ? 'chat.no-match' : tab === 'archived' ? 'chat.no-archived' : 'chat.no-conversations'))}</p>`;
