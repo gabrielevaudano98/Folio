@@ -1134,7 +1134,7 @@ export function createRich(host, { onWriteAi = null, onStatus, onPropType, onCha
     const c = editor.chain().focus();
     switch (id) {
       case 'writeAi': return onWriteAi?.(null);
-      case 'cut': case 'copy': case 'paste': return folio.editOp(id); // the main window runs the native command, so the editor's own clipboard handlers (paste rules) run as for the keys
+      case 'cut': case 'copy': case 'paste': { editor.commands.focus(); return folio.editOp(id); } // the main window runs the native command, so the editor's own clipboard handlers (paste rules) run as for the keys
       case 'painter': return painter.toggle(false);
       case 'addProperty': return props.add();
       case 'comment': return review.comment();
