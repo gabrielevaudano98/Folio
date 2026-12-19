@@ -368,3 +368,4 @@ the PR description what you changed and what is left.
 - #525: Board ribbon Sketch look and Ranking have tooltips; Present only in View. Insert tab still lacks Connector/Text/Note/Data table (needs engine commands).
 - #501: page embeds of sheet ranges, boards and slides show their content (app.js previewHtml uses resolveRef).
 - #525: Board Insert tab has Connector, Text, Note, Data table (board.js ribbon run handles add:<shape> and b:connect).
+- 2026-12-19 (#561): font sizes in `styles.css`/`home.css` use `--text-*` and z-indexes ≥10 use `--z-*` (new `--z-layer/float/overlay/hover/top`); `test/tokens.test.mjs` fails on literal px font-size or two-digit z-index. Exceptions: `.slide …` (author content) and local z-index 1-9. Pixel sizes were rounded to the nearest token (12.5→xs, 15→ui, 22→xl).
