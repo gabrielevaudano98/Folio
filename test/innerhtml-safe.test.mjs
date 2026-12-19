@@ -9,7 +9,7 @@ import { unsafeHtml } from '../scripts/unsafe-html.mjs';
 const BASELINE = {
   'src/renderer/app.js': 57,
   'src/renderer/board-diagram.js': 1,
-  'src/renderer/board.js': 57,
+  'src/renderer/board.js': 58,
   'src/renderer/capture-picker.js': 1,
   'src/renderer/chat-panel.js': 1,
   'src/renderer/chat.js': 32,

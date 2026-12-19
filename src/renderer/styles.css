@@ -1086,7 +1086,7 @@ a.md-card:hover { box-shadow: inset 0 0 0 0.5px var(--color-rule-strong); }
 .b-seq-frame, .b-seq-n { pointer-events: none; }
 .b-mono { font-family: var(--font-mono); }
 .b-node { cursor: move; }
-.b-edge { cursor: pointer; }
+.b-edge, .b-elabels { cursor: pointer; }
 .b-edge-hit { fill: none; stroke: transparent; stroke-width: 14; }
 .b-edge-line { fill: none; stroke: var(--b-stroke, var(--color-ink)); stroke-width: var(--b-sw, 1.5); pointer-events: none; }
 .b-edge.selected .b-edge-line { stroke-width: 2.6; }

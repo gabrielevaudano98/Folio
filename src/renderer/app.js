@@ -2754,6 +2754,9 @@ async function fileUndo(dir) {
 }
 function updateHistoryButtons() {
   const t = S.active ? docTarget() : null;
+  // one Undo/Redo pair: the ribbon's when the page has a ribbon, the top bar's otherwise (#518)
+  const ribbonHas = [...document.querySelectorAll('.ribbon [data-cmd="undo"]')].some((b) => b.getBoundingClientRect().width > 0);
+  $('#btn-undo').hidden = $('#btn-redo').hidden = ribbonHas;
   $('#btn-undo').disabled = !t || !t.can('undo');
   $('#btn-redo').disabled = !t || !t.can('redo');
   $('#btn-back').disabled = navFind(-1) < 0;
@@ -3454,6 +3457,7 @@ function bindChrome() {
   // clicking these must not take the focus away from the editor they act on
   for (const id of ['#btn-back', '#btn-forward', '#btn-undo', '#btn-redo']) $(id).addEventListener('mousedown', (e) => e.preventDefault());
   document.addEventListener('focusin', historySoon);
+  document.addEventListener('folio:ribbon-wired', historySoon);
   // back and forward from the keyboard win over the editors' own word-jump keys; the mouse side buttons do the same
   document.addEventListener('keydown', (e) => {
     if (!e.altKey || e.shiftKey || (S.platform === 'darwin' ? !e.metaKey : e.ctrlKey || e.metaKey)) return;

@@ -121,7 +121,7 @@ export function mountBoard(host, ctx) {
             ${markerDefs()}${SKETCH_FILTER}<style>${SKETCH_CSS}</style>
           </defs>
           <rect class="bd-bg" width="100%" height="100%" fill="url(#bd-grid)"/>
-          <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
+          <g class="bd-view"><g class="bd-nodes-back"></g><g class="bd-edges"></g><g class="bd-nodes"></g><g class="bd-elabels"></g><g class="bd-draw"></g><g class="bd-over"></g></g>
           <g class="bd-guides"></g>
           <rect class="bd-marquee" hidden/>
         </svg>
@@ -142,7 +142,7 @@ export function mountBoard(host, ctx) {
     </div>`;
 
   const svg = host.querySelector('.bd-svg'), viewG = host.querySelector('.bd-view');
-  const drawG = host.querySelector('.bd-draw'), nodesG = host.querySelector('.bd-nodes'), backG = host.querySelector('.bd-nodes-back'), edgesG = host.querySelector('.bd-edges'), overG = host.querySelector('.bd-over');
+  const drawG = host.querySelector('.bd-draw'), nodesG = host.querySelector('.bd-nodes'), backG = host.querySelector('.bd-nodes-back'), edgesG = host.querySelector('.bd-edges'), elabG = host.querySelector('.bd-elabels'), overG = host.querySelector('.bd-over');
   const canvas = host.querySelector('.bd-canvas'), editorEl = host.querySelector('.bd-editor'), marquee = host.querySelector('.bd-marquee');
   const inspector = host.querySelector('.bd-inspector'), banner = host.querySelector('.bd-banner');
   const findBox = host.querySelector('.bd-find'), findInput = findBox.querySelector('input');
@@ -412,17 +412,24 @@ export function mountBoard(host, ctx) {
   const shownModel = () => { const v = activeView != null && boardViews(doc.settings).find((x) => x.name === activeView); return withoutHiddenLayers(v ? viewModel(model, v.filter) : model); };
   let activeView = null, viewHidden = new Set(); // the view shown (front matter board → views; null: every shape) and the shapes it leaves out
   const vnode = (id) => vis.get(id) || node(id); // as drawn: a collapsed container at its drawn size
+  const labelsOf = new Map();
   function edgeMarkup(e) {
     const a = vis.get(e.from) || ghosts.nodes.find((n) => n.id === e.from), b = vis.get(e.to) || ghosts.nodes.find((n) => n.id === e.to);
     if (!a || !b) return '';
     const s = styleOf(e);
     const p = edgeParts({ ...e, seq: seqOf.get(e.key) }, a, b, s, obstacles, priorLines, measureText, 'data'), d = p.d, label = p.labels;
+    if (label) labelsOf.set(e.key, label);
     const vars = esc([s.stroke && `--b-stroke:${s.stroke}`, s.width && `--b-sw:${s.width}`].filter(Boolean).join(';'));
     const tip = tooltipOf(e);
     return `<g class="b-edge ${sel.has('e:' + e.key) ? 'selected' : ''}${e.ghost ? ' b-ghost' : ''}" ${e.ghost ? '' : `data-e="${esc(e.key)}" id="${uid}-e${model.edges.findIndex((x) => x.key === e.key)}" role="img" aria-label="${esc(edgeName(e))}"`} style="${vars}">${tip ? `<title>${esc(tip)}</title>` : ''}
       <path class="b-edge-hit" d="${d}"/>
       <path class="b-edge-line ${(s.line || e.line) === 'dashed' ? 'b-dash' : (s.line || e.line) === 'dotted' ? 'b-dot' : ''}${p.flow ? ' b-flow' : ''}" d="${d}"${e.start ? ` marker-start="url(#m-${e.start}-s)"` : ''}${e.end ? ` marker-end="url(#m-${e.end}-e)"` : ''}/>
-      ${label}</g>`;
+      </g>`;
+  }
+  /** a connector's labels, drawn above the shapes so a label wider than the gap between two shapes is not cut by one (#503); the group answers to the same connector */
+  function edgeLabels(e) {
+    if (e.ghost || !(vis.get(e.from) || node(e.from)) || !(vis.get(e.to) || node(e.to))) return '';
+    return `<g class="b-elabels" data-e="${esc(e.key)}" style="${esc([styleOf(e).stroke && `--b-stroke:${styleOf(e).stroke}`].filter(Boolean).join(';'))}">${labelsOf.get(e.key) || ''}</g>`;
   }
   function render() {
     // messages between lifelines are laid out at draw time (lifelines drawn longer, activation bars on top)
@@ -447,7 +454,10 @@ export function mountBoard(host, ctx) {
     backG.innerHTML = all.filter((n) => CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + sq.under;
     nodesG.innerHTML = all.filter((n) => !CONTAINERS.includes(n.shape)).map(nodeMarkup).join('') + bars.map((b) => `<rect class="b-shape b-act" x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}"/>`).join('') + sq.over;
     priorLines = [];
-    edgesG.innerHTML = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))].map(edgeMarkup).join('');
+    labelsOf.clear();
+    const allEdges = [...drawn.edges, ...ghosts.edges.map((e) => ({ ...e, ghost: true }))];
+    edgesG.innerHTML = allEdges.map(edgeMarkup).join('');
+    elabG.innerHTML = allEdges.filter((e) => labelsOf.has(e.key)).map(edgeLabels).join('');
     drawG.innerHTML = (activeView == null ? model.drawings : []).map(drawingMarkup).join('') + changesMarkup(); // a view shows shapes only
     applyView(); drawOverlay(); renderInspector(); renderBanner(); drawLegend(); if (inkReady) inkUi(); drawRanking(drawn); if (presenting != null) showStep(presenting, false);
     // the selected shape or line is the canvas's active descendant: focus stays on the canvas, the name is read
@@ -982,11 +992,11 @@ export function mountBoard(host, ctx) {
     let t = hit;
     if (t.classList.contains('bd-wp-hit')) t = overG.querySelector(`.bd-wp[data-i="${t.dataset.i}"]`) || t;
     if (ev.button === 1 || spaceDown) { drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
-    if (previewing || ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge'))) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
+    if (previewing || ((doc.readOnly || presenting != null) && !t.closest('.b-node, .b-edge, .b-elabels'))) { sel.clear(); render(); drag = { type: 'pan', sx: ev.clientX, sy: ev.clientY, vx: view.x, vy: view.y }; capture(ev); return; }
     if (t.classList.contains('bd-guide-hit')) { startGuide(ev, t.dataset.axis, Number(t.dataset.v)); return; }
     if (t.classList.contains('bd-handle')) { const n = node([...sel][0]); drag = { type: 'resize', h: t.dataset.h, n, o: { ...n }, mx, my }; capture(ev); return; }
     if (t.classList.contains('b-elabel-mid') && !doc.readOnly && sel.size === 1) { // the label of the selected connector is dragged along its line
-      const le = edge(t.closest('.b-edge[data-e]')?.dataset.e);
+      const le = edge(t.closest('.b-edge[data-e], .b-elabels[data-e]')?.dataset.e);
       if (le && sel.has('e:' + le.key) && bendable(le)) { drag = { type: 'label', e: le, before: le.labelAt ?? null, moved: false, cx: ev.clientX, cy: ev.clientY }; capture(ev); return; }
     }
     const selE = bendEdge;
@@ -1015,7 +1025,7 @@ export function mountBoard(host, ctx) {
       if (drag) capture(ev);
       render(); return;
     }
-    const g = t.closest('.b-node:not(.b-ghost)'), eg = t.closest('.b-edge[data-e]');
+    const g = t.closest('.b-node:not(.b-ghost)'), eg = t.closest('.b-edge[data-e], .b-elabels[data-e]');
     if (g) {
       const id = g.dataset.id;
       if (ev.shiftKey || ev.metaKey || ev.ctrlKey) { sel.has(id) ? sel.delete(id) : sel.add(id); }
@@ -1202,7 +1212,7 @@ export function mountBoard(host, ctx) {
     guidePress = null;
     if (gp) { run([{ op: 'guides', [gp.axis]: (model.guides?.[gp.axis] || []).filter((x) => x !== gp.v) }]); return; }
     if (hit.classList.contains('bd-wp') || hit.classList.contains('bd-wp-hit')) { const e = bendEdge(); if (e?.via) { const i = Number(hit.dataset.i); run([{ op: 'update_connector', id: e.key, via: e.via.length > 1 ? e.via.filter((_, j) => j !== i) : null }]); } return; }
-    const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
+    const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e], .b-elabels[data-e]');
     if (g) editLabel(g.dataset.id);
     else if (eg) editLabel('e:' + eg.dataset.e);
     else { const [mx, my] = toModel(ev); addShape('rounded', [mx, my]); }
@@ -1216,7 +1226,7 @@ export function mountBoard(host, ctx) {
   svg.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (doc.readOnly) return;
-    const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e]');
+    const g = ev.target.closest('.b-node:not(.b-ghost)'), eg = ev.target.closest('.b-edge[data-e], .b-elabels[data-e]');
     if (g && !sel.has(g.dataset.id)) { sel = new Set([g.dataset.id]); render(); }
     if (eg) { sel = new Set(['e:' + eg.dataset.e]); render(); }
     const at = { x: ev.clientX, y: ev.clientY };
