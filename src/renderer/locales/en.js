@@ -2958,4 +2958,5 @@ export default {
   'home.empty-recent': 'Files you open appear here.',
   'home.empty-favs': 'Star a file to keep it here.',
   'home.empty-all': 'This folder has no files yet.',
+  'home.count': '{n} files',
 };

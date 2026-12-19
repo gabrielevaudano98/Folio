@@ -29,7 +29,7 @@ export function createHome(root, host) {
       <label class="home-sel"><span class="visually-hidden">${esc(tr('home.sort'))}</span><select class="rb-select" id="home-sort"><option value="date">${esc(tr('home.sort-date'))}</option><option value="name">${esc(tr('home.sort-name'))}</option></select></label>
       <div class="home-seg" role="group" aria-label="${esc(tr('home.view'))}"><button type="button" class="icon-btn" data-view="list" aria-label="${esc(tr('home.list'))}" data-tip="${esc(tr('home.list'))}">${host.icons.listBullet}</button><button type="button" class="icon-btn" data-view="grid" aria-label="${esc(tr('home.grid'))}" data-tip="${esc(tr('home.grid'))}">${host.icons.grid}</button></div></div>
     <div class="home-chips" id="home-chips" role="group" aria-label="${esc(tr('home.kind'))}"></div>
-    <div class="home-results" id="home-results" aria-live="polite"></div></div>`;
+    <p class="visually-hidden" id="home-status" role="status"></p><div class="home-results" id="home-results"></div></div>`;
   const $ = (s) => root.querySelector(s);
   const q = $('#home-q'), results = $('#home-results');
 
@@ -47,11 +47,13 @@ export function createHome(root, host) {
     root.querySelectorAll('[data-view]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.view === prefs.view)));
     $('#home-group').value = prefs.group; $('#home-sort').value = prefs.sort;
   }
+  /* a repaint rebuilds buttons: keep the keyboard on the control the person just used */
+  const keep = (fn) => { const a = document.activeElement; const d = a && root.contains(a) ? a.dataset : {}; const sel = d.tab ? `[data-tab="${d.tab}"]` : d.kind ? `[data-kind="${d.kind}"]` : d.view ? `[data-view="${d.view}"]` : d.fav ? `[data-fav="${CSS.escape(d.fav)}"]` : ''; fn(); if (sel) root.querySelector(sel)?.focus(); };
   function paint() {
     const args = { items, recents: host.recents(), favs: host.favs(), tab: prefs.tab, query, sort: prefs.sort };
     const counts = kindCounts(args); // a chosen kind stays chosen even when a search leaves it empty, so clearing the search brings its files back
     $('#home-chips').innerHTML = ['all', ...KINDS].map((k) => `<button type="button" class="home-chip" data-kind="${k}" aria-pressed="${kind === k}">${esc(k === 'all' ? tr('home.kind-all') : kindName(k))} <span class="home-count">${counts[k]}</span></button>`).join('');
-    const rows = homeRows({ ...args, kind }); const groups = groupRows(rows, prefs.group);
+    const rows = homeRows({ ...args, kind }); const groups = groupRows(rows, prefs.group); $('#home-status').textContent = tr('home.count', { n: rows.length });
     if (!rows.length) { results.innerHTML = `<p class="home-empty">${esc(query ? tr('home.no-match') : tr(`home.empty-${prefs.tab}`))}</p>`; return; }
     const item = (r) => {
       const dir = r.dir ? `<span class="home-dir">${esc(r.dir)}</span>` : '';
@@ -73,13 +75,13 @@ export function createHome(root, host) {
     const b = e.target.closest('button'); if (!b || !root.contains(b)) return; const d = b.dataset;
     if (b.id === 'home-close') return api.close();
     if (d.open) { api.close(); return host.open(d.open); }
-    if (d.fav) { host.toggleFav(d.fav); return void setTimeout(paint, 150); } // the favourites are saved before they are read again
+    if (d.fav) { host.toggleFav(d.fav); return void setTimeout(() => keep(paint), 150); } // the favourites are saved before they are read again
     if (d.new) { api.close(); return host.newDoc(d.new); }
     if (d.tpl != null) { api.close(); return host.useTemplate(root.__tpl[+d.tpl]); }
     if ('gallery' in d) { api.close(); return host.gallery(); }
-    if (d.tab) { prefs.tab = d.tab; save(); paintTabs(); return paint(); }
-    if (d.view) { prefs.view = d.view; save(); paintTabs(); return paint(); }
-    if (d.kind) { kind = d.kind; return paint(); }
+    if (d.tab) { prefs.tab = d.tab; save(); return keep(() => { paintTabs(); paint(); }); }
+    if (d.view) { prefs.view = d.view; save(); return keep(() => { paintTabs(); paint(); }); }
+    if (d.kind) { kind = d.kind; return keep(paint); }
   });
   $('#home-tabs').addEventListener('keydown', (e) => { // arrows move between the tabs, as a tablist does
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return; const tabs = ['recent', 'favs', 'all']; const i = tabs.indexOf(prefs.tab); const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
@@ -90,10 +92,12 @@ export function createHome(root, host) {
   $('#home-sort').addEventListener('change', (e) => { prefs.sort = e.target.value; save(); paint(); });
   root.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (query) { q.value = ''; query = ''; paint(); } else api.close(); } });
 
+  let from = null; // what had the focus before Home opened
+  const behind = (on) => root.parentElement?.querySelectorAll(':scope > :not(#home)').forEach((el) => { if (on) el.setAttribute('inert', ''); else el.removeAttribute('inert'); }); // the sidebar and the editor are out of reach while Home covers them
   const api = {
     isOpen: () => !root.hidden,
-    open() { root.hidden = false; root.closest('.app')?.setAttribute('data-home', 'open'); q.value = ''; query = ''; refresh(); q.focus(); },
-    close() { if (root.hidden) return; root.hidden = true; root.closest('.app')?.removeAttribute('data-home'); },
+    open() { if (!root.hidden) return; from = document.activeElement; root.hidden = false; behind(true); root.closest('.app')?.setAttribute('data-home', 'open'); q.value = ''; query = ''; refresh(); q.focus(); },
+    close() { if (root.hidden) return; root.hidden = true; behind(false); root.closest('.app')?.removeAttribute('data-home'); if (from?.isConnected && !from.closest('[hidden]')) from.focus?.(); from = null; },
     toggle() { return api.isOpen() ? api.close() : api.open(); },
     repaint() { if (api.isOpen()) refresh(); },
   };

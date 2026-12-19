@@ -2954,4 +2954,5 @@ export default {
   'home.empty-recent': 'I file che apri compaiono qui.',
   'home.empty-favs': 'Metti una stella a un file per tenerlo qui.',
   'home.empty-all': 'Questa cartella non ha ancora file.',
+  'home.count': '{n} file',
 };
