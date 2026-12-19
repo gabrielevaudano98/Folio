@@ -15,6 +15,7 @@
     <aside class="sidebar" id="sidebar" aria-label="Workspace" data-i18n-attr="aria-label:ui.workspace">
       <div class="sidebar-top drag">
         <div class="traffic-space"></div>
+        <button class="icon-btn no-drag" type="button" id="btn-home" aria-label="Home" data-tip="Home" data-i18n-attr="aria-label:home.title;data-tip:home.title"></button>
         <button class="icon-btn no-drag" type="button" id="btn-new" aria-label="New note" data-tip="New note (⌘N)" data-i18n-attr="aria-label:ui.new-note;data-tip:ui.new-note-cmdn"></button>
         <button class="icon-btn no-drag" type="button" id="btn-record" hidden aria-label="Record a meeting" data-tip="Record a meeting" data-i18n-attr="aria-label:mtg.record;data-tip:mtg.record"></button>
       </div>
@@ -72,6 +73,7 @@
     <div class="sidebar-resizer" id="sidebar-resizer" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-valuemin="200" aria-valuemax="420" aria-valuenow="260" tabindex="0" data-i18n-attr="aria-label:ui.resize-sidebar"></div>
 
     <!-- Main -->
+    <section class="home" id="home" hidden aria-labelledby="home-title"></section>
     <main class="main" id="main">
       <header class="titlebar drag" id="titlebar">
         <button class="icon-btn no-drag" type="button" id="btn-sidebar" aria-label="Toggle sidebar" data-tip="Sidebar (⌘\)" data-i18n-attr="aria-label:ui.toggle-sidebar;data-tip:ui.sidebar-cmd"></button>

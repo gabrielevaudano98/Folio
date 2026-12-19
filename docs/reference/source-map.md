@@ -130,6 +130,8 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `search-core.js` | core | The search window's pure core: query words and quoted phrases, content snippets, ranking and sorts, recent-pages groups, the Date and Created by filters. Shared with the main process. |
 | `search-window.js` | surface | The search window on Ctrl+P: recent pages, title and content results with snippets, filters (folder, Date, Created by), sorts (Best match, Last edited, Created), read-only preview. |
 | `recents.js` | core | Recently opened pages per folder (window storage): one store for the search window and the sidebar's Recent list. |
+| `home.js` | surface | The Home screen: full-window file view (New row, Recent/Favorites/All, kind chips, grouping, list or grid). |
+| `home-core.js` | core | Home's data, pure: tabs, kind filter, search, sort and grouping of the folder's files. |
 | `settings-view.js` | surface | The Settings page ([#159](https://github.com/gabrielevaudano98/folio/issues/159)): a page over the whole window with the categories in the sidebar's place (General, Appearance, Pages and writing, Dates and time, AI, Optional features, About), a search that stays an icon until clicked or typed into and looks across every category with keywords in both languages, the All / Changed filter, Reset per setting and Reset all. Draws controls only; `app.js` applies every change. |
 | `refs-syntax.js` | core | Reference syntax between documents: `[[Doc#part]]`, `{{Doc#part}}`, `![[Doc#part]]`; rename rewriting; unlinked mentions. |
 | `refs.js` | core | Resolves a reference to a value or an embed and fills placeholders in rendered HTML; also imported by `main/mcp-tools.js` for `resolve_ref`. |
@@ -241,6 +243,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `matting-core.js` | core | Background removal maths: picture to model input, model output to alpha (pure, tested on a fixture). |
 | `slides-icons.js` | data | Lucide icons for slides, loaded on first use. |
 | `slides.css` | styles | Slide editor and show styles. |
+| `home.css` | styles | Home screen styles. |
 
 ### Boards (`.board.md`) and sheets (`.sheet.md`)
 

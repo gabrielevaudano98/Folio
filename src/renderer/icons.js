@@ -45,6 +45,7 @@ export const icons = {
   board: p('<rect x="1.75" y="2.25" width="4.5" height="3.5" rx=".8"/><rect x="9.75" y="10.25" width="4.5" height="3.5" rx=".8"/><path d="M4 5.75v2.5a2 2 0 0 0 2 2h3.75"/>'),
   sheet: p('<rect x="2" y="2.75" width="12" height="10.5" rx="1.5"/><path d="M2 6.25h12M2 9.75h12M6.5 2.75v10.5"/>'),
   play: p('<path d="M4.5 2.75v10.5l8.5-5.25z"/>'),
+  home: p('<path d="M2.25 7.25 8 2.5l5.75 4.75M3.75 6.5v6.75h3V9.5h2.5v3.75h3V6.5" stroke-linejoin="round" stroke-linecap="round"/>'),
   grid: p('<rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/>'),
   kanban: p('<rect x="2" y="2.5" width="3.5" height="9" rx=".8"/><rect x="6.25" y="2.5" width="3.5" height="6" rx=".8"/><rect x="10.5" y="2.5" width="3.5" height="11" rx=".8"/>'),
   source: p('<path d="M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5M9 3 7 13"/>'),
