@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import fss from 'node:fs';
 import path from 'node:path';
 import { findRefs, resolveTarget, rewriteRefs, findMentions } from '../renderer/refs-syntax.js';
+import { isProject } from './projects.js';
 import { writeAtomic } from './atomic.js';
 import { parseQuery, matchContent, iconOf } from '../renderer/search-core.js';
 
@@ -92,7 +93,7 @@ export function createNotes(getRoot) {
         if (depth >= 10) continue;
         const children = await tree(abs, depth + 1);
         if (e.name === 'assets' && !children.length) continue; // a legacy picture folder holds no pages: not shown
-        nodes.push({ type: 'dir', name: e.name, path: relOf(abs), children });
+        nodes.push({ type: 'dir', name: e.name, path: relOf(abs), children, ...(await isProject(abs) ? { project: true } : {}) });
       } else if (NOTE_EXT.includes(path.extname(e.name).toLowerCase())) {
         nodes.push({ type: 'file', name: e.name, path: relOf(abs) });
       }

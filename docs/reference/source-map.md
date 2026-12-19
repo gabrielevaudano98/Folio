@@ -24,6 +24,7 @@ Node.js inside Electron. Owns the window, the disk, the network and the MCP serv
 | `duplicate.js` | core (Node fs) | Duplicate a page or a folder of pages next to the original: every attachment gets its own copy in the copy's `.asset`, links stay as written; atomic, removes only what it made on failure. |
 | `locks.js` | core (Node fs) | Locked pages, kept per workspace in the app settings (never in the `.md`); read by the window, the MCP write gate and the stdio bridge. |
 | `reminders.js` | core (Node fs) | Reminders: finds `[[day]]{… remind …}` mentions in the workspace, fires each once while Folio is open (OS notification and toast); states kept in settings, never in the `.md`. |
+| `projects.js` | core (Node fs) | Projects: a folder with `.folio/project.json` (name, instructions); convert, update, convert back. |
 | `history.js` | core (Node fs) | Version history in `<workspace>/.folio/history/`: content-addressed gzip objects plus an index per document. |
 | `history-diff.js` | core | Line diff helpers for the history view (also used by the window). |
 | `git-log.js` | core | Read-only `git log` / `git show` for a page, for the version timeline. |
