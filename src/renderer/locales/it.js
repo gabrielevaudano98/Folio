@@ -213,7 +213,7 @@ export default {
   'chat.task-saved': 'Attività salvata.',
   'chat.task-remove-body': 'Questa attività pianificata verrà rimossa. Le risposte passate restano nelle conversazioni.',
   'chat.task-removed': 'Attività rimossa.',
-  'chat.tasks-due': '{n} attività pianificate sono da fare. Avviale dal menu +.',
+  'chat.tasks-due': 'Attività pianificate da fare: {n}. Avviale dal menu +.',
   'chat.project-h': 'Progetto',
   'chat.chip-project': 'Progetto: {name}',
   'app.copy-link': 'Copia link',

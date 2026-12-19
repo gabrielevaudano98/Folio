@@ -217,7 +217,7 @@ export default {
   'chat.task-saved': 'Task saved.',
   'chat.task-remove-body': 'This scheduled task will be removed. Past answers stay in your conversations.',
   'chat.task-removed': 'Task removed.',
-  'chat.tasks-due': '{n} scheduled tasks are due. Start them from the + menu.',
+  'chat.tasks-due': 'Scheduled tasks due: {n}. Start them from the + menu.',
   'chat.project-h': 'Project',
   'chat.chip-project': 'Project: {name}',
   'app.copy-link': 'Copy link',

@@ -135,7 +135,8 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     if (!chatTool) return backend.call(name, args, { client: CLIENT });
     if (!settings.workspace) throw new Error('No folder is open in Folio.');
     if (chatTool.network && !webOn()) throw new Error('The internet is off. The person can turn it on from the + menu of the chat.');
-    if (chatTool.write && (!settings.allowWrite || run.readOnly)) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
+    if (chatTool.write && run.readOnly) throw new Error('A scheduled task only reads: it cannot change files.');
+    if (chatTool.write && !settings.allowWrite) throw new Error('Folio is set to read-only for AI. Turn on "Let AI edit notes" to let the chat change files.');
     assertUnlocked(chatTool, args, { notes, lockedPages: settings.lockedPages, workspace: settings.workspace });
     if (name !== 'remember' && chatTool.write) guardAsset(args.path);
     return runChatTool(name, args, { mkdir, trash, remember, web: webTools, onTrashed: (rel, token) => send(cur?.id, { type: 'trashed', id: callId, path: rel, token }) });
@@ -277,7 +278,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   }
 
   /** one turn: reserves the chat, builds the context, runs the agent. `before` runs once the turn is certain to start (resend cuts the conversation there). */
-  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, project, select, fresh = false, files = [], keep = [], readOnly = false } = {}) {
+  async function startTurn(text, { before, announce = false, also = [], mentions = mentionSource(text), instructions, project, select, fresh = false, files = [], keep = [], readOnly = false, title = '' } = {}) {
     if (run) throw new Error('Still answering. Stop it first.');
     if (!settings.workspace) throw new Error('Open a folder first: the chat works on one folder.');
     const ctrl = new AbortController(); run = { ctrl, root: settings.workspace, provider: null, turn: null, readOnly }; // reserved before any await, so two sends cannot both start
@@ -291,7 +292,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
     let system, context = '', unresolved = [], skipped = [], items = [], index, conv;
     try {
       await before?.();
-      conv = cur = cur || store.create(); index = conv.messages.length;
+      conv = cur = cur || store.create(); index = conv.messages.length; if (title && !conv.title) conv.title = title; // a task names its conversation before anything is announced
       if (select) { if (want.model && !want.provider) want.provider = p; if (want.provider && !want.model) want.model = model; conv.select = want; } // a pinned model keeps its provider (and the reverse) when the default of Settings changes later
       if (typeof instructions === 'string') { const t = instructions.trim().slice(0, CONV_INSTRUCTIONS); if (t) conv.instructions = t; else delete conv.instructions; } // for this conversation only; saved with it
       if (typeof project === 'string') { if (!project) delete conv.project; else if (await projectOf(project)) conv.project = project; else throw new Error('That folder is not a project. Convert it from the folder menu first.'); } // saved with the conversation
@@ -339,8 +340,7 @@ export function createChat({ h, getWin, settings, saveSettings, notes, backend, 
   /** starts one task now in a new conversation, with no way to change files or use the internet */
   h('chat:task-run', async (id) => {
     const root = needRoot(); const t = (await taskStore.load(root)).find((x) => x.id === id); if (!t) throw new Error('That task no longer exists.');
-    const r = await startTurn(t.prompt, { announce: true, fresh: true, readOnly: true, before: async () => { cur = null; } });
-    if (cur?.id === r.id && !cur.title) cur.title = t.title;
+    const r = await startTurn(t.prompt, { announce: true, fresh: true, readOnly: true, title: t.title, before: async () => { cur = null; } });
     const now = await taskStore.load(root); const i = now.findIndex((x) => x.id === id); if (i >= 0) { now[i].last = Date.now(); await taskStore.save(root, now).catch(() => {}); }
     return r;
   });
