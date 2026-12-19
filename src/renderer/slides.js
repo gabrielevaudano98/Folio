@@ -61,7 +61,7 @@ export function mountSlides(host, ctx) {
       <label class="sf-field"><span>${tr('slides.layout')}</span><select class="rb-select" data-sl-layout>${LAYOUTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
       <label class="sf-field"><span>${tr('slides.deck-title')}</span><input class="input" type="text" data-sl-title maxlength="200" autocomplete="off"></label>
       <label class="sf-field"><span>${tr('slides.theme')}</span><select class="rb-select sf-narrow" data-sl-theme>${THEMES.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
-      <label class="sf-field"><span>Transition</span><select class="rb-select" data-sl-transition aria-label="Transition">${Object.entries(TRANSITIONS).map(([v, [l]]) => `<option value="${v}">${l}</option>`).join('')}</select></label><button class="btn" type="button" data-sl="trans-all">Apply to all slides</button>
+      <label class="sf-field"><span>Transition</span><select class="rb-select" data-sl-transition aria-label="Transition">${Object.entries(TRANSITIONS).map(([v, [l]]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('')}</select></label><button class="btn" type="button" data-sl="trans-all">Apply to all slides</button>
       <label class="sf-field"><span>${tr('slides.size')}</span><select class="rb-select sf-narrow" data-sl-size>${Object.keys(SIZES).map((k) => `<option value="${k}">${k.replace("-portrait", " portrait")}</option>`).join("")}</select></label>
       <label class="sf-check"><input type="checkbox" data-sl-paginate> ${tr('slides.slide-numbers')}</label>
       <div class="sf-spacer"></div>
