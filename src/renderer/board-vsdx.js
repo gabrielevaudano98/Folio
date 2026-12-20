@@ -51,7 +51,12 @@ export function boardToVsdx(model) {
   if (model.drawings?.length) warnings.push(`${model.drawings.length} drawing${model.drawings.length === 1 ? '' : 's'} (pen strokes and pictures) are not exported`);
   const zip = new JSZip(), xml = (s) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n${s}`;
   const ct = 'application/vnd.ms-visio.';
-  zip.file('[Content_Types].xml', xml(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/visio/document.xml" ContentType="${ct}drawing.main+xml"/><Override PartName="/visio/pages/pages.xml" ContentType="${ct}pages+xml"/><Override PartName="/visio/pages/page1.xml" ContentType="${ct}page+xml"/></Types>`));
+  zip.file(
+    '[Content_Types].xml',
+    xml(
+      `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/visio/document.xml" ContentType="${ct}drawing.main+xml"/><Override PartName="/visio/pages/pages.xml" ContentType="${ct}pages+xml"/><Override PartName="/visio/pages/page1.xml" ContentType="${ct}page+xml"/></Types>`,
+    ),
+  );
   const rel = (id, type, target) => `<Relationship Id="${id}" Type="${type}" Target="${target}"/>`;
   const rels = (...r) => xml(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${r.join('')}</Relationships>`);
   zip.file('_rels/.rels', rels(rel('rId1', `${REL}/document`, 'visio/document.xml')));
@@ -69,7 +74,14 @@ export function boardToVsdx(model) {
 export async function parseVsdx(bytes) {
   if (bytes.length > MAX_BYTES) throw new Error('This Visio file is too large to import.');
   let zip; try { zip = await JSZip.loadAsync(bytes); } catch { throw new Error('This is not a Visio file: it is not a zip.'); }
-  const part = async (p) => { const f = zip.file(p); if (!f) return null; if ((f._data?.uncompressedSize ?? 0) > MAX_BYTES) throw new Error('This Visio file is too large to import.'); const s = await f.async('string'); if (s.length > MAX_BYTES) throw new Error('This Visio file is too large to import.'); return s; };
+  const part = async (p) => {
+    const f = zip.file(p);
+    if (!f) return null;
+    if ((f._data?.uncompressedSize ?? 0) > MAX_BYTES) throw new Error('This Visio file is too large to import.');
+    const s = await f.async('string');
+    if (s.length > MAX_BYTES) throw new Error('This Visio file is too large to import.');
+    return s;
+  };
   const pagesXml = await part('visio/pages/pages.xml');
   if (!pagesXml) throw new Error('This is not Visio: there is no visio/pages part.');
   const page = parseXml(pagesXml).children[0]?.children.find((c) => c.name === 'Page');

@@ -51,7 +51,8 @@ export function mountRulers(o) {
     const layer = document.createElement('div'); layer.className = 'sl-guides'; layer.setAttribute('role', 'group'); layer.setAttribute('aria-label', o.label('slides.guides'));
     const k = o.k();
     // each guide is a focusable slider: arrows move it (Shift: 10 px), Delete removes it
-    const one = (axis, v, i) => `<div class="sl-guide is-${axis === 'x' ? 'v' : 'h'}" data-guide="${axis}" data-gi="${i}" style="${axis === 'x' ? 'left' : 'top'}:${v * k}px" title="${v}" tabindex="0" role="slider" aria-orientation="${axis === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="0" aria-valuemax="${axis === 'x' ? W : H}" aria-valuenow="${v}" aria-label="${o.label(axis === 'x' ? 'slides.guide-vertical' : 'slides.guide-horizontal', { n: v })}"></div>`;
+    const one = (axis, v, i) =>
+      `<div class="sl-guide is-${axis === 'x' ? 'v' : 'h'}" data-guide="${axis}" data-gi="${i}" style="${axis === 'x' ? 'left' : 'top'}:${v * k}px" title="${v}" tabindex="0" role="slider" aria-orientation="${axis === 'x' ? 'horizontal' : 'vertical'}" aria-valuemin="0" aria-valuemax="${axis === 'x' ? W : H}" aria-valuenow="${v}" aria-label="${o.label(axis === 'x' ? 'slides.guide-vertical' : 'slides.guide-horizontal', { n: v })}"></div>`;
     layer.innerHTML = g.x.map((v, i) => one('x', v, i)).join('') + g.y.map((v, i) => one('y', v, i)).join('');
     frame.appendChild(layer);
   }

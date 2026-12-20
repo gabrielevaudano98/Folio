@@ -61,11 +61,35 @@ export function designIdeas(chunk, { width = 1280, height = 720, max = 8 } = {})
 /** building blocks: ready slides for common needs */
 export const BLOCKS = [
   ['agenda', 'Agenda', '## Agenda\n\n::: smartart type=stack x=88 y=190 w=1104 h=440\n- Where we are\n- What we learned\n- What we propose\n- Next steps\n:::'],
-  ['timeline', 'Timeline', '## Roadmap\n\n::: smartart type=timeline x=88 y=200 w=1104 h=420\n- Q1 2027: Discovery\n- Q2 2027: Pilot\n- Q3 2027: Launch\n- Q4 2027: Scale\n:::'],
+  [
+    'timeline',
+    'Timeline',
+    '## Roadmap\n\n::: smartart type=timeline x=88 y=200 w=1104 h=420\n- Q1 2027: Discovery\n- Q2 2027: Pilot\n- Q3 2027: Launch\n- Q4 2027: Scale\n:::',
+  ],
   ['process', 'Process', '## How it works\n\n::: smartart type=chevron x=88 y=260 w=1104 h=180\n- Collect\n- Analyse\n- Decide\n- Act\n:::'],
-  ['comparison', 'Comparison', '<!-- layout: two-columns -->\n## Option A or option B\n\n::: left\n### Option A\n- Faster to ship\n- Lower cost\n:::\n\n::: right\n### Option B\n- More flexible\n- Scales further\n:::'],
-  ['swot', 'SWOT', '## SWOT\n\n::: smartart type=matrix x=88 y=180 w=1104 h=470\n- Strengths\n  - What we do well\n- Weaknesses\n  - Where we fall short\n- Opportunities\n  - What we can use\n- Threats\n  - What could hurt us\n:::'],
-  ['team', 'Team', '## Team\n\n::: smartart type=hierarchy x=88 y=180 w=1104 h=460\n- Head of product\n  - Design lead\n  - Engineering lead\n    - Frontend\n    - Backend\n  - Research lead\n:::'],
-  ['pricing', 'Pricing', '<!-- layout: cards -->\n## Pricing\n\n::: card\n### Starter\n€9 a month\n:::\n\n::: card\n### Team\n€29 a month\n:::\n\n::: card\n### Business\nTalk to us\n:::'],
-  ['kpis', 'Key numbers', '## Key numbers\n\n::: box #k1 x=88 y=230 w=330 h=260 fill=#f2f2f2 radius=16 align=center valign=middle\n# 42%\nGrowth\n:::\n\n::: box #k2 x=475 y=230 w=330 h=260 fill=#f2f2f2 radius=16 align=center valign=middle\n# 1.2M\nUsers\n:::\n\n::: box #k3 x=862 y=230 w=330 h=260 fill=#f2f2f2 radius=16 align=center valign=middle\n# 4.8\nRating\n:::'],
+  [
+    'comparison',
+    'Comparison',
+    '<!-- layout: two-columns -->\n## Option A or option B\n\n::: left\n### Option A\n- Faster to ship\n- Lower cost\n:::\n\n::: right\n### Option B\n- More flexible\n- Scales further\n:::',
+  ],
+  [
+    'swot',
+    'SWOT',
+    '## SWOT\n\n::: smartart type=matrix x=88 y=180 w=1104 h=470\n- Strengths\n  - What we do well\n- Weaknesses\n  - Where we fall short\n- Opportunities\n  - What we can use\n- Threats\n  - What could hurt us\n:::',
+  ],
+  [
+    'team',
+    'Team',
+    '## Team\n\n::: smartart type=hierarchy x=88 y=180 w=1104 h=460\n- Head of product\n  - Design lead\n  - Engineering lead\n    - Frontend\n    - Backend\n  - Research lead\n:::',
+  ],
+  [
+    'pricing',
+    'Pricing',
+    '<!-- layout: cards -->\n## Pricing\n\n::: card\n### Starter\n€9 a month\n:::\n\n::: card\n### Team\n€29 a month\n:::\n\n::: card\n### Business\nTalk to us\n:::',
+  ],
+  [
+    'kpis',
+    'Key numbers',
+    '## Key numbers\n\n::: box #k1 x=88 y=230 w=330 h=260 fill=#f2f2f2 radius=16 align=center valign=middle\n# 42%\nGrowth\n:::\n\n::: box #k2 x=475 y=230 w=330 h=260 fill=#f2f2f2 radius=16 align=center valign=middle\n# 1.2M\nUsers\n:::\n\n::: box #k3 x=862 y=230 w=330 h=260 fill=#f2f2f2 radius=16 align=center valign=middle\n# 4.8\nRating\n:::',
+  ],
 ];

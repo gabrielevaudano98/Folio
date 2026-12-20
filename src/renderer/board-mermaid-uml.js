@@ -215,7 +215,11 @@ function sequence(all, st) {
     }
     if (x.s === 'end') { const f = stack.pop(); if (f) { if (!f.skip) f.to = st.edges.length; } else st.report.push({ line: x.line, text: x.s, reason: 'end closes nothing; ignored' }); continue; }
     if ((m = x.s.match(/^(activate|deactivate)\s+(\w+(?:-\w+)*)$/))) { part(m[2], null, x.line, true); if (m[1] === 'activate') act(st.id(m[2]), st.edges.length); else deact(st.id(m[2]), st.edges.length, x); continue; }
-    if ((m = x.s.match(/^autonumber(?:\s+(\d+))?(?:\s+\d+)?$/))) { if (!sq.autonumber) sq.autonumber = { start: m[1] == null ? 1 : Number(m[1]), from: st.edges.length + 1 }; if (/^autonumber\s+\d+\s+\d+/.test(x.s)) st.report.push({ line: x.line, text: x.s, reason: 'the autonumber step is not drawn; numbers go up by 1' }); continue; }
+    if ((m = x.s.match(/^autonumber(?:\s+(\d+))?(?:\s+\d+)?$/))) {
+      if (!sq.autonumber) sq.autonumber = { start: m[1] == null ? 1 : Number(m[1]), from: st.edges.length + 1 };
+      if (/^autonumber\s+\d+\s+\d+/.test(x.s)) st.report.push({ line: x.line, text: x.s, reason: 'the autonumber step is not drawn; numbers go up by 1' });
+      continue;
+    }
     if (/^(rect|box)\b/.test(x.s)) stack.push({ kind: 'rect', skip: true });
     if (/^(rect|box|destroy)\b/.test(x.s)) { st.report.push({ line: x.line, text: x.s, reason: `${x.s.split(/\s/)[0]} is not drawn` }); continue; }
     if (/^note\b/i.test(x.s)) { st.report.push({ line: x.line, text: x.s, reason: 'notes are not imported' }); continue; }

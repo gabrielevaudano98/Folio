@@ -74,7 +74,15 @@ function wordLists(root) {
 function tidyTables(root) {
   for (const t of root.querySelectorAll('table')) {
     for (const c of t.querySelectorAll('td, th')) {
-      for (const inner of [...c.querySelectorAll('ul, ol')]) { inner.replaceWith(...[...inner.children].map((li, i) => { const s = c.ownerDocument.createElement('span'); s.innerHTML = (inner.nodeName === 'OL' ? `${i + 1}. ` : '• ') + li.innerHTML + (i < inner.children.length - 1 ? '<br>' : ''); return s; })); }
+      for (const inner of [...c.querySelectorAll('ul, ol')]) {
+        inner.replaceWith(
+          ...[...inner.children].map((li, i) => {
+            const s = c.ownerDocument.createElement('span');
+            s.innerHTML = (inner.nodeName === 'OL' ? `${i + 1}. ` : '• ') + li.innerHTML + (i < inner.children.length - 1 ? '<br>' : '');
+            return s;
+          }),
+        );
+      }
       const ps = [...c.querySelectorAll('p, div, h1, h2, h3, h4, h5, h6')];
       const pa = ps[0] && (ps[0].getAttribute('align') || css(ps[0], 'text-align')); if (pa && !c.getAttribute('align')) c.setAttribute('align', pa);
       ps.forEach((p, i) => { if (i < ps.length - 1 && p.textContent.trim()) p.appendChild(c.ownerDocument.createElement('br')); unwrap(p); });
@@ -125,8 +133,26 @@ function turndown() {
   td.addRule('strike', { filter: ['del', 's', 'strike'], replacement: (c) => (c.trim() ? `~~${c}~~` : c) });
   td.addRule('mark', { filter: 'mark', replacement: (c) => (c.trim() ? `==${c}==` : c) });
   td.addRule('keepInline', { filter: ['u', 'sup', 'sub'], replacement: (c, n) => (c.trim() ? `<${n.nodeName.toLowerCase()}>${c}</${n.nodeName.toLowerCase()}>` : c) });
-  td.addRule('color', { filter: (n) => n.nodeName === 'SPAN' && (n.hasAttribute('data-color') || n.hasAttribute('data-bg')), replacement: (c, n) => { const a = [n.getAttribute('data-color') && `color=${n.getAttribute('data-color')}`, n.getAttribute('data-bg') && `bg=${n.getAttribute('data-bg')}`].filter(Boolean).join(' '); return c.trim() ? `[${c}]{${a}}` : c; } });
-  td.addRule('image', { filter: 'img', replacement: (_, n) => { const src = n.getAttribute('src') || ''; if (!src) return ''; const alt = (n.getAttribute('alt') || '').replace(/[[\]|\n]/g, ' ').trim(); const w = parseInt(n.getAttribute('width') || '', 10); const title = n.getAttribute('title'); return `![${alt}${w > 0 ? `|${w}` : ''}](${src.replace(/ /g, '%20').replace(/\)/g, '%29')}${title ? ` "${title.replace(/"/g, "'")}"` : ''})`; } });
+  td.addRule('color', {
+    filter: (n) => n.nodeName === 'SPAN' && (n.hasAttribute('data-color') || n.hasAttribute('data-bg')),
+    replacement: (c, n) => {
+      const a = [n.getAttribute('data-color') && `color=${n.getAttribute('data-color')}`, n.getAttribute('data-bg') && `bg=${n.getAttribute('data-bg')}`]
+        .filter(Boolean)
+        .join(' ');
+      return c.trim() ? `[${c}]{${a}}` : c;
+    },
+  });
+  td.addRule('image', {
+    filter: 'img',
+    replacement: (_, n) => {
+      const src = n.getAttribute('src') || '';
+      if (!src) return '';
+      const alt = (n.getAttribute('alt') || '').replace(/[[\]|\n]/g, ' ').trim();
+      const w = parseInt(n.getAttribute('width') || '', 10);
+      const title = n.getAttribute('title');
+      return `![${alt}${w > 0 ? `|${w}` : ''}](${src.replace(/ /g, '%20').replace(/\)/g, '%29')}${title ? ` "${title.replace(/"/g, "'")}"` : ''})`;
+    },
+  });
   td.addRule('listItem', {
     filter: 'li',
     replacement(content, node, options) {

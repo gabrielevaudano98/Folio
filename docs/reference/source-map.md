@@ -137,6 +137,7 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 | `locales/it.js` | data | Italian catalogue; missing keys fall back to English. |
 | `icons.js` | data | Folio's own line icons (16 px grid, `currentColor`). No icon font, no emoji. |
 | `fuzzy.js` | core | Fuzzy matching for the palette and the `/`, `@`, `[[` menus. |
+| `events.js` | core | One registry of delegated document events: a native listener per type, priorities, groups, selector matched once per event. |
 | `search-core.js` | core | The search window's pure core: query words and quoted phrases, content snippets, ranking and sorts, recent-pages groups, the Date and Created by filters. Shared with the main process. |
 | `search-window.js` | surface | The search window on Ctrl+P: recent pages, title and content results with snippets, filters (folder, Date, Created by), sorts (Best match, Last edited, Created), read-only preview. |
 | `recents.js` | core | Recently opened pages per folder (window storage): one store for the search window and the sidebar's Recent list. |
@@ -171,7 +172,9 @@ are separate chunks loaded on first use ([ADR 0009](../adr/0009-lazy-visual-edit
 
 | File | Kind | Responsibility |
 |---|---|---|
-| `rich.js` | surface (~1,250 lines) | The Write view: TipTap 3 (ProseMirror) with Markdown in and out, node views, bubble menu, chips, pickers, block handles. |
+| `rich.js` | surface (~1,500 lines) | The Write view: `createRich`, the TipTap 3 (ProseMirror) editor with Markdown in and out, bubble menu, pickers, block handles. |
+| `rich-code.js` | surface | Code blocks of the Write view: language list, syntax highlighting decorations, the code block node view. |
+| `rich-parts.js` | surface | Write view pieces: chips and decorations, source block and inline views, math and footnote views, typing rules, image node, page commands, slash menu, mentions, word keys. |
 | `page-core.js` | core | Lossless page codec: splits a page into top-level blocks, keeps what the editor cannot hold as raw blocks, rewrites only changed blocks on save (markdown-it as the oracle). |
 | `page-schema.js` | core | The TipTap extensions that define what a page can hold; shared by the editor and the format tests. |
 | `page-syntax.js` | core | Syntax beyond CommonMark (sub/superscript, maths, footnotes, colour, alignment, hidden comments, toggles, columns…) and how each reads and writes Markdown. |

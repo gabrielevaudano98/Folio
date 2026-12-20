@@ -63,7 +63,16 @@ export function boardIssues(doc, model, opts = {}) {
   }
   if (!doc.title) add('missing-title', 'info', 'The board has no title: add a # heading above the block (or title: in the board settings)');
   const unlabeled = model.edges.filter((e) => !e.label);
-  if (unlabeled.length && model.edges.length) add('unlabeled-connector', 'info', `${unlabeled.length} connector${unlabeled.length === 1 ? ' has' : 's have'} no label: ${unlabeled.slice(0, 8).map((e) => `${e.from} ${e.op} ${e.to}`).join(', ')}${unlabeled.length > 8 ? ', …' : ''}`, [...new Set(unlabeled.flatMap((e) => [e.from, e.to]))]);
+  if (unlabeled.length && model.edges.length)
+    add(
+      'unlabeled-connector',
+      'info',
+      `${unlabeled.length} connector${unlabeled.length === 1 ? ' has' : 's have'} no label: ${unlabeled
+        .slice(0, 8)
+        .map((e) => `${e.from} ${e.op} ${e.to}`)
+        .join(', ')}${unlabeled.length > 8 ? ', …' : ''}`,
+      [...new Set(unlabeled.flatMap((e) => [e.from, e.to]))],
+    );
   // advisory: whatever a board holds, the contrast lint never stops the other checks, folio check or an edit
   try { for (const i of contrastIssues(model)) add(...i); } catch { /* left out */ }
   if (opts.layout !== false) {

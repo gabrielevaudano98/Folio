@@ -231,12 +231,20 @@ function css(t) {
   return `.b-status text{font-family:sans-serif;font-weight:600}.b-status-draft rect{fill:${t.bg};stroke:${t.muted};stroke-dasharray:3 2}.b-status-draft text{fill:${t.muted}}.b-status-in-review rect{fill:${t.muted}}.b-status-in-review text{fill:${t.bg}}.b-status-approved rect{fill:${t.ink}}.b-status-approved text{fill:${t.bg}}.b-status-blocked rect{fill:${t.bg};stroke:${t.ink};stroke-width:2}.b-status-blocked text{fill:${t.ink}}.b-votes rect{fill:${t.bg};stroke:${t.ink}}.b-votes text{fill:${t.ink};font-family:sans-serif;font-weight:600}.b-count rect{fill:${t.ink}}.b-count text{fill:${t.bg};font-family:sans-serif}.b-image-wait{fill:none;stroke:${t.muted};stroke-dasharray:4 3}.b-pen{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,2);stroke-linecap:round;stroke-linejoin:round}.b-shape{fill:${t.fill};stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-container{fill:${t.container};stroke:var(--b-stroke,${t.cstroke});stroke-width:var(--b-sw,1.2);stroke-dasharray:6 4}.b-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-dash{stroke-dasharray:6 4}.b-dot{stroke-dasharray:1.5 4;stroke-linecap:round}.b-dashed .b-shape,.b-dashed .b-line{stroke-dasharray:6 4}.b-dotted .b-shape{stroke-dasharray:1.5 4}.b-fill-ink{fill:var(--b-stroke,${t.ink})}.b-hit{fill:transparent}.b-text{fill:var(--b-text,${t.ink});font-family:-apple-system,"Segoe UI",system-ui,sans-serif}.b-muted{fill:${t.muted}}.b-mono{font-family:ui-monospace,"SF Mono",Consolas,monospace}.b-edge-line{fill:none;stroke:var(--b-stroke,${t.ink});stroke-width:var(--b-sw,1.5)}.b-elabel-bg{fill:${t.labelBg}}.bd-mk{fill:${t.ink};stroke:${t.ink}}.bd-mk-o{fill:${t.bg};stroke:${t.ink}}.bd-mk-line{fill:none;stroke:${t.ink}}`;
 }
 /** flowing connectors (style `flow`): a dash that travels along the line; none for a viewer who asked for less motion. Only in an export that has one */
-export const FLOW_CSS = '@keyframes b-flow{to{stroke-dashoffset:-28}}@keyframes b-flow-dash{to{stroke-dashoffset:-20}}@keyframes b-flow-dot{to{stroke-dashoffset:-22}}.b-edge-line.b-flow:not(.b-dash):not(.b-dot){stroke-dasharray:8 6}.b-edge-line.b-flow{animation:b-flow 1.4s linear infinite}.b-edge-line.b-flow.b-dash{animation-name:b-flow-dash}.b-edge-line.b-flow.b-dot{animation-name:b-flow-dot}@media (prefers-reduced-motion:reduce){.b-edge-line.b-flow{animation:none}}';
+export const FLOW_CSS =
+  '@keyframes b-flow{to{stroke-dashoffset:-28}}@keyframes b-flow-dash{to{stroke-dashoffset:-20}}@keyframes b-flow-dot{to{stroke-dashoffset:-22}}.b-edge-line.b-flow:not(.b-dash):not(.b-dot){stroke-dasharray:8 6}.b-edge-line.b-flow{animation:b-flow 1.4s linear infinite}.b-edge-line.b-flow.b-dash{animation-name:b-flow-dash}.b-edge-line.b-flow.b-dot{animation-name:b-flow-dot}@media (prefers-reduced-motion:reduce){.b-edge-line.b-flow{animation:none}}';
 /** hand-drawn look (render only, nothing is stored): a fixed-seed turbulence wobbles outlines and connectors, so the same board always draws the same lines */
-export const SKETCH_FILTER = '<filter id="b-sketch" filterUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>';
+export const SKETCH_FILTER =
+  '<filter id="b-sketch" filterUnits="userSpaceOnUse" x="-100000" y="-100000" width="200000" height="200000"><feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="7" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.2" xChannelSelector="R" yChannelSelector="G"/></filter>';
 export const SKETCH_CSS = '.b-sketch .b-shape,.b-sketch .b-container,.b-sketch .b-line,.b-sketch .b-edge-line,.b-sketch .b-pen{filter:url(#b-sketch);stroke-linecap:round;stroke-linejoin:round}';
 export function markerDefs(pre = 'm') {
-  const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) => ['e', 's'].map((d) => `<marker id="${pre}-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`).join('');
+  const mk = (id, path, open, w = 12, h = 12, rx = 10, ry = 6) =>
+    ['e', 's']
+      .map(
+        (d) =>
+          `<marker id="${pre}-${id}-${d}" viewBox="0 0 ${w} ${h}" refX="${rx}" refY="${ry}" markerWidth="${w}" markerHeight="${h}" markerUnits="userSpaceOnUse" orient="${d === 'e' ? 'auto' : 'auto-start-reverse'}"><path class="${open ? 'bd-mk-o' : 'bd-mk'}" d="${path}"/></marker>`,
+      )
+      .join('');
   return mk('arrow', 'M1,1 L11,6 L1,11 Z', false)
     + mk('open', 'M1,1 L11,6 L1,11', true).replace(/class="bd-mk-o"/g, 'class="bd-mk-line"')
     + mk('triangle', 'M1,1 L13,7 L1,13 Z', true, 14, 14, 13, 7)
@@ -329,7 +337,15 @@ function labelBounds(b, nodes, edges, by, m, measure, pad = 20) {
     const { mid, line } = edgePath(a, c, { ...e, style: effectiveStyle(m, e) }, nodes.filter((n) => !CONTAINERS.includes(n.shape)));
     if (e.label) { const lw = measure(labelPlain(e.label, e), 12) + 10; grow(mid[0] - lw / 2, mid[1] - 10, mid[0] + lw / 2, mid[1] + 10); }
     const llen = line?.length > 1 ? line.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - line[i][0], p[1] - line[i][1]), 0) || 1 : 1, endAt = Math.min(0.4, 26 / llen);
-    for (const [k, at] of [['startLabel', endAt], ['endLabel', 1 - endAt]]) if (e.data?.[k] && line?.length > 1) { const q = pointAlong(line, at), lw = measure(labelPlain(String(e.data[k]), e), 12) + 10; grow(q.x + q.dy * 14 - lw / 2, q.y - q.dx * 14 - 10, q.x + q.dy * 14 + lw / 2, q.y - q.dx * 14 + 10); }
+    for (const [k, at] of [
+      ['startLabel', endAt],
+      ['endLabel', 1 - endAt],
+    ])
+      if (e.data?.[k] && line?.length > 1) {
+        const q = pointAlong(line, at),
+          lw = measure(labelPlain(String(e.data[k]), e), 12) + 10;
+        grow(q.x + q.dy * 14 - lw / 2, q.y - q.dx * 14 - 10, q.x + q.dy * 14 + lw / 2, q.y - q.dx * 14 + 10);
+      }
   }
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
 }
@@ -351,7 +367,18 @@ export function renderBoardSvg(model, opts = {}) {
   let nodes = m.nodes, edges = m.edges;
   const drawings = opts.ids?.length ? [] : m.drawings || []; // images and pen strokes, on top (not part of a selection by ids)
   // a hidden shape stands for its collapsed container
-  if (opts.ids?.length) { const keep = new Set(opts.ids.map((id) => { let v = id; while (hidden?.has(v) && parentOf.get(v)) v = parentOf.get(v); return v; })); nodes = nodes.filter((n) => keep.has(n.id) || (n.parent && keep.has(n.parent))); const ids = new Set(nodes.map((n) => n.id)); edges = edges.filter((e) => ids.has(e.from) && ids.has(e.to)); }
+  if (opts.ids?.length) {
+    const keep = new Set(
+      opts.ids.map((id) => {
+        let v = id;
+        while (hidden?.has(v) && parentOf.get(v)) v = parentOf.get(v);
+        return v;
+      }),
+    );
+    nodes = nodes.filter((n) => keep.has(n.id) || (n.parent && keep.has(n.parent)));
+    const ids = new Set(nodes.map((n) => n.id));
+    edges = edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+  }
   const theme = THEMES[opts.theme] || THEMES.light;
   const by = new Map(nodes.map((n) => [n.id, n]));
   const measure = opts.measure || charWidth;
@@ -361,7 +388,11 @@ export function renderBoardSvg(model, opts = {}) {
   if (opts.maxSize && Math.max(W, H) > opts.maxSize) { const k = opts.maxSize / Math.max(W, H); W *= k; H *= k; }
   const title = opts.title ?? model.title ?? '';
   const desc = opts.description || describeForReaders({ nodes, edges });
-  const drawNode = (n) => { const s = effectiveStyle(m, n); const cs = customSvgSrc(n); return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${titleTag(n)}${nodeInner(cs ? { ...n, href: opts.images ? (opts.images.get(cs) ?? '') : cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}${votesBadge(n)}</g>`; };
+  const drawNode = (n) => {
+    const s = effectiveStyle(m, n);
+    const cs = customSvgSrc(n);
+    return `<g class="${nodeClass(n, s)}" transform="translate(${r2(n.x)},${r2(n.y)})"${nodeVars(s) ? ` style="${nodeVars(s)}"` : ''}>${titleTag(n)}${nodeInner(cs ? { ...n, href: opts.images ? (opts.images.get(cs) ?? '') : cs } : n, s, measure)}${n.hiddenCount ? countBadge(n) : ''}${statusBadge(n)}${votesBadge(n)}</g>`;
+  };
   const obstacles = nodes.filter((n) => !CONTAINERS.includes(n.shape)); // connectors are routed around the shapes
   const prior = []; // the lines of the connectors drawn so far, for line jumps
   const drawEdge = (e) => {

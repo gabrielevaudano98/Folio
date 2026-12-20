@@ -36,7 +36,8 @@ export function openGallery(dialog, host) {
     </div>`;
     const nav = dialog.querySelector('.tg-nav'), main = dialog.querySelector('.tg-main'), prev = dialog.querySelector('.tg-preview');
 
-    const navBtn = (v, label, n, icon) => `<button type="button" class="tg-nav-item" data-view="${esc(v)}"${view === v ? ' aria-current="true"' : ''}>${icon ? `<span class="tg-nav-ic" aria-hidden="true">${icon}</span>` : ''}<span class="tg-nav-label">${esc(label)}</span>${n != null ? `<span class="tg-n">${n}</span>` : ''}</button>`;
+    const navBtn = (v, label, n, icon) =>
+      `<button type="button" class="tg-nav-item" data-view="${esc(v)}"${view === v ? ' aria-current="true"' : ''}>${icon ? `<span class="tg-nav-ic" aria-hidden="true">${icon}</span>` : ''}<span class="tg-nav-label">${esc(label)}</span>${n != null ? `<span class="tg-n">${n}</span>` : ''}</button>`;
     function drawNav() {
       const mine = items.filter((t) => t.source === 'mine');
       nav.innerHTML = `<div class="tg-search">${ic('find')}<input type="search" placeholder="${tr('gal.search-templates')}" aria-label="${tr('gal.search-templates')}" value="${esc(query)}"></div>
@@ -121,8 +122,11 @@ export function openGallery(dialog, host) {
           ${host.mode === 'new' || !host.page ? `<label class="tg-name"><span>${tr('gal.page-name')}</span><input class="input" type="text" value="${esc(t.name)}" spellcheck="false"></label>` : ''}
           <div class="tg-row">
             ${host.mode === 'new' || !host.page ? `<button type="button" class="btn btn-primary" data-act="useNew">${tr('gal.create-page')}</button>` : `<button type="button" class="btn btn-primary" data-act="useHere">Use in “${esc(host.page)}”</button><button type="button" class="btn" data-act="useNew">${tr('gal.new-page')}</button>`}
-            ${t.source === 'mine' ? `<button type="button" class="btn" data-act="edit">${tr('gal.edit')}</button><button type="button" class="rb" data-act="more" aria-haspopup="menu" aria-label="${tr('gal.more')}" data-tip="${tr('gal.rename-category-duplicate-delete')}">${ic('more')}</button>`
-              : `<button type="button" class="btn" data-act="save" data-tip="${tr('gal.copy-it-into-templates-to-change-it')}">${t.source === 'community' ? 'Download' : 'Customise'}</button>`}
+            ${
+              t.source === 'mine'
+                ? `<button type="button" class="btn" data-act="edit">${tr('gal.edit')}</button><button type="button" class="rb" data-act="more" aria-haspopup="menu" aria-label="${tr('gal.more')}" data-tip="${tr('gal.rename-category-duplicate-delete')}">${ic('more')}</button>`
+                : `<button type="button" class="btn" data-act="save" data-tip="${tr('gal.copy-it-into-templates-to-change-it')}">${t.source === 'community' ? 'Download' : 'Customise'}</button>`
+            }
           </div>
         </div>`;
       try {

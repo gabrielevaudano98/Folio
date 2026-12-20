@@ -16,25 +16,89 @@ const eq = (a, b) => (typeof a === 'string' && typeof b === 'string' ? a.toLower
 
 /** scalar functions available in expressions */
 export const FUNCTIONS = {
-  lower: (s) => toText(s).toLowerCase(), upper: (s) => toText(s).toUpperCase(), trim: (s) => toText(s).trim(), len: (s) => toText(s).length,
-  contains: (s, x) => toText(s).toLowerCase().includes(toText(x).toLowerCase()), startswith: (s, x) => toText(s).toLowerCase().startsWith(toText(x).toLowerCase()), endswith: (s, x) => toText(s).toLowerCase().endsWith(toText(x).toLowerCase()),
-  replace: (s, a, b) => toText(s).split(toText(a)).join(toText(b)), left: (s, n) => toText(s).slice(0, n), right: (s, n) => (n > 0 ? toText(s).slice(-n) : ''), substr: (s, a, n) => toText(s).substr(Math.max(0, a - 1), n),
-  concat: (...a) => a.map(toText).join(''), text: toText, number: toNum, date: toDate,
-  round: (x, d = 0) => (toNum(x) == null ? null : Math.round(toNum(x) * 10 ** d) / 10 ** d), floor: (x) => Math.floor(toNum(x)), ceil: (x) => Math.ceil(toNum(x)), abs: (x) => Math.abs(toNum(x)), sqrt: (x) => Math.sqrt(toNum(x)), ln: (x) => Math.log(toNum(x)), exp: (x) => Math.exp(toNum(x)),
-  year: (d) => toDate(d)?.getUTCFullYear() ?? null, month: (d) => (toDate(d) ? toDate(d).getUTCMonth() + 1 : null), day: (d) => toDate(d)?.getUTCDate() ?? null, quarter: (d) => (toDate(d) ? Math.floor(toDate(d).getUTCMonth() / 3) + 1 : null), weekday: (d) => (toDate(d) ? ((toDate(d).getUTCDay() + 6) % 7) + 1 : null),
-  today: () => new Date(new Date().toISOString().slice(0, 10)), datediff: (a, b, unit = 'day') => { const x = toDate(a), y = toDate(b); if (!x || !y) return null; const ms = y - x; return Math.round(ms / ({ day: 864e5, week: 6048e5, hour: 36e5 }[unit] || 864e5)); },
-  if: (c, a, b = null) => (c ? a : b), coalesce: (...a) => a.find((x) => x != null && x !== '') ?? null, isnull: (x) => x == null || x === '',
+  lower: (s) => toText(s).toLowerCase(),
+  upper: (s) => toText(s).toUpperCase(),
+  trim: (s) => toText(s).trim(),
+  len: (s) => toText(s).length,
+  contains: (s, x) => toText(s).toLowerCase().includes(toText(x).toLowerCase()),
+  startswith: (s, x) => toText(s).toLowerCase().startsWith(toText(x).toLowerCase()),
+  endswith: (s, x) => toText(s).toLowerCase().endsWith(toText(x).toLowerCase()),
+  replace: (s, a, b) => toText(s).split(toText(a)).join(toText(b)),
+  left: (s, n) => toText(s).slice(0, n),
+  right: (s, n) => (n > 0 ? toText(s).slice(-n) : ''),
+  substr: (s, a, n) => toText(s).substr(Math.max(0, a - 1), n),
+  concat: (...a) => a.map(toText).join(''),
+  text: toText,
+  number: toNum,
+  date: toDate,
+  round: (x, d = 0) => (toNum(x) == null ? null : Math.round(toNum(x) * 10 ** d) / 10 ** d),
+  floor: (x) => Math.floor(toNum(x)),
+  ceil: (x) => Math.ceil(toNum(x)),
+  abs: (x) => Math.abs(toNum(x)),
+  sqrt: (x) => Math.sqrt(toNum(x)),
+  ln: (x) => Math.log(toNum(x)),
+  exp: (x) => Math.exp(toNum(x)),
+  year: (d) => toDate(d)?.getUTCFullYear() ?? null,
+  month: (d) => (toDate(d) ? toDate(d).getUTCMonth() + 1 : null),
+  day: (d) => toDate(d)?.getUTCDate() ?? null,
+  quarter: (d) => (toDate(d) ? Math.floor(toDate(d).getUTCMonth() / 3) + 1 : null),
+  weekday: (d) => (toDate(d) ? ((toDate(d).getUTCDay() + 6) % 7) + 1 : null),
+  today: () => new Date(new Date().toISOString().slice(0, 10)),
+  datediff: (a, b, unit = 'day') => {
+    const x = toDate(a),
+      y = toDate(b);
+    if (!x || !y) return null;
+    const ms = y - x;
+    return Math.round(ms / ({ day: 864e5, week: 6048e5, hour: 36e5 }[unit] || 864e5));
+  },
+  if: (c, a, b = null) => (c ? a : b),
+  coalesce: (...a) => a.find((x) => x != null && x !== '') ?? null,
+  isnull: (x) => x == null || x === '',
   // text: regular expressions (case-insensitive), padding, the n-th part
-  matches: (s, re) => safeRe(re).test(toText(s)), extract: (s, re, g = 1) => { const m = safeRe(re).exec(toText(s)); return m ? (m.length > 1 ? m[g] ?? null : m[0]) : null; },
-  padleft: (s, n, ch = '0') => toText(s).padStart(toNum(n) || 0, toText(ch) || ' '), part: (s, sep, n) => toText(s).split(toText(sep))[(toNum(n) || 1) - 1]?.trim() ?? null,
+  matches: (s, re) => safeRe(re).test(toText(s)),
+  extract: (s, re, g = 1) => {
+    const m = safeRe(re).exec(toText(s));
+    return m ? (m.length > 1 ? (m[g] ?? null) : m[0]) : null;
+  },
+  padleft: (s, n, ch = '0') => toText(s).padStart(toNum(n) || 0, toText(ch) || ' '),
+  part: (s, sep, n) => toText(s).split(toText(sep))[(toNum(n) || 1) - 1]?.trim() ?? null,
   // dates
   adddays: (d, n) => (toDate(d) ? new Date(toDate(d).getTime() + (toNum(n) || 0) * 864e5) : null),
-  addmonths: (d, n) => { const x = toDate(d); if (!x) return null; const y = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + (toNum(n) || 0), 1)); const last = new Date(Date.UTC(y.getUTCFullYear(), y.getUTCMonth() + 1, 0)).getUTCDate(); y.setUTCDate(Math.min(x.getUTCDate(), last)); return y; },
-  eomonth: (d, n = 0) => { const x = toDate(d); return x ? new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + (toNum(n) || 0) + 1, 0)) : null; },
-  weeknum: (d) => { const x = toDate(d); if (!x) return null; const t = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate())); t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7)); return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7); }, // ISO week
+  addmonths: (d, n) => {
+    const x = toDate(d);
+    if (!x) return null;
+    const y = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + (toNum(n) || 0), 1));
+    const last = new Date(Date.UTC(y.getUTCFullYear(), y.getUTCMonth() + 1, 0)).getUTCDate();
+    y.setUTCDate(Math.min(x.getUTCDate(), last));
+    return y;
+  },
+  eomonth: (d, n = 0) => {
+    const x = toDate(d);
+    return x ? new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth() + (toNum(n) || 0) + 1, 0)) : null;
+  },
+  weeknum: (d) => {
+    const x = toDate(d);
+    if (!x) return null;
+    const t = new Date(Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate()));
+    t.setUTCDate(t.getUTCDate() + 4 - (t.getUTCDay() || 7));
+    return Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  }, // ISO week
   // numbers
-  mod: (x, y) => { const a = toNum(x), b = toNum(y); return a == null || !b ? null : ((a % b) + b) % b; }, power: (x, y) => (toNum(x) == null || toNum(y) == null ? null : toNum(x) ** toNum(y)), sign: (x) => (toNum(x) == null ? null : Math.sign(toNum(x))),
-  least: (...a) => { const n = a.map(toNum).filter((v) => v != null); return n.length ? Math.min(...n) : null; }, greatest: (...a) => { const n = a.map(toNum).filter((v) => v != null); return n.length ? Math.max(...n) : null; },
+  mod: (x, y) => {
+    const a = toNum(x),
+      b = toNum(y);
+    return a == null || !b ? null : ((a % b) + b) % b;
+  },
+  power: (x, y) => (toNum(x) == null || toNum(y) == null ? null : toNum(x) ** toNum(y)),
+  sign: (x) => (toNum(x) == null ? null : Math.sign(toNum(x))),
+  least: (...a) => {
+    const n = a.map(toNum).filter((v) => v != null);
+    return n.length ? Math.min(...n) : null;
+  },
+  greatest: (...a) => {
+    const n = a.map(toNum).filter((v) => v != null);
+    return n.length ? Math.max(...n) : null;
+  },
 };
 /** a pattern from a query: compiled once, refused when too long (a query cannot hang the engine with a giant pattern) */
 const reCache = new Map();
@@ -68,13 +132,45 @@ function compile(e, ctx) {
     case 'bin': {
       const l = compile(e.l, ctx), r = compile(e.r, ctx);
       switch (e.op) {
-        case 'and': return (d) => !!l(d) && !!r(d);
-        case 'or': return (d) => !!l(d) || !!r(d);
-        case '==': return (d) => eq(l(d), r(d));
-        case '!=': return (d) => !eq(l(d), r(d));
-        case '<': case '<=': case '>': case '>=': return (d) => { let a = l(d), b = r(d); if (a == null || b == null) return false; if (a instanceof Date || b instanceof Date) { a = toDate(a)?.getTime(); b = toDate(b)?.getTime(); } return e.op === '<' ? a < b : e.op === '<=' ? a <= b : e.op === '>' ? a > b : a >= b; };
-        case '+': return (d) => { const a = l(d), b = r(d); if (typeof a === 'string' && !isNum(toNum(a)) || typeof b === 'string' && !isNum(toNum(b))) return toText(a) + toText(b); const x = toNum(a), y = toNum(b); return x == null || y == null ? null : x + y; };
-        default: { const f = { '-': (x, y) => x - y, '*': (x, y) => x * y, '/': (x, y) => (y === 0 ? null : x / y), '%': (x, y) => x % y, '^': (x, y) => x ** y }[e.op]; return (d) => { const x = toNum(l(d)), y = toNum(r(d)); return x == null || y == null ? null : f(x, y); }; }
+        case 'and':
+          return (d) => !!l(d) && !!r(d);
+        case 'or':
+          return (d) => !!l(d) || !!r(d);
+        case '==':
+          return (d) => eq(l(d), r(d));
+        case '!=':
+          return (d) => !eq(l(d), r(d));
+        case '<':
+        case '<=':
+        case '>':
+        case '>=':
+          return (d) => {
+            let a = l(d),
+              b = r(d);
+            if (a == null || b == null) return false;
+            if (a instanceof Date || b instanceof Date) {
+              a = toDate(a)?.getTime();
+              b = toDate(b)?.getTime();
+            }
+            return e.op === '<' ? a < b : e.op === '<=' ? a <= b : e.op === '>' ? a > b : a >= b;
+          };
+        case '+':
+          return (d) => {
+            const a = l(d),
+              b = r(d);
+            if ((typeof a === 'string' && !isNum(toNum(a))) || (typeof b === 'string' && !isNum(toNum(b)))) return toText(a) + toText(b);
+            const x = toNum(a),
+              y = toNum(b);
+            return x == null || y == null ? null : x + y;
+          };
+        default: {
+          const f = { '-': (x, y) => x - y, '*': (x, y) => x * y, '/': (x, y) => (y === 0 ? null : x / y), '%': (x, y) => x % y, '^': (x, y) => x ** y }[e.op];
+          return (d) => {
+            const x = toNum(l(d)),
+              y = toNum(r(d));
+            return x == null || y == null ? null : f(x, y);
+          };
+        }
       }
     }
     default: throw new FqlError(`Cannot compute ${e.k}`);
@@ -293,7 +389,13 @@ export async function run(src, env = {}, { only = null, maxRows = 1_000_000, fla
     const by = s.by.map((b) => { const c = b.table ? `${b.table}.${b.col}` : `${fact}.${b.col}`; if (!t.columnNames().includes(c)) throw new FqlError(`No column ${c} in the model`, s.at); return c; });
     const mctx = { ...ctx, tableNames: new Set(tables.keys()) };
     // unqualified column names inside measures belong to the fact table
-    const qualify = (e) => { if (e.k === 'col' && !e.table && !tables.has(e.col)) return { ...e, table: fact }; if (e.k === 'bin') return { ...e, l: qualify(e.l), r: qualify(e.r) }; if (e.k === 'un') return { ...e, e: qualify(e.e) }; if (e.k === 'call') return { ...e, args: e.args.map(qualify) }; return e; };
+    const qualify = (e) => {
+      if (e.k === 'col' && !e.table && !tables.has(e.col)) return { ...e, table: fact };
+      if (e.k === 'bin') return { ...e, l: qualify(e.l), r: qualify(e.r) };
+      if (e.k === 'un') return { ...e, e: qualify(e.e) };
+      if (e.k === 'call') return { ...e, args: e.args.map(qualify) };
+      return e;
+    };
     const plan = planRollup(exprs.map((x) => ({ name: x.name, e: qualify(x.e) })), mctx);
     if (Object.keys(plan.pre).length) t = t.derive(plan.pre);
     if (by.length) t = t.groupby(by);

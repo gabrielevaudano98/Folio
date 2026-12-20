@@ -199,7 +199,27 @@ export function parseDeck(text, { template = null } = {}) {
     const title = ((content.trim() || withObjects).match(/^\s*#{1,6}\s+(.+)$/m) || [])[1]?.replace(/[*_`]/g, '') || '';
     const mParts = directives.master != null ? String(directives.master).trim().split(/\s+/).filter(Boolean) : null;
     const master = mParts ? (mParts[0] || 'all') : null; const only = !!mParts && mParts.includes('only');
-    return { index: i, src, content: content.trim(), objects, directives, notes, comments, bgs, layout, classes: cls, eff, title, master, only, hidden: directives.hidden != null, section: directives.section || null, animations: anims.map(parseAnim), transition: directives.transition ?? directives._transition ?? null, advance: directives.advance ?? null };
+    return {
+      index: i,
+      src,
+      content: content.trim(),
+      objects,
+      directives,
+      notes,
+      comments,
+      bgs,
+      layout,
+      classes: cls,
+      eff,
+      title,
+      master,
+      only,
+      hidden: directives.hidden != null,
+      section: directives.section || null,
+      animations: anims.map(parseAnim),
+      transition: directives.transition ?? directives._transition ?? null,
+      advance: directives.advance ?? null,
+    };
   });
   let n = 0; for (const sl of slides) sl.number = sl.master ? null : ++n;
   const masters = [...(tpl ? tpl.masters.map((m) => ({ ...m, fromTemplate: true })) : []), ...slides.filter((sl) => sl.master)];
@@ -302,7 +322,11 @@ function placedHtml(deck, s, { inert = String(s.index).startsWith('m') } = {}) {
       if (a.radius) st.push(`border-radius:${parseFloat(a.radius) || 0}px`, 'overflow:hidden');
       if (a.border || a.stroke) st.push(`outline:${parseFloat(a.border) || 1}px solid ${safeColor(a.stroke) || 'currentColor'}`, `outline-offset:-${parseFloat(a.border) || 1}px`);
       const crop = (a.crop || '').split(',').map(Number);
-      if (crop.length === 4 && crop.every((v) => !Number.isNaN(v))) { const [cx, cy, cw, ch] = crop; st.push('overflow:hidden'); return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${esc(o.src)}" alt="${esc(a.alt || o.alt || '')}" style="position:absolute;width:${100 / cw}%;height:${100 / ch}%;left:${(-cx / cw) * 100}%;top:${(-cy / ch) * 100}%;object-fit:fill;${imgF}"></div>`; }
+      if (crop.length === 4 && crop.every((v) => !Number.isNaN(v))) {
+        const [cx, cy, cw, ch] = crop;
+        st.push('overflow:hidden');
+        return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${esc(o.src)}" alt="${esc(a.alt || o.alt || '')}" style="position:absolute;width:${100 / cw}%;height:${100 / ch}%;left:${(-cx / cw) * 100}%;top:${(-cy / ch) * 100}%;object-fit:fill;${imgF}"></div>`;
+      }
       return `<div class="${cls.join(' ')}"${ref} style="${st.join(';')}"><img class="sl-img" data-src="${esc(o.src)}" alt="${esc(a.alt || o.alt || '')}" style="object-fit:${a.fit === 'contain' ? 'contain' : 'cover'};${imgF}"></div>`;
     }
     if (a.fill && o.kind === 'box') { const bg = fillCss(a.fill); if (bg) st.push(`background:${bg}`); }
@@ -414,7 +438,13 @@ function lineHtml(o, n, byId, inert = false) {
   const bx = Math.min(x1, x2) - pad, by = Math.min(y1, y2) - pad, bw = Math.abs(x2 - x1) + pad * 2, bh = Math.abs(y2 - y1) + pad * 2;
   const color = esc(a.stroke || 'currentColor');
   const d = linePath(pts, a.route);
-  const head = (tip, from) => { const ang = Math.atan2(tip[1] - from[1], tip[0] - from[0]); const L = 6 + sw * 3, W = 3 + sw * 1.6; const p = (dx, dy) => `${tip[0] - Math.cos(ang) * dx + Math.sin(ang) * dy},${tip[1] - Math.sin(ang) * dx - Math.cos(ang) * dy}`; return `<polygon points="${tip[0]},${tip[1]} ${p(L, W)} ${p(L, -W)}" fill="${color}"/>`; };
+  const head = (tip, from) => {
+    const ang = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
+    const L = 6 + sw * 3,
+      W = 3 + sw * 1.6;
+    const p = (dx, dy) => `${tip[0] - Math.cos(ang) * dx + Math.sin(ang) * dy},${tip[1] - Math.sin(ang) * dx - Math.cos(ang) * dy}`;
+    return `<polygon points="${tip[0]},${tip[1]} ${p(L, W)} ${p(L, -W)}" fill="${color}"/>`;
+  };
   const seg = a.route === 'elbow' ? [[(x1 + x2) / 2, y2], [(x1 + x2) / 2, y1]] : [[x1, y1], [x2, y2]];
   const heads = (/arrow/.test(a.head || '') ? head([x2, y2], seg[0]) : '') + (/arrow/.test(a.tail || '') ? head([x1, y1], seg[1]) : '');
   const dash = a.dash === 'true' ? ` stroke-dasharray="${sw * 3} ${sw * 2}"` : '';

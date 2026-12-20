@@ -5,7 +5,15 @@
 import { SIZES } from './slides-core.js';
 import { loadPackage, scanPackage, readText } from './slides-package.js';
 
-const unxml = (s) => String(s ?? '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Math.min(parseInt(n, 16) || 32, 0x10ffff))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&');
+const unxml = (s) =>
+  String(s ?? '')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(Math.min(parseInt(n, 16) || 32, 0x10ffff)))
+    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff)))
+    .replace(/&amp;/g, '&');
 const round = (n) => Math.round(n * 10) / 10;
 
 /** a tiny XML tree: {tag, a, kids, text}; refuses a DOCTYPE and nesting deeper than 200 */

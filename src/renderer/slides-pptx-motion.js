@@ -47,7 +47,8 @@ export function timingXml(anims, spids, { W = 1280, H = 720 } = {}) {
     return [];
   };
   const cBhvr = (dur, t, attr = '', extra = '') => `<p:cBhvr${extra}><p:cTn id="${nid()}" dur="${dur}" fill="hold"/><p:tgtEl><p:spTgt spid="${t.spid}">${t.txt}</p:spTgt></p:tgtEl>${attr ? `<p:attrNameLst><p:attrName>${attr}</p:attrName></p:attrNameLst>` : ''}</p:cBhvr>`;
-  const vis = (t, val, delay = 0) => `<p:set><p:cBhvr><p:cTn id="${nid()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="${t.spid}">${t.txt}</p:spTgt></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${val}"/></p:to></p:set>`;
+  const vis = (t, val, delay = 0) =>
+    `<p:set><p:cBhvr><p:cTn id="${nid()}" dur="1" fill="hold"><p:stCondLst><p:cond delay="${delay}"/></p:stCondLst></p:cTn><p:tgtEl><p:spTgt spid="${t.spid}">${t.txt}</p:spTgt></p:tgtEl><p:attrNameLst><p:attrName>style.visibility</p:attrName></p:attrNameLst></p:cBhvr><p:to><p:strVal val="${val}"/></p:to></p:set>`;
   const tween = (t, dur, attr, from, to) => `<p:anim calcmode="lin" valueType="num">${cBhvr(dur, t, attr, ' additive="base"')}<p:tavLst><p:tav tm="0"><p:val><p:strVal val="${from}"/></p:val></p:tav><p:tav tm="100000"><p:val><p:strVal val="${to}"/></p:val></p:tav></p:tavLst></p:anim>`;
   const fade = (t, dur, dir) => `<p:animEffect transition="${dir}" filter="fade">${cBhvr(dur, t)}</p:animEffect>`;
   const behaviours = (a, t) => {

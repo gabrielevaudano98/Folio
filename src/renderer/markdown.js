@@ -102,10 +102,15 @@ md.renderer.rules.image = (tk, i) => {
   const alt = a.alt;
   const kind = mediaKind(src);
   let out;
-  if (kind === 'video' || kind === 'audio') out = `<${kind} class="md-media" controls preload="metadata" data-src="${esc(src)}"${kind === 'video' && alt ? ` aria-label="${esc(alt)}"` : ''}></${kind}>`;
-  else if (kind === 'pdf' || kind === 'file') out = `<a class="md-card md-file" href="${esc(src)}"><span class="md-card-title">${esc(alt || fileName(src))}</span><span class="md-card-sub">${kind === 'pdf' ? 'PDF' : 'File'} · ${esc(fileName(src))}</span></a>`;
-  else if (kind === 'web') { const w = webProvider(src); out = `<a class="md-card md-embed" href="${esc(src)}">${w.thumb ? `<img class="md-card-thumb" src="${esc(w.thumb)}" alt="">` : ''}<span class="md-card-title">${esc(alt || w.name)}</span><span class="md-card-sub">${esc(w.name)} · ${esc(w.host)}</span></a>`; }
-  else out = `<img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''}${w ? ` style="width:${w}px"` : ''}${align ? ` data-align="${align}"` : ''}>`;
+  if (kind === 'video' || kind === 'audio')
+    out = `<${kind} class="md-media" controls preload="metadata" data-src="${esc(src)}"${kind === 'video' && alt ? ` aria-label="${esc(alt)}"` : ''}></${kind}>`;
+  else if (kind === 'pdf' || kind === 'file')
+    out = `<a class="md-card md-file" href="${esc(src)}"><span class="md-card-title">${esc(alt || fileName(src))}</span><span class="md-card-sub">${kind === 'pdf' ? 'PDF' : 'File'} · ${esc(fileName(src))}</span></a>`;
+  else if (kind === 'web') {
+    const w = webProvider(src);
+    out = `<a class="md-card md-embed" href="${esc(src)}">${w.thumb ? `<img class="md-card-thumb" src="${esc(w.thumb)}" alt="">` : ''}<span class="md-card-title">${esc(alt || w.name)}</span><span class="md-card-sub">${esc(w.name)} · ${esc(w.host)}</span></a>`;
+  } else
+    out = `<img src="${esc(src)}" alt="${esc(alt)}"${title ? ` title="${esc(title)}"` : ''}${w ? ` style="width:${w}px"` : ''}${align ? ` data-align="${align}"` : ''}>`;
   return t.meta?.figure && title ? `<figure class="md-figure"${align ? ` data-align="${align}"` : ''}>${out}<figcaption>${esc(title)}</figcaption></figure>` : out;
 };
 md.core.ruler.push('folio_cards', (state) => {
@@ -131,12 +136,23 @@ const soloLine = (tk, i, re) => tk[i].type === 'paragraph_open' && tk[i + 1]?.ty
 md.core.ruler.push('folio_toc', (state) => {
   const tk = state.tokens;
   const heads = [];
-  for (let i = 0; i < tk.length; i++) if (tk[i].type === 'heading_open') heads.push({ level: +tk[i].tag.slice(1), id: tk[i].attrGet('id'), text: tk[i + 1].children.filter((c) => c.type === 'text' || c.type === 'code_inline' || c.type === 'folio_tag' || c.type === 'folio_field').map((c) => c.content).join('') });
+  for (let i = 0; i < tk.length; i++)
+    if (tk[i].type === 'heading_open')
+      heads.push({
+        level: +tk[i].tag.slice(1),
+        id: tk[i].attrGet('id'),
+        text: tk[i + 1].children
+          .filter((c) => c.type === 'text' || c.type === 'code_inline' || c.type === 'folio_tag' || c.type === 'folio_field')
+          .map((c) => c.content)
+          .join(''),
+      });
   for (let i = tk.length - 1; i >= 0; i--) { // from the end: replacing three tokens by one never moves a token still to visit
     let content = null;
     if (soloLine(tk, i, /^\[TOC\]$/i)) {
       const top = Math.min(...heads.map((h) => h.level), 6);
-      content = heads.length ? `<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><ul>${heads.map((h) => `<li class="md-toc-l${h.level - top}"><a href="#${esc(h.id || '')}">${esc(h.text)}</a></li>`).join('')}</ul></nav>\n` : '<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><p class="md-toc-empty">Add headings to see them here.</p></nav>\n';
+      content = heads.length
+        ? `<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><ul>${heads.map((h) => `<li class="md-toc-l${h.level - top}"><a href="#${esc(h.id || '')}">${esc(h.text)}</a></li>`).join('')}</ul></nav>\n`
+        : '<nav class="md-toc" aria-label="Contents"><p class="md-toc-title">Contents</p><p class="md-toc-empty">Add headings to see them here.</p></nav>\n';
     } else if (soloLine(tk, i, /^\[BREADCRUMB\]$/i)) content = '<nav class="md-breadcrumb" aria-label="Breadcrumb"></nav>\n';
     if (content == null) continue;
     const t = new state.Token('html_block', '', 0); t.content = content; t.map = tk[i].map;
@@ -246,11 +262,24 @@ md.inline.ruler.before('emphasis', 'critic', (state, silent) => {
   return true;
 });
 const criticSubHtml = (o, n) => `<span class="critic-sub"><del class="critic-del">${esc(o)}</del><ins class="critic-ins">${esc(n)}</ins></span>`;
-const criticCommentHtml = (c) => `<span class="critic-comment" tabindex="0" role="note" aria-label="Comment${c.author ? ' by ' + esc(c.author) : ''}: ${esc(c.text)}" data-tip="${esc((c.author ? c.author + ': ' : '') + c.text)}" data-author="${esc(c.author)}" data-date="${esc(c.date)}" data-text="${esc(c.text)}"></span>`;
+const criticCommentHtml = (c) =>
+  `<span class="critic-comment" tabindex="0" role="note" aria-label="Comment${c.author ? ' by ' + esc(c.author) : ''}: ${esc(c.text)}" data-tip="${esc((c.author ? c.author + ': ' : '') + c.text)}" data-author="${esc(c.author)}" data-date="${esc(c.date)}" data-text="${esc(c.text)}"></span>`;
 md.renderer.rules.critic_sub = (tk, i) => criticSubHtml(tk[i].meta[0], tk[i].meta[1]);
 md.renderer.rules.critic_comment = (tk, i) => criticCommentHtml(tk[i].meta);
 // a toggle title (raw HTML in <summary>) with colour or comments is drawn from the same reading as the Write view's
-const SUMMARY_DRAW = { criticIns: ['<ins class="critic-ins">', '</ins>'], criticDel: ['<del class="critic-del">', '</del>'], criticHl: ['<mark class="critic-hl">', '</mark>'], bold: ['<strong>', '</strong>'], italic: ['<em>', '</em>'], strike: ['<s>', '</s>'], underline: ['<u>', '</u>'], highlight: ['<mark>', '</mark>'], superscript: ['<sup>', '</sup>'], subscript: ['<sub>', '</sub>'], code: ['<code>', '</code>'] };
+const SUMMARY_DRAW = {
+  criticIns: ['<ins class="critic-ins">', '</ins>'],
+  criticDel: ['<del class="critic-del">', '</del>'],
+  criticHl: ['<mark class="critic-hl">', '</mark>'],
+  bold: ['<strong>', '</strong>'],
+  italic: ['<em>', '</em>'],
+  strike: ['<s>', '</s>'],
+  underline: ['<u>', '</u>'],
+  highlight: ['<mark>', '</mark>'],
+  superscript: ['<sup>', '</sup>'],
+  subscript: ['<sub>', '</sub>'],
+  code: ['<code>', '</code>'],
+};
 const drawMark = (m) => (m.type === 'link' ? [`<a href="${esc(m.attrs?.href || '')}">`, '</a>'] : m.type === 'folioColor' ? [`<span${m.attrs?.color ? ` data-color="${esc(m.attrs.color)}"` : ''}${m.attrs?.bg ? ` data-bg="${esc(m.attrs.bg)}"` : ''}>`, '</span>'] : SUMMARY_DRAW[m.type] || ['', '']);
 const drawSummary = (nodes) => nodes.map((n) => {
   const body = n.type === 'criticComment' ? criticCommentHtml(parseComment(n.attrs.body)) : n.type === 'criticSub' ? criticSubHtml(n.attrs.old, n.attrs.new) : esc(n.text);

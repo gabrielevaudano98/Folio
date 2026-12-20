@@ -52,7 +52,21 @@ export function pathPoints(d, sx = 1, sy = 1) {
     if (C === 'L') { let nx = num(), ny = num(); if (rel) { nx += x; ny += y; } x = nx; y = ny; pts.push(P(x, y)); continue; }
     if (C === 'H') { let nx = num(); if (rel) nx += x; x = nx; pts.push(P(x, y)); continue; }
     if (C === 'V') { let ny = num(); if (rel) ny += y; y = ny; pts.push(P(x, y)); continue; }
-    if (C === 'C') { let [a, b, c, e, f, g] = [num(), num(), num(), num(), num(), num()]; if (rel) { a += x; b += y; c += x; e += y; f += x; g += y; } pts.push({ ...P(f, g), curve: { type: 'cubic', ...((p, q) => ({ x1: p.x, y1: p.y, x2: q.x, y2: q.y }))(P(a, b), P(c, e)) } }); x = f; y = g; continue; }
+    if (C === 'C') {
+      let [a, b, c, e, f, g] = [num(), num(), num(), num(), num(), num()];
+      if (rel) {
+        a += x;
+        b += y;
+        c += x;
+        e += y;
+        f += x;
+        g += y;
+      }
+      pts.push({ ...P(f, g), curve: { type: 'cubic', ...((p, q) => ({ x1: p.x, y1: p.y, x2: q.x, y2: q.y }))(P(a, b), P(c, e)) } });
+      x = f;
+      y = g;
+      continue;
+    }
     if (C === 'Q') { let [a, b, f, g] = [num(), num(), num(), num()]; if (rel) { a += x; b += y; f += x; g += y; } const p = P(a, b); pts.push({ ...P(f, g), curve: { type: 'quadratic', x1: p.x, y1: p.y } }); x = f; y = g; continue; }
     return null; // arcs and the rest: not a freeform PowerPoint can take as is
   }
@@ -210,7 +224,8 @@ function textEffects(el, cs, o, opacity = 1) {
 const EMU = 9525; // per CSS pixel
 /** the XML of a text shadow and a gradient text fill */
 export const shadowXml = (f) => `<a:outerShdw blurRad="${Math.round(f.blur * EMU)}" dist="${Math.round(f.dist * EMU)}" dir="${Math.round(f.dir * 60000)}" algn="ctr" rotWithShape="0"><a:srgbClr val="${f.color}"><a:alpha val="${Math.round(f.alpha * 100000)}"/></a:srgbClr></a:outerShdw>`;
-export const gradXml = (g) => `<a:gradFill rotWithShape="1"><a:gsLst>${g.stops.map((c, i) => `<a:gs pos="${Math.round((i / (g.stops.length - 1)) * 100000)}"><a:srgbClr val="${c}"/></a:gs>`).join('')}</a:gsLst><a:lin ang="${Math.round((((g.angle - 90) % 360) + 360) % 360 * 60000)}" scaled="0"/></a:gradFill>`;
+export const gradXml = (g) =>
+  `<a:gradFill rotWithShape="1"><a:gsLst>${g.stops.map((c, i) => `<a:gs pos="${Math.round((i / (g.stops.length - 1)) * 100000)}"><a:srgbClr val="${c}"/></a:gs>`).join('')}</a:gsLst><a:lin ang="${Math.round(((((g.angle - 90) % 360) + 360) % 360) * 60000)}" scaled="0"/></a:gradFill>`;
 /** put the marked runs' shadows and gradient fills into a part's XML, and take the markers off */
 export function applyTextFx(xml, fx = {}) {
   xml = xml.replace(/ lang="x-fx-\d+" altLang="en-US"([^>]*?)\/>/g, ' lang="en-US"$1/>');
@@ -268,7 +283,20 @@ export function paragraphsOf(root, { opacity = 1 } = {}) {
         close(); const box = n.querySelector(':scope > input[type=checkbox]');
         const type = getComputedStyle(n).listStyleType;
         const pad = parseFloat(getComputedStyle(n.parentElement).paddingLeft) || 0;
-        open(n, { level, fragment: n.hasAttribute('data-fragment') ? n : null, bullet: box || type === 'none' ? false : list === 'OL' || /decimal|alpha|roman/.test(type) ? { type: 'number', indent: r2(pad * PT), numberStartAt: Number.isFinite(n.parentElement?.start) ? n.parentElement.start : 1 } /* the list's own first number */ : { indent: r2(pad * PT) } });
+        open(n, {
+          level,
+          fragment: n.hasAttribute('data-fragment') ? n : null,
+          bullet:
+            box || type === 'none'
+              ? false
+              : list === 'OL' || /decimal|alpha|roman/.test(type)
+                ? {
+                    type: 'number',
+                    indent: r2(pad * PT),
+                    numberStartAt: Number.isFinite(n.parentElement?.start) ? n.parentElement.start : 1,
+                  } /* the list's own first number */
+                : { indent: r2(pad * PT) },
+        });
         if (box) cur.runs.push({ text: box.checked ? '☑ ' : '☐ ', options: runOptions(n, opacity) });
         walk(n, level, list); close(); continue;
       }
@@ -656,7 +684,15 @@ function table(ctx, el, out) {
   const r = el.getBoundingClientRect(); const o = ctx.origin;
   const rows = [...el.rows].map((tr) => [...tr.cells].map((td) => {
     const cs = getComputedStyle(td); const ro = runOptions(td, 1);
-    const opt = { bold: !!ro.bold || td.tagName === 'TH', fontFace: ro.fontFace, fontSize: ro.fontSize, color: ro.color, align: { start: 'left', center: 'center', right: 'right', end: 'right' }[cs.textAlign] || 'left', valign: 'middle', margin: ['Left', 'Right', 'Bottom', 'Top'].map((s) => r2((parseFloat(cs['padding' + s]) || 0) * PT)) };
+    const opt = {
+      bold: !!ro.bold || td.tagName === 'TH',
+      fontFace: ro.fontFace,
+      fontSize: ro.fontSize,
+      color: ro.color,
+      align: { start: 'left', center: 'center', right: 'right', end: 'right' }[cs.textAlign] || 'left',
+      valign: 'middle',
+      margin: ['Left', 'Right', 'Bottom', 'Top'].map((s) => r2((parseFloat(cs['padding' + s]) || 0) * PT)),
+    };
     const bg = cssColor(cs.backgroundColor); if (bg) opt.fill = { color: bg.hex, transparency: transp(bg.alpha) };
     const side = (s) => { const w = parseFloat(cs[`border${s}Width`]) || 0; const c = cssColor(cs[`border${s}Color`]); return w && c && cs[`border${s}Style`] !== 'none' ? { type: 'solid', pt: r2(w * PT), color: c.hex } : { type: 'none' }; };
     opt.border = [side('Top'), side('Right'), side('Bottom'), side('Left')];
@@ -687,15 +723,45 @@ async function chart(ctx, el, out) {
   const axisTitle = { titleColor: ink, catAxisTitleColor: muted, valAxisTitleColor: muted, catAxisTitleFontFace: body, valAxisTitleFontFace: body, catAxisTitleFontSize: 11, valAxisTitleFontSize: 11 };
   const barLabelPos = spec.stacked ? 'ctr' : 'outEnd';
   const opts = {
-    x: inch(r.left - o.left), y: inch(r.top - o.top), w: inch(r.width), h: inch(Math.max(r.height, 120)), barDir: spec.type === 'bar' ? 'bar' : 'col', barGrouping: spec.stacked ? 'stacked' : 'clustered',
-    chartColors: round ? shades.slice(0, Math.max(1, categories.length)) : shades, showLegend: series.length > 1 || round, legendPos: 'b', legendFontFace: body,
-    showTitle: !!spec.title, title: spec.title || '', titleFontSize: 14, titleFontFace: body, catAxisLabelColor: muted, valAxisLabelColor: muted, legendColor: ink, titleColor: ink,
-    catAxisLabelFontFace: body, valAxisLabelFontFace: body, showPercent: round && !labels, dataLabelColor: ink, valGridLine: { color: rule, size: 0.5 }, catGridLine: { style: 'none' },
-    ...(catT ? { showCatAxisTitle: true, catAxisTitle: catT } : {}), ...(valT ? { showValAxisTitle: true, valAxisTitle: valT } : {}), ...(catT || valT ? axisTitle : {}),
+    x: inch(r.left - o.left),
+    y: inch(r.top - o.top),
+    w: inch(r.width),
+    h: inch(Math.max(r.height, 120)),
+    barDir: spec.type === 'bar' ? 'bar' : 'col',
+    barGrouping: spec.stacked ? 'stacked' : 'clustered',
+    chartColors: round ? shades.slice(0, Math.max(1, categories.length)) : shades,
+    showLegend: series.length > 1 || round,
+    legendPos: 'b',
+    legendFontFace: body,
+    showTitle: !!spec.title,
+    title: spec.title || '',
+    titleFontSize: 14,
+    titleFontFace: body,
+    catAxisLabelColor: muted,
+    valAxisLabelColor: muted,
+    legendColor: ink,
+    titleColor: ink,
+    catAxisLabelFontFace: body,
+    valAxisLabelFontFace: body,
+    showPercent: round && !labels,
+    dataLabelColor: ink,
+    valGridLine: { color: rule, size: 0.5 },
+    catGridLine: { style: 'none' },
+    ...(catT ? { showCatAxisTitle: true, catAxisTitle: catT } : {}),
+    ...(valT ? { showValAxisTitle: true, valAxisTitle: valT } : {}),
+    ...(catT || valT ? axisTitle : {}),
     displayBlanksAs: 'gap',
     // a scatter point is labelled with its category (as Folio draws it), through custom labels on the y series
     ...(labels && type === 'scatter' ? { dataLabelFormatScatter: 'custom', showLabel: true } : {}),
-    ...(labels ? { showValue: type !== 'scatter', dataLabelFontFace: body, dataLabelFontSize: 10, dataLabelFormatCode: 'General', dataLabelPosition: round ? 'bestFit' : type === 'bar' ? barLabelPos : type === 'scatter' ? 'r' : type === 'line' ? 't' : undefined } : {}), // area charts take no label position
+    ...(labels
+      ? {
+          showValue: type !== 'scatter',
+          dataLabelFontFace: body,
+          dataLabelFontSize: 10,
+          dataLabelFormatCode: 'General',
+          dataLabelPosition: round ? 'bestFit' : type === 'bar' ? barLabelPos : type === 'scatter' ? 'r' : type === 'line' ? 't' : undefined,
+        }
+      : {}), // area charts take no label position
     ...(type === 'doughnut' ? { holeSize: 58 } : {}),
   };
   if (spec.type !== 'combo') { out.chart(ctx.pptx.ChartType[type], data, opts); return; }
@@ -773,7 +839,17 @@ async function placed(ctx, el, out) {
   const flip = String(a.flip || (/scaleX\(-1\)|scale\(-1/.test(el.style.transform + (el.querySelector('svg')?.style.transform || '')) ? 'h' : ''));
   ctx.objName = o?.id ? `!!${o.id}` : null; // PowerPoint's Morph and our animations find objects by this name
   const hyperlink = linkFor(ctx, a0(o).link || el.dataset.link);
-  const base = { ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(hyperlink ? { hyperlink } : {}), x: inch(g.x), y: inch(g.y), w: inch(g.w), h: inch(g.h), ...(g.rotate ? { rotate: g.rotate } : {}), ...(flip.includes('h') ? { flipH: true } : {}), ...(flip.includes('v') ? { flipV: true } : {}) };
+  const base = {
+    ...(ctx.objName ? { objectName: ctx.objName } : {}),
+    ...(hyperlink ? { hyperlink } : {}),
+    x: inch(g.x),
+    y: inch(g.y),
+    w: inch(g.w),
+    h: inch(g.h),
+    ...(g.rotate ? { rotate: g.rotate } : {}),
+    ...(flip.includes('h') ? { flipH: true } : {}),
+    ...(flip.includes('v') ? { flipV: true } : {}),
+  };
   const shadow = shadowOf(a);
   const kind = ['line', 'image', 'icon', 'media', 'model', 'smartart', 'path', 'shape', 'zoom', 'box'].find((k) => el.classList.contains('sl-' + k)) || 'box';
   if (kind === 'zoom') {
@@ -795,7 +871,19 @@ async function placed(ctx, el, out) {
       let data; try { data = await canvasData(img); } catch { return; }
       const nw = img.naturalWidth, nh = img.naturalHeight, k = nw && nh ? Math.min(g.w / nw, g.h / nh) : 0; // object-fit: contain, centred in the model's box
       const pw = k ? nw * k : g.w, ph = k ? nh * k : g.h;
-      out.image({ data, x: inch(g.x + (g.w - pw) / 2), y: inch(g.y + (g.h - ph) / 2), w: inch(pw), h: inch(ph), rotate: g.rotate, altText: img.alt || a.alt || '', ...(ctx.objName ? { objectName: ctx.objName } : {}), ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}), ...(shadow ? { shadow } : {}), ...(hyperlink ? { hyperlink } : {}) });
+      out.image({
+        data,
+        x: inch(g.x + (g.w - pw) / 2),
+        y: inch(g.y + (g.h - ph) / 2),
+        w: inch(pw),
+        h: inch(ph),
+        rotate: g.rotate,
+        altText: img.alt || a.alt || '',
+        ...(ctx.objName ? { objectName: ctx.objName } : {}),
+        ...(op < 1 ? { transparency: Math.round((1 - op) * 100) } : {}),
+        ...(shadow ? { shadow } : {}),
+        ...(hyperlink ? { hyperlink } : {}),
+      });
       return;
     }
     if (img) { await picture(ctx, img, out, { rotate: g.rotate, transparency: op < 1 ? Math.round((1 - op) * 100) : 0, shadow, hyperlink }); return; }
@@ -823,7 +911,13 @@ async function placed(ctx, el, out) {
     const pts = pathPoints(d, g.w * IN, g.h * IN);
     if (!pts) { svgPicture(ctx, svg, out, { rotate: g.rotate }); return; }
     const fill = cssColor(pcs.fill); const st = cssColor(pcs.stroke); const fo = parseFloat(pcs.fillOpacity); const sw = parseFloat(pcs.strokeWidth) || 0;
-    out.shape('custGeom', { ...base, points: pts, fill: fill && pcs.fill !== 'none' ? { color: fill.hex, transparency: transp(fill.alpha * (Number.isNaN(fo) ? 1 : fo), op) } : { type: 'none' }, line: st && sw ? { color: st.hex, width: r2(sw * PT), dashType: a.dash === 'true' ? 'dash' : 'solid' } : { type: 'none' }, ...(shadow ? { shadow } : {}) });
+    out.shape('custGeom', {
+      ...base,
+      points: pts,
+      fill: fill && pcs.fill !== 'none' ? { color: fill.hex, transparency: transp(fill.alpha * (Number.isNaN(fo) ? 1 : fo), op) } : { type: 'none' },
+      line: st && sw ? { color: st.hex, width: r2(sw * PT), dashType: a.dash === 'true' ? 'dash' : 'solid' } : { type: 'none' },
+      ...(shadow ? { shadow } : {}),
+    });
     return;
   }
   // box and shape: a native shape with its text
@@ -890,7 +984,35 @@ function line(ctx, el, o, scope, out) {
   const x = Math.min(x1, x2), y = Math.min(y1, y2), w = Math.abs(x2 - x1), h = Math.abs(y2 - y1);
   if (a.route === 'elbow' || a.route === 'curve') {
     const local = pathPoints(linePath(pts, a.route), IN, IN);
-    if (local) { const shifted = local.map((p) => (p.close ? p : { ...p, x: r2(p.x - x * IN), y: r2(p.y - y * IN), ...(p.curve ? { curve: Object.fromEntries(Object.entries(p.curve).map(([k, v]) => [k, typeof v === 'number' ? r2(v - (k.startsWith('x') ? x : y) * IN) : v])) } : {}) })); out.shape('custGeom', { ...(ctx.objName ? { objectName: ctx.objName } : {}), x: inch(x), y: inch(y), w: inch(Math.max(w, 1)), h: inch(Math.max(h, 1)), points: shifted, fill: { type: 'none' }, line: ln }); return; }
+    if (local) {
+      const shifted = local.map((p) =>
+        p.close
+          ? p
+          : {
+              ...p,
+              x: r2(p.x - x * IN),
+              y: r2(p.y - y * IN),
+              ...(p.curve
+                ? {
+                    curve: Object.fromEntries(
+                      Object.entries(p.curve).map(([k, v]) => [k, typeof v === 'number' ? r2(v - (k.startsWith('x') ? x : y) * IN) : v]),
+                    ),
+                  }
+                : {}),
+            },
+      );
+      out.shape('custGeom', {
+        ...(ctx.objName ? { objectName: ctx.objName } : {}),
+        x: inch(x),
+        y: inch(y),
+        w: inch(Math.max(w, 1)),
+        h: inch(Math.max(h, 1)),
+        points: shifted,
+        fill: { type: 'none' },
+        line: ln,
+      });
+      return;
+    }
   }
   out.shape('line', { ...(ctx.objName ? { objectName: ctx.objName } : {}), x: inch(x), y: inch(y), w: inch(w), h: inch(h), ...(x1 > x2 ? { flipH: true } : {}), ...(y1 > y2 ? { flipV: true } : {}), line: ln });
 }

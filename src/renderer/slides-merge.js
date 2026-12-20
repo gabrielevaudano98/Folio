@@ -15,7 +15,14 @@ function sampleSvg(markup, w, h, steps = 64) {
       if (el.classList.contains('b-line')) continue;
       const tag = el.tagName.toLowerCase(); const n = (k) => parseFloat(el.getAttribute(k)) || 0;
       if (tag === 'rect') { const x = n('x'), y = n('y'), ww = n('width'), hh = n('height'); rings.push([[x, y], [x + ww, y], [x + ww, y + hh], [x, y + hh]]); continue; }
-      if (tag === 'ellipse' || tag === 'circle') { const cx = n('cx'), cy = n('cy'), rx = tag === 'circle' ? n('r') : n('rx'), ry = tag === 'circle' ? n('r') : n('ry'); rings.push(Array.from({ length: steps }, (_, i) => [cx + rx * Math.cos((i / steps) * 2 * Math.PI), cy + ry * Math.sin((i / steps) * 2 * Math.PI)])); continue; }
+      if (tag === 'ellipse' || tag === 'circle') {
+        const cx = n('cx'),
+          cy = n('cy'),
+          rx = tag === 'circle' ? n('r') : n('rx'),
+          ry = tag === 'circle' ? n('r') : n('ry');
+        rings.push(Array.from({ length: steps }, (_, i) => [cx + rx * Math.cos((i / steps) * 2 * Math.PI), cy + ry * Math.sin((i / steps) * 2 * Math.PI)]));
+        continue;
+      }
       if (tag === 'polygon') { rings.push(el.getAttribute('points').trim().split(/[\s]+/).map((p) => p.split(',').map(Number))); continue; }
       const len = el.getTotalLength(); if (!len) continue;
       const ring = []; for (let i = 0; i < steps * 2; i++) { const p = el.getPointAtLength((i / (steps * 2)) * len); ring.push([p.x, p.y]); }

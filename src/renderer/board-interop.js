@@ -81,16 +81,45 @@ const DRAWIO_IN = {
   'mxgraph.flowchart.database': 'cylinder', 'mxgraph.flowchart.process': 'rect', 'mxgraph.basic.star': 'star', swimlane: 'swimlane', text: 'text',
 };
 const DRAWIO_OUT = {
-  rect: '', rounded: 'rounded=1', ellipse: 'ellipse', circle: 'ellipse;aspect=fixed', diamond: 'rhombus', triangle: 'triangle',
-  hexagon: 'shape=hexagon;perimeter=hexagonPerimeter2', parallelogram: 'shape=parallelogram;perimeter=parallelogramPerimeter',
-  trapezoid: 'shape=trapezoid;perimeter=trapezoidPerimeter', star: 'shape=mxgraph.basic.star', cloud: 'ellipse;shape=cloud', cylinder: 'shape=cylinder3',
-  document: 'shape=document', note: 'shape=note', callout: 'shape=callout', step: 'shape=step;perimeter=stepPerimeter', cube: 'shape=cube',
-  cross: 'shape=cross', text: 'text', terminator: 'shape=mxgraph.flowchart.terminator', predefined: 'shape=process', manual: 'shape=manualInput',
-  delay: 'shape=delay', offpage: 'shape=offPageConnector', actor: 'shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top',
-  lifeline: 'shape=umlLifeline', component: 'shape=component', table: 'shape=table', swimlane: 'swimlane;startSize=24',
-  group: 'container=1;verticalAlign=top;dashed=1', frame: 'container=1;verticalAlign=top', package: 'shape=folder;container=1;verticalAlign=top',
-  task: 'rounded=1;arcSize=14', 'event-start': 'ellipse;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top', 'event-intermediate': 'ellipse;shape=doubleEllipse;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top',
-  'event-end': 'ellipse;aspect=fixed;strokeWidth=3;verticalLabelPosition=bottom;verticalAlign=top', gateway: 'rhombus;verticalLabelPosition=bottom;verticalAlign=top', 'gateway-parallel': 'rhombus;verticalLabelPosition=bottom;verticalAlign=top', 'gateway-inclusive': 'rhombus;verticalLabelPosition=bottom;verticalAlign=top',
+  rect: '',
+  rounded: 'rounded=1',
+  ellipse: 'ellipse',
+  circle: 'ellipse;aspect=fixed',
+  diamond: 'rhombus',
+  triangle: 'triangle',
+  hexagon: 'shape=hexagon;perimeter=hexagonPerimeter2',
+  parallelogram: 'shape=parallelogram;perimeter=parallelogramPerimeter',
+  trapezoid: 'shape=trapezoid;perimeter=trapezoidPerimeter',
+  star: 'shape=mxgraph.basic.star',
+  cloud: 'ellipse;shape=cloud',
+  cylinder: 'shape=cylinder3',
+  document: 'shape=document',
+  note: 'shape=note',
+  callout: 'shape=callout',
+  step: 'shape=step;perimeter=stepPerimeter',
+  cube: 'shape=cube',
+  cross: 'shape=cross',
+  text: 'text',
+  terminator: 'shape=mxgraph.flowchart.terminator',
+  predefined: 'shape=process',
+  manual: 'shape=manualInput',
+  delay: 'shape=delay',
+  offpage: 'shape=offPageConnector',
+  actor: 'shape=umlActor;verticalLabelPosition=bottom;verticalAlign=top',
+  lifeline: 'shape=umlLifeline',
+  component: 'shape=component',
+  table: 'shape=table',
+  swimlane: 'swimlane;startSize=24',
+  group: 'container=1;verticalAlign=top;dashed=1',
+  frame: 'container=1;verticalAlign=top',
+  package: 'shape=folder;container=1;verticalAlign=top',
+  task: 'rounded=1;arcSize=14',
+  'event-start': 'ellipse;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top',
+  'event-intermediate': 'ellipse;shape=doubleEllipse;aspect=fixed;verticalLabelPosition=bottom;verticalAlign=top',
+  'event-end': 'ellipse;aspect=fixed;strokeWidth=3;verticalLabelPosition=bottom;verticalAlign=top',
+  gateway: 'rhombus;verticalLabelPosition=bottom;verticalAlign=top',
+  'gateway-parallel': 'rhombus;verticalLabelPosition=bottom;verticalAlign=top',
+  'gateway-inclusive': 'rhombus;verticalLabelPosition=bottom;verticalAlign=top',
 };
 const KINDS = new Set([...Object.keys(DRAWIO_OUT), 'class', 'interface', 'usecase', 'state', 'initial', 'final', 'activity', 'fork', 'server', 'queue', 'browser', 'mobile', 'connector']);
 /** an HTML label (html=1) as plain text: line breaks kept, tags dropped */
@@ -114,10 +143,39 @@ export function htmlText(s) {
 const frac = (v) => (v != null && v !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 1 ? String(Math.round(Number(v) * 1000) / 1000) : null);
 // a side's middle is that side; any other point of the box stays a point (`0.25,1`)
 const nn = (v) => (v == null || String(v).trim() === '' ? NaN : Number(v)); // draw.io writes 0, 0.0 or 0.50 alike
-const SIDE_OF = (x, y) => (frac(x) != null && frac(y) != null && !(nn(x) === 0 && nn(y) === 0.5) && !(nn(x) === 1 && nn(y) === 0.5) && !(nn(x) === 0.5 && nn(y) === 0) && !(nn(x) === 0.5 && nn(y) === 1) ? `${frac(x)},${frac(y)}` : nn(x) === 0 ? 'left' : nn(x) === 1 ? 'right' : nn(y) === 0 ? 'top' : nn(y) === 1 ? 'bottom' : null);
+const SIDE_OF = (x, y) =>
+  frac(x) != null &&
+  frac(y) != null &&
+  !(nn(x) === 0 && nn(y) === 0.5) &&
+  !(nn(x) === 1 && nn(y) === 0.5) &&
+  !(nn(x) === 0.5 && nn(y) === 0) &&
+  !(nn(x) === 0.5 && nn(y) === 1)
+    ? `${frac(x)},${frac(y)}`
+    : nn(x) === 0
+      ? 'left'
+      : nn(x) === 1
+        ? 'right'
+        : nn(y) === 0
+          ? 'top'
+          : nn(y) === 1
+            ? 'bottom'
+            : null;
 const PORT_XY = { left: [0, 0.5], right: [1, 0.5], top: [0.5, 0], bottom: [0.5, 1] };
 /** board end name → draw.io [arrow, fill] (no fill: either), one table both ways; a name not here is written as classic */
-const HEADS = Object.assign(Object.create(null), { arrow: ['classic'], open: ['open'], triangle: ['block', '0'], diamond: ['diamondThin', '1'], diamondOpen: ['diamondThin', '0'], circle: ['oval', '1'], one: ['ERone'], onlyOne: ['ERmandOne'], zeroOne: ['ERzeroToOne'], many: ['ERmany'], oneMany: ['ERoneToMany'], zeroMany: ['ERzeroToMany'] });
+const HEADS = Object.assign(Object.create(null), {
+  arrow: ['classic'],
+  open: ['open'],
+  triangle: ['block', '0'],
+  diamond: ['diamondThin', '1'],
+  diamondOpen: ['diamondThin', '0'],
+  circle: ['oval', '1'],
+  one: ['ERone'],
+  onlyOne: ['ERmandOne'],
+  zeroOne: ['ERzeroToOne'],
+  many: ['ERmany'],
+  oneMany: ['ERoneToMany'],
+  zeroMany: ['ERzeroToMany'],
+});
 const headOutDrawio = (h, side) => { const d = HEADS[h] || (h ? HEADS.arrow : null); return d ? `${side}Arrow=${d[0]}${d[1] ? `;${side}Fill=${d[1]}` : ''}` : `${side}Arrow=none`; };
 /** a draw.io arrow (and its fill, filled when unset) as the board end name; anything unknown is an arrow */
 const headInDrawio = (a, fill = '1') => Object.keys(HEADS).find((k) => HEADS[k][0] === a && (!HEADS[k][1] || HEADS[k][1] === fill)) || 'arrow';
@@ -380,7 +438,34 @@ export function boardToExcalidraw(model) {
   const warnings = [], m = placed(model), home = containerMap(m.nodes), byId = new Map(m.nodes.map((n) => [n.id, n]));
   const isBox = (n) => CONTAINERS.includes(n.shape) || [...home.values()].includes(n.id);
   const frameOf = (id) => { let p = home.get(id), f = null; while (p) { f = p; p = home.get(p); } return f; };
-  const el = (id, type, x, y, w, h, extra = {}) => ({ id, type, x: Math.round(x), y: Math.round(y), width: Math.round(w), height: Math.round(h), angle: 0, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, groupIds: [], frameId: null, roundness: null, seed: hash(id), version: 1, versionNonce: hash(id + ':v'), isDeleted: false, boundElements: null, updated: 1, link: null, locked: false, ...extra });
+  const el = (id, type, x, y, w, h, extra = {}) => ({
+    id,
+    type,
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(w),
+    height: Math.round(h),
+    angle: 0,
+    strokeColor: '#1e1e1e',
+    backgroundColor: 'transparent',
+    fillStyle: 'solid',
+    strokeWidth: 2,
+    strokeStyle: 'solid',
+    roughness: 1,
+    opacity: 100,
+    groupIds: [],
+    frameId: null,
+    roundness: null,
+    seed: hash(id),
+    version: 1,
+    versionNonce: hash(id + ':v'),
+    isDeleted: false,
+    boundElements: null,
+    updated: 1,
+    link: null,
+    locked: false,
+    ...extra,
+  });
   const text = (id, s, cx, cy, containerId, frameId) => {
     const lines = String(s).split('\n'), w = Math.max(10, ...lines.map((l) => l.length * 11)), h = lines.length * 25;
     return el(id, 'text', cx - w / 2, cy - h / 2, w, h, { text: s, originalText: s, fontSize: 20, fontFamily: 5, textAlign: 'center', verticalAlign: 'middle', containerId, autoResize: true, lineHeight: 1.25, frameId });
@@ -420,7 +505,22 @@ export function boardToExcalidraw(model) {
     const [sx, sy] = clip(a, b.x + b.w / 2, b.y + b.h / 2), [ex, ey] = clip(b, a.x + a.w / 2, a.y + a.h / 2);
     const id = ids[i], colour = HEX.test(String(e.style?.stroke || '')) ? { strokeColor: e.style.stroke } : {};
     if (ER_MARKERS.includes(e.start) || ER_MARKERS.includes(e.end)) warnings.push(`${id}: crow’s-foot ends are exported as plain arrows`);
-    elements.push(el(id, 'arrow', sx, sy, Math.abs(ex - sx), Math.abs(ey - sy), { ...colour, strokeStyle: e.line === 'dotted' ? 'dotted' : e.line === 'dashed' ? 'dashed' : 'solid', points: [[0, 0], [Math.round(ex - sx), Math.round(ey - sy)]], lastCommittedPoint: null, startBinding: { elementId: e.from, focus: 0, gap: 4 }, endBinding: { elementId: e.to, focus: 0, gap: 4 }, startArrowhead: headOut(e.start), endArrowhead: headOut(e.end), roundness: e.style?.route === 'curved' ? { type: 2 } : null }));
+    elements.push(
+      el(id, 'arrow', sx, sy, Math.abs(ex - sx), Math.abs(ey - sy), {
+        ...colour,
+        strokeStyle: e.line === 'dotted' ? 'dotted' : e.line === 'dashed' ? 'dashed' : 'solid',
+        points: [
+          [0, 0],
+          [Math.round(ex - sx), Math.round(ey - sy)],
+        ],
+        lastCommittedPoint: null,
+        startBinding: { elementId: e.from, focus: 0, gap: 4 },
+        endBinding: { elementId: e.to, focus: 0, gap: 4 },
+        startArrowhead: headOut(e.start),
+        endArrowhead: headOut(e.end),
+        roundness: e.style?.route === 'curved' ? { type: 2 } : null,
+      }),
+    );
     bind(e.from, { type: 'arrow', id }); bind(e.to, { type: 'arrow', id });
     if (e.label) { const tid = labelId(id); elements.push(text(tid, e.label, (sx + ex) / 2, (sy + ey) / 2, id, null)); bind(id, { type: 'text', id: tid }); }
   });
@@ -429,7 +529,16 @@ export function boardToExcalidraw(model) {
     const pts = penPoints(d.src); if (pts.length < 2) continue;
     const [ox, oy] = pts[0], xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const colour = HEX.test(String(d.style?.stroke || '')) ? { strokeColor: d.style.stroke } : {};
-    elements.push(el(d.id, 'freedraw', d.x + ox, d.y + oy, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), { ...colour, ...(Number(d.style?.width) > 0 ? { strokeWidth: Number(d.style.width) } : {}), points: pts.map(([x, y]) => [x - ox, y - oy]), pressures: [], simulatePressure: true, lastCommittedPoint: null }));
+    elements.push(
+      el(d.id, 'freedraw', d.x + ox, d.y + oy, Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), {
+        ...colour,
+        ...(Number(d.style?.width) > 0 ? { strokeWidth: Number(d.style.width) } : {}),
+        points: pts.map(([x, y]) => [x - ox, y - oy]),
+        pressures: [],
+        simulatePressure: true,
+        lastCommittedPoint: null,
+      }),
+    );
   }
   for (const x of elements) if (bound.has(x.id)) x.boundElements = bound.get(x.id);
   return { text: JSON.stringify({ type: 'excalidraw', version: 2, source: 'Folio', elements, appState: { gridSize: null, viewBackgroundColor: '#ffffff' }, files: {} }, null, 2) + '\n', warnings };

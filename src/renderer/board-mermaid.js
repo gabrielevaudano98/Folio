@@ -18,7 +18,24 @@ const SHAPES_IN = [
   ['[/', '\\]', 'trapezoid'], ['[\\', '/]', 'trapezoid', 'inverted trapezoid drawn as a trapezoid'],
   ['[', ']', 'rect'], ['(', ')', 'rounded'], ['{', '}', 'diamond'], ['>', ']', 'step', 'asymmetric shape drawn as a step'],
 ];
-const SHAPES_OUT = { rect: ['[', ']'], rounded: ['(', ')'], terminator: ['([', '])'], predefined: ['[[', ']]'], cylinder: ['[(', ')]'], circle: ['((', '))'], connector: ['((', '))'], hexagon: ['{{', '}}'], parallelogram: ['[/', '/]'], trapezoid: ['[/', '\\]'], diamond: ['{', '}'], step: ['>', ']'], state: ['(', ')'], activity: ['(', ')'], usecase: ['([', '])'], ellipse: ['([', '])'] };
+const SHAPES_OUT = {
+  rect: ['[', ']'],
+  rounded: ['(', ')'],
+  terminator: ['([', '])'],
+  predefined: ['[[', ']]'],
+  cylinder: ['[(', ')]'],
+  circle: ['((', '))'],
+  connector: ['((', '))'],
+  hexagon: ['{{', '}}'],
+  parallelogram: ['[/', '/]'],
+  trapezoid: ['[/', '\\]'],
+  diamond: ['{', '}'],
+  step: ['>', ']'],
+  state: ['(', ')'],
+  activity: ['(', ')'],
+  usecase: ['([', '])'],
+  ellipse: ['([', '])'],
+};
 const unlabel = (s) => s.trim().replace(/^"([\s\S]*)"$/, '$1').replace(/<br\s*\/?>/gi, '\n').replace(/#quot;/g, '"').replace(/\\/g, '/');
 const mid = (raw) => { const m = /^[A-Za-z_][\w-]*$/.test(raw) ? raw : 'n_' + raw.replace(/[^\w-]/g, '_'); return m === 'end' ? 'end_' : m; };
 
@@ -132,7 +149,16 @@ export function parseMermaid(text) {
       ws(); const rest = s.slice(p); let m;
       // a -- text --> b, a == text ==> b, a -. text .-> b
       if ((m = /^(<?)(--|==|-\.)\s+(.+?)\s+(-{2,}|={2,}|\.-+)([>ox]?)/.exec(rest)) && !/^[-=.]/.test(m[3])) { p += m[0].length; return { kind: m[2] === '-.' ? 'dotted' : m[2] === '==' ? 'thick' : 'solid', start: m[1], end: m[5], label: lab(m[3]), raw: m[0] }; }
-      if ((m = /^(<?)(-{2,}|={2,}|-\.+-|~{3,})([>ox]?)(?:\|([^|]*)\|)?/.exec(rest))) { p += m[0].length; return { kind: m[2].startsWith('~') ? 'invisible' : m[2].includes('.') ? 'dotted' : m[2].startsWith('=') ? 'thick' : 'solid', start: m[1], end: m[3], label: m[4] != null ? lab(m[4]) : '', raw: m[0] }; }
+      if ((m = /^(<?)(-{2,}|={2,}|-\.+-|~{3,})([>ox]?)(?:\|([^|]*)\|)?/.exec(rest))) {
+        p += m[0].length;
+        return {
+          kind: m[2].startsWith('~') ? 'invisible' : m[2].includes('.') ? 'dotted' : m[2].startsWith('=') ? 'thick' : 'solid',
+          start: m[1],
+          end: m[3],
+          label: m[4] != null ? lab(m[4]) : '',
+          raw: m[0],
+        };
+      }
       return null;
     };
     const g0 = group(); if (!g0) return false;
@@ -163,7 +189,28 @@ export function parseMermaid(text) {
 export function mermaidToModel(parsed) {
   const nodes = parsed.nodes.map((n) => ({ id: n.id, kind: n.shape, shape: n.shape, label: n.label, parent: n.parent, tags: [], data: {}, body: n.body || [], x: null, y: null, w: 0, h: 0, sized: false, auto: true, style: {}, locked: false, codeStyle: {}, src: { code: null, view: null } }));
   let k = 0;
-  const edges = parsed.edges.map((e) => { const kind = ARROWS[e.op]; return { key: `#mm${++k}`, id: null, from: e.from, fromPort: null, to: e.to, toPort: null, op: e.op, label: e.label || '', tags: [], data: {}, line: kind.line, start: e.start || kind.start || null, end: e.end || kind.end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } }; });
+  const edges = parsed.edges.map((e) => {
+    const kind = ARROWS[e.op];
+    return {
+      key: `#mm${++k}`,
+      id: null,
+      from: e.from,
+      fromPort: null,
+      to: e.to,
+      toPort: null,
+      op: e.op,
+      label: e.label || '',
+      tags: [],
+      data: {},
+      line: kind.line,
+      start: e.start || kind.start || null,
+      end: e.end || kind.end || null,
+      style: {},
+      codeStyle: {},
+      via: null,
+      src: { code: null, view: null },
+    };
+  });
   const model = { nodes, edges };
   return parsed.seq ? { ...model, directives: directivesFor(parsed.seq, model).map((d) => ({ ...d, src: null })) } : model;
 }
@@ -190,7 +237,19 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   const order = [...parsed.nodes].sort((a, b) => (a.parent ? 1 : 0) - (b.parent ? 1 : 0));
   for (const n of order) {
     const h = have.get(n.id);
-    if (!h) ops.push({ op: 'add', id: n.id, kind: n.shape, label: n.label, ...(n.parent ? { in: n.parent } : {}), ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}), ...(n.style ? { style: n.style } : {}), ...(n.data ? { data: n.data } : {}), ...(n.tags ? { tags: n.tags } : {}), ...(n.body ? { body: n.body } : {}) });
+    if (!h)
+      ops.push({
+        op: 'add',
+        id: n.id,
+        kind: n.shape,
+        label: n.label,
+        ...(n.parent ? { in: n.parent } : {}),
+        ...(n.x != null && n.y != null ? { x: n.x, y: n.y, ...(n.w ? { w: n.w, h: n.h } : {}) } : {}),
+        ...(n.style ? { style: n.style } : {}),
+        ...(n.data ? { data: n.data } : {}),
+        ...(n.tags ? { tags: n.tags } : {}),
+        ...(n.body ? { body: n.body } : {}),
+      });
     // a shape the import only names in a connection (`b` in a --> b) says nothing about its kind, label or container
     else if (n.implicit) continue;
     // member lines too, when the import has them (a class or ER diagram, a board)
@@ -199,13 +258,29 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
       // data the import carries (a CSV row's columns): changed keys are set; a column it owns (dataKeys) left empty is
       // cleared, and data it knows nothing about (a status set on the board) stays
       const own = (o, k) => (o && Object.hasOwn(o, k) ? o[k] : null);
-      const dk = n.data ? [...new Set([...Object.keys(n.data), ...Object.keys(h.data || {})])].filter((k) => own(n.data, k) !== own(h.data, k) && (Object.hasOwn(n.data, k) || n.dataKeys?.includes(k))) : [];
+      const dk = n.data
+        ? [...new Set([...Object.keys(n.data), ...Object.keys(h.data || {})])].filter(
+            (k) => own(n.data, k) !== own(h.data, k) && (Object.hasOwn(n.data, k) || n.dataKeys?.includes(k)),
+          )
+        : [];
       const data = dk.length ? Object.fromEntries(dk.map((k) => [k, own(n.data, k)])) : null;
       // fields an import says it does not have (a CSV with no kind, label, in or tags column) keep the board's
       const has = (f) => !n.absent?.includes(f);
       const tags = has('tags') && n.tags && JSON.stringify(n.tags) !== JSON.stringify(h.tags || []);
-      const shape = has('shape') && h.shape !== n.shape, label = has('label') && h.label !== n.label, parent = has('parent') && (h.parent || null) !== (n.parent || null);
-      if (body || data || tags || shape || label || parent) ops.push({ op: 'update', id: n.id, ...(shape ? { kind: n.shape } : {}), ...(label ? { label: n.label } : {}), ...(parent ? { in: n.parent } : {}), ...(body ? { body: n.body } : {}), ...(data ? { data } : {}), ...(tags ? { tags: n.tags } : {}) });
+      const shape = has('shape') && h.shape !== n.shape,
+        label = has('label') && h.label !== n.label,
+        parent = has('parent') && (h.parent || null) !== (n.parent || null);
+      if (body || data || tags || shape || label || parent)
+        ops.push({
+          op: 'update',
+          id: n.id,
+          ...(shape ? { kind: n.shape } : {}),
+          ...(label ? { label: n.label } : {}),
+          ...(parent ? { in: n.parent } : {}),
+          ...(body ? { body: n.body } : {}),
+          ...(data ? { data } : {}),
+          ...(tags ? { tags: n.tags } : {}),
+        });
     }
   }
   const sig = (e) => `${e.from} ${e.to}`;
@@ -216,13 +291,38 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
     const take = (x) => { const l = pool.get(sig(x)); const i = l ? l.indexOf(x) : -1; if (i >= 0) l.splice(i, 1); return x; };
     if (e.id) { const hit = model.edges.find((x) => x.id === e.id); if (hit) ex = take(hit); }
     else { const hit = pool.get(sig(e))?.find((x) => !x.id || !parsed.edges.some((p) => p.id === x.id)); if (hit) ex = take(hit); }
-    if (!ex) ops.push({ op: 'connect', from: e.from, to: e.to, arrow: e.op, ...(e.id ? { id: e.id } : {}), ...(e.label ? { label: e.label } : {}), ...(e.start ? { start: e.start } : {}), ...(e.end ? { end: e.end } : {}), ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(e.style ? { style: e.style } : {}), ...(e.tags ? { tags: e.tags } : {}), ...(e.data ? { data: e.data } : {}) });
+    if (!ex)
+      ops.push({
+        op: 'connect',
+        from: e.from,
+        to: e.to,
+        arrow: e.op,
+        ...(e.id ? { id: e.id } : {}),
+        ...(e.label ? { label: e.label } : {}),
+        ...(e.start ? { start: e.start } : {}),
+        ...(e.end ? { end: e.end } : {}),
+        ...(e.fromPort ? { fromPort: e.fromPort } : {}),
+        ...(e.toPort ? { toPort: e.toPort } : {}),
+        ...(e.style ? { style: e.style } : {}),
+        ...(e.tags ? { tags: e.tags } : {}),
+        ...(e.data ? { data: e.data } : {}),
+      });
     // matched by =id, the import may also have moved its ends
     else if (!e.soft) {
       // ends the import names (an ER cardinality, a Mermaid --o) are compared too; an arrow change resets them to its own
       const ends = {};
-      for (const k of ['start', 'end']) if (e[k] !== undefined && (ex.op !== e.op ? (ARROWS[e.op][k] || null) : (ex[k] || null)) !== (e[k] || null)) ends[k] = e[k] || 'none';
-      if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to || Object.keys(ends).length) ops.push({ op: 'update_connector', id: ex.id || ex.key, ...(ex.op !== e.op ? { arrow: e.op } : {}), ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}), ...(ex.from !== e.from ? { new_from: e.from } : {}), ...(ex.to !== e.to ? { new_to: e.to } : {}), ...ends });
+      for (const k of ['start', 'end'])
+        if (e[k] !== undefined && (ex.op !== e.op ? ARROWS[e.op][k] || null : ex[k] || null) !== (e[k] || null)) ends[k] = e[k] || 'none';
+      if (ex.op !== e.op || (ex.label || '') !== (e.label || '') || ex.from !== e.from || ex.to !== e.to || Object.keys(ends).length)
+        ops.push({
+          op: 'update_connector',
+          id: ex.id || ex.key,
+          ...(ex.op !== e.op ? { arrow: e.op } : {}),
+          ...((ex.label || '') !== (e.label || '') ? { label: e.label || '' } : {}),
+          ...(ex.from !== e.from ? { new_from: e.from } : {}),
+          ...(ex.to !== e.to ? { new_to: e.to } : {}),
+          ...ends,
+        });
     }
   }
   // a shape whose import names its one parent (a CSV parent column, empty for none): when the board has exactly one
@@ -246,7 +346,19 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
   // when the board had no messages of its own to be merged with
   if (parsed.seq && parsed.edges.length && !messagesOf(model).length && (parsed.seq.fragments.length || parsed.seq.activations.length || parsed.seq.autonumber)) {
     const q = parsed.seq;
-    ops.push({ op: 'sequence', ...(q.autonumber ? { autonumber: q.autonumber.start, from: q.autonumber.from } : {}), fragments: q.fragments.map((f) => ({ kind: f.kind, label: f.label, from: f.from, to: f.to ?? f.from - 1, depth: f.depth, branches: f.branches.map((b) => ({ label: b.label, at: b.at })) })), activations: q.activations.map((a) => ({ id: a.id, from: a.from, to: a.to })) });
+    ops.push({
+      op: 'sequence',
+      ...(q.autonumber ? { autonumber: q.autonumber.start, from: q.autonumber.from } : {}),
+      fragments: q.fragments.map((f) => ({
+        kind: f.kind,
+        label: f.label,
+        from: f.from,
+        to: f.to ?? f.from - 1,
+        depth: f.depth,
+        branches: f.branches.map((b) => ({ label: b.label, at: b.at })),
+      })),
+      activations: q.activations.map((a) => ({ id: a.id, from: a.from, to: a.to })),
+    });
   }
   if (replace) {
     for (const list of pool.values()) for (const e of list) ops.push({ op: 'disconnect', id: e.id || e.key });
@@ -269,15 +381,60 @@ export function mergeOpsFromMermaid(model, parsed, { replace = false } = {}) {
 export function importFromBoard(m) {
   const some = (o) => (Array.isArray(o) ? o.length : Object.keys(o || {}).length) > 0;
   return {
-    direction: m.settings?.direction || null, report: [],
-    nodes: m.nodes.filter((n) => !n.implicit).map((n) => ({ id: n.id, shape: n.shape, label: n.label, parent: n.parent, ...(n.auto || n.x == null ? {} : { x: n.x, y: n.y, ...(n.sized ? { w: n.w, h: n.h } : {}) }), ...(some(n.style) ? { style: n.style } : {}), ...(some(n.tags) ? { tags: n.tags } : {}), ...(some(n.data) ? { data: n.data } : {}), ...(some(n.body) ? { body: n.body } : {}) })),
-    edges: m.edges.map((e) => ({ id: e.id, from: e.from, to: e.to, op: e.op, label: e.label, ...(e.fromPort ? { fromPort: e.fromPort } : {}), ...(e.toPort ? { toPort: e.toPort } : {}), ...(some(e.style) ? { style: e.style } : {}), ...(some(e.tags) ? { tags: e.tags } : {}), ...(some(e.data) ? { data: e.data } : {}) })),
-    drawings: (m.drawings || []).map((d) => ({ id: d.id, kind: d.kind, x: d.x, y: d.y, src: d.src, ...(d.kind === 'image' ? { w: d.w, h: d.h } : {}), ...(some(d.style) ? { style: d.style } : {}) })),
+    direction: m.settings?.direction || null,
+    report: [],
+    nodes: m.nodes
+      .filter((n) => !n.implicit)
+      .map((n) => ({
+        id: n.id,
+        shape: n.shape,
+        label: n.label,
+        parent: n.parent,
+        ...(n.auto || n.x == null ? {} : { x: n.x, y: n.y, ...(n.sized ? { w: n.w, h: n.h } : {}) }),
+        ...(some(n.style) ? { style: n.style } : {}),
+        ...(some(n.tags) ? { tags: n.tags } : {}),
+        ...(some(n.data) ? { data: n.data } : {}),
+        ...(some(n.body) ? { body: n.body } : {}),
+      })),
+    edges: m.edges.map((e) => ({
+      id: e.id,
+      from: e.from,
+      to: e.to,
+      op: e.op,
+      label: e.label,
+      ...(e.fromPort ? { fromPort: e.fromPort } : {}),
+      ...(e.toPort ? { toPort: e.toPort } : {}),
+      ...(some(e.style) ? { style: e.style } : {}),
+      ...(some(e.tags) ? { tags: e.tags } : {}),
+      ...(some(e.data) ? { data: e.data } : {}),
+    })),
+    drawings: (m.drawings || []).map((d) => ({
+      id: d.id,
+      kind: d.kind,
+      x: d.x,
+      y: d.y,
+      src: d.src,
+      ...(d.kind === 'image' ? { w: d.w, h: d.h } : {}),
+      ...(some(d.style) ? { style: d.style } : {}),
+    })),
   };
 }
 
 /* ---------- export ---------- */
-const OPS_OUT = { '->': ['-->'], '-->': ['-.->'], '->>': ['-->', 'message drawn as an arrow'], '-->>': ['-.->', 'return drawn as a dotted arrow'], '--': ['---'], '..': ['-.-'], '<->': ['<-->'], '-|>': ['-->', 'inheritance drawn as a plain arrow'], '..|>': ['-.->', 'realization drawn as a dotted arrow'], '*--': ['---', 'composition drawn as a plain line'], 'o--': ['---', 'aggregation drawn as a plain line'], '..>': ['-.->'] };
+const OPS_OUT = {
+  '->': ['-->'],
+  '-->': ['-.->'],
+  '->>': ['-->', 'message drawn as an arrow'],
+  '-->>': ['-.->', 'return drawn as a dotted arrow'],
+  '--': ['---'],
+  '..': ['-.-'],
+  '<->': ['<-->'],
+  '-|>': ['-->', 'inheritance drawn as a plain arrow'],
+  '..|>': ['-.->', 'realization drawn as a dotted arrow'],
+  '*--': ['---', 'composition drawn as a plain line'],
+  'o--': ['---', 'aggregation drawn as a plain line'],
+  '..>': ['-.->'],
+};
 const outLabel = (s) => `"${String(s).replace(/"/g, '#quot;').replace(/\n/g, '<br>')}"`;
 const outId = (id) => { const s = id.replace(/-/g, '_'); return s === 'end' ? 'end_' : s; };
 /** Mermaid flowchart text from a board model: { text, warnings } (the view is never part of it) */

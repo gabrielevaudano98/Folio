@@ -110,7 +110,14 @@ export function htmlToMd(html) {
     if (!look) {
       const span = inner.match(/<span\b[^>]*style="([^"]*)"/); const st = unxml(span?.[1] || '');
       const ps = unxml(attr(b, 'style') || '');
-      if (text.trim()) look = { size: parseFloat((st.match(/font-size:\s*([\d.]+)pt/) || [])[1]) || null, color: (st.match(/color:\s*(#[0-9a-f]{3,8})/i) || [])[1] || null, font: ((st.match(/font-family:\s*"?([^";]+)"?/) || [])[1] || '').trim() || null, bold: /font-weight:\s*(bold|[6-9]00)/.test(st), align: (ps.match(/text-align:\s*(\w+)/) || [])[1] || null };
+      if (text.trim())
+        look = {
+          size: parseFloat((st.match(/font-size:\s*([\d.]+)pt/) || [])[1]) || null,
+          color: (st.match(/color:\s*(#[0-9a-f]{3,8})/i) || [])[1] || null,
+          font: ((st.match(/font-family:\s*"?([^";]+)"?/) || [])[1] || '').trim() || null,
+          bold: /font-weight:\s*(bold|[6-9]00)/.test(st),
+          align: (ps.match(/text-align:\s*(\w+)/) || [])[1] || null,
+        };
     }
     const psz = parseFloat((unxml(inner.match(/<span\b[^>]*style="([^"]*)"/)?.[1] || '').match(/font-size:\s*([\d.]+)pt/) || [])[1]) || null;
     sizes.push({ size: psz, chars: plain(inner).length, li: b.startsWith('<li'), at: lines.length });
@@ -165,7 +172,14 @@ const color = (c) => (typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c) ? c.t
 const fillAttr = (fill) => {
   if (!fill) return null;
   if (fill.type === 'color') return color(fill.value);
-  if (fill.type === 'gradient' && fill.value?.colors?.length) { const cs = fill.value.colors.map((c) => color(c.color)).filter(Boolean); if (cs.length >= 2) return fill.value.path === 'line' ? `linear(${cs[0]},${cs[cs.length - 1]},${Math.round(((fill.value.rot || 0) + 90) % 360)})` : `radial(${cs[0]},${cs[cs.length - 1]})`; return cs[0] || null; }
+  if (fill.type === 'gradient' && fill.value?.colors?.length) {
+    const cs = fill.value.colors.map((c) => color(c.color)).filter(Boolean);
+    if (cs.length >= 2)
+      return fill.value.path === 'line'
+        ? `linear(${cs[0]},${cs[cs.length - 1]},${Math.round(((fill.value.rot || 0) + 90) % 360)})`
+        : `radial(${cs[0]},${cs[cs.length - 1]})`;
+    return cs[0] || null;
+  }
   return null;
 };
 
@@ -194,7 +208,14 @@ export function flattenCategories(x) {
 export async function importPowerPoint(buf, { name = 'Presentation', template = false, saveAsset, parse, onReport } = {}) {
   let zip = await loadPackage(buf, template ? LIMITS : DECK_LIMITS);
   const report = await scanPackage(zip, 'pptx');
-  for (const n of Object.keys(zip.files)) if (/^ppt\/(slides|slideLayouts|slideMasters)\/_rels\/.*\.rels$/.test(n) && /<Relationship\b(?=[^>]*TargetMode="External")(?=[^>]*\/(image|video|audio|media)")[^>]*>/.test(await zip.file(n).async('string'))) { report.push('Pictures or media linked from outside the file were not imported.'); break; }
+  for (const n of Object.keys(zip.files))
+    if (
+      /^ppt\/(slides|slideLayouts|slideMasters)\/_rels\/.*\.rels$/.test(n) &&
+      /<Relationship\b(?=[^>]*TargetMode="External")(?=[^>]*\/(image|video|audio|media)")[^>]*>/.test(await zip.file(n).async('string'))
+    ) {
+      report.push('Pictures or media linked from outside the file were not imported.');
+      break;
+    }
   onReport?.(report);
   const ct = (await zip.file('[Content_Types].xml')?.async('string')) || '';
   const isTemplate = template || /presentationml\.template\.main\+xml/.test(ct);
@@ -273,8 +294,18 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
   const save = async (dataOrBlob, ext, label) => {
     if (!saveAsset || !dataOrBlob) return null;
     let bytes;
-    if (dataOrBlob.startsWith('data:')) { const b = atob(dataOrBlob.split(',')[1] || ''); bytes = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i); ext = ext || (dataOrBlob.match(/^data:\w+\/([\w+]+)/)?.[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg'); }
-    else { try { bytes = new Uint8Array(await (await fetch(dataOrBlob)).arrayBuffer()); } catch { return null; } }
+    if (dataOrBlob.startsWith('data:')) {
+      const b = atob(dataOrBlob.split(',')[1] || '');
+      bytes = new Uint8Array(b.length);
+      for (let i = 0; i < b.length; i++) bytes[i] = b.charCodeAt(i);
+      ext = ext || (dataOrBlob.match(/^data:\w+\/([\w+]+)/)?.[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+    } else {
+      try {
+        bytes = new Uint8Array(await (await fetch(dataOrBlob)).arrayBuffer());
+      } catch {
+        return null;
+      }
+    }
     return saveAsset(`${label || 'pic'}-${++assetN}.${ext || 'bin'}`, bytes);
   };
 
@@ -346,12 +377,21 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
       let lx = x, ly = y, lw = w, lh = h;
       if (el.isFlipH) { lx = round(x + w); lw = -w; } if (el.isFlipV) { ly = round(y + h); lh = -h; }
       const end = (e) => (e && e.type && e.type !== 'none' ? 'arrow' : undefined);
-      return [`::: line ${attrs({ [own(el, 'l')]: 1, x: lx, y: ly, w: lw, h: lh, rotate: geo.rotate, head: end(el.tailEnd), tail: end(el.headEnd), stroke: color(el.borderColor), width: el.borderWidth ? P(el.borderWidth) : undefined, dash: el.borderType && el.borderType !== 'solid' ? 'true' : undefined, route: /^bent/.test(shapType) ? 'elbow' : undefined })} :::`];
+      return [
+        `::: line ${attrs({ [own(el, 'l')]: 1, x: lx, y: ly, w: lw, h: lh, rotate: geo.rotate, head: end(el.tailEnd), tail: end(el.headEnd), stroke: color(el.borderColor), width: el.borderWidth ? P(el.borderWidth) : undefined, dash: el.borderType && el.borderType !== 'solid' ? 'true' : undefined, route: /^bent/.test(shapType) ? 'elbow' : undefined })} :::`,
+      ];
     }
     const { md, look } = htmlToMd(el.content);
     const fill = fillAttr(el.fill);
     const stroke = el.borderWidth ? color(el.borderColor) : null;
-    const textLook = look ? { size: look.size ? P(look.size) : undefined, color: color(look.color) && color(look.color) !== tokens.ink ? color(look.color) : undefined, font: look.font && look.font !== tokens['body-font'] ? look.font : undefined, align: look.align && look.align !== 'left' ? look.align : undefined } : {};
+    const textLook = look
+      ? {
+          size: look.size ? P(look.size) : undefined,
+          color: color(look.color) && color(look.color) !== tokens.ink ? color(look.color) : undefined,
+          font: look.font && look.font !== tokens['body-font'] ? look.font : undefined,
+          align: look.align && look.align !== 'left' ? look.align : undefined,
+        }
+      : {};
     const valign = { mid: 'middle', down: 'bottom' }[el.vAlign];
     const preset = PRESETS[shapType];
     const isBox = el.type === 'text' || shapType === 'rect' || (shapType === 'roundRect' && md);
@@ -413,7 +453,9 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
     for (const p of L.ph) {
       if (!p.role || !p.geom || ROLE_SKIP.test(p.type) || lines.some((l) => l.includes(`placeholder=${p.role} `))) continue;
       const g = p.geom;
-      lines.push(`::: box ${attrs({ placeholder: p.role, x: E(g.x), y: E(g.y), w: E(g.w), h: E(g.h), size: p.size ? P(p.size) : undefined, align: p.align || undefined, valign: p.valign || undefined })}\n${p.role === 'title' ? '## Slide title' : p.role === 'subtitle' ? 'Subtitle' : '- First level\n  - Second level'}\n:::`);
+      lines.push(
+        `::: box ${attrs({ placeholder: p.role, x: E(g.x), y: E(g.y), w: E(g.w), h: E(g.h), size: p.size ? P(p.size) : undefined, align: p.align || undefined, valign: p.valign || undefined })}\n${p.role === 'title' ? '## Slide title' : p.role === 'subtitle' ? 'Subtitle' : '- First level\n  - Second level'}\n:::`,
+      );
     }
     blocks.push(lines.join('\n\n'));
   }
@@ -428,8 +470,17 @@ export async function importPowerPoint(buf, { name = 'Presentation', template = 
     if (sectionOf[si.id] && sectionOf[si.id] !== section) { section = sectionOf[si.id]; lines.push(`<!-- section: ${until(section, /--!?>/g)} -->`); }
     if (si.hidden) lines.push('<!-- hidden -->');
     const master = usedKeys.get(key); const mbg = master ? fillAttr(parsed.slides[master.i].fill) : tokens.paper || '#ffffff';
-    const bg = fillAttr(s.fill); if (bg && bg !== mbg) lines.push(bg.startsWith('#') ? `<!-- _backgroundColor: ${bg} -->` : `<!-- _backgroundImage: ${bg.replace(/^linear\((#\w+),(#\w+),(\d+)\)$/, 'linear-gradient($3deg, $1, $2)').replace(/^radial\((#\w+),(#\w+)\)$/, 'radial-gradient($1, $2)')} -->`);
-    else if (s.fill?.type === 'image' && !master) { const src = await save(s.fill.value?.base64, null, 'background'); if (src) lines.push(`![bg](${src})`); }
+    const bg = fillAttr(s.fill);
+    if (bg && bg !== mbg)
+      lines.push(
+        bg.startsWith('#')
+          ? `<!-- _backgroundColor: ${bg} -->`
+          : `<!-- _backgroundImage: ${bg.replace(/^linear\((#\w+),(#\w+),(\d+)\)$/, 'linear-gradient($3deg, $1, $2)').replace(/^radial\((#\w+),(#\w+)\)$/, 'radial-gradient($1, $2)')} -->`,
+      );
+    else if (s.fill?.type === 'image' && !master) {
+      const src = await save(s.fill.value?.base64, null, 'background');
+      if (src) lines.push(`![bg](${src})`);
+    }
     if (synthetic) {
       const L = si.layout; lines.push(`# ${(L?.name || 'Layout').replace(/^Folio · /, '').replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase())}`);
       if (L?.ph.some((p) => p.role === 'subtitle')) lines.push('Replace with your subtitle');
@@ -471,7 +522,10 @@ async function synthesize(zip, presXml, ct, layoutParts) {
   layoutParts.forEach((lp, n) => {
     const part = `ppt/slides/folio-layout-${n + 1}.xml`;
     z.file(part, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sld ${NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/></p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sld>`);
-    z.file(`ppt/slides/_rels/folio-layout-${n + 1}.xml.rels`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../${lp.replace(/^ppt\//, '')}"/></Relationships>`);
+    z.file(
+      `ppt/slides/_rels/folio-layout-${n + 1}.xml.rels`,
+      `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../${lp.replace(/^ppt\//, '')}"/></Relationships>`,
+    );
     const rid = `rIdFolio${n + 1}`;
     presRels = presRels.replace('</Relationships>', `<Relationship Id="${rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/folio-layout-${n + 1}.xml"/></Relationships>`);
     ids += `<p:sldId id="${9000 + n}" r:id="${rid}"/>`;

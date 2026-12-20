@@ -152,7 +152,14 @@ function lex(s, from = 0) {
     if ((m = /^#([\w-]+)/.exec(rest))) { toks.push({ k: 'tag', v: m[1], s: st, e: st + m[0].length }); i += m[0].length; continue; }
     if ((m = /^=([A-Za-z_][\w-]*)/.exec(rest))) { toks.push({ k: 'eqid', v: m[1], s: st, e: st + m[0].length }); i += m[0].length; continue; }
     if (c === '[' && /^\[\s*(\/\/.*)?$/.test(rest)) { toks.push({ k: 'open', s: st, e: st + 1 }); i++; continue; }
-    if ((m = /^(from|to)=(top|right|bottom|left)\b/.exec(rest)) || (m = /^(from|to)=((?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?),(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?))(?![\w.,])/.exec(rest))) { toks.push({ k: m[1] === 'from' ? 'fromPort' : 'toPort', v: m[2], s: st, e: st + m[0].length }); i += m[0].length; continue; }
+    if (
+      (m = /^(from|to)=(top|right|bottom|left)\b/.exec(rest)) ||
+      (m = /^(from|to)=((?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?),(?:0(?:\.\d{1,3})?|1(?:\.0{1,3})?))(?![\w.,])/.exec(rest))
+    ) {
+      toks.push({ k: m[1] === 'from' ? 'fromPort' : 'toPort', v: m[2], s: st, e: st + m[0].length });
+      i += m[0].length;
+      continue;
+    }
     if ((m = /^labelat=(0(?:\.\d{1,3})?|1(?:\.0{1,3})?)(?![\w.])/.exec(rest))) { toks.push({ k: 'labelAt', v: Number(m[1]), s: st, e: st + m[0].length }); i += m[0].length; continue; }
     if ((m = /^via((?:\s+-?\d+(?:\.\d+)?\s*,\s*-?\d+(?:\.\d+)?)+)/.exec(rest))) {
       const pts = [...m[1].matchAll(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/g)].map((p) => [Number(p[1]), Number(p[2])]);
@@ -255,7 +262,20 @@ export function drawingLine(d) {
   const style = attrsText(d.style);
   return `${d.kind} ${d.id} @${num(d.x)},${num(d.y)}${d.kind === 'image' ? ` ${num(d.w)}x${num(d.h)}` : ''} ${quote(d.src)}${style ? ' ' + style : ''}${d.locked ? ' locked' : ''}`;
 }
-const drawingFields = (d) => ({ kind: d.kind, x: num(d.x), y: num(d.y), w: d.kind === 'image' ? num(d.w) : null, h: d.kind === 'image' ? num(d.h) : null, src: d.src, style: Object.fromEntries(Object.entries(d.style || {}).filter(([, v]) => v != null && v !== '' && v !== false).sort()), locked: !!d.locked });
+const drawingFields = (d) => ({
+  kind: d.kind,
+  x: num(d.x),
+  y: num(d.y),
+  w: d.kind === 'image' ? num(d.w) : null,
+  h: d.kind === 'image' ? num(d.h) : null,
+  src: d.src,
+  style: Object.fromEntries(
+    Object.entries(d.style || {})
+      .filter(([, v]) => v != null && v !== '' && v !== false)
+      .sort(),
+  ),
+  locked: !!d.locked,
+});
 
 /** one line of the view section → a statement */
 function parseViewLine(raw, codeIds) {
@@ -379,10 +399,40 @@ export function parseBoardDoc(text) {
         if (nodes.has(st.id) && !nodes.get(st.id).implicit) { errors.push({ line: item.start + 1, col: 1, msg: `The id “${st.id}” is used twice; this line is ignored`, fix: 'Give one of the shapes another id' }); doc.codeItems.push({ type: 'other', start: item.start, end: item.end }); continue; }
         const { style, data } = splitStyle(st.attrs, NODE_STYLE_KEYS);
         const shape = st.kind == null ? 'rect' : SHAPES.includes(st.kind) ? st.kind : 'rect';
-        if (st.kind != null && !SHAPES.includes(st.kind)) { const near = nearest(st.kind, SHAPES); errors.push({ line: i + 1, col: (st.toks.find((t) => t.k === 'kind')?.s ?? 0) + 1, msg: `Unknown kind “${st.kind}”, drawn as a rectangle`, fix: near.length ? `Did you mean ${near.join(', ')}?` : 'list_shape_kinds shows every kind', soft: true }); }
+        if (st.kind != null && !SHAPES.includes(st.kind)) {
+          const near = nearest(st.kind, SHAPES);
+          errors.push({
+            line: i + 1,
+            col: (st.toks.find((t) => t.k === 'kind')?.s ?? 0) + 1,
+            msg: `Unknown kind “${st.kind}”, drawn as a rectangle`,
+            fix: near.length ? `Did you mean ${near.join(', ')}?` : 'list_shape_kinds shows every kind',
+            soft: true,
+          });
+        }
         const [dw, dh] = defaultSize(shape);
         if (st.pos || st.size || Object.keys(style).length) inlineGeometry = true;
-        const n = { id: st.id, kind: st.kind, shape, label: st.label ?? st.id, parent: st.parent, tags: st.tags, data, body: item.body || [], x: st.pos ? st.pos[0] : null, y: st.pos ? st.pos[1] : null, w: st.size ? st.size[0] : dw, h: st.size ? st.size[1] : dh, sized: !!st.size, auto: !st.pos, style, locked: false, codeStyle: { ...style }, codePos: st.pos, codeSize: st.size, src: { code: [item.start + 1, item.end + 1], view: null } };
+        const n = {
+          id: st.id,
+          kind: st.kind,
+          shape,
+          label: st.label ?? st.id,
+          parent: st.parent,
+          tags: st.tags,
+          data,
+          body: item.body || [],
+          x: st.pos ? st.pos[0] : null,
+          y: st.pos ? st.pos[1] : null,
+          w: st.size ? st.size[0] : dw,
+          h: st.size ? st.size[1] : dh,
+          sized: !!st.size,
+          auto: !st.pos,
+          style,
+          locked: false,
+          codeStyle: { ...style },
+          codePos: st.pos,
+          codeSize: st.size,
+          src: { code: [item.start + 1, item.end + 1], view: null },
+        };
         fitAuto(n);
         nodes.set(n.id, n); order.push(n.id);
         doc.codeItems.push(item);
@@ -398,7 +448,28 @@ export function parseBoardDoc(text) {
           if (id) edgeIds.add(id);
           const key = id || `#${++edgeSeq}`;
           const kind = ARROWS[st.ops[k - 1]];
-          const e = { key, id, from: a.id, fromPort: a.port, to: b.id, toPort: b.port, op: st.ops[k - 1], label: st.label, tags: [...st.tags], data: { ...data }, line: type.line || kind.line, start: type.start ? (type.start === 'none' ? null : type.start) : kind.start || null, end: type.end ? (type.end === 'none' ? null : type.end) : kind.end || null, style: { ...style }, codeStyle: { ...style }, codeFromPort: a.port, codeToPort: b.port, via: null, labelAt: null, src: { code: [i + 1, i + 1], view: null } };
+          const e = {
+            key,
+            id,
+            from: a.id,
+            fromPort: a.port,
+            to: b.id,
+            toPort: b.port,
+            op: st.ops[k - 1],
+            label: st.label,
+            tags: [...st.tags],
+            data: { ...data },
+            line: type.line || kind.line,
+            start: type.start ? (type.start === 'none' ? null : type.start) : kind.start || null,
+            end: type.end ? (type.end === 'none' ? null : type.end) : kind.end || null,
+            style: { ...style },
+            codeStyle: { ...style },
+            codeFromPort: a.port,
+            codeToPort: b.port,
+            via: null,
+            labelAt: null,
+            src: { code: [i + 1, i + 1], view: null },
+          };
           edges.set(key, e); keys.push(key);
         }
         doc.codeItems.push({ type: 'edges', start: i, end: i, st, keys, many });
@@ -407,8 +478,26 @@ export function parseBoardDoc(text) {
         const d = { ...st.d, after: lastKey, src: i };
         const top = fstack.at(-1), at = lines[i].t.search(/\S/) + 1;
         if (FRAGMENTS.includes(d.w)) fstack.push({ w: d.w, line: i + 1 });
-        else if (d.w === 'end') { if (fstack.length) fstack.pop(); else errors.push({ line: i + 1, col: at, msg: 'end closes nothing', fix: 'Remove it, or open a fragment (loop, alt, opt, par, break, critical) above', soft: true }); }
-        else if (d.w === 'else' || d.w === 'and' || d.w === 'option') { if (!top || BRANCHES[top.w] !== d.w) errors.push({ line: i + 1, col: at, msg: top ? `${d.w} does not belong in a ${top.w}` : `${d.w} is outside a fragment`, fix: 'else goes in alt, and in par, option in critical', soft: true }); }
+        else if (d.w === 'end') {
+          if (fstack.length) fstack.pop();
+          else
+            errors.push({
+              line: i + 1,
+              col: at,
+              msg: 'end closes nothing',
+              fix: 'Remove it, or open a fragment (loop, alt, opt, par, break, critical) above',
+              soft: true,
+            });
+        } else if (d.w === 'else' || d.w === 'and' || d.w === 'option') {
+          if (!top || BRANCHES[top.w] !== d.w)
+            errors.push({
+              line: i + 1,
+              col: at,
+              msg: top ? `${d.w} does not belong in a ${top.w}` : `${d.w} is outside a fragment`,
+              fix: 'else goes in alt, and in par, option in critical',
+              soft: true,
+            });
+        }
         directives.push(d);
         doc.codeItems.push({ type: 'seq', start: i, end: i, st });
       } else if (st.type === 'error') {
@@ -714,9 +803,22 @@ function writeNotesAndStatus(out, doc, model) {
 function writeCore(doc, model) {
   if (doc.readOnly) throw new BoardWriteError('This board was written by a newer version of Folio and is read-only.');
   if (!doc.hasBlock && doc.bo >= 0) throw new BoardWriteError('The board block has no closing ```; fix it in the code view first.');
-  if ((model.mode || doc.mode) === 'inline' && (model.edges.some((e) => e.via?.length || e.labelAt != null || isFractionPort(e.fromPort) || isFractionPort(e.toPort)) || model.drawings?.length || model.nodes.some((n) => n.collapsed) || (model.guides && !doc.guides) || J(model.layers || {}) !== J(doc.layers || {}) || J((model.rules || []).map(ruleKey)) !== J(doc.rules.map(ruleKey)))) {
+  if (
+    (model.mode || doc.mode) === 'inline' &&
+    (model.edges.some((e) => e.via?.length || e.labelAt != null || isFractionPort(e.fromPort) || isFractionPort(e.toPort)) ||
+      model.drawings?.length ||
+      model.nodes.some((n) => n.collapsed) ||
+      (model.guides && !doc.guides) ||
+      J(model.layers || {}) !== J(doc.layers || {}) ||
+      J((model.rules || []).map(ruleKey)) !== J(doc.rules.map(ruleKey)))
+  ) {
     // a code line has no place for waypoints, drawings, guides or a collapsed container: the layout moves to a view section, as "Separate layout" does
-    return writeCore(doc, { ...model, mode: 'split', nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })), edges: model.edges.map((e) => ({ ...e, codeStyle: {} })) });
+    return writeCore(doc, {
+      ...model,
+      mode: 'split',
+      nodes: model.nodes.map((n) => ({ ...n, codeStyle: {}, codePos: null, codeSize: null })),
+      edges: model.edges.map((e) => ({ ...e, codeStyle: {} })),
+    });
   }
   const mode = model.mode || doc.mode, converting = mode !== doc.mode;
   const L = doc.lines, eol = doc.eol, T = (t) => ({ t, e: eol });
@@ -780,7 +882,22 @@ function writeCore(doc, model) {
   }
   // z-order of an inline board is the order of its shape lines
   if (mode === 'inline' && !converting) reorder(code, nodesIn.map((n) => n.id), (x) => x.node, zt);
-  const needsLine = (n) => { const f = nodeCodeFields(n, mode); return !doc.nodes.has(n.id) || (doc.nodes.get(n.id).implicit && n.implicit === false) || f.kind !== 'rect' || f.label !== n.id || !!f.parent || f.tags.length > 0 || filled(f.data) || f.body.length > 0 || filled(f.style) || !!f.pos || !!f.size; };
+  const needsLine = (n) => {
+    const f = nodeCodeFields(n, mode);
+    return (
+      !doc.nodes.has(n.id) ||
+      (doc.nodes.get(n.id).implicit && n.implicit === false) ||
+      f.kind !== 'rect' ||
+      f.label !== n.id ||
+      !!f.parent ||
+      f.tags.length > 0 ||
+      filled(f.data) ||
+      f.body.length > 0 ||
+      filled(f.style) ||
+      !!f.pos ||
+      !!f.size
+    );
+  };
   const addN = nodesIn.filter((n) => !renamedInPlace.has(n.id) && !doc.nodes.get(n.id)?.src.code && needsLine(n));
   if (addN.length) {
     const fresh = addN.map((n) => { const f = nodeCodeFields(n, mode); const lines = [T(nodeLine(n.id, null, '', f))]; if (f.body.length) lines.push(...f.body.map((b) => T('  ' + b)), T(']')); return { lines, node: n.id }; });
@@ -1046,7 +1163,14 @@ function extrasOf(doc) {
     else if (it.type === 'seq') out.push(L[it.start].trim());
     else if (it.type === 'node' || it.type === 'edges') { const c = L[it.start].match(/\s\/\/.*$/); if (c) out.push(c[0].trim()); }
   }
-  { const ord = new Map([...doc.edges.keys()].map((k, i) => [k, i])); out.push('SEQUENCE ' + ((doc.directives || []).length ? [...doc.edges.values()].map((e) => (e.id ? '=' + e.id : `${e.from}${e.op || ''}${e.to}`)).join(',') + ' ' : '') + (doc.directives || []).map((d) => `${seqText(d)}@${d.after == null ? -1 : ord.get(d.after)}`).join('|')); }
+  {
+    const ord = new Map([...doc.edges.keys()].map((k, i) => [k, i]));
+    out.push(
+      'SEQUENCE ' +
+        ((doc.directives || []).length ? [...doc.edges.values()].map((e) => (e.id ? '=' + e.id : `${e.from}${e.op || ''}${e.to}`)).join(',') + ' ' : '') +
+        (doc.directives || []).map((d) => `${seqText(d)}@${d.after == null ? -1 : ord.get(d.after)}`).join('|'),
+    );
+  }
   for (const it of doc.viewItems) if (!['view', 'rule', 'layer', 'layout', 'guides', 'blank', 'drawing'].includes(it.type)) out.push(L[it.start].trim()); // drawings merge per id
   return out.sort().join('\n');
 }

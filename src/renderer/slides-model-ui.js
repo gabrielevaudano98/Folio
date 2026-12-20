@@ -3,7 +3,8 @@
 import { t as tr } from './i18n.js';
 import { parseOrbit, isTrue, DEFAULT_ORBIT } from './slides-model-core.js';
 
-const bar = (edit) => `<div class="sl-model-bar" role="group" aria-label="${tr('model.view')}"><button type="button" class="btn" data-mv="reset">${tr('model.reset-view')}</button>${edit ? `<button type="button" class="btn btn-primary" data-mv="save">${tr('model.use-view')}</button><button type="button" class="btn" data-mv="cancel">${tr('app.cancel')}</button>` : ''}</div>`;
+const bar = (edit) =>
+  `<div class="sl-model-bar" role="group" aria-label="${tr('model.view')}"><button type="button" class="btn" data-mv="reset">${tr('model.reset-view')}</button>${edit ? `<button type="button" class="btn btn-primary" data-mv="save">${tr('model.use-view')}</button><button type="button" class="btn" data-mv="cancel">${tr('app.cancel')}</button>` : ''}</div>`;
 /** keyboard turning of a live viewer (the mouse is not the only way): arrows turn, + and - zoom, Home resets */
 function keyboard(el, view, reset) {
   const canvas = el.querySelector('canvas'); if (!canvas) return;
@@ -73,7 +74,14 @@ export function orbitEdit(el, { onSave, onEnd }) {
     const a = e.target.closest('[data-mv]')?.dataset.mv; if (!a) return;
     if (a === 'reset') view.reset(); // the default view, or the saved one the model had before
     if (a === 'cancel') { view.reset(JSON.parse(el.dataset.orbitHome)); end(); }
-    if (a === 'save') { const orbit = view.getOrbit(); const w = el.clientWidth, h = el.clientHeight, k = Math.min(1, 1920 / Math.max(w, h) / 2); const ok = await onSave({ open: () => !closed, orbit, poster: () => view.poster({ width: Math.round(w * 2 * k), height: Math.round(h * 2 * k) }) }); if (ok !== false) end(); }
+    if (a === 'save') {
+      const orbit = view.getOrbit();
+      const w = el.clientWidth,
+        h = el.clientHeight,
+        k = Math.min(1, 1920 / Math.max(w, h) / 2);
+      const ok = await onSave({ open: () => !closed, orbit, poster: () => view.poster({ width: Math.round(w * 2 * k), height: Math.round(h * 2 * k) }) });
+      if (ok !== false) end();
+    }
   });
   keyboard(el, view, () => view.reset());
   b.querySelector('[data-mv="reset"]').focus();

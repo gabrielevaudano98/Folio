@@ -100,7 +100,14 @@ export function createAgent(d) {
               if (answer === 'abort') { results.push(res('Stopped by the person.', true)); continue; }
               const picked = Array.isArray(answer) ? [...new Set(answer.filter((i) => Number.isInteger(i) && i >= 0 && i < steps.length))].sort((a, b) => a - b) : [];
               if (!picked.length) { d.emit({ ...base, status: 'denied', detail: 'You declined' }); results.push(res('The person declined the plan. Do nothing from it; ask what they want instead.', true)); continue; }
-              const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${picked.length < steps.length ? ` Not approved, so leave alone: ${steps.map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`)).filter(Boolean).join('; ')}.` : ''} Do only the approved steps.`;
+              const out = `The person approved ${picked.length} of ${steps.length} steps: ${picked.map((i) => `${i + 1}. ${steps[i].title}`).join('; ')}.${
+                picked.length < steps.length
+                  ? ` Not approved, so leave alone: ${steps
+                      .map((x, i) => (picked.includes(i) ? '' : `${i + 1}. ${x.title}`))
+                      .filter(Boolean)
+                      .join('; ')}.`
+                  : ''
+              } Do only the approved steps.`;
               d.emit({ ...base, status: 'done', detail: `${picked.length} of ${steps.length} steps approved` }); results.push(res(out)); continue;
             }
             const verdict = await d.classify(tool, c.args, { allowWrite: d.allowWrite(), exists: d.exists, moves, allowOverwrites: !!conv.grants?.overwrites, mode: conv.select?.mode, web: !!d.web?.(), webGranted: !!conv.grants?.web, grants: conv.grants });

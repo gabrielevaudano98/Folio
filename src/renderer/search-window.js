@@ -180,7 +180,8 @@ export function createSearchWindow(deps) {
     return e ? `<span class="search-emoji" aria-hidden="true">${esc(e)}</span>` : `<span class="search-ic" aria-hidden="true">${deps.typeIcon(p)}</span>`;
   }
   function rowHtml(it, i) {
-    if (it.kind === 'create') return `<li class="search-item" role="option" id="sr-${i}" data-i="${i}" aria-selected="${i === st.sel}"><span class="search-ic" aria-hidden="true">${deps.icons.plus}</span><span class="search-main"><span class="search-title">${esc(tr('app.create-note-q', { q: it.title }))}</span></span></li>`;
+    if (it.kind === 'create')
+      return `<li class="search-item" role="option" id="sr-${i}" data-i="${i}" aria-selected="${i === st.sel}"><span class="search-ic" aria-hidden="true">${deps.icons.plus}</span><span class="search-main"><span class="search-title">${esc(tr('app.create-note-q', { q: it.title }))}</span></span></li>`;
     const dir = deps.dirOf(it.path);
     const snip = it.content?.snippets?.find((x) => x.text.toLowerCase() !== it.title.toLowerCase());
     const titleMarks = it.titleMarks?.length ? it.titleMarks : (st.q?.terms.length ? termMarks(it.title, st.q.terms) : []);

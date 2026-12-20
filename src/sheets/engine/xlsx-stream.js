@@ -37,7 +37,16 @@ const hasData = (v) => v != null && (Array.isArray(v) ? v.length > 0 : typeof v 
 export function droppedBy(text, data = toUniver(text).data) {
   const out = new Set();
   for (const r of data.resources || []) { let v = null; try { v = JSON.parse(r.data); } catch { /* not ours */ } if (RESOURCE_LABEL[r.name] && hasData(v)) out.add(RESOURCE_LABEL[r.name]); }
-  for (const id of data.sheetOrder) { const u = data.sheets[id]; if (u.mergeData?.length) out.add('merged cells'); if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) out.add('frozen panes'); if (u.tabColor) out.add('tab colours'); if ((u.zoomRatio && u.zoomRatio !== 1) || u.showGridlines === 0) out.add('zoom and gridlines'); if (Object.values(u.rowData || {}).some((o) => o?.h || o?.hd) || Object.values(u.columnData || {}).some((o) => o?.hd)) out.add('hidden or resized rows and columns'); if (u.hidden) out.add('hidden sheets'); }
+  for (const id of data.sheetOrder) {
+    const u = data.sheets[id];
+    if (u.mergeData?.length) out.add('merged cells');
+    if (u.freeze?.xSplit > 0 || u.freeze?.ySplit > 0) out.add('frozen panes');
+    if (u.tabColor) out.add('tab colours');
+    if ((u.zoomRatio && u.zoomRatio !== 1) || u.showGridlines === 0) out.add('zoom and gridlines');
+    if (Object.values(u.rowData || {}).some((o) => o?.h || o?.hd) || Object.values(u.columnData || {}).some((o) => o?.hd))
+      out.add('hidden or resized rows and columns');
+    if (u.hidden) out.add('hidden sheets');
+  }
   for (const b of sheetsOf(readDoc(text))) if (b.meta?.charts?.length) out.add('charts');
   return [...out];
 }
@@ -58,7 +67,20 @@ export async function exportXlsxStream(text, outPath, { onProgress = () => {}, c
       const cd = u.cellData || {};
       let maxR = -1; for (const r in cd) if (+r > maxR) maxR = +r;
       const made = new Map(); // style key → write-only style
-      const styled = (st) => { const k = JSON.stringify(st); if (!made.has(k)) { const m = styleToXlsx(st); made.set(k, { ...(m.font ? { font: m.font } : {}), ...(m.fill ? { fill: m.fill } : {}), ...(m.border ? { border: m.border } : {}), ...(m.align ? { alignment: m.align } : {}), ...(m.numfmt ? { numberFormat: m.numfmt } : {}) }); } return made.get(k); };
+      const styled = (st) => {
+        const k = JSON.stringify(st);
+        if (!made.has(k)) {
+          const m = styleToXlsx(st);
+          made.set(k, {
+            ...(m.font ? { font: m.font } : {}),
+            ...(m.fill ? { fill: m.fill } : {}),
+            ...(m.border ? { border: m.border } : {}),
+            ...(m.align ? { alignment: m.align } : {}),
+            ...(m.numfmt ? { numberFormat: m.numfmt } : {}),
+          });
+        }
+        return made.get(k);
+      };
       const styledCols = Object.keys(colSt).map(Number);
       for (let r = 0; r <= maxR; r++) {
         const row = cd[r]; const out = [];

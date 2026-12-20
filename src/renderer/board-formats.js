@@ -40,9 +40,49 @@ export function boardFromImport(parsed, { title = '' } = {}) {
 /* ---------- D2 ---------- */
 const D2_DIRS = { right: 'LR', down: 'TB', left: 'RL', up: 'BT' };
 const D2_OUT_DIRS = { LR: 'right', TB: 'down', RL: 'left', BT: 'up' };
-const D2_SHAPES = { rectangle: 'rect', square: 'rect', page: 'document', document: 'document', parallelogram: 'parallelogram', cylinder: 'cylinder', queue: 'queue', package: 'package', step: 'step', callout: 'callout', person: 'actor', diamond: 'diamond', oval: 'ellipse', circle: 'circle', hexagon: 'hexagon', cloud: 'cloud', text: 'text', class: 'class', sql_table: 'table', stored_data: 'cylinder' };
+const D2_SHAPES = {
+  rectangle: 'rect',
+  square: 'rect',
+  page: 'document',
+  document: 'document',
+  parallelogram: 'parallelogram',
+  cylinder: 'cylinder',
+  queue: 'queue',
+  package: 'package',
+  step: 'step',
+  callout: 'callout',
+  person: 'actor',
+  diamond: 'diamond',
+  oval: 'ellipse',
+  circle: 'circle',
+  hexagon: 'hexagon',
+  cloud: 'cloud',
+  text: 'text',
+  class: 'class',
+  sql_table: 'table',
+  stored_data: 'cylinder',
+};
 const D2_PROPS = ['shape', 'label', 'style', 'icon', 'tooltip', 'link', 'near', 'width', 'height', 'constraint', 'class', 'grid-rows', 'grid-columns'];
-const D2_OUT = { rect: 'rectangle', rounded: 'rectangle', ellipse: 'oval', circle: 'circle', diamond: 'diamond', hexagon: 'hexagon', parallelogram: 'parallelogram', cloud: 'cloud', cylinder: 'cylinder', document: 'page', callout: 'callout', step: 'step', text: 'text', actor: 'person', package: 'package', class: 'class', table: 'sql_table', queue: 'queue' };
+const D2_OUT = {
+  rect: 'rectangle',
+  rounded: 'rectangle',
+  ellipse: 'oval',
+  circle: 'circle',
+  diamond: 'diamond',
+  hexagon: 'hexagon',
+  parallelogram: 'parallelogram',
+  cloud: 'cloud',
+  cylinder: 'cylinder',
+  document: 'page',
+  callout: 'callout',
+  step: 'step',
+  text: 'text',
+  actor: 'person',
+  package: 'package',
+  class: 'class',
+  table: 'sql_table',
+  queue: 'queue',
+};
 const d2Unquote = (s) => { const t = String(s).trim(); return /^"([\s\S]*)"$/.test(t) || /^'([\s\S]*)'$/.test(t) ? t.slice(1, -1).replace(/\\"/g, '"').replace(/\\n/g, '\n') : t; };
 /** split at a separator outside quotes and braces */
 function splitTop(s, sep) {
@@ -193,8 +233,51 @@ export function boardToD2(model) {
 }
 
 /* ---------- Graphviz DOT ---------- */
-const DOT_SHAPES = { box: 'rect', rect: 'rect', rectangle: 'rect', square: 'rect', ellipse: 'ellipse', oval: 'ellipse', circle: 'circle', doublecircle: 'circle', diamond: 'diamond', cylinder: 'cylinder', note: 'note', folder: 'package', tab: 'package', hexagon: 'hexagon', parallelogram: 'parallelogram', trapezium: 'trapezoid', plaintext: 'text', plain: 'text', none: 'text', component: 'component', star: 'star', triangle: 'triangle', point: 'initial', Mrecord: 'rounded', record: 'rect' };
-const DOT_OUT = { rect: 'box', rounded: 'box', ellipse: 'ellipse', circle: 'circle', diamond: 'diamond', cylinder: 'cylinder', note: 'note', package: 'folder', hexagon: 'hexagon', parallelogram: 'parallelogram', trapezoid: 'trapezium', text: 'plaintext', component: 'component', star: 'star', triangle: 'triangle', initial: 'point' };
+const DOT_SHAPES = {
+  box: 'rect',
+  rect: 'rect',
+  rectangle: 'rect',
+  square: 'rect',
+  ellipse: 'ellipse',
+  oval: 'ellipse',
+  circle: 'circle',
+  doublecircle: 'circle',
+  diamond: 'diamond',
+  cylinder: 'cylinder',
+  note: 'note',
+  folder: 'package',
+  tab: 'package',
+  hexagon: 'hexagon',
+  parallelogram: 'parallelogram',
+  trapezium: 'trapezoid',
+  plaintext: 'text',
+  plain: 'text',
+  none: 'text',
+  component: 'component',
+  star: 'star',
+  triangle: 'triangle',
+  point: 'initial',
+  Mrecord: 'rounded',
+  record: 'rect',
+};
+const DOT_OUT = {
+  rect: 'box',
+  rounded: 'box',
+  ellipse: 'ellipse',
+  circle: 'circle',
+  diamond: 'diamond',
+  cylinder: 'cylinder',
+  note: 'note',
+  package: 'folder',
+  hexagon: 'hexagon',
+  parallelogram: 'parallelogram',
+  trapezoid: 'trapezium',
+  text: 'plaintext',
+  component: 'component',
+  star: 'star',
+  triangle: 'triangle',
+  initial: 'point',
+};
 const DOT_DIRS = { LR: 'LR', RL: 'RL', TB: 'TB', BT: 'BT' };
 function dotTokens(text) {
   const out = []; const s = String(text); let i = 0, line = 1;
@@ -206,7 +289,22 @@ function dotTokens(text) {
     if (s.startsWith('/*', i)) { const e = s.indexOf('*/', i + 2); const end = e < 0 ? s.length : e + 2; line += (s.slice(i, end).match(/\n/g) || []).length; i = end; continue; }
     if (s.startsWith('->', i) || s.startsWith('--', i)) { out.push({ t: 'op', v: s.slice(i, i + 2), line }); i += 2; continue; }
     if ('{}[];,=:'.includes(ch)) { out.push({ t: ch, line }); i++; continue; }
-    if (ch === '"') { let j = i + 1, v = ''; while (j < s.length && s[j] !== '"') { if (s[j] === '\\' && j + 1 < s.length) { v += s[j + 1] === 'n' || s[j + 1] === 'l' || s[j + 1] === 'r' ? '\n' : s[j + 1]; j += 2; continue; } if (s[j] === '\n') line++; v += s[j++]; } out.push({ t: 'id', v, line, q: true }); i = j + 1; continue; }
+    if (ch === '"') {
+      let j = i + 1,
+        v = '';
+      while (j < s.length && s[j] !== '"') {
+        if (s[j] === '\\' && j + 1 < s.length) {
+          v += s[j + 1] === 'n' || s[j + 1] === 'l' || s[j + 1] === 'r' ? '\n' : s[j + 1];
+          j += 2;
+          continue;
+        }
+        if (s[j] === '\n') line++;
+        v += s[j++];
+      }
+      out.push({ t: 'id', v, line, q: true });
+      i = j + 1;
+      continue;
+    }
     if (ch === '<') { let d = 0, j = i; do { if (s[j] === '<') d++; if (s[j] === '>') d--; j++; } while (j < s.length && d > 0); out.push({ t: 'id', v: s.slice(i + 1, j - 1).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim(), line, html: true }); i = j; continue; }
     const m = /^(-?(\.\d+|\d+(\.\d*)?)|[A-Za-z_\u0080-￿][\w\u0080-￿]*)/.exec(s.slice(i));
     if (m) { out.push({ t: 'id', v: m[0], line }); i += m[0].length; continue; }

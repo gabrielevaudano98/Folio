@@ -15,7 +15,18 @@ const IN = {
   endEvent: 'event-end', exclusiveGateway: 'gateway', eventBasedGateway: 'gateway', complexGateway: 'gateway', parallelGateway: 'gateway-parallel',
   inclusiveGateway: 'gateway-inclusive', dataObject: 'document', dataObjectReference: 'document', dataStoreReference: 'cylinder', textAnnotation: 'note',
 };
-const OUT = { task: 'task', 'event-start': 'startEvent', 'event-intermediate': 'intermediateThrowEvent', 'event-end': 'endEvent', gateway: 'exclusiveGateway', 'gateway-parallel': 'parallelGateway', 'gateway-inclusive': 'inclusiveGateway', document: 'dataObject', cylinder: 'dataStoreReference', note: 'textAnnotation' };
+const OUT = {
+  task: 'task',
+  'event-start': 'startEvent',
+  'event-intermediate': 'intermediateThrowEvent',
+  'event-end': 'endEvent',
+  gateway: 'exclusiveGateway',
+  'gateway-parallel': 'parallelGateway',
+  'gateway-inclusive': 'inclusiveGateway',
+  document: 'dataObject',
+  cylinder: 'dataStoreReference',
+  note: 'textAnnotation',
+};
 const NS = 'xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI"';
 
 /** read BPMN 2.0 XML: flow objects, data objects and annotations as shapes, lanes and participants as swimlanes, sequence flows

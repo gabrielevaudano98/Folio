@@ -53,7 +53,13 @@ export function createHistory(getRoot, { now = () => Date.now(), policy = POLICY
     await putObject(id, text);
     const prevText = last ? await getObject(last.id).catch(() => '') : '';
     const entry = { id, t, size: Buffer.byteLength(text), words: wordCount(text), delta: wordCount(text) - (last ? wordCount(prevText) : 0), by, reason };
-    if (!force && last && !last.name && last.by === by && last.reason === 'edit' && reason === 'edit' && t - last.t < policy.minGap) ix.versions[ix.versions.length - 1] = { ...entry, t: last.t, delta: wordCount(text) - (ix.versions.length > 1 ? (ix.versions[ix.versions.length - 2].words || 0) : 0), updated: t };
+    if (!force && last && !last.name && last.by === by && last.reason === 'edit' && reason === 'edit' && t - last.t < policy.minGap)
+      ix.versions[ix.versions.length - 1] = {
+        ...entry,
+        t: last.t,
+        delta: wordCount(text) - (ix.versions.length > 1 ? ix.versions[ix.versions.length - 2].words || 0 : 0),
+        updated: t,
+      };
     else ix.versions.push(entry);
     // how the document came to be, kept apart from the versions, which thinning drops with time (Created by in search)
     if (!ix.origin && ix.versions[0]) { const f = ix.versions[0]; ix.origin = { by: f.by, reason: f.reason, t: f.t }; }

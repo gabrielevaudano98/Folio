@@ -32,7 +32,41 @@ function cleanRule(r, i, fail) {
   if (!/^[\w-]+$/.test(tag)) fail(`rule ${i + 1}: tag is a tag name (letters, digits, - and _)`);
   return { match: '#' + tag, style };
 }
-export const OP_NAMES = ['add', 'update', 'remove', 'connect', 'update_connector', 'disconnect', 'move', 'align', 'distribute', 'tidy', 'resize', 'set_parent', 'lock', 'set_data', 'front', 'back', 'pin', 'unpin', 'layout', 'collapse', 'draw', 'update_drawing', 'erase', 'autoshape', 'add_note', 'resolve_note', 'remove_note', 'set_status', 'guides', 'sequence', 'layer', 'rules', 'restore'];
+export const OP_NAMES = [
+  'add',
+  'update',
+  'remove',
+  'connect',
+  'update_connector',
+  'disconnect',
+  'move',
+  'align',
+  'distribute',
+  'tidy',
+  'resize',
+  'set_parent',
+  'lock',
+  'set_data',
+  'front',
+  'back',
+  'pin',
+  'unpin',
+  'layout',
+  'collapse',
+  'draw',
+  'update_drawing',
+  'erase',
+  'autoshape',
+  'add_note',
+  'resolve_note',
+  'remove_note',
+  'set_status',
+  'guides',
+  'sequence',
+  'layer',
+  'rules',
+  'restore',
+];
 export const LIMITS = { coord: 100000, minW: 8, maxW: 5000, label: 2000, bodyLines: 200, bodyLine: 500, data: 50 };
 /** a connector's ends other than its type's own (connect, update_connector): a marker name, or none/null for no end */
 const setEnds = (e, op, fail) => { for (const k of ['start', 'end']) if (op[k] !== undefined) { if (op[k] !== null && op[k] !== 'none' && !MARKERS.includes(op[k])) fail(`${k} is one of ${MARKERS.join(', ')} or none`); e[k] = op[k] === 'none' ? null : op[k]; } };
@@ -112,7 +146,14 @@ export function applyOps(model, ops, opts = {}) {
     };
     const kindOf = (k) => { if (k == null) return null; if (!SHAPES.includes(k)) { const s = nearest(k, SHAPES); fail(`Unknown kind "${k}"${s.length ? `; did you mean ${s.join(', ')}?` : ''} (list_shape_kinds lists them)`, s); } return k; };
     const label = (s) => { if (s == null) return s; s = String(s); if (/\\|\r/.test(s)) fail('a label cannot contain a backslash or a carriage return'); if (s.length > LIMITS.label) fail(`a label is at most ${LIMITS.label} characters`); return s; };
-    const body = (lines) => { if (lines == null) return lines; if (!Array.isArray(lines) || lines.length > LIMITS.bodyLines) fail(`a body is a list of at most ${LIMITS.bodyLines} lines`); for (const l of lines) if (typeof l !== 'string' || l.trim() === ']' || /[\r\n]/.test(l) || l.length > LIMITS.bodyLine) fail(`a body line is text without line breaks, at most ${LIMITS.bodyLine} characters, and not "]"`); return lines; };
+    const body = (lines) => {
+      if (lines == null) return lines;
+      if (!Array.isArray(lines) || lines.length > LIMITS.bodyLines) fail(`a body is a list of at most ${LIMITS.bodyLines} lines`);
+      for (const l of lines)
+        if (typeof l !== 'string' || l.trim() === ']' || /[\r\n]/.test(l) || l.length > LIMITS.bodyLine)
+          fail(`a body line is text without line breaks, at most ${LIMITS.bodyLine} characters, and not "]"`);
+      return lines;
+    };
     const attrs = (patch, base = {}, what = 'style') => {
       const out = { ...base };
       for (const [k, v] of Object.entries(patch || {})) {
@@ -220,7 +261,25 @@ export function applyOps(model, ops, opts = {}) {
         if (op.id != null) { if (!ID_RE.test(op.id)) fail('a connector id starts with a letter or _'); if (m.nodes.some((n) => n.id === op.id) || m.edges.some((e) => e.id === op.id) || (m.drawings || []).some((d) => d.id === op.id)) fail(`the id "${op.id}" is taken`); }
         const key = op.id || `#new${++NEW_KEYS}`;
         touchE(key);
-        const e = { key, id: op.id || null, from, fromPort: port(op.fromPort), to, toPort: port(op.toPort), op: kop, label: label(op.label) || '', tags: tagList(op.tags) || [], data: attrs(op.data, {}, 'data'), ...ARROWS[kop], start: ARROWS[kop].start || null, end: ARROWS[kop].end || null, style: {}, codeStyle: {}, via: null, src: { code: null, view: null } };
+        const e = {
+          key,
+          id: op.id || null,
+          from,
+          fromPort: port(op.fromPort),
+          to,
+          toPort: port(op.toPort),
+          op: kop,
+          label: label(op.label) || '',
+          tags: tagList(op.tags) || [],
+          data: attrs(op.data, {}, 'data'),
+          ...ARROWS[kop],
+          start: ARROWS[kop].start || null,
+          end: ARROWS[kop].end || null,
+          style: {},
+          codeStyle: {},
+          via: null,
+          src: { code: null, view: null },
+        };
         e.style = style(e, op.style);
         // ends other than the type's own (a Mermaid --o is a line ending in a circle)
         setEnds(e, op, fail);
@@ -249,7 +308,17 @@ export function applyOps(model, ops, opts = {}) {
           if (op.labelAt !== undefined) { if (op.labelAt != null && !labelAtOk(op.labelAt)) fail('labelAt is a number from 0 to 1 (how far along the connector the label sits), or null for the middle'); e.labelAt = op.labelAt == null ? null : Math.round(op.labelAt * 1000) / 1000; }
           if (op.reverse) { [e.from, e.to] = [e.to, e.from]; [e.fromPort, e.toPort] = [e.toPort, e.fromPort]; [e.start, e.end] = [e.end, e.start]; }
           setEnds(e, op, fail);
-          if (op.new_id !== undefined) { if (op.new_id && (!ID_RE.test(op.new_id) || m.nodes.some((n) => n.id === op.new_id) || m.edges.some((x) => x !== e && x.id === op.new_id) || (m.drawings || []).some((d) => d.id === op.new_id))) fail(`the id "${op.new_id}" cannot be used`); e.id = op.new_id || null; }
+          if (op.new_id !== undefined) {
+            if (
+              op.new_id &&
+              (!ID_RE.test(op.new_id) ||
+                m.nodes.some((n) => n.id === op.new_id) ||
+                m.edges.some((x) => x !== e && x.id === op.new_id) ||
+                (m.drawings || []).some((d) => d.id === op.new_id))
+            )
+              fail(`the id "${op.new_id}" cannot be used`);
+            e.id = op.new_id || null;
+          }
         }
         break;
       }
@@ -563,7 +632,13 @@ export function applyOps(model, ops, opts = {}) {
             if (!f || !FRAGMENTS.includes(f.kind)) fail(`fragment ${i + 1}: kind is one of ${FRAGMENTS.join(', ')}`, nearest(String(f?.kind || ''), FRAGMENTS));
             const from = num(f.from, `fragment ${i + 1}: from`, 1, N + 1), to = num(f.to ?? from, `fragment ${i + 1}: to`, from - 1, N);
             if (f.branches != null && !Array.isArray(f.branches)) fail(`fragment ${i + 1}: branches is a list of { label, at }`);
-            const bs = (f.branches || []).map((b) => { if (!b || typeof b !== 'object') fail(`fragment ${i + 1}: a branch is { label, at }`); if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`); const at = num(b.at, `fragment ${i + 1}: a branch's at`, 1, N + 1); if (at < from || at > to + 1) fail(`fragment ${i + 1}: a branch starts inside the fragment, or right after its last message`); return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at }; });
+            const bs = (f.branches || []).map((b) => {
+              if (!b || typeof b !== 'object') fail(`fragment ${i + 1}: a branch is { label, at }`);
+              if (!BRANCHES[f.kind]) fail(`fragment ${i + 1}: a ${f.kind} has one part (alt, par and critical have branches)`);
+              const at = num(b.at, `fragment ${i + 1}: a branch's at`, 1, N + 1);
+              if (at < from || at > to + 1) fail(`fragment ${i + 1}: a branch starts inside the fragment, or right after its last message`);
+              return { word: BRANCHES[f.kind], label: line(b.label, 'a branch label'), at };
+            });
             return { kind: f.kind, label: line(f.label, 'a fragment label'), from, to, depth: Number.isInteger(f.depth) && f.depth > 0 && f.depth <= 100 ? f.depth : 0, branches: bs };
           });
           for (const a of st.fragments) for (const b of st.fragments) if (a !== b && a.from < b.from && b.from <= a.to && b.to > a.to) fail('fragments may nest but not overlap');
@@ -577,7 +652,13 @@ export function applyOps(model, ops, opts = {}) {
             const n = m.nodes.find((x) => x.id === a?.id);
             if (!n || n.shape !== 'lifeline') fail(`activation ${i + 1}: id is a lifeline`, nearest(String(a?.id || ''), m.nodes.filter((x) => x.shape === 'lifeline').map((x) => x.id)));
             const from = num(a.from, `activation ${i + 1}: from`), to = a.to == null ? null : num(a.to, `activation ${i + 1}: to`, from);
-            for (const o of spans) if (o.id === a.id && ((o.from < from && from < (o.to ?? Infinity) && (to ?? Infinity) > (o.to ?? Infinity)) || (from < o.from && o.from < (to ?? Infinity) && (o.to ?? Infinity) > (to ?? Infinity)))) fail(`activation ${i + 1}: two activations of ${a.id} may nest but not overlap`);
+            for (const o of spans)
+              if (
+                o.id === a.id &&
+                ((o.from < from && from < (o.to ?? Infinity) && (to ?? Infinity) > (o.to ?? Infinity)) ||
+                  (from < o.from && o.from < (to ?? Infinity) && (o.to ?? Infinity) > (to ?? Infinity)))
+              )
+                fail(`activation ${i + 1}: two activations of ${a.id} may nest but not overlap`);
             spans.push({ id: a.id, from, to });
             return { id: a.id, from, to };
           });
@@ -610,8 +691,38 @@ export function applyOps(model, ops, opts = {}) {
     if (m.directives.length && m.edges.length < edgesBefore.length) { const re = reanchor(m.directives, edgesBefore, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
   });
   { const re = reanchor(m.directives, model.edges, m.edges); if (JSON.stringify(re) !== JSON.stringify(m.directives)) { touchSeq(); m.directives = re; } }
-  const inverse = [{ op: 'restore', nodes: [...snapN].map(([id, s]) => ({ id, ...s })), edges: [...snapE].map(([key, s]) => ({ key, ...s })), layout: layoutBefore, zTouched: zBefore, ...(drawBefore !== undefined ? { drawings: drawBefore } : {}), ...(notesBefore !== undefined ? { notes: notesBefore } : {}), ...(statusBefore !== undefined ? { status: statusBefore } : {}), ...(seqBefore !== undefined ? { directives: seqBefore } : {}), ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}), ...(layersBefore !== undefined ? { layers: layersBefore } : {}), ...(rulesBefore !== undefined ? { rules: rulesBefore } : {}) }];
-  return { model: m, inverse, created, touched: { nodes: [...snapN.keys()], edges: [...snapE.keys()], drawings: drawBefore !== undefined, notes: notesBefore !== undefined, status: statusBefore !== undefined, sequence: seqBefore !== undefined, guides: guidesBefore !== undefined, layers: layersBefore !== undefined, rules: rulesBefore !== undefined } };
+  const inverse = [
+    {
+      op: 'restore',
+      nodes: [...snapN].map(([id, s]) => ({ id, ...s })),
+      edges: [...snapE].map(([key, s]) => ({ key, ...s })),
+      layout: layoutBefore,
+      zTouched: zBefore,
+      ...(drawBefore !== undefined ? { drawings: drawBefore } : {}),
+      ...(notesBefore !== undefined ? { notes: notesBefore } : {}),
+      ...(statusBefore !== undefined ? { status: statusBefore } : {}),
+      ...(seqBefore !== undefined ? { directives: seqBefore } : {}),
+      ...(guidesBefore !== undefined ? { guides: guidesBefore } : {}),
+      ...(layersBefore !== undefined ? { layers: layersBefore } : {}),
+      ...(rulesBefore !== undefined ? { rules: rulesBefore } : {}),
+    },
+  ];
+  return {
+    model: m,
+    inverse,
+    created,
+    touched: {
+      nodes: [...snapN.keys()],
+      edges: [...snapE.keys()],
+      drawings: drawBefore !== undefined,
+      notes: notesBefore !== undefined,
+      status: statusBefore !== undefined,
+      sequence: seqBefore !== undefined,
+      guides: guidesBefore !== undefined,
+      layers: layersBefore !== undefined,
+      rules: rulesBefore !== undefined,
+    },
+  };
 }
 /** where every shape is drawn now: stored places as they are, auto shapes where auto layout puts them */
 function drawnBoxes(m) {
@@ -648,7 +759,14 @@ export function summarize(before, after) {
   const bE = new Map(before.edges.map((e) => [e.key, e])), aE = new Map(after.edges.map((e) => [e.key, e]));
   const J = (v) => JSON.stringify(v ?? null);
   const s = { added: [], removed: [], changed: [], moved: [], connected: [], disconnected: [], reconnected: [] };
-  for (const [id, n] of aN) { const b = bN.get(id); if (!b) s.added.push(id); else { if (['shape', 'label', 'parent', 'tags', 'data', 'body', 'style', 'locked', 'collapsed'].some((f) => J(n[f]) !== J(b[f]))) s.changed.push(id); if (!n.auto && (n.x !== b.x || n.y !== b.y || n.w !== b.w || n.h !== b.h || b.auto)) s.moved.push(id); } }
+  for (const [id, n] of aN) {
+    const b = bN.get(id);
+    if (!b) s.added.push(id);
+    else {
+      if (['shape', 'label', 'parent', 'tags', 'data', 'body', 'style', 'locked', 'collapsed'].some((f) => J(n[f]) !== J(b[f]))) s.changed.push(id);
+      if (!n.auto && (n.x !== b.x || n.y !== b.y || n.w !== b.w || n.h !== b.h || b.auto)) s.moved.push(id);
+    }
+  }
   for (const id of bN.keys()) if (!aN.has(id)) s.removed.push(id);
   const name = (e) => `${e.from} ${e.op} ${e.to}${e.id ? ` (=${e.id})` : ''}`;
   for (const [k, e] of aE) { const b = bE.get(k); if (!b) s.connected.push(name(e)); else if (['from', 'to', 'op', 'label', 'style', 'fromPort', 'toPort', 'data', 'via', 'labelAt', 'id'].some((f) => J(e[f]) !== J(b[f]))) s.reconnected.push(name(e)); }
@@ -662,7 +780,13 @@ export function summarize(before, after) {
   if ((before.settings?.status ?? null) !== (after.settings?.status ?? null)) s.boardStatus = [after.settings?.status ?? 'none'];
   if (J((before.directives || []).map((d) => [seqText(d), d.after])) !== J((after.directives || []).map((d) => [seqText(d), d.after]))) s.sequence = ['sequence structure changed'];
   if (J(before.guides) !== J(after.guides)) s.guides = [`x ${(after.guides?.x || []).join(' ') || '-'}; y ${(after.guides?.y || []).join(' ') || '-'}`];
-  if (J(before.layers || {}) !== J(after.layers || {})) s.layers = Object.keys({ ...before.layers, ...after.layers }).filter((k) => J(before.layers?.[k]) !== J(after.layers?.[k])).map((k) => `${k}: ${after.layers?.[k] ? [after.layers[k].hidden && 'hidden', after.layers[k].locked && 'locked'].filter(Boolean).join(', ') || 'shown' : 'removed'}`);
+  if (J(before.layers || {}) !== J(after.layers || {}))
+    s.layers = Object.keys({ ...before.layers, ...after.layers })
+      .filter((k) => J(before.layers?.[k]) !== J(after.layers?.[k]))
+      .map(
+        (k) =>
+          `${k}: ${after.layers?.[k] ? [after.layers[k].hidden && 'hidden', after.layers[k].locked && 'locked'].filter(Boolean).join(', ') || 'shown' : 'removed'}`,
+      );
   if (J(before.rules || []) !== J(after.rules || [])) s.rules = [`${(after.rules || []).length} style rule${(after.rules || []).length === 1 ? '' : 's'} (was ${(before.rules || []).length})`];
   return Object.fromEntries(Object.entries(s).filter(([, v]) => v.length));
 }

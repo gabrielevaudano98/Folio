@@ -38,48 +38,124 @@ export function createChatStore(getRoot) {
  // id → the change in flight
   const store = {
     /** the chat folder, after checking that .folio is a real folder (turn undo files live beside the conversations) */
-    folder() { const r = getRoot(); if (!r) return null; plain(r); return dirOf(r); },
-    create() { return own({ id: crypto.randomUUID(), title: '', created: Date.now(), updated: Date.now(), grants: {}, messages: [] }); },
+    folder() {
+      const r = getRoot();
+      if (!r) return null;
+      plain(r);
+      return dirOf(r);
+    },
+    create() {
+      return own({ id: crypto.randomUUID(), title: '', created: Date.now(), updated: Date.now(), grants: {}, messages: [] });
+    },
     async save(conv) {
       if (!conv.messages.length) return;
-      if (!conv.title) { const first = conv.messages.find((m) => m.role === 'user'); conv.title = (first?.text || '').replace(/\s+/g, ' ').trim().slice(0, 60); }
+      if (!conv.title) {
+        const first = conv.messages.find((m) => m.role === 'user');
+        conv.title = (first?.text || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      }
       conv.updated = Date.now();
-      const r = conv._root ?? getRoot(); plain(r);
+      const r = conv._root ?? getRoot();
+      plain(r);
       await fs.mkdir(dirOf(r), { recursive: true });
       await writeAtomic(file(conv.id, r), JSON.stringify(conv), { mode: 0o600 });
     },
-    async load(id) { try { plain(getRoot()); const c = JSON.parse(await fs.readFile(file(id), 'utf8')); if (!Array.isArray(c.messages)) return null; c.grants = {}; return own(c); } catch { return null; } }, // a stored grant is never trusted: permissions are given in the app, per session
+    async load(id) {
+      try {
+        plain(getRoot());
+        const c = JSON.parse(await fs.readFile(file(id), 'utf8'));
+        if (!Array.isArray(c.messages)) return null;
+        c.grants = {};
+        return own(c);
+      } catch {
+        return null;
+      }
+    }, // a stored grant is never trusted: permissions are given in the app, per session
     /**
      * Every conversation, newest activity first, as a summary (id, title, dates, a one-line preview, pinned, archived). Files are
      * read once and kept by size and time stamp, so a long archive is not parsed again on every call. `text` is what search looks in.
      */
     async list() {
-      let names; try { plain(getRoot()); names = await fs.readdir(dir()); } catch { return []; }
-      const out = [], seen = new Set();
+      let names;
+      try {
+        plain(getRoot());
+        names = await fs.readdir(dir());
+      } catch {
+        return [];
+      }
+      const out = [],
+        seen = new Set();
       for (const n of names.filter((x) => x.endsWith('.json'))) {
-        const f = path.join(dir(), n); seen.add(f);
+        const f = path.join(dir(), n);
+        seen.add(f);
         try {
-          const fh = await fs.open(f, fss.constants.O_RDONLY | (fss.constants.O_NOFOLLOW || 0)); let st, raw; // one handle: the size and time stamp are those of the bytes read
-          try { st = await fh.stat(); const key0 = `${st.size}:${st.mtimeMs}`, hit0 = cache.get(f); if (hit0 && hit0.key === key0) { out.push(hit0.sum); continue; } raw = await fh.readFile('utf8'); } finally { await fh.close(); }
+          const fh = await fs.open(f, fss.constants.O_RDONLY | (fss.constants.O_NOFOLLOW || 0));
+          let st, raw; // one handle: the size and time stamp are those of the bytes read
+          try {
+            st = await fh.stat();
+            const key0 = `${st.size}:${st.mtimeMs}`,
+              hit0 = cache.get(f);
+            if (hit0 && hit0.key === key0) {
+              out.push(hit0.sum);
+              continue;
+            }
+            raw = await fh.readFile('utf8');
+          } finally {
+            await fh.close();
+          }
           const key = `${st.size}:${st.mtimeMs}`;
-          const c = JSON.parse(raw); if (!Array.isArray(c.messages)) continue;
+          const c = JSON.parse(raw);
+          if (!Array.isArray(c.messages)) continue;
           const talk = c.messages.filter((m) => (m.role === 'user' || m.role === 'assistant') && m.text);
           const last = talk.at(-1)?.text || '';
-          const sum = { id: c.id, title: c.title || '', created: c.created || c.updated || 0, updated: c.updated || 0, usage: c.usage || null, pinned: c.pinned === true, archived: c.archived === true, project: typeof c.project === 'string' ? c.project : '',
-            count: talk.length, preview: last.replace(/\s+/g, ' ').trim().slice(0, 140), text: `${c.title || ''}\n${c.project || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 100000).toLowerCase() };
-          cache.set(f, { key, sum }); out.push(sum);
-        } catch { /* damaged file: skipped */ }
+          const sum = {
+            id: c.id,
+            title: c.title || '',
+            created: c.created || c.updated || 0,
+            updated: c.updated || 0,
+            usage: c.usage || null,
+            pinned: c.pinned === true,
+            archived: c.archived === true,
+            project: typeof c.project === 'string' ? c.project : '',
+            count: talk.length,
+            preview: last.replace(/\s+/g, ' ').trim().slice(0, 140),
+            text: `${c.title || ''}\n${c.project || ''}\n${talk.map((m) => m.text).join('\n')}`.slice(0, 100000).toLowerCase(),
+          };
+          cache.set(f, { key, sum });
+          out.push(sum);
+        } catch {
+          /* damaged file: skipped */
+        }
       }
       for (const k of cache.keys()) if (!seen.has(k)) cache.delete(k); // also drops entries of a workspace that was left
       return out.sort((a, b) => b.updated - a.updated);
     },
     /** rename, pin or archive a stored conversation without changing its last-activity time */
-    patch(id, p) { const root = getRoot(), run = (patching.get(id) || Promise.resolve()).catch(() => {}).then(() => patchNow(id, p, root)); patching.set(id, run); return run.finally(() => { if (patching.get(id) === run) patching.delete(id); }); }, // one change at a time per conversation, so pin then archive keep both
+    patch(id, p) {
+      const root = getRoot(),
+        run = (patching.get(id) || Promise.resolve()).catch(() => {}).then(() => patchNow(id, p, root));
+      patching.set(id, run);
+      return run.finally(() => {
+        if (patching.get(id) === run) patching.delete(id);
+      });
+    }, // one change at a time per conversation, so pin then archive keep both
     async remove(id) {
-      const r = getRoot(); plain(r); const u = path.join(dirOf(r), 'undo'); const ul = await fs.lstat(u).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); // only "not there" counts as absent
+      const r = getRoot();
+      plain(r);
+      const u = path.join(dirOf(r), 'undo');
+      const ul = await fs.lstat(u).catch((e) => {
+        if (e.code === 'ENOENT') return null;
+        throw e;
+      }); // only "not there" counts as absent
       if (ul && !ul.isDirectory()) throw new Error('The undo folder is a link, so Folio will not delete inside it.'); // checked before anything is removed
-      const fd = path.join(dirOf(r), 'files'), fl = await fs.lstat(fd).catch((e) => { if (e.code === 'ENOENT') return null; throw e; }); if (fl && !fl.isDirectory()) throw new Error('The files folder is a link, so Folio will not delete inside it.');
-      const jf = file(id, r); /* throws on a bad id before anything is removed */ await fs.rm(path.join(fd, id), { recursive: true, force: true }); await fs.rm(jf, { force: true }); // its attached files first: if they cannot go, the conversation stays and can be deleted again
+      const fd = path.join(dirOf(r), 'files'),
+        fl = await fs.lstat(fd).catch((e) => {
+          if (e.code === 'ENOENT') return null;
+          throw e;
+        });
+      if (fl && !fl.isDirectory()) throw new Error('The files folder is a link, so Folio will not delete inside it.');
+      const jf = file(id, r);
+      /* throws on a bad id before anything is removed */ await fs.rm(path.join(fd, id), { recursive: true, force: true });
+      await fs.rm(jf, { force: true }); // its attached files first: if they cannot go, the conversation stays and can be deleted again
       await fs.rm(path.join(u, id + '.json'), { force: true });
     },
   };

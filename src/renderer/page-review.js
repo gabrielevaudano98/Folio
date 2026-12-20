@@ -60,8 +60,20 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
         <button type="button" class="btn btn-quiet rv-align" data-rv="align" aria-pressed="${aligned}" title="${esc(t('review.besideTextTip'))}">${esc(t('review.besideText'))}</button>
       </div>
       <div class="rv-tools">
-        <div class="rv-mode" role="radiogroup" aria-label="Mode" data-mode="${mode()}">${[['edit', 'Editing', 'Change the text directly'], ['suggest', 'Suggesting', 'Your changes become suggestions'], ['view', 'Viewing', 'Read only']].map(([k, l, t]) => `<button type="button" role="radio" aria-checked="${mode() === k}" data-mode-set="${k}" title="${t}">${l}</button>`).join('')}</div>
-        <div class="rv-filter" role="radiogroup" aria-label="Show">${[['all', 'All'], ['comments', 'Comments'], ['changes', 'Suggestions']].map(([k, l]) => `<button type="button" role="radio" aria-checked="${filter === k}" data-filter="${k}">${l}</button>`).join('')}</div>
+        <div class="rv-mode" role="radiogroup" aria-label="Mode" data-mode="${mode()}">${[
+          ['edit', 'Editing', 'Change the text directly'],
+          ['suggest', 'Suggesting', 'Your changes become suggestions'],
+          ['view', 'Viewing', 'Read only'],
+        ]
+          .map(([k, l, t]) => `<button type="button" role="radio" aria-checked="${mode() === k}" data-mode-set="${k}" title="${t}">${l}</button>`)
+          .join('')}</div>
+        <div class="rv-filter" role="radiogroup" aria-label="Show">${[
+          ['all', 'All'],
+          ['comments', 'Comments'],
+          ['changes', 'Suggestions'],
+        ]
+          .map(([k, l]) => `<button type="button" role="radio" aria-checked="${filter === k}" data-filter="${k}">${l}</button>`)
+          .join('')}</div>
       </div>
       ${changes.length ? `<div class="rv-bulk"><button type="button" class="btn btn-quiet" data-rv="acceptAll">${ic('check')}<span>Accept all</span></button><button type="button" class="btn btn-quiet" data-rv="rejectAll">${ic('close')}<span>Reject all</span></button></div>` : ''}
       <div class="rv-list"><div class="rv-track">${list.length ? list.map((x) => card(x, items.indexOf(x), items.indexOf(x) === act)).join('') : `<p class="rv-empty">${items.length ? 'Nothing in this view.' : `No comments or suggestions yet. Select text and press <kbd>${esc(keyLabel('Mod+Alt+M'))}</kbd> to comment, or turn on Suggesting to propose changes that others accept or reject.`}</p>`}</div></div>`;
@@ -92,13 +104,26 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
       const { messages, reactions } = splitThread(x.comments), me = author();
       const last = [...x.comments].reverse().find((c) => isResolvedMarker(c));
       const comments = messages.filter(({ c }) => !isResolvedMarker(c)).map(({ c, k }) => {
-        if (!c.text && k === x.comments.length - 1) return `<div class="rv-draft"><textarea rows="2" placeholder="Add a comment" aria-label="Comment" data-edit="${i}"></textarea><div class="rv-row"><button type="button" class="btn btn-primary" data-act="save" data-i="${i}">Comment</button><button type="button" class="btn" data-act="cancel" data-i="${i}">Cancel</button></div></div>`;
+        if (!c.text && k === x.comments.length - 1)
+          return `<div class="rv-draft"><textarea rows="2" placeholder="Add a comment" aria-label="Comment" data-edit="${i}"></textarea><div class="rv-row"><button type="button" class="btn btn-primary" data-act="save" data-i="${i}">Comment</button><button type="button" class="btn" data-act="cancel" data-i="${i}">Cancel</button></div></div>`;
         return `<div class="rv-comment"><span class="rv-avatar" aria-hidden="true">${esc(initials(c.author))}</span><div class="rv-body"><div class="rv-meta"><b>${esc(c.author || 'Comment')}</b><span>${esc(when(c.date))}</span><button type="button" class="rv-del" data-act="delComment" data-i="${i}" data-k="${k}" aria-label="Delete this comment">${ic('trash')}</button></div><p>${commentHtml(c.text)}</p></div></div>`;
       }).join('');
-      const chips = reactions.length || pickerFor === i ? `<div class="rv-reactions" role="group" aria-label="${esc(t('review.reactions'))}">${reactions.map((r) => { const mine = myReaction(r, me) >= 0; return `<button type="button" class="rv-react${mine ? ' is-mine' : ''}" data-act="react" data-i="${i}" data-emoji="${esc(r.emoji)}" aria-pressed="${mine}" aria-label="${esc(t('review.reactedBy', { emoji: r.emoji, who: r.authors.filter(Boolean).join(', ') || '?' }))}" data-tip="${esc(r.authors.filter(Boolean).join(', '))}"><span aria-hidden="true">${esc(r.emoji)}</span><span class="rv-count">${r.authors.length}</span></button>`; }).join('')}${pickerFor === i ? QUICK.map((e) => `<button type="button" class="rv-react rv-pick" data-act="react" data-i="${i}" data-emoji="${esc(e)}" aria-label="${esc(t('review.react', { emoji: e }))}">${esc(e)}</button>`).join('') : ''}</div>` : '';
+      const chips =
+        reactions.length || pickerFor === i
+          ? `<div class="rv-reactions" role="group" aria-label="${esc(t('review.reactions'))}">${reactions
+              .map((r) => {
+                const mine = myReaction(r, me) >= 0;
+                return `<button type="button" class="rv-react${mine ? ' is-mine' : ''}" data-act="react" data-i="${i}" data-emoji="${esc(r.emoji)}" aria-pressed="${mine}" aria-label="${esc(t('review.reactedBy', { emoji: r.emoji, who: r.authors.filter(Boolean).join(', ') || '?' }))}" data-tip="${esc(r.authors.filter(Boolean).join(', '))}"><span aria-hidden="true">${esc(r.emoji)}</span><span class="rv-count">${r.authors.length}</span></button>`;
+              })
+              .join(
+                '',
+              )}${pickerFor === i ? QUICK.map((e) => `<button type="button" class="rv-react rv-pick" data-act="react" data-i="${i}" data-emoji="${esc(e)}" aria-label="${esc(t('review.react', { emoji: e }))}">${esc(e)}</button>`).join('') : ''}</div>`
+          : '';
       const drafting = x.comments.some((c) => !c.text);
       const del = `<button type="button" class="rb" data-act="delThread" data-i="${i}" aria-label="${esc(t('review.deleteThread'))}" data-tip="${esc(t('review.deleteThreadTip'))}">${ic('trash')}</button>`;
-      const state = x.resolved ? `<div class="rv-row rv-resolved-by"><span>${esc(last?.author ? t('review.resolvedBy', { who: last.author }) : t('review.resolved'))}${last?.date ? ` · ${esc(when(last.date))}` : ''}</span><button type="button" class="btn btn-quiet" data-act="reopen" data-i="${i}">${esc(t('review.reopen'))}</button>${del}</div>` : '';
+      const state = x.resolved
+        ? `<div class="rv-row rv-resolved-by"><span>${esc(last?.author ? t('review.resolvedBy', { who: last.author }) : t('review.resolved'))}${last?.date ? ` · ${esc(when(last.date))}` : ''}</span><button type="button" class="btn btn-quiet" data-act="reopen" data-i="${i}">${esc(t('review.reopen'))}</button>${del}</div>`
+        : '';
       return `<article class="rv-card rv-thread${active ? ' is-active' : ''}${x.resolved ? ' is-resolved' : ''}" data-i="${i}" tabindex="0">
         ${x.quote ? `<blockquote class="rv-quote">${esc(short(x.quote))}</blockquote>` : x.page ? `<p class="rv-on-page">${esc(t('review.onPage'))}</p>` : ''}
         ${state}
@@ -252,64 +277,134 @@ export function mountReview(host, editor, { icons, author = () => '', keyLabel =
   editor.on('transaction', ({ transaction }) => { if (transaction.docChanged) hideBar(); });
 
   const api = {
-    get open() { return visible(); },
+    get open() {
+      return visible();
+    },
     /* the shell tells the pane when the window is narrow: an automatic show is parked, and comes back when it widens */
-    setNarrow(n) { n = !!n; if (n === narrowShell) return; narrowShell = n; if (n) park(); else if (!pane.contains(document.activeElement)) soon(); },
-    toggle() { show(!visible()); if (visible()) render(); },
-    show(on = true) { show(on); if (on) render(); },
+    setNarrow(n) {
+      n = !!n;
+      if (n === narrowShell) return;
+      narrowShell = n;
+      if (n) park();
+      else if (!pane.contains(document.activeElement)) soon();
+    },
+    toggle() {
+      show(!visible());
+      if (visible()) render();
+    },
+    show(on = true) {
+      show(on);
+      if (on) render();
+    },
     /* Docs: select text and comment; with no selection the word at the cursor is used */
     comment() {
       if (locked()) return false;
       let { from, to, empty, $from } = sel();
-      if (empty) { const t = $from.parent.textContent; let a = $from.parentOffset, b = a; while (a > 0 && /[\p{L}\p{N}_]/u.test(t[a - 1])) a--; while (b < t.length && /[\p{L}\p{N}_]/u.test(t[b])) b++; from = $from.start() + a; to = $from.start() + b; }
+      if (empty) {
+        const t = $from.parent.textContent;
+        let a = $from.parentOffset,
+          b = a;
+        while (a > 0 && /[\p{L}\p{N}_]/u.test(t[a - 1])) a--;
+        while (b < t.length && /[\p{L}\p{N}_]/u.test(t[b])) b++;
+        from = $from.start() + a;
+        to = $from.start() + b;
+      }
       if (editor.state.doc.resolve(from).parent.type.spec.code) return false;
-      const { schema } = editor.state; const tr = editor.state.tr;
+      const { schema } = editor.state;
+      const tr = editor.state.tr;
       if (to > from && !editor.state.doc.rangeHasMark(from, to, schema.marks.criticHl)) tr.addMark(from, to, schema.marks.criticHl.create());
       tr.insert(to, schema.nodes.criticComment.create({ body: commentBody(author(), '') }));
       tr.setSelection(TextSelection.create(tr.doc, to));
-      focusDraft = true; show(true); editor.view.dispatch(tr); render();
+      focusDraft = true;
+      show(true);
+      editor.view.dispatch(tr);
+      render();
       return true;
     },
     /* a comment on the whole page (Notion): its own paragraph under the title, {>>Ada, …: text<<} alone on the line */
     commentPage() {
       if (locked()) return false;
-      const { doc, schema } = editor.state; const first = doc.firstChild;
+      const { doc, schema } = editor.state;
+      const first = doc.firstChild;
       const at = first?.type.name === 'heading' ? first.nodeSize : 0;
       const tr = editor.state.tr.insert(at, schema.nodes.paragraph.create(null, schema.nodes.criticComment.create({ body: commentBody(author(), '') })));
       tr.setSelection(TextSelection.create(tr.doc, at + 1));
-      focusDraft = true; show(true); editor.view.dispatch(tr); render();
+      focusDraft = true;
+      show(true);
+      editor.view.dispatch(tr);
+      render();
       return true;
     },
     mode(m) {
       if (m === 'suggest' && locked()) return false;
-      if (m === 'view') { editor.storage.suggestMode.on = false; editor.setEditable(false); }
-      else { editor.setEditable(!editor.storage.pageLock?.on); editor.storage.suggestMode.on = m === 'suggest'; }
-      host.classList.toggle('is-suggesting', m === 'suggest'); host.classList.toggle('is-viewing', m === 'view');
-      render(); onToggle?.(visible()); return m;
+      if (m === 'view') {
+        editor.storage.suggestMode.on = false;
+        editor.setEditable(false);
+      } else {
+        editor.setEditable(!editor.storage.pageLock?.on);
+        editor.storage.suggestMode.on = m === 'suggest';
+      }
+      host.classList.toggle('is-suggesting', m === 'suggest');
+      host.classList.toggle('is-viewing', m === 'view');
+      render();
+      onToggle?.(visible());
+      return m;
     },
-    suggest(on = !editor.storage.suggestMode.on) { if (editor.storage.pageLock?.on) return false; if (!editor.isEditable) editor.setEditable(true); host.classList.remove('is-viewing'); editor.storage.suggestMode.on = on; host.classList.toggle('is-suggesting', on); render(); onToggle?.(visible()); return on; },
+    suggest(on = !editor.storage.suggestMode.on) {
+      if (editor.storage.pageLock?.on) return false;
+      if (!editor.isEditable) editor.setEditable(true);
+      host.classList.remove('is-viewing');
+      editor.storage.suggestMode.on = on;
+      host.classList.toggle('is-suggesting', on);
+      render();
+      onToggle?.(visible());
+      return on;
+    },
     /* the next or previous change or comment after the cursor */
     step(dir) {
-      const list = items.filter((x) => x.kind !== 'hl'); if (!list.length) return false;
-      const at = sel().from; const pos = (x) => (x.kind === 'thread' ? x.from : x.from);
+      const list = items.filter((x) => x.kind !== 'hl');
+      if (!list.length) return false;
+      const at = sel().from;
+      const pos = (x) => (x.kind === 'thread' ? x.from : x.from);
       const next = dir > 0 ? list.find((x) => pos(x) > at) || list[0] : [...list].reverse().find((x) => pos(x) < at) || list.at(-1);
-      go(next); return true;
+      go(next);
+      return true;
     },
     /* accept or reject the change at the cursor, then move to the next one (Word) */
     settleHere(ok) {
       if (locked()) return false;
-      const list = items.filter((x) => x.kind === 'ins' || x.kind === 'del' || x.kind === 'sub'); if (!list.length) return false;
-      const { from } = sel(); const x = list.find((c) => from >= c.from && from <= c.to) || list.find((c) => c.from >= from) || list[0];
-      editor.view.dispatch(settle(editor.state, x, ok)); setTimeout(() => api.step(1), 150); return true;
+      const list = items.filter((x) => x.kind === 'ins' || x.kind === 'del' || x.kind === 'sub');
+      if (!list.length) return false;
+      const { from } = sel();
+      const x = list.find((c) => from >= c.from && from <= c.to) || list.find((c) => c.from >= from) || list[0];
+      editor.view.dispatch(settle(editor.state, x, ok));
+      setTimeout(() => api.step(1), 150);
+      return true;
     },
     all(ok) {
       if (locked()) return 0;
       const list = docReview(editor.state.doc).filter((x) => x.kind === 'ins' || x.kind === 'del' || x.kind === 'sub');
-      const tr = editor.state.tr; for (const x of list) settle(editor.state, x, ok, tr); editor.view.dispatch(tr); editor.commands.focus(); return list.length;
+      const tr = editor.state.tr;
+      for (const x of list) settle(editor.state, x, ok, tr);
+      editor.view.dispatch(tr);
+      editor.commands.focus();
+      return list.length;
     },
-    resolveAll() { if (locked()) return; const tr = editor.state.tr; for (const t of docReview(editor.state.doc).filter((x) => x.kind === 'thread' && !x.resolved)) resolveThread(editor.state, t, tr, author()); if (tr.docChanged) editor.view.dispatch(tr); },
+    resolveAll() {
+      if (locked()) return;
+      const tr = editor.state.tr;
+      for (const t of docReview(editor.state.doc).filter((x) => x.kind === 'thread' && !x.resolved)) resolveThread(editor.state, t, tr, author());
+      if (tr.docChanged) editor.view.dispatch(tr);
+    },
     render,
-    counts() { const r = docReview(editor.state.doc); return { comments: r.filter((x) => x.kind === 'thread' && !x.resolved).length, resolved: r.filter((x) => x.kind === 'thread' && x.resolved).length, changes: r.filter((x) => ['ins', 'del', 'sub'].includes(x.kind)).length }; },
+    counts() {
+      const r = docReview(editor.state.doc);
+      return {
+        comments: r.filter((x) => x.kind === 'thread' && !x.resolved).length,
+        resolved: r.filter((x) => x.kind === 'thread' && x.resolved).length,
+        changes: r.filter((x) => ['ins', 'del', 'sub'].includes(x.kind)).length,
+      };
+    },
   };
   render();
   return api;

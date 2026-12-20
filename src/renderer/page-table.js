@@ -180,10 +180,17 @@ export const tableCmd = {
 export function popupMenu(anchor, items, { label = 'Menu', onClose } = {}) {
   document.querySelector('.folio-popmenu')?.remove();
   const menu = document.createElement('div'); menu.className = 'block-menu folio-popmenu'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', label);
-  menu.innerHTML = items.map((it, i) => (it === '-' ? '<div class="block-sep" role="separator"></div>'
-    : it.head ? `<div class="block-mh">${it.head}</div>`
-    : it.html ? it.html
-    : `<button type="button" role="menuitem" class="block-mi${it.danger ? ' is-danger' : ''}" data-i="${i}"${it.checked != null ? ` aria-checked="${!!it.checked}" role="menuitemcheckbox"` : ''}${it.disabled ? ' disabled' : ''}>${it.icon || ''}<span>${it.label}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</button>`)).join('');
+  menu.innerHTML = items
+    .map((it, i) =>
+      it === '-'
+        ? '<div class="block-sep" role="separator"></div>'
+        : it.head
+          ? `<div class="block-mh">${it.head}</div>`
+          : it.html
+            ? it.html
+            : `<button type="button" role="menuitem" class="block-mi${it.danger ? ' is-danger' : ''}" data-i="${i}"${it.checked != null ? ` aria-checked="${!!it.checked}" role="menuitemcheckbox"` : ''}${it.disabled ? ' disabled' : ''}>${it.icon || ''}<span>${it.label}</span>${it.key ? `<kbd>${it.key}</kbd>` : ''}</button>`,
+    )
+    .join('');
   // inside an open modal dialog, the menu must live in it (a modal makes the rest of the page inert)
   (anchor.closest?.('dialog[open]') || document.body).append(menu);
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : anchor;
@@ -266,7 +273,11 @@ export const TableHandles = Extension.create({
         const page = view.dom.closest('.rich-page') || view.dom.parentElement;
         const ui = document.createElement('div'); ui.className = 'table-ui'; ui.hidden = true;
         const btn = (cls, label, icon) => `<button type="button" class="${cls}" aria-label="${label}" data-tip="${label}">${icon || ''}</button>`;
-        ui.innerHTML = btn('tbl-grip tbl-col', tl('tbl', 'Column options'), opts.icons.grip) + btn('tbl-grip tbl-row', tl('tbl', 'Row options'), opts.icons.grip) + btn('tbl-add tbl-add-row', tl('tbl', 'Add a row'), opts.icons.plus) + btn('tbl-add tbl-add-col', tl('tbl', 'Add a column'), opts.icons.plus);
+        ui.innerHTML =
+          btn('tbl-grip tbl-col', tl('tbl', 'Column options'), opts.icons.grip) +
+          btn('tbl-grip tbl-row', tl('tbl', 'Row options'), opts.icons.grip) +
+          btn('tbl-add tbl-add-row', tl('tbl', 'Add a row'), opts.icons.plus) +
+          btn('tbl-add tbl-add-col', tl('tbl', 'Add a column'), opts.icons.plus);
         page.append(ui);
         const [colGrip, rowGrip, addRow, addCol] = ui.children;
         let hover = null, raf = 0, open = false;
